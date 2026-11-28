@@ -122,7 +122,13 @@
   font-size: 14px;
 }
 .compliance-records li + li { margin-top: 8px; }
-.compliance-records a { color: var(--blue-text); text-decoration: underline; text-underline-offset: 3px; }
+.compliance-records a {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--blue-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .compliance-records a:focus-visible { outline-offset: -1px; }
 .compliance-records time { white-space: normal; }
 .compliance-ref-id { overflow-wrap: anywhere; }
