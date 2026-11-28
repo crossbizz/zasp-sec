@@ -54,6 +54,17 @@ test('only the latest exact push commit can deploy after successful tests for ea
   await assert.rejects(checkTestedMain({env:{...env,GITHUB_REPOSITORY:'fork/zasp-sec'}}), /main commit/);
 });
 
+test('the private deployer can read public main anonymously and fails closed on API limits', async () => {
+  const publicRead = {...env, GH_TOKEN:''};
+  const request = async (url, options) => {
+    assert.equal(url, 'https://api.github.com/repos/crossbizz/zasp-sec/git/ref/heads/main');
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.redirect, 'error');
+    return {ok:false, status:403};
+  };
+  await assert.rejects(checkTestedMain({env:publicRead,request}), /HTTP 403/);
+});
+
 test('production workload admission rejects foreign and cluster resources, including old hooks and embedded shared services', () => {
   validateProductionResources(app, [{manifest:hook}]);
   for (const namespace of ['staging','connectors','opensearch','agentsec','production']) {
@@ -181,7 +192,7 @@ test('a marked branch commit can run the full historical hosted acceptance', () 
   }});
 });
 
-test('CD requires protected acceptance and promotion, serializes upgrades and limits cluster permissions to named read-only identity checks', () => {
+test('the public deployment workflow waits for tested main and acceptance before the protected private handoff', () => {
   const file = path => readFileSync(new URL('../../' + path, import.meta.url),'utf8');
   const workflow = load(file('.github/workflows/production-cd.yml'));
   assert.deepEqual(Object.keys(workflow.on).sort(), ['push','workflow_dispatch']);
@@ -190,8 +201,10 @@ test('CD requires protected acceptance and promotion, serializes upgrades and li
   assert.equal(workflow.jobs.enrollment.if, guard);
   assert.deepEqual(workflow.jobs.enrollment.steps[0].env, {ZASP_PRODUCTION_CD_ENABLED:'true'});
   assert.equal((file('.github/workflows/production-cd.yml').match(/vars\.ZASP_PRODUCTION_CD_ENABLED/g) ?? []).length,0);
-  assert.equal(workflow.jobs.promotion.if, guard + " && needs.tested-main.outputs.current == 'true'");
-  assert.equal(workflow.jobs.upgrade.if, guard);
+  const handoff = workflow.jobs.handoff;
+  assert.equal(handoff.if, guard + " && needs.tested-main.outputs.current == 'true'");
+  assert.equal(workflow.jobs.cleanup.if, guard);
+  assert.doesNotMatch(JSON.stringify(workflow.jobs), /self-hosted|KUBECONFIG|HELM_DRIVER|ZASP_VPS_|ZASP_RELEASE_EVIDENCE_DIR/);
   for (const [name, job] of Object.entries(workflow.jobs)) {
     if (['publish','cleanup'].includes(name)) {
       assert.deepEqual(job.permissions, {contents:'read', packages:'write'});
@@ -206,24 +219,23 @@ test('CD requires protected acceptance and promotion, serializes upgrades and li
     assert.equal(workflow.jobs[name].needs,'enrollment');
     assert.equal(workflow.jobs[name].if,guard + " && needs.enrollment.outputs.enabled == 'true'");
   }
-  assert.deepEqual(workflow.jobs.promotion.needs, ['tested-main','acceptance','publish']);
-  assert.equal(workflow.jobs.promotion.environment,'production-promotion');
-  assert.deepEqual(workflow.jobs.promotion['runs-on'],['self-hosted','linux','zasp-release']);
-  assert.ok(workflow.jobs.promotion.steps.some(s => s.run === 'node scripts/release-security/verify.mjs --core'));
   assert.equal(workflow.jobs.acceptance.uses,'./.github/workflows/production-core-acceptance.yml');
-  for (const [key,value] of Object.entries(workflow.jobs.promotion.env)) {
-    assert.equal(workflow.jobs.upgrade.env[key],value);
-  }
-  assert.equal(workflow.jobs.promotion.env.ZASP_RELEASE_EVIDENCE_DIR, '/var/lib/zasp/release-evidence/core/${{ github.sha }}');
-  assert.equal(workflow.jobs.upgrade.env.HELM_DRIVER,'configmap');
-  assert.deepEqual(workflow.jobs.upgrade.needs,['promotion','publish']);
-  assert.equal(workflow.jobs.upgrade.env.KUBECONFIG,'/var/run/zasp-production-cd/kubeconfig');
-  assert.equal(workflow.jobs.upgrade.environment,'production');
-  assert.equal(workflow.jobs.upgrade['runs-on'].group,'zasp-production');
-  assert.equal(workflow.jobs.upgrade.concurrency['cancel-in-progress'],false);
-  assert.ok(workflow.jobs.upgrade.steps.some(s => s.run === 'node scripts/release-security/deploy-core.mjs'));
+  assert.deepEqual(handoff.needs, ['tested-main','acceptance','publish']);
+  assert.equal(handoff.environment,'production-handoff');
+  assert.equal(handoff['runs-on'],'ubuntu-24.04');
+  assert.deepEqual(handoff.permissions,{contents:'read'});
+  const dispatch = handoff.steps.find(step => step.id === 'private_deploy');
+  assert.equal(dispatch.run,'node scripts/release-security/private-deploy.mjs');
+  assert.equal(dispatch.if,undefined);
+  assert.ok(!dispatch['continue-on-error']);
+  assert.equal(dispatch.env.ZASP_DEPLOY_DISPATCH_TOKEN,'${{ secrets.ZASP_DEPLOY_DISPATCH_TOKEN }}');
+  const secrets = JSON.stringify(workflow.jobs).match(/secrets\.[A-Za-z0-9_]+/g);
+  assert.deepEqual(secrets,['secrets.ZASP_DEPLOY_DISPATCH_TOKEN']);
   for (const job of Object.values(workflow.jobs)) assert.ok(!job['continue-on-error']);
-  const rbac = loadAll(file('deploy/vps/production/cd-rbac.yaml'));
+});
+
+test('the scoped cluster identity can read only the named namespaces at cluster scope', () => {
+  const rbac = loadAll(readFileSync(new URL('../../deploy/vps/production/cd-rbac.yaml',import.meta.url),'utf8'));
   for (const object of rbac) {
     if (object.kind.startsWith('Cluster') || object.kind.startsWith('ValidatingAdmissionPolicy')) continue;
     assert.equal(object.metadata.namespace,'zasp');
@@ -239,23 +251,23 @@ test('CD requires protected acceptance and promotion, serializes upgrades and li
   assert.deepEqual(rbac.find(r => r.kind === 'RoleBinding').subjects, rbac.find(r => r.kind === 'ClusterRoleBinding').subjects);
 });
 
-test('GHCR publication and post-upgrade pruning share a writer lock and pass the three manifest digests to Helm', () => {
+test('GHCR pruning waits for private deployment and checks the same digests sent in the handoff', () => {
   const {jobs} = load(readFileSync(new URL('../../.github/workflows/production-cd.yml',import.meta.url),'utf8'));
-  const {publish, upgrade, cleanup} = jobs;
+  const {publish, handoff, cleanup} = jobs;
+  const dispatch = handoff.steps.find(step => step.id === 'private_deploy');
   assert.deepEqual(publish.concurrency, {group:'zasp-core-ghcr-writers',queue:'max'});
   assert.deepEqual(cleanup.concurrency,publish.concurrency);
   const images = publish.steps.find(step => step.id === 'images');
   assert.equal(images.env.GH_TOKEN,'${{ github.token }}');
   assert.equal(images.run,'bash scripts/release-security/publish-core-images.sh');
-  assert.deepEqual(cleanup.needs,['upgrade','publish']);
-  assert.equal(cleanup.if,upgrade.if);
+  assert.deepEqual(cleanup.needs,['handoff','publish']);
   const retention = cleanup.steps.find(step => step.id === 'retention');
   assert.equal(retention.run,'bash scripts/release-security/check-core-retention.sh');
   for (const role of ['web','api','ingest']) {
     const env = 'ZASP_GHCR_' + role.toUpperCase() + '_DIGEST';
     assert.equal(publish.outputs[role],'${{ steps.images.outputs.' + role + ' }}');
-    assert.equal(upgrade.env[env],'${{ needs.publish.outputs.' + role + ' }}');
-    assert.equal(retention.env[env],upgrade.env[env]);
+    assert.equal(dispatch.env[env],'${{ needs.publish.outputs.' + role + ' }}');
+    assert.equal(retention.env[env],dispatch.env[env]);
   }
   const prune = cleanup.steps.slice(cleanup.steps.indexOf(retention)+1);
   assert.deepEqual(prune.map(step => step.with['package-name']),['', '-api','-event-ingest'].map(suffix => '${{ github.event.repository.name }}' + suffix));

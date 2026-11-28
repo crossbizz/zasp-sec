@@ -76,71 +76,29 @@ jobs:
     if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main' && needs.enrollment.outputs.enabled == 'true'
     uses: ./.github/workflows/production-core-acceptance.yml
 
-  promotion:
+  handoff:
     needs: [tested-main, acceptance, publish]
     if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main' && needs.tested-main.outputs.current == 'true'
-    runs-on: [self-hosted, linux, zasp-release]
-    environment: production-promotion
+    runs-on: ubuntu-24.04
+    environment: production-handoff
     permissions: {contents: read}
-    timeout-minutes: 45
-    env:
-      ZASP_RELEASE_EVIDENCE_DIR: /var/lib/zasp/release-evidence/core/${{ github.sha }}
-      ZASP_RELEASE_BUILD_PUBLIC_KEY: ${{ vars.ZASP_RELEASE_BUILD_PUBLIC_KEY }}
-      ZASP_RELEASE_INTAKE_PUBLIC_KEY: ${{ vars.ZASP_RELEASE_INTAKE_PUBLIC_KEY }}
-      ZASP_RELEASE_SCANNER_PUBLIC_KEY: ${{ vars.ZASP_RELEASE_SCANNER_PUBLIC_KEY }}
-      ZASP_RELEASE_APPSEC_PUBLIC_KEY: ${{ vars.ZASP_RELEASE_APPSEC_PUBLIC_KEY }}
+    timeout-minutes: 185
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
           persist-credentials: false
-      - name: Install locked dependencies from the private runner cache
-        run: npm ci --offline --ignore-scripts --no-audit --no-fund
-      - name: Verify signed production core release evidence
-        run: node scripts/release-security/verify.mjs --core
-
-  upgrade:
-    needs: [promotion, publish]
-    if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main'
-    runs-on:
-      group: zasp-production
-      labels: zasp-production-deploy
-    environment: production
-    permissions: {contents: read, actions: read}
-    concurrency:
-      group: zasp-core-production-helm
-      cancel-in-progress: false
-    timeout-minutes: 50
-    env:
-      KUBECONFIG: /var/run/zasp-production-cd/kubeconfig
-      HELM_DRIVER: configmap
-      ZASP_GHCR_WEB_DIGEST: ${{ needs.publish.outputs.web }}
-      ZASP_GHCR_API_DIGEST: ${{ needs.publish.outputs.api }}
-      ZASP_GHCR_INGEST_DIGEST: ${{ needs.publish.outputs.ingest }}
-      ZASP_VPS_KUBE_CONTEXT: ${{ secrets.ZASP_VPS_KUBE_CONTEXT }}
-      ZASP_VPS_CLUSTER_UID: ${{ secrets.ZASP_VPS_CLUSTER_UID }}
-      ZASP_VPS_INSTALLATION_ID: ${{ secrets.ZASP_VPS_INSTALLATION_ID }}
-      ZASP_RELEASE_EVIDENCE_DIR: /var/lib/zasp/release-evidence/core/${{ github.sha }}
-      ZASP_RELEASE_BUILD_PUBLIC_KEY: ${{ vars.ZASP_RELEASE_BUILD_PUBLIC_KEY }}
-      ZASP_RELEASE_INTAKE_PUBLIC_KEY: ${{ vars.ZASP_RELEASE_INTAKE_PUBLIC_KEY }}
-      ZASP_RELEASE_SCANNER_PUBLIC_KEY: ${{ vars.ZASP_RELEASE_SCANNER_PUBLIC_KEY }}
-      ZASP_RELEASE_APPSEC_PUBLIC_KEY: ${{ vars.ZASP_RELEASE_APPSEC_PUBLIC_KEY }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install locked dependencies from the private runner cache
-        run: npm ci --offline --ignore-scripts --no-audit --no-fund
-      - name: Deploy the signed core release and wait for readiness
+      - name: Dispatch and wait for the private Helm deployment
+        id: private_deploy
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/release-security/deploy-core.mjs
+          ZASP_DEPLOY_DISPATCH_TOKEN: ${{ secrets.ZASP_DEPLOY_DISPATCH_TOKEN }}
+          ZASP_GHCR_WEB_DIGEST: ${{ needs.publish.outputs.web }}
+          ZASP_GHCR_API_DIGEST: ${{ needs.publish.outputs.api }}
+          ZASP_GHCR_INGEST_DIGEST: ${{ needs.publish.outputs.ingest }}
+        run: node scripts/release-security/private-deploy.mjs
 
   cleanup:
-    needs: [upgrade, publish]
+    needs: [handoff, publish]
     if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions: {contents: read, packages: write}

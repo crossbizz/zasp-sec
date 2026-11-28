@@ -131,7 +131,7 @@ jobs:
             deploy.vps.nango.tests.test_nango.NangoRender.test_core_api_access_changes_only_the_service_ingress \
             deploy.vps.dependencies.test_installer.Contract.test_core_runtime_access_is_independently_applied_and_port_scoped \
             deploy.vps.dependencies.test_installer.Contract.test_runtime_inventory_accepts_only_exact_core_policies_for_this_installation
-          node --test scripts/release-security/{core-ownership,deploy-core,ghcr-core,production-cd,promotion}.test.mjs
+          node --test scripts/release-security/{core-ownership,deploy-core,ghcr-core,private-deploy,production-cd,promotion}.test.mjs
       - name: Exercise the core deployment identity in a disposable Kubernetes cluster
         id: core_admission
         timeout-minutes: 12
