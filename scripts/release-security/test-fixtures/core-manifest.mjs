@@ -7,10 +7,9 @@ export function coreObjects({ingress = false, images = coreTestImages} = {}) {
     const name = 'zasp-core-' + part;
     const selector = {'app.kubernetes.io/instance':'zasp-core', 'app.kubernetes.io/component':part};
     const meta = () => ({name, namespace:'zasp', labels:{...selector, 'app.kubernetes.io/managed-by':'Helm'}});
-    const container = {name:part, image:images[part]};
+    const container = {name:part, image:images[part], env:[{name:'ZASP_RELEASE_SCOPE', value:'core'}]};
     const pod = {serviceAccountName:name, automountServiceAccountToken:false, containers:[container]};
     if (part === 'api') {
-      container.env = [{name:'ZASP_RELEASE_SCOPE', value:'core'}];
       pod.initContainers = [
         {name:'verify-baseline', image:container.image, command:['/app/agentsec-migrate'], args:['verify-baseline']},
         {name:'materialize-approval-key', image:container.image, command:['/bin/sh','-ec'],

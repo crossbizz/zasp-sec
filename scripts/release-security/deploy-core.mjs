@@ -6,7 +6,7 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {sameResources} from './helm-render.mjs';
 import {validateCoreAdmission, validateCoreOwnership, coreInventoryKinds, coreNeedsIngressInventory} from './core-ownership.mjs';
-import {checkTestedMain} from './production-cd.mjs';
+import {checkTestedMain, releaseDocuments} from './production-cd.mjs';
 import {verifyPromotion} from './verify.mjs';
 import {bundleFile, readBound, requireThat, sha256, verifySigned} from './trust.mjs';
 
@@ -112,9 +112,21 @@ export async function deployCore({repo = repoRoot, env = process.env, run = cli,
     requireThat(dry.name === release && dry.namespace === namespace && typeof dry.manifest === 'string' &&
       Array.isArray(dry.hooks ?? []) && (dry.hooks ?? []).length === 0, 'Unexpected core Helm plan or release hook');
     sameResources(expected.toString('utf8'),dry.manifest);
-    requireThat(await currentMain({env}), 'Core candidate is no longer the latest tested main commit');
+
+    // Helm's server dry run stops before workload admission. Ask the API server
+    // to admit these same resources with the ownership metadata Helm adds on write.
+    const items = releaseDocuments(dry.manifest);
+    for (const {metadata} of items) {
+      metadata.labels['app.kubernetes.io/managed-by'] = 'Helm';
+      metadata.annotations = {...metadata.annotations, 'meta.helm.sh/release-name':release, 'meta.helm.sh/release-namespace':namespace};
+    }
+    run('kubectl', ['--context',target.context,'--namespace',namespace,'apply','--server-side','--dry-run=server',
+      '--field-manager=helm','--force-conflicts','--filename','-','--output','name'], {
+      env:commandEnv, stdio:'pipe', input:JSON.stringify({apiVersion:'v1',kind:'List',items}),
+    });
     checkCluster();
     requireThat(checkOwnership() === version, 'Core Helm revision changed during preflight');
+    requireThat(await currentMain({env}), 'Core candidate is no longer the latest tested main commit');
     run('helm', ['--kube-context',target.context,'--namespace',namespace,...args,'--post-renderer',postRenderer],
       {env:{...commandEnv, ZASP_APPROVED_RENDER:approved}});
     return {mode, commit:receipt.commit};

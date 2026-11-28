@@ -37,6 +37,7 @@ export ZASP_BASELINE_RELEASE_TEST_DSN="postgres://postgres@/core_acceptance?host
 
 cases=(
   TestCoreReleaseRoutes
+  TestCoreEdgeAcceptsTraefikHostnameOnlyFromTrustedIngress
   TestCoreReleaseBootstrapCapabilities
   TestCoreReleaseRuntimeScope
   TestMemberLifecycleInstalled
@@ -53,6 +54,8 @@ cases=(
   TestRuntimeConfigServesSaaSOnlyWithNango
   TestConfiguredIntegrationsUsesTheServiceKeyPublicInventory
   TestWorkflowCatalogFollowsLiveNangoAvailability
+  TestNangoCatalogSurfaceUsesCurrentProviderBindings
+  TestNangoCatalogSurfacePreservesRequestBoundary
   TestWorkflowHandlerPublishesReferenceConnectorsOnlyWhenTheirLiveCapabilityIsReady
   TestNangoOAuthProviderBindsLifecycleToExactTenantAndPrivateAuthority
   TestNangoOAuthProviderRejectsAuthorityDriftBeforeNangoIO
@@ -66,6 +69,8 @@ cases=(
 selection="$(IFS='|'; echo "${cases[*]}")"
 go test -C "$repo_dir/services/platform" -race -count=1 -timeout=12m -json -run "^($selection)$" \
   ./apiserver ./identity ./authorization ./deploymentadmin ./agentsec-api ./connectors/nango ./sensor | tee "$events"
+go test -C "$repo_dir/services/event-ingest" -race -count=1 -timeout=3m -json -run '^TestCoreEventIngress' . | tee -a "$events"
+cases+=(TestCoreEventIngressPreservesTokenAndScopeChecks TestCoreEventIngressRequiresExplicitPeerNetworks)
 # Go succeeds for an empty selection and for skipped opt-in tests. Require a
 # completed top-level result for each named case, including both database tests.
 python3 - "$events" "${cases[@]}" <<'PY'

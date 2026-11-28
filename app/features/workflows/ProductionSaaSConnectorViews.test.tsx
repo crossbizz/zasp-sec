@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -7,6 +7,7 @@ import type { Integration } from "../../../apps/web/api/generated";
 import { APIProvider } from "../../api/APIProvider";
 import { SessionProvider } from "../../auth/SessionProvider";
 import { ProductionIntegrationsView } from "./ProductionWorkflowViews";
+import { createNangoIntegrationsAPI } from "./api";
 import { WorkflowMutationProvider } from "./useRetainedWorkflowMutation";
 
 // "acme_ai" is a platform this web app has never heard of. The catalog entry
@@ -101,10 +102,11 @@ describe("generic SaaS connector", () => {
 		expect(screen.queryByText("Add a source")).toBeNull();
 	});
 
-	it("keeps saved integrations visible when their provider is no longer available", async () => {
+	it("hides saved integrations until their provider returns to the live catalog", async () => {
+		let providerEnabled = false;
 		const GET = vi.fn(async (path: string) => {
 			if (path === "/api/v1/session/bootstrap") return jsonResult(sessionBootstrap());
-			if (path === "/api/v1/integration-catalog") return jsonResult({ items: [awsManifest] });
+			if (path === "/api/v1/integration-catalog") return jsonResult({ items: providerEnabled ? [awsManifest, manifest] : [awsManifest] });
 			if (path === "/api/v1/integrations") return jsonResult({ items: [created], page_info: { next_cursor: null, has_more: false } });
 			throw new Error(`unexpected GET ${path}`);
 		});
@@ -112,8 +114,85 @@ describe("generic SaaS connector", () => {
 		expect(await screen.findByText(/No Nango integrations are available/)).toBeVisible();
 		expect(screen.getByText("./zasp --profile kubernetes nango dashboard")).toBeVisible();
 		expect(screen.getByRole("button", { name: "Refresh sources" })).toBeEnabled();
-		expect(await screen.findByRole("button", { name: "Open Acme production" })).toBeVisible();
+		expect(await screen.findByText("No integrations")).toBeVisible();
+		expect(screen.queryByRole("button", { name: "Open Acme production" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Configure Acme AI" })).toBeNull();
+		providerEnabled = true;
+		await userEvent.click(screen.getByRole("button", { name: "Refresh sources" }));
+		expect(await screen.findByRole("button", { name: "Open Acme production" })).toBeVisible();
+	});
+
+	it("requires a current catalog match even when a saved detail is requested directly", async () => {
+		let saved: Integration = created;
+		const GET = vi.fn(async (path: string) => path === "/api/v1/integrations/{id}"
+			? jsonResult(saved, 200, { ETag: '"1"' }) : jsonResult({ items: [manifest] }));
+		const api = createNangoIntegrationsAPI({ GET } as unknown as APIClient);
+		await expect(api.getIntegration(saved.id)).resolves.toMatchObject({ value: saved });
+		saved = { ...created, configuration: { ...configuration, platform: "retired" } };
+		await expect(api.getIntegration(saved.id)).rejects.toThrow("unavailable in the current integration catalog");
+		saved = { ...created, connector_key: "github", configuration: { authorization_mode: "github_app" } };
+		await expect(api.getIntegration(saved.id)).rejects.toThrow("unavailable in the current integration catalog");
+	});
+
+	it("checks all saved pages and hides a revoking record while its catalog is reloading", async () => {
+		let current = true;
+		let finish: (() => void) | undefined;
+		const GET = vi.fn(async (path: string, options?: {params?: {query?: {cursor?: string}}}) => {
+			if (path === "/api/v1/session/bootstrap") return jsonResult(sessionBootstrap());
+			if (path === "/api/v1/integration-catalog") {
+				if (!current) await new Promise<void>(resolve => { finish = resolve; });
+				return jsonResult({ items: current ? [manifest] : [] });
+			}
+			if (path === "/api/v1/integrations") {
+				if (!options?.params?.query?.cursor) return jsonResult({ items: [{ ...created, configuration: { ...configuration, platform: "retired" }, name: "Retired account" }], page_info: { has_more: true, next_cursor: "cGFnZTI" } });
+				return jsonResult({ items: [{ ...created, id: "pid_20000002-0000-4000-8000-000000000002", status: "revoking" }], page_info: { has_more: false, next_cursor: null } });
+			}
+			throw new Error(`unexpected GET ${path}`);
+		});
+		renderIntegrations({ GET } as unknown as APIClient);
+		expect(await screen.findByRole("button", { name: "Open Acme production" })).toBeVisible();
+		expect(screen.queryByText("Retired account")).toBeNull();
+		current = false;
+		await userEvent.click(screen.getByRole("button", { name: "Refresh sources" }));
+		await waitFor(() => expect(finish).toBeTypeOf("function"));
+		expect(screen.queryByRole("button", { name: "Open Acme production" })).toBeNull();
+		expect(screen.queryByText("No integrations")).toBeNull();
+		await act(async () => { finish!(); });
+		expect(await screen.findByText("No integrations")).toBeVisible();
+	});
+
+	it("keeps a pending deletion recoverable when its provider disappears without showing the saved configuration", async () => {
+		let enabled = true;
+		const GET = vi.fn(async (path: string) => {
+			if (path === "/api/v1/session/bootstrap") return jsonResult(sessionBootstrap());
+			if (path === "/api/v1/integration-catalog") return jsonResult({ items: enabled ? [manifest] : [] });
+			if (path === "/api/v1/integrations") return jsonResult({ items: [created], page_info: { has_more: false, next_cursor: null } });
+			if (path === "/api/v1/integrations/{id}") return jsonResult(created, 200, receiptHeaders);
+			return jsonResult(null, 404);
+		});
+		const DELETE = vi.fn()
+			.mockResolvedValueOnce(jsonResult({ ...created, status: "revoking" }, 202, { ...receiptHeaders, "Retry-After": "1" }))
+			.mockResolvedValueOnce({ response: new Response(null, { status: 204, headers: receiptHeaders }) });
+		const client = { GET, DELETE } as unknown as APIClient;
+		const surface = (show: boolean) => <APIProvider client={client}><SessionProvider><WorkflowMutationProvider scopeKey="organization/workspace-a/environment-a">
+			{show ? <ProductionIntegrationsView canWrite location="/connectors" /> : null}
+		</WorkflowMutationProvider></SessionProvider></APIProvider>;
+		const view = render(surface(true));
+		await userEvent.click(await screen.findByRole("button", { name: "Open Acme production" }));
+		await userEvent.click(await screen.findByRole("button", { name: "Delete integration" }));
+		expect(await screen.findByText(/Provider revocation is pending/)).toBeVisible();
+		view.rerender(surface(false));
+		enabled = false;
+		view.rerender(surface(true));
+		expect(await screen.findByText("No integrations")).toBeVisible();
+		expect(screen.queryByRole("dialog", { name: "Acme production" })).toBeNull();
+		expect(screen.queryByText("Acme production")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Retry retained integration operation" })).toBeNull();
+		const retry = screen.getByRole("button", { name: "Retry pending integration deletion" });
+		await waitFor(() => expect(retry).toBeEnabled(), { timeout: 2500 });
+		await userEvent.click(retry);
+		expect(await screen.findByText(/Integration deleted/)).toBeVisible();
+		expect(DELETE).toHaveBeenCalledTimes(2);
 	});
 
 	it("lists a platform from the catalog and saves its integration with the saas connector key", async () => {

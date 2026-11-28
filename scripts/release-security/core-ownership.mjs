@@ -63,6 +63,8 @@ function validateWorkload(doc, part) {
   const container = pod.containers[0];
   requireThat(container.name === part && /@sha256:[0-9a-f]{64}$/.test(container.image) &&
     !container.command?.length && !container.args?.length, 'Unexpected core product container');
+  const scopes = (container.env ?? []).filter(e => e.name === 'ZASP_RELEASE_SCOPE');
+  requireThat(scopes.length === 1 && scopes[0].value === 'core' && !scopes[0].valueFrom, 'Missing core workload scope');
   const init = pod.initContainers ?? [];
   if (part === 'api') {
     const [check, key] = init;
@@ -73,8 +75,7 @@ function validateWorkload(doc, part) {
       JSON.stringify(key.command) === '["/bin/sh","-ec"]' &&
       key.args?.length === 1 && key.args[0] === 'umask 077; cp -f /key-source/seed /key/delivery.key; chmod 0400 /key/delivery.key',
     'Unexpected core approval-key initialization');
-    const scopes = (container.env ?? []).filter(e => e.name === 'ZASP_RELEASE_SCOPE');
-    requireThat(scopes.length === 1 && scopes[0].value === 'core', 'Missing core API scope');
+
   } else {
     requireThat(init.length === 0, 'Unexpected core initialization workload');
   }
@@ -151,6 +152,53 @@ export function validateCoreRender(manifest, expectedImages) {
   }
 }
 
+// Helm preserves fields which another actor added to the live object. Compare
+// security-sensitive pod inputs with the stored release, not the next image.
+function podInputs(pod) {
+  const containers = [...(pod.initContainers ?? []), ...pod.containers].map(c => ({
+    name:c.name, image:c.image, commands:c.command ?? [], arguments:c.args ?? [],
+    env:(c.env ?? []).map(e => ({
+      name:e.name, value:e.value ?? '',
+      from:e.valueFrom?.fieldRef ? {...e.valueFrom, fieldRef:{apiVersion:'v1',...e.valueFrom.fieldRef}} : e.valueFrom ?? null,
+    })),
+    envFrom:c.envFrom ?? [], lifecycle:c.lifecycle ?? null, security:c.securityContext ?? {},
+    probeCommands:[c.startupProbe, c.livenessProbe, c.readinessProbe].map(probe => probe?.exec?.command ?? []),
+    volumeMounts:(c.volumeMounts ?? []).map(m => ({
+      name:m.name, path:m.mountPath, readOnly:m.readOnly ?? false, subPath:m.subPath ?? '', subPathExpr:m.subPathExpr ?? '',
+      propagation:m.mountPropagation ?? 'None',
+    })),
+  }));
+  const volumes = (pod.volumes ?? []).map(v => ({
+    name:v.name, type:Object.keys(v).find(k => k !== 'name'), secret:v.secret?.secretName ?? null,
+    secretItems:v.secret?.items?.map(i => [i.key, i.path]) ?? [], configMap:v.configMap?.name ?? null,
+    projections:v.projected?.sources ?? [],
+  }));
+  return {containers, volumes, pullSecrets:pod.imagePullSecrets ?? [], security:pod.securityContext ?? {},
+    runtimeClass:pod.runtimeClassName ?? null};
+}
+
+function validateLiveOwned(previous, live) {
+  requireThat(!live.metadata.deletionTimestamp && !live.metadata.ownerReferences?.length, 'Unexpected live core resource owner or deletion');
+  const part = previous.metadata.labels[component];
+  if (live.kind === 'Deployment') {
+    validateWorkload(live, part);
+    const annotations = template => Object.fromEntries(Object.entries(template.metadata.annotations ?? {})
+      .filter(([name]) => name !== 'kubectl.kubernetes.io/restartedAt'));
+    requireThat(isDeepStrictEqual(podInputs(live.spec.template.spec), podInputs(previous.spec.template.spec)) &&
+      isDeepStrictEqual(live.spec.template.metadata.labels, previous.spec.template.metadata.labels) &&
+      isDeepStrictEqual(annotations(live.spec.template), annotations(previous.spec.template)), 'Live core pod inputs differ from its stored release');
+  } else if (live.kind === 'Service') {
+    // Kubernetes assigns clusterIP and ipFamilies on creation. Neither changes the traffic selector.
+    requireThat((live.spec?.type ?? 'ClusterIP') === 'ClusterIP' && !live.spec.externalName && !live.spec.externalIPs?.length &&
+      isDeepStrictEqual(live.spec.selector, previous.spec.selector), 'Unexpected live core Service routing');
+  } else if (live.kind === 'ServiceAccount') {
+    requireThat(live.automountServiceAccountToken === false, 'Unexpected live core ServiceAccount token mount');
+  } else if (live.kind === 'Ingress') {
+    validateIngress(live);
+    requireThat(isDeepStrictEqual(live.spec, previous.spec), 'Unexpected live core Ingress routing');
+  }
+}
+
 function helmOwns(doc) {
   const { labels, annotations } = doc.metadata;
   return labels?.[managedBy] === 'Helm' && labels[instance] === release &&
@@ -203,6 +251,7 @@ export function validateCoreOwnership({
     liveIDs.add(key);
     if (next.has(key) || previous.has(key)) {
       requireThat(previous.has(key) && helmOwns(doc), 'Refusing to adopt or delete a resource without previous and live core ownership');
+      validateLiveOwned(previous.get(key),doc);
       owned.add(doc.metadata.uid);
     }
     liveUIDs.set(doc.metadata.uid, doc);

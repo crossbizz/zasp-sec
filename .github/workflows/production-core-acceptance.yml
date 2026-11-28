@@ -107,5 +107,14 @@ jobs:
             deploy.vps.dependencies.test_installer.Contract.test_runtime_inventory_accepts_only_exact_core_policies_for_this_installation
           node --test scripts/release-security/{core-ownership,deploy-core,production-cd,promotion}.test.mjs
       - name: Exercise the core deployment identity in a disposable Kubernetes cluster
+        id: core_admission
         timeout-minutes: 12
         run: bash deploy/vps/production/tests/core-cd-access.sh
+      - name: Retain the failed admission phase
+        if: failure() && steps.core_admission.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: core-admission-${{ steps.core_admission.outputs.failure || 'setup' }}
+          path: ${{ runner.temp }}/core-admission-failure.txt
+          if-no-files-found: ignore
+          retention-days: 7

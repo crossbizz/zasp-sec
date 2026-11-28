@@ -52,6 +52,41 @@ test('existing resources need both stored and live ownership, including a resour
   }
 });
 
+test('accepts API defaults and an image roll, while detecting live Helm-preserved changes', () => {
+  const previousManifest = coreManifest();
+  const images = {...coreTestImages, web:coreTestImages.web.replace(/1{64}$/, 'a'.repeat(64))};
+  const liveResources = liveCoreObjects();
+  const service = liveResources.find(d => d.kind === 'Service');
+  Object.assign(service.spec,{clusterIP:'10.43.1.2',clusterIPs:['10.43.1.2'],ipFamilies:['IPv4'],internalTrafficPolicy:'Cluster'});
+  const deployment = liveResources.find(d => d.kind === 'Deployment');
+  Object.assign(deployment.spec.template.spec,{dnsPolicy:'ClusterFirst',restartPolicy:'Always',schedulerName:'default-scheduler'});
+  const options = {previousManifest,manifest:coreManifest({images}),liveResources};
+  check(options);
+  const pod = deployment.spec.template.spec;
+  pod.containers.push({name:'unexpected',image:coreTestImages.web});
+  assert.throws(() => check(options), /container count/);
+  pod.containers.pop();
+  pod.containers[0].envFrom = [{secretRef:{name:'unrelated'}}];
+  assert.throws(() => check(options), /differ from its stored release/);
+  delete pod.containers[0].envFrom;
+  pod.volumes = [{name:'unused',secret:{secretName:'unrelated'}}];
+  assert.throws(() => check(options), /differ from its stored release/);
+  delete pod.volumes;
+  service.spec.selector = {[component]:'web'};
+  assert.throws(() => check(options), /Service routing/);
+});
+
+test('the downward API field selector can acquire its Kubernetes default v1 version on the live Deployment', () => {
+  const stored = coreObjects();
+  const live = liveCoreObjects();
+  const role = objs => objs.find(d => d.kind === 'Deployment' && d.metadata.name === 'zasp-core-event-ingest').spec.template.spec.containers[0];
+  role(stored).env.push({name:'ZASP_EVENT_INGEST_RECONCILER_ID', valueFrom:{fieldRef:{fieldPath:'metadata.name'}}});
+  role(live).env.push({name:'ZASP_EVENT_INGEST_RECONCILER_ID', valueFrom:{fieldRef:{fieldPath:'metadata.name',apiVersion:'v1'}}});
+  check({previousManifest:manifests(stored), liveResources:live});
+  role(live).env.at(-1).valueFrom.fieldRef.fieldPath = 'metadata.namespace';
+  assert.throws(() => check({previousManifest:manifests(stored),liveResources:live}), /differ from its stored release/);
+});
+
 test('namespace inventory covers selectors and fails closed on unscoped or duplicated observations', () => {
   assert.deepEqual(new Set(coreInventoryKinds.split(',')), new Set([
     'deployments.apps','statefulsets.apps','daemonsets.apps','replicasets.apps','replicationcontrollers','jobs.batch',

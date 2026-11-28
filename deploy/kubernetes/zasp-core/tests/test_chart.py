@@ -65,6 +65,13 @@ class CoreChart(unittest.TestCase):
                     self.assertEqual(len(env), len(container["env"]))
                     self.assertEqual(env["ZASP_RELEASE_SCOPE"]["value"], "core")
                     self.assertNotIn("envFrom", container)
+                    if role == "event-ingest":
+                        peer_config = env.get("ZASP_EVENT_INGEST_PROXY_CIDRS")
+                        if ingress:
+                            self.assertEqual(peer_config["valueFrom"]["secretKeyRef"],
+                                             {"name": "zasp-core-api-runtime", "key": "ZASP_TRUSTED_PROXY_CIDRS"})
+                        else:
+                            self.assertIsNone(peer_config)
                     if role == "api":
                         self.assertEqual(env["ZASP_NANGO_BASE_URL"]["value"], "https://nango.connectors.svc.cluster.local:8443")
                         self.assertEqual(env["ZASP_OPENSEARCH_AUTH_MODE"]["value"], "mtls")
@@ -79,6 +86,35 @@ class CoreChart(unittest.TestCase):
                         self.assertEqual(token["audience"], "sts.amazonaws.com")
                     else:
                         self.assertNotIn("volumes", pod)
+
+    def test_secret_and_token_modes_match_in_kubernetes_and_cd_yaml(self):
+        result = render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cd_parser = """
+            import { readFileSync } from 'node:fs';
+            import { releaseDocuments } from './scripts/release-security/production-cd.mjs';
+            process.stdout.write(JSON.stringify(releaseDocuments(readFileSync(0, 'utf8'))));
+        """
+        cd_result = subprocess.run(["node", "--input-type=module", "-e", cd_parser], input=result.stdout,
+                                   cwd=ROOT, capture_output=True, text=True, timeout=15, check=True)
+        for parser, docs in (("PyYAML", yaml.safe_load_all(result.stdout)), ("CD", json.loads(cd_result.stdout))):
+            with self.subTest(parser=parser):
+                checked = set()
+                for doc in docs:
+                    if doc["kind"] != "Deployment":
+                        continue
+                    pod = doc["spec"]["template"]["spec"]
+                    for volume in pod.get("volumes", []):
+                        for kind in ("secret", "projected"):
+                            if kind not in volume:
+                                continue
+                            source = volume[kind]
+                            checked.add((doc["metadata"]["name"], volume["name"]))
+                            self.assertEqual(source["defaultMode"], 0o440, volume["name"])
+                            for item in source.get("items", []):
+                                self.assertEqual(item.get("mode", source["defaultMode"]), 0o440, item["path"])
+                self.assertIn(("zasp-core-api", "admin"), checked)
+                self.assertIn(("zasp-core-event-ingest", "web-identity"), checked)
 
     def test_requires_explicit_existing_admin_secret(self):
         key = "deploymentAdminExistingSecretName"

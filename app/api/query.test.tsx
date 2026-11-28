@@ -58,7 +58,7 @@ describe("API query state machine", () => {
 		expect(result.current.api.sessionExpiry).toBe(0);
 	});
 
-	it("never exposes prior-scope data while the next scope is delayed or fails", async () => {
+	it.each([false, true])("hides prior-scope data during a delayed or failed scope change (clearOnReload %s)", async clearOnReload => {
 		type Deferred = {
 			promise: Promise<readonly string[]>;
 			resolve(value: readonly string[]): void;
@@ -83,7 +83,7 @@ describe("API query state machine", () => {
 			return attempt.promise;
 		});
 		const wrapper = ({ children }: { children: ReactNode }) => <APIProvider>{children}</APIProvider>;
-		const { result } = renderHook(() => ({ query: useAPIQuery("agents", query), api: useAPI() }), { wrapper });
+		const { result } = renderHook(() => ({ query: useAPIQuery("agents", query, true, { clearOnReload }), api: useAPI() }), { wrapper });
 
 		await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
 		act(() => result.current.api.setQueryScope("organization-a/workspace-a/environment-a"));
@@ -94,6 +94,7 @@ describe("API query state machine", () => {
 
 		act(() => { void result.current.query.retry(); });
 		await waitFor(() => expect(query).toHaveBeenCalledTimes(3));
+		if (clearOnReload) expect(result.current.query.data).toBeUndefined();
 		act(() => result.current.api.setQueryScope("organization-a/workspace-b/environment-b"));
 		expect(result.current.query.status).toBe("loading");
 		expect(result.current.query.data).toBeUndefined();

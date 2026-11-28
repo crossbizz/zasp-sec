@@ -1,4 +1,8 @@
 {{- define "core.ingestEnv" -}}
+{{- if .Values.ingress.enabled }}
+- name: ZASP_EVENT_INGEST_PROXY_CIDRS
+  valueFrom: { secretKeyRef: { name: zasp-core-api-runtime, key: ZASP_TRUSTED_PROXY_CIDRS } }
+{{- end }}
 - { name: ZASP_RUNTIME_DATABASE_PROFILE, value: canonical61-temporal78-authorization79-80-runtime-v1 }
 - { name: ZASP_RUNTIME_INGEST_SCHEMA, value: runtime-event-v2 }
 - { name: PGSSLROOTCERT, value: /var/run/secrets/zasp-db/ca.crt }

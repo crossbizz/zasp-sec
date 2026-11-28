@@ -143,25 +143,25 @@ spec:
       volumes:
         - name: web-identity
           projected:
-            defaultMode: 0440
+            defaultMode: 288
             sources:
               - serviceAccountToken: { audience: sts.amazonaws.com, expirationSeconds: 900, path: token }
         - name: db-ca
-          secret: { secretName: zasp-core-db-ca, defaultMode: 0440, items: [{ key: ca.crt, path: ca.crt }] }
+          secret: { secretName: zasp-core-db-ca, defaultMode: 288, items: [{ key: ca.crt, path: ca.crt }] }
         {{- if $api }}
         - name: nango-client
           secret:
             secretName: nango-client
-            defaultMode: 0440
+            defaultMode: 288
             items: [{ key: service-key, path: service-key }, { key: ca.crt, path: ca/ca.crt }]
         - name: search-client
-          secret: { secretName: opensearch-api-client, defaultMode: 0440 }
+          secret: { secretName: opensearch-api-client, defaultMode: 288 }
         - name: runtime-services
-          secret: { secretName: zasp-core-runtime-services, defaultMode: 0440 }
+          secret: { secretName: zasp-core-runtime-services, defaultMode: 288 }
         - name: admin
-          secret: { secretName: {{ $.Values.deploymentAdminExistingSecretName | quote }}, defaultMode: 0440 }
+          secret: { secretName: {{ $.Values.deploymentAdminExistingSecretName | quote }}, defaultMode: 288 }
         - name: approval-seed
-          secret: { secretName: zasp-core-approval-key, defaultMode: 0440, items: [{ key: seed, path: seed }] }
+          secret: { secretName: zasp-core-approval-key, defaultMode: 288, items: [{ key: seed, path: seed }] }
         - name: approval-key
           emptyDir: { medium: Memory, sizeLimit: 64Ki }
         {{- end }}

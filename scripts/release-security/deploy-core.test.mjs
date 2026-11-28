@@ -42,9 +42,9 @@ async function fixture(t) {
 }
 
 async function execute(f, settings = {}) {
-  let writes = 0, inventories = 0, helmReads = 0, probeCount = 0, currentChecks = 0;
+  let writes = 0, inventories = 0, helmReads = 0, probeCount = 0, currentChecks = 0, admissionChecks = 0;
   let approvedRender;
-  const run = (tool, args, {env}) => {
+  const run = (tool, args, {env,input}) => {
     assert.equal(env.HELM_DRIVER, 'configmap');
     if (tool === 'git') {
       if (args.includes('archive')) assert.equal(args.at(-1),commit+':deploy/kubernetes/zasp-core');
@@ -71,6 +71,18 @@ async function execute(f, settings = {}) {
         return JSON.stringify(policy);
       }
       assert.deepEqual(command.slice(0,2),['--namespace','zasp']);
+      if (command[2] === 'apply') {
+        assert.deepEqual(command.slice(2),['apply','--server-side','--dry-run=server','--field-manager=helm','--force-conflicts','--filename','-','--output','name']);
+        const signedObjects = loadAll(f.manifest);
+        for (const {metadata} of signedObjects) {
+          metadata.labels['app.kubernetes.io/managed-by'] = 'Helm';
+          metadata.annotations = {...metadata.annotations, 'meta.helm.sh/release-name':'zasp-core', 'meta.helm.sh/release-namespace':'zasp'};
+        }
+        assert.deepEqual(JSON.parse(input),{apiVersion:'v1',kind:'List',items:signedObjects});
+        if (settings.admissionDeniesWorkload) throw Error('workload rejected by cluster admission');
+        admissionChecks++;
+        return '';
+      }
       if (command[2] === 'create') {
         assert.deepEqual(command.slice(2),['create','configmap','zasp-core-cd-probe','--from-literal=probe=true','--dry-run=server']);
         probeCount++;
@@ -110,6 +122,7 @@ async function execute(f, settings = {}) {
       manifest:settings.drift ? f.manifest+'\n---\nkind: Secret\n' : f.manifest, hooks:settings.hook ? [{manifest:'kind: Job'}] : []});
     assert.equal(inventories,2);
     assert.equal(probeCount,2);
+    assert.equal(admissionChecks,1);
     assert.equal(currentChecks,1);
     approvedRender = env.ZASP_APPROVED_RENDER;
     assert.equal(readFileSync(approvedRender,'utf8'),f.manifest);
@@ -123,7 +136,10 @@ async function execute(f, settings = {}) {
         assert.equal(core,true);
         return {commit,candidateSha256:f.candidateHash};
       },
-      currentMain:async () => { currentChecks++; return !settings.stale; },
+      currentMain:async () => {
+        currentChecks++;
+        return !(settings.stale || (settings.mainChangedDuringFinalInventory && inventories === 2));
+      },
     });
     assert.deepEqual(result,{commit,mode:settings.upgrade ? 'upgrade' : 'install'});
     assert.equal(writes,1);
@@ -151,9 +167,11 @@ test('rejects a changed namespace binding, runner, render, dry run, ownership, p
     [{auditOnly:true}, /admission|policy/i],
     [{hook:true}, /release hook/],
     [{drift:true}, /differs/],
+    [{admissionDeniesWorkload:true}, /rejected by cluster admission/],
     [{collisionAt:1}, /adopt/],
     [{collisionAt:2}, /adopt/],
     [{stale:true}, /latest tested main/],
+    [{mainChangedDuringFinalInventory:true}, /latest tested main/],
     [{upgrade:true,unrelated:true}, /unrelated/],
     [{upgrade:true,previousChart:'agentsec'}, /previous core/],
     [{upgrade:true,race:true}, /revision changed/],
