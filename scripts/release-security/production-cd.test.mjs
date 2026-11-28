@@ -192,17 +192,21 @@ test('CD requires protected acceptance and promotion, serializes upgrades and li
   assert.equal((file('.github/workflows/production-cd.yml').match(/vars\.ZASP_PRODUCTION_CD_ENABLED/g) ?? []).length,0);
   assert.equal(workflow.jobs.promotion.if, guard + " && needs.tested-main.outputs.current == 'true'");
   assert.equal(workflow.jobs.upgrade.if, guard);
-  for (const job of Object.values(workflow.jobs)) {
-    assert.ok(Object.values(job.permissions ?? {}).every(level => level === 'read'));
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    if (['publish','cleanup'].includes(name)) {
+      assert.deepEqual(job.permissions, {contents:'read', packages:'write'});
+    } else {
+      assert.ok(Object.values(job.permissions ?? {}).every(level => level === 'read'));
+    }
     assert.equal(job.env?.ZASP_PRODUCTION_CD_ENABLED,undefined);
   }
   assert.equal(workflow.jobs.enrollment['runs-on'],'ubuntu-24.04');
   assert.ok(workflow.jobs.enrollment.steps[0].run.includes('GITHUB_STEP_SUMMARY'));
-  for (const name of ['tested-main','acceptance']) {
+  for (const name of ['tested-main','acceptance','publish']) {
     assert.equal(workflow.jobs[name].needs,'enrollment');
     assert.equal(workflow.jobs[name].if,guard + " && needs.enrollment.outputs.enabled == 'true'");
   }
-  assert.deepEqual(workflow.jobs.promotion.needs, ['tested-main','acceptance']);
+  assert.deepEqual(workflow.jobs.promotion.needs, ['tested-main','acceptance','publish']);
   assert.equal(workflow.jobs.promotion.environment,'production-promotion');
   assert.deepEqual(workflow.jobs.promotion['runs-on'],['self-hosted','linux','zasp-release']);
   assert.ok(workflow.jobs.promotion.steps.some(s => s.run === 'node scripts/release-security/verify.mjs --core'));
@@ -212,7 +216,8 @@ test('CD requires protected acceptance and promotion, serializes upgrades and li
   }
   assert.equal(workflow.jobs.promotion.env.ZASP_RELEASE_EVIDENCE_DIR, '/var/lib/zasp/release-evidence/core/${{ github.sha }}');
   assert.equal(workflow.jobs.upgrade.env.HELM_DRIVER,'configmap');
-  assert.equal(workflow.jobs.upgrade.needs,'promotion');
+  assert.deepEqual(workflow.jobs.upgrade.needs,['promotion','publish']);
+  assert.equal(workflow.jobs.upgrade.env.KUBECONFIG,'/var/run/zasp-production-cd/kubeconfig');
   assert.equal(workflow.jobs.upgrade.environment,'production');
   assert.equal(workflow.jobs.upgrade['runs-on'].group,'zasp-production');
   assert.equal(workflow.jobs.upgrade.concurrency['cancel-in-progress'],false);
@@ -232,4 +237,33 @@ test('CD requires protected acceptance and promotion, serializes upgrades and li
   const read = rbac.find(resource => resource.kind === 'ClusterRole');
   assert.deepEqual(read.rules,[{apiGroups:[''],resources:['namespaces'],resourceNames:['kube-system','zasp'],verbs:['get']}]);
   assert.deepEqual(rbac.find(r => r.kind === 'RoleBinding').subjects, rbac.find(r => r.kind === 'ClusterRoleBinding').subjects);
+});
+
+test('GHCR publication and post-upgrade pruning share a writer lock and pass the three manifest digests to Helm', () => {
+  const {jobs} = load(readFileSync(new URL('../../.github/workflows/production-cd.yml',import.meta.url),'utf8'));
+  const {publish, upgrade, cleanup} = jobs;
+  assert.deepEqual(publish.concurrency, {group:'zasp-core-ghcr-writers',queue:'max'});
+  assert.deepEqual(cleanup.concurrency,publish.concurrency);
+  const images = publish.steps.find(step => step.id === 'images');
+  assert.equal(images.env.GH_TOKEN,'${{ github.token }}');
+  assert.equal(images.run,'bash scripts/release-security/publish-core-images.sh');
+  assert.deepEqual(cleanup.needs,['upgrade','publish']);
+  assert.equal(cleanup.if,upgrade.if);
+  const retention = cleanup.steps.find(step => step.id === 'retention');
+  assert.equal(retention.run,'bash scripts/release-security/check-core-retention.sh');
+  for (const role of ['web','api','ingest']) {
+    const env = 'ZASP_GHCR_' + role.toUpperCase() + '_DIGEST';
+    assert.equal(publish.outputs[role],'${{ steps.images.outputs.' + role + ' }}');
+    assert.equal(upgrade.env[env],'${{ needs.publish.outputs.' + role + ' }}');
+    assert.equal(retention.env[env],upgrade.env[env]);
+  }
+  const prune = cleanup.steps.slice(cleanup.steps.indexOf(retention)+1);
+  assert.deepEqual(prune.map(step => step.with['package-name']),['', '-api','-event-ingest'].map(suffix => '${{ github.event.repository.name }}' + suffix));
+  for (const step of prune) {
+    assert.equal(step.uses,'actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55');
+    assert.equal(step.if,"steps.retention.outputs.eligible == 'true'");
+    assert.equal(step.with['package-type'],'container');
+    assert.equal(step.with['min-versions-to-keep'],5);
+    assert.equal(step.with['delete-only-untagged-versions'],false);
+  }
 });

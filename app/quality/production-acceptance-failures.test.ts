@@ -119,7 +119,7 @@ describe("production acceptance failure reporting", () => {
   it("requires successful core acceptance before the protected production promotion and upgrade", () => {
     expect(cd.acceptance.uses).toBe("./.github/workflows/production-core-acceptance.yml");
     expect(cd.promotion.needs).toEqual(expect.arrayContaining(["tested-main", "acceptance"]));
-    expect(cd.upgrade.needs).toBe("promotion");
+    expect(cd.upgrade.needs).toEqual(expect.arrayContaining(["promotion", "publish"]));
     for (const job of [cd.acceptance, cd.promotion, cd.upgrade]) {
       expect(job["continue-on-error"]).toBeUndefined();
       // With no status-function override, GitHub applies its implicit success() to needs.

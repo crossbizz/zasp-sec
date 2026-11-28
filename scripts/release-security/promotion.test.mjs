@@ -16,7 +16,7 @@ import { observePublicSources } from './refresh.mjs';
 const now = Date.UTC(2026, 9, 23, 12);
 const time = ms => new Date(ms).toISOString();
 const keys = {candidate:'BUILD', scan:'SCANNER', exceptions:'APPSEC', intake:'INTAKE'};
-async function fixture(t, core = false) {
+async function fixture(t, core = false, tagCoreImage = (_role, pin) => pin) {
   const roles = core ? coreImageRoles : imageRoles;
   const temp = await mkdtemp(path.join(os.tmpdir(),'zasp-release-test-'));
   t.after(()=> rm(temp,{force:true,recursive:true}));
@@ -56,7 +56,8 @@ async function fixture(t, core = false) {
   const product = roles.map(role=>({ref:'registry.invalid/zasp/'+role,digest:'sha256:'+sha256(role),platform:'linux/amd64'}));
   const images = core ? product : [image,...product];
   const productImages = Object.fromEntries(roles.map((role,i)=>[role,product[i].ref+'@'+product[i].digest]));
-  const rendered=Buffer.from(core ? coreManifest({images:productImages}) : 'kind: Pod\nspec:\n  containers:\n'+images.map(i=>'    - image: '+i.ref+'@'+i.digest).join('\n')+'\n');
+  const coreRenderImages = Object.fromEntries(Object.entries(productImages).map(([role,pin]) => [role,tagCoreImage(role,pin,commit)]));
+  const rendered=Buffer.from(core ? coreManifest({images:coreRenderImages, releaseCommit:commit}) : 'kind: Pod\nspec:\n  containers:\n'+images.map(i=>'    - image: '+i.ref+'@'+i.digest).join('\n')+'\n');
   await writeFile(path.join(dir,'rendered.yaml'),rendered);
   const hosted=await expectedHostedBinaries(repo, roles);
   const binaries=[...hosted].map(([name,root])=>({name,root,platform:'linux/amd64',sha256:sha256(name)}));
@@ -134,6 +135,19 @@ test('signed candidate must reconcile actual render, lock, platform and native V
   await rejects({...f.candidate,binaries:f.candidate.binaries.filter(b=>b.name!=='zasp-device-windows')},/omitted required/);
   await rejects({...f.candidate,images:f.candidate.images.slice(1)},/missing or substituted/);
   await rejects({...f.candidate,deploymentPlatforms:['linux/amd64','linux/arm64']},/target platform/);
+});
+
+test('core promotion binds rendered tags to the signed commit and scanned platform digest', async t => {
+  const tagged = await fixture(t, true, (_role,pin,sha) => pin.replace('@', ':'+sha+'@'));
+  await verifyPromotion(tagged);
+  for (const tagImage of [
+    (_role,pin,sha) => pin.replace('@', ':'+sha.slice(0,7)+'@'),
+    (role,pin,sha) => role === 'api' ? pin : pin.replace('@', ':'+sha+'@'),
+    (_role,pin) => pin.replace('@', ':'+'0'.repeat(40)+'@'),
+  ]) {
+    const wrong = await fixture(t, true, tagImage);
+    await assert.rejects(verifyPromotion(wrong), /Unexpected core product container|Signed core image assigned to the wrong component/);
+  }
 });
 
 test('core promotion authenticates the dedicated target, rendered images, shipping binaries, scans and private values', async t => {

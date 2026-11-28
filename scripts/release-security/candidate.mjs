@@ -17,6 +17,9 @@ export function sameSet(actual, expected, message) {
   const a = new Set(actual), b = new Set(expected);
   requireThat(a.size === b.size && [...a].every(x => b.has(x)), message);
 }
+export function commitTaggedCoreImages(images, commit) {
+  return Object.fromEntries(Object.entries(images).map(([role, pin]) => [role, pin.replace('@', ':' + commit + '@')]));
+}
 function renderedImages(bytes) {
   const result = new Set();
   let visited = 0;
@@ -78,15 +81,20 @@ export async function validateCandidate(c, {commit, lock, rendered, repo, core =
     deploymentRefs.get(ref).push(i.platform);
   }
   const actualRendered = renderedImages(rendered);
+  const productPins = Object.values(c.productImages);
   if (core) {
+    sameSet(deploymentRefs.keys(), productPins, 'Rendered or product image is missing or substituted');
+    // Older signed renders used repository@digest. A tagged render must carry the
+    // exact candidate commit on every workload, including both API init containers.
+    const expectedImages = productPins.every(pin => actualRendered.has(pin))
+      ? c.productImages : commitTaggedCoreImages(c.productImages, commit);
     const {validateCoreRender} = await import('./core-ownership.mjs');
-    validateCoreRender(rendered.toString('utf8'), c.productImages);
-    sameSet(actualRendered, Object.values(c.productImages), 'Core render differs from its signed image roster');
+    validateCoreRender(rendered.toString('utf8'), expectedImages);
+    sameSet(actualRendered, Object.values(expectedImages), 'Core render differs from its signed image roster');
+  } else {
+    // Some full-release images only run on demand and have no steady-state Pod.
+    sameSet(deploymentRefs.keys(), [...actualRendered, ...productPins], 'Rendered or product image is missing or substituted');
   }
-  // Some release images (e.g. a per-job runner) are referenced by control
-  // plane configuration and start on demand. The signed product build roster
-  // covers those artifacts even when there is no steady-state Pod template.
-  sameSet(deploymentRefs.keys(), [...actualRendered, ...Object.values(c.productImages)], 'Rendered or product image is missing or substituted');
   for (const platformsFound of deploymentRefs.values()) sameSet(platformsFound, platforms, 'An image target platform is missing');
   unique(c.npmInstalls, p => p.platform, 'npm installations');
   for (const p of c.npmInstalls) requireThat(platforms.includes(p.platform) && ['glibc','musl'].includes(p.libc) && hex(p.inventorySha256), 'Invalid npm installation binding');

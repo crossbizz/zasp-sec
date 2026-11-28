@@ -170,6 +170,12 @@ for resource in "$scratch"/valid/*.json; do
     exit 1
   fi
 done
+# Earlier Helm revisions store repository@digest references. Verify all three
+# Deployments can still roll back before checking the new tagged release.
+for resource in "$scratch"/legacy/*.json; do
+  phase=allow-legacy-$(basename "$resource" .json)
+  "${core[@]}" create --dry-run=server -f "$resource" -o name
+done
 phase=live-defaults
 node --input-type=module - "$scratch" <<'JS'
 import {readFileSync,readdirSync} from 'node:fs';

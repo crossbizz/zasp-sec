@@ -46,13 +46,38 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-security/production-cd.mjs
 
+  publish:
+    needs: enrollment
+    if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main' && needs.enrollment.outputs.enabled == 'true'
+    runs-on: ${{ vars.ZASP_CORE_PLATFORM == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions: {contents: read, packages: write}
+    timeout-minutes: 90
+    concurrency:
+      group: zasp-core-ghcr-writers
+      queue: max
+    outputs:
+      web: ${{ steps.images.outputs.web }}
+      api: ${{ steps.images.outputs.api }}
+      ingest: ${{ steps.images.outputs.ingest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Publish core images or reuse their immutable commit tags
+        id: images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_PLATFORM: ${{ vars.ZASP_CORE_PLATFORM || 'linux/amd64' }}
+        run: bash scripts/release-security/publish-core-images.sh
+
   acceptance:
     needs: enrollment
     if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main' && needs.enrollment.outputs.enabled == 'true'
     uses: ./.github/workflows/production-core-acceptance.yml
 
   promotion:
-    needs: [tested-main, acceptance]
+    needs: [tested-main, acceptance, publish]
     if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main' && needs.tested-main.outputs.current == 'true'
     runs-on: [self-hosted, linux, zasp-release]
     environment: production-promotion
@@ -76,7 +101,7 @@ jobs:
         run: node scripts/release-security/verify.mjs --core
 
   upgrade:
-    needs: promotion
+    needs: [promotion, publish]
     if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main'
     runs-on:
       group: zasp-production
@@ -90,6 +115,9 @@ jobs:
     env:
       KUBECONFIG: /var/run/zasp-production-cd/kubeconfig
       HELM_DRIVER: configmap
+      ZASP_GHCR_WEB_DIGEST: ${{ needs.publish.outputs.web }}
+      ZASP_GHCR_API_DIGEST: ${{ needs.publish.outputs.api }}
+      ZASP_GHCR_INGEST_DIGEST: ${{ needs.publish.outputs.ingest }}
       ZASP_VPS_KUBE_CONTEXT: ${{ secrets.ZASP_VPS_KUBE_CONTEXT }}
       ZASP_VPS_CLUSTER_UID: ${{ secrets.ZASP_VPS_CLUSTER_UID }}
       ZASP_VPS_INSTALLATION_ID: ${{ secrets.ZASP_VPS_INSTALLATION_ID }}
@@ -110,3 +138,50 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-security/deploy-core.mjs
+
+  cleanup:
+    needs: [upgrade, publish]
+    if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, packages: write}
+    timeout-minutes: 15
+    concurrency:
+      group: zasp-core-ghcr-writers
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check that cleanup will keep every deployed digest
+        id: retention
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZASP_GHCR_WEB_DIGEST: ${{ needs.publish.outputs.web }}
+          ZASP_GHCR_API_DIGEST: ${{ needs.publish.outputs.api }}
+          ZASP_GHCR_INGEST_DIGEST: ${{ needs.publish.outputs.ingest }}
+        run: bash scripts/release-security/check-core-retention.sh
+      - name: Keep the latest five web versions
+        if: steps.retention.outputs.eligible == 'true'
+        uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5
+        with:
+          package-name: ${{ github.event.repository.name }}
+          package-type: container
+          min-versions-to-keep: 5
+          delete-only-untagged-versions: false
+      - name: Keep the latest five API versions
+        if: steps.retention.outputs.eligible == 'true'
+        uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5
+        with:
+          package-name: ${{ github.event.repository.name }}-api
+          package-type: container
+          min-versions-to-keep: 5
+          delete-only-untagged-versions: false
+      - name: Keep the latest five event-ingest versions
+        if: steps.retention.outputs.eligible == 'true'
+        uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5
+        with:
+          package-name: ${{ github.event.repository.name }}-event-ingest
+          package-type: container
+          min-versions-to-keep: 5
+          delete-only-untagged-versions: false

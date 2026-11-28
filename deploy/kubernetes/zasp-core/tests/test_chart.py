@@ -58,9 +58,12 @@ class CoreChart(unittest.TestCase):
                     template = deployments[f"zasp-core-{role}"]["spec"]["template"]
                     self.assertEqual(template["metadata"]["annotations"]["zasp.ai/release-commit"], VALUES["releaseCommit"])
                     pod = template["spec"]
-                    self.assertEqual(pod.get("imagePullSecrets"), [{"name": "core-registry"}] if ingress else None)
+                    self.assertEqual(pod["imagePullSecrets"], [{"name": "core-registry" if ingress else "ghcr-pull"}])
                     container, = pod["containers"]
-                    self.assertEqual(container["image"], VALUES["images"][role])
+                    pin = VALUES["images"][role].replace("@", f":{VALUES['releaseCommit']}@")
+                    self.assertEqual(container["image"], pin)
+                    if role == "api":
+                        self.assertEqual([init["image"] for init in pod["initContainers"]], [pin, pin])
                     env = {e["name"]: e for e in container["env"]}
                     self.assertEqual(len(env), len(container["env"]))
                     self.assertEqual(env["ZASP_RELEASE_SCOPE"]["value"], "core")

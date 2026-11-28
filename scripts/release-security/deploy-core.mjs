@@ -4,8 +4,9 @@ import {appendFile, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {commitTaggedCoreImages} from './candidate.mjs';
 import {sameResources} from './helm-render.mjs';
-import {validateCoreAdmission, validateCoreOwnership, coreInventoryKinds, coreNeedsIngressInventory} from './core-ownership.mjs';
+import {validateCoreAdmission, validateCoreOwnership, validateCoreRender, coreInventoryKinds, coreNeedsIngressInventory} from './core-ownership.mjs';
 import {checkTestedMain, releaseDocuments} from './production-cd.mjs';
 import {verifyPromotion} from './verify.mjs';
 import {bundleFile, readBound, requireThat, sha256, verifySigned} from './trust.mjs';
@@ -28,6 +29,17 @@ export async function deployCore({repo = repoRoot, env = process.env, run = cli,
   const binding = await verifySigned(await bundleFile(dir,'candidate.json'), env.ZASP_RELEASE_BUILD_PUBLIC_KEY, 'zasp.release.candidate.v1');
   const candidate = binding.value;
   requireThat(receipt.candidateSha256 === binding.sha256 && candidate.commit === receipt.commit, 'Signed core candidate changed');
+  const repository = env.GITHUB_REPOSITORY?.toLowerCase();
+  requireThat(/^[a-z0-9-]+\/[a-z0-9._-]+$/.test(repository), 'Missing GitHub repository for core image publication');
+  const published = {};
+  for (const [role, digest] of Object.entries({
+    web:env.ZASP_GHCR_WEB_DIGEST, api:env.ZASP_GHCR_API_DIGEST, 'event-ingest':env.ZASP_GHCR_INGEST_DIGEST,
+  })) {
+    const packageName = role === 'web' ? repository : repository + '-' + role;
+    requireThat(typeof digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(digest), 'Invalid published GHCR digest for ' + role);
+    published[role] = 'ghcr.io/' + packageName + '@' + digest;
+    requireThat(candidate.productImages[role] === published[role], 'Published GHCR image differs from signed candidate for ' + role);
+  }
   const target = candidate.deploymentTarget;
   requireThat(target?.profile === 'vps-core' && target.namespace === namespace && target.release === release &&
     typeof target.context === 'string' && target.context.trim().length > 0 && target.context === env.ZASP_VPS_KUBE_CONTEXT &&
@@ -46,6 +58,7 @@ export async function deployCore({repo = repoRoot, env = process.env, run = cli,
   const operatorValues = await readBound(await bundleFile(dir, 'production-values.yaml'), 16 * 1024 ** 2);
   requireThat(sha256(expected) === candidate.renderedSha256 && sha256(operatorValues) === candidate.productionValuesSha256,
     'Core manifest or operator values changed after signing');
+  validateCoreRender(expected.toString('utf8'), commitTaggedCoreImages(published, receipt.commit));
   function checkCluster() {
     requireThat(execute('kubectl', ['config', 'current-context']).trim() === target.context, 'Wrong core Kubernetes context');
     const getNamespace = name => JSON.parse(kube('get', 'namespace', name, '-o', 'json')).metadata;
@@ -99,7 +112,7 @@ export async function deployCore({repo = repoRoot, env = process.env, run = cli,
     const approved = path.join(stage,'approved.yaml'), valuesFile = path.join(stage,'operator.yaml'), pins = path.join(stage,'pins.json');
     await writeFile(approved,expected,{mode:0o400});
     await writeFile(valuesFile,operatorValues,{mode:0o400});
-    await writeFile(pins, JSON.stringify({images:candidate.productImages, releaseCommit:receipt.commit, installationID:target.installationID}), {mode:0o400});
+    await writeFile(pins, JSON.stringify({images:published, releaseCommit:receipt.commit, installationID:target.installationID}), {mode:0o400});
     const values = ['--values', valuesFile, '--values', pins];
     const render = helm('template', release, chart, ...values);
     requireThat(sha256(Buffer.from(render)) === candidate.renderedSha256, 'Core Helm chart and values differ from signed render');

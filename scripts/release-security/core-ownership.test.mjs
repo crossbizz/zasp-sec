@@ -192,6 +192,30 @@ test('the signed roster binds each image to its role, including both API init co
   }
 });
 
+test('tagged images match the release commit and the signed per-component digest', () => {
+  const commit = 'a'.repeat(40);
+  const images = Object.fromEntries(Object.entries(coreTestImages).map(([part, digestPin]) =>
+    [part, digestPin.replace('@', ':' + commit + '@')]));
+  const manifest = coreManifest({images, releaseCommit:commit});
+  validateCoreRender(manifest, images);
+  check({manifest, previousManifest:coreManifest(), liveResources:liveCoreObjects()});
+
+  for (const [part, pin] of Object.entries(images)) {
+    for (const wrong of [
+      pin.replace('registry.example/', 'registry.example/unapproved/'),
+      pin.replace(/@sha256:.+$/, '@sha256:' + 'f'.repeat(64)),
+      pin.replace(commit, 'b'.repeat(40)),
+    ]) {
+      assert.throws(() => validateCoreRender(coreManifest({images:{...images, [part]:wrong}, releaseCommit:commit}), images));
+    }
+  }
+  for (const tag of ['latest', 'a'.repeat(39), 'A'.repeat(40)]) {
+    const invalid = {...images, web: images.web.replace(commit, tag)};
+    assert.throws(() => validateCoreRender(coreManifest({images:invalid, releaseCommit:tag}), invalid));
+  }
+  assert.throws(() => validateCoreRender(coreManifest({images}), images));
+});
+
 test('Ingress ownership includes same-host and wildcard routes across all namespaces', () => {
   const manifest = coreManifest({ingress:true});
   assert.equal(coreNeedsIngressInventory(coreManifest()),false);

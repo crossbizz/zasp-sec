@@ -5,6 +5,7 @@
 {{- fail "set deploymentAdminExistingSecretName to an existing administrator console Secret in namespace zasp" -}}
 {{- end -}}
 {{- range $role := list "web" "api" "event-ingest" }}
+{{- $image := replace "@" (printf ":%s@" $.Values.releaseCommit) (index $.Values.images $role) }}
 {{- $name := printf "zasp-core-%s" $role }}
 {{- $web := eq $role "web" }}
 {{- $api := eq $role "api" }}
@@ -73,7 +74,7 @@ spec:
       {{- if $api }}
       initContainers:
         - name: verify-baseline
-          image: {{ $.Values.images.api | quote }}
+          image: {{ $image | quote }}
           command: ["/app/agentsec-migrate"]
           args: ["verify-baseline"]
           securityContext:
@@ -87,7 +88,7 @@ spec:
           volumeMounts:
             - { name: db-ca, mountPath: /var/run/secrets/zasp-db, readOnly: true }
         - name: materialize-approval-key
-          image: {{ $.Values.images.api | quote }}
+          image: {{ $image | quote }}
           command: ["/bin/sh", "-ec"]
           args: ["umask 077; cp -f /key-source/seed /key/delivery.key; chmod 0400 /key/delivery.key"]
           securityContext:
@@ -100,7 +101,7 @@ spec:
       {{- end }}
       containers:
         - name: {{ $role }}
-          image: {{ index $.Values.images $role | quote }}
+          image: {{ $image | quote }}
           imagePullPolicy: IfNotPresent
           securityContext:
             {{- include "core.security" . | nindent 12 }}

@@ -61,7 +61,11 @@ function validateWorkload(doc, part) {
   'Core release contains a host or data-volume workload');
   requireThat(pod.containers?.length === 1, 'Unexpected core container count');
   const container = pod.containers[0];
-  requireThat(container.name === part && /@sha256:[0-9a-f]{64}$/.test(container.image) &&
+  // Earlier core releases pinned just a digest. When a tag is present it
+  // identifies the same commit as the pod template, including during rollback.
+  const pin = typeof container.image === 'string' &&
+    /^[a-z0-9][a-z0-9.-]*(?::[0-9]+)?\/[a-z0-9][a-z0-9._/-]*(?::([0-9a-f]{40}))?@sha256:[0-9a-f]{64}$/.exec(container.image);
+  requireThat(container.name === part && pin && (!pin[1] || pin[1] === spec.template.metadata.annotations?.['zasp.ai/release-commit']) &&
     !container.command?.length && !container.args?.length, 'Unexpected core product container');
   const scopes = (container.env ?? []).filter(e => e.name === 'ZASP_RELEASE_SCOPE');
   requireThat(scopes.length === 1 && scopes[0].value === 'core' && !scopes[0].valueFrom, 'Missing core workload scope');
