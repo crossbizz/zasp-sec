@@ -4592,6 +4592,24 @@ paths:
         '200': { description: Authorized result in the selected Environment., content: { application/json: { schema: { $ref: '#/components/schemas/CoverageEditions' } } } }
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+    post:
+      operationId: importComplianceEdition
+      security: [{ BrowserSession: [], BrowserExpectedScope: [] }]
+      summary: Import a framework edition for this organization
+      description: Requires an active organization administrator with manage_identity, fresh authentication and same-origin CSRF. The request supplies reference metadata up to 512 KiB. Controls start unassessed. An identical import returns the existing edition. A changed edition must have a new edition ID.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FrameworkImportInput' } } } }
+      responses:
+        '201': { description: Newly imported organization edition., content: { application/json: { schema: { $ref: '#/components/schemas/ImportedCoverageEdition' } } } }
+        '200': { description: Previously imported identical edition., content: { application/json: { schema: { $ref: '#/components/schemas/ImportedCoverageEdition' } } } }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '413': { $ref: '#/components/responses/ProductErrorResponse' }
+        '429': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/compliance/coverage:
     get:
       operationId: listComplianceCoverage
@@ -4599,7 +4617,7 @@ paths:
       summary: Read edition-qualified framework coverage
       parameters:
         - { name: framework, in: query, required: true, schema: { $ref: '#/components/schemas/CoverageFramework' } }
-        - { name: edition, in: query, required: true, schema: { type: string, maxLength: 32 } }
+        - { name: edition, in: query, required: true, schema: { type: string, maxLength: 64 } }
         - { name: upstream_id, in: query, required: false, schema: { type: string, maxLength: 128 } }
         - { name: evidence_kind, in: query, required: false, schema: { $ref: '#/components/schemas/CoverageEvidenceKind' } }
         - { name: after, in: query, required: false, schema: { type: string, maxLength: 2048 } }
@@ -4615,7 +4633,7 @@ paths:
       summary: Read scoped evidence for a category or source
       parameters:
         - { name: framework, in: query, required: false, schema: { $ref: '#/components/schemas/CoverageFramework' } }
-        - { name: edition, in: query, required: false, schema: { type: string, maxLength: 32 } }
+        - { name: edition, in: query, required: false, schema: { type: string, maxLength: 64 } }
         - { name: upstream_id, in: query, required: false, schema: { type: string, maxLength: 128 } }
         - { name: evidence_kind, in: query, required: false, schema: { $ref: '#/components/schemas/CoverageEvidenceKind' } }
         - { name: source_kind, in: query, required: false, schema: { type: string, enum: [finding, addon_version, runtime_action, ticket_test] } }
@@ -7744,7 +7762,33 @@ components:
         environment_id: { $ref: '#/components/schemas/ProductID' }
     ComplianceControlPage: { type: object, additionalProperties: false, required: [items, page_info], properties: { items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/ComplianceControl' } }, page_info: { $ref: '#/components/schemas/CompliancePageInfo' } } }
     ComplianceEvidencePage: { type: object, additionalProperties: false, required: [items, page_info], properties: { items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/ComplianceEvidence' } }, page_info: { $ref: '#/components/schemas/CompliancePageInfo' } } }
-    CoverageFramework: { type: string, enum: [owasp_agentic_top10, owasp_llm_top10, mitre_atlas, mitre_attack_enterprise] }
+    BuiltInCoverageFramework: { type: string, enum: [owasp_agentic_top10, owasp_llm_top10, mitre_atlas, mitre_attack_enterprise, mitre_attack_mobile, mitre_attack_ics, nist_ai_rmf_1_0, eu_ai_act, hipaa_security_rule] }
+    CustomCoverageFramework: { type: string, pattern: '^custom_[a-z][a-z0-9_]{0,39}$' }
+    CoverageFramework:
+      anyOf:
+        - $ref: '#/components/schemas/BuiltInCoverageFramework'
+        - $ref: '#/components/schemas/CustomCoverageFramework'
+    FrameworkImportInput:
+      type: object
+      additionalProperties: false
+      required: [key, name, edition, source_url, license, controls]
+      properties:
+        key: { $ref: '#/components/schemas/CustomCoverageFramework' }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        edition: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' }
+        source_url: { type: string, format: uri, pattern: '^https://', maxLength: 2048, description: "HTTPS source URL without credentials, up to 2048 bytes." }
+        license: { type: string, minLength: 1, maxLength: 160 }
+        controls:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title]
+            properties:
+              id: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$', description: Unique ID within this edition. }
+              title: { type: string, minLength: 1, maxLength: 240 }
     CoverageEvidenceKind: { type: string, enum: [posture_finding, static_scan, observed_event, tested_control, verified_prevention] }
     CoverageCatalogEntry:
       type: object
@@ -7755,7 +7799,7 @@ components:
         edition: { type: string }
         upstream_id: { type: string }
         title: { type: string }
-        kind: { type: string, enum: [risk, technique, subtechnique, mitigation] }
+        kind: { type: string, enum: [risk, technique, subtechnique, mitigation, subcategory, article, section, standard, implementation_specification, control] }
         parent_id: { type: string }
         owner: { type: string }
         applicability: { type: string, enum: [applicable, unassessed, out_of_scope] }
@@ -7766,16 +7810,24 @@ components:
         license: { type: string }
         attribution: { type: string }
         status: { type: string, enum: [active, retired] }
-        digest_basis: { type: string, enum: [upstream_bytes, reviewed_index] }
+        digest_basis: { type: string, enum: [upstream_bytes, reviewed_index, organization_import] }
     CoverageEdition:
       type: object
       additionalProperties: false
       required: [framework, edition, total_controls, source_digest]
       properties:
         framework: { $ref: '#/components/schemas/CoverageFramework' }
+        name: { type: string, minLength: 1, maxLength: 120 }
         edition: { type: string }
         total_controls: { type: integer, minimum: 0 }
         source_digest: { type: string }
+    ImportedCoverageEdition:
+      allOf:
+        - $ref: '#/components/schemas/CoverageEdition'
+        - type: object
+          required: [name]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 120 }
     CoverageEditions:
       type: object
       additionalProperties: false
@@ -7803,12 +7855,19 @@ components:
         techniques: { type: integer, minimum: 0 }
         subtechniques: { type: integer, minimum: 0 }
         mitigations: { type: integer, minimum: 0 }
+        subcategories: { type: integer, minimum: 0 }
+        articles: { type: integer, minimum: 0 }
+        sections: { type: integer, minimum: 0 }
+        standards: { type: integer, minimum: 0 }
+        implementation_specifications: { type: integer, minimum: 0 }
+        controls: { type: integer, minimum: 0 }
     CoverageControlPage:
       type: object
       additionalProperties: false
       required: [framework, edition, source_digest, total_controls, matched_controls, collected_at, summary, items, next_after]
       properties:
         framework: { $ref: '#/components/schemas/CoverageFramework' }
+        name: { type: string, minLength: 1, maxLength: 120 }
         edition: { type: string }
         source_digest: { type: string }
         total_controls: { type: integer, minimum: 0 }
@@ -7869,7 +7928,7 @@ components:
       additionalProperties: false
       properties:
         framework: { anyOf: [{ $ref: '#/components/schemas/ComplianceFrameworkID' }, { $ref: '#/components/schemas/CoverageFramework' }] }
-        edition: { type: string, maxLength: 32 }
+        edition: { type: string, maxLength: 64 }
         upstream_id: { type: string, maxLength: 128 }
         evidence_kind: { $ref: '#/components/schemas/CoverageEvidenceKind' }
         control_id: { $ref: '#/components/schemas/ComplianceControlID' }
@@ -7878,8 +7937,10 @@ components:
         device_id: { $ref: '#/components/schemas/ProductID' }
         endpoint_session_ref: { type: string, pattern: '^[0-9a-f]{64}$', description: Scoped endpoint session reference from a device observation. }
       allOf:
+        - if: { required: [framework], properties: { framework: { not: { $ref: '#/components/schemas/ComplianceFrameworkID' } } } }
+          then: { required: [edition] }
         - if: { required: [edition] }
-          then: { required: [framework], not: { anyOf: [{ required: [control_id] }, { required: [agent_id] }, { required: [pilot_cohort] }, { required: [device_id] }, { required: [endpoint_session_ref] }] } }
+          then: { required: [framework], properties: { framework: { $ref: '#/components/schemas/CoverageFramework' } }, not: { anyOf: [{ required: [control_id] }, { required: [agent_id] }, { required: [pilot_cohort] }, { required: [device_id] }, { required: [endpoint_session_ref] }] } }
         - if: { anyOf: [{ required: [upstream_id] }, { required: [evidence_kind] }] }
           then: { required: [edition] }
         - if: { required: [agent_id] }

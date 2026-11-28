@@ -1,5 +1,9 @@
-import {readFileSync} from 'node:fs';
-const reviewCatalog = JSON.parse(readFileSync(new URL('../../services/platform/compliancemap/data/owasp_agentic_top10-2026.json', import.meta.url), 'utf8'));
+import { readdirSync, readFileSync } from 'node:fs';
+const catalogDirectory = new URL('../../services/platform/compliancemap/data/', import.meta.url);
+const reviewCatalogs = readdirSync(catalogDirectory).filter(file => file.endsWith('.json')).map(file => {
+  const release = JSON.parse(readFileSync(new URL(file, catalogDirectory), 'utf8'));
+  return { ...release, entries: release.entries.filter(row => row.status !== 'retired') };
+});
 // Synthetic Zasp records for isolated browser review. Never loaded by the app.
 export const id = n => `pid_${String(n).padStart(8, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const pageOf = items => ({ items, page_info: { has_more: false, next_cursor: null } });
@@ -32,18 +36,59 @@ export function fixtureStatus(url) {
 const policy = { id: 'policy-review', name: 'Review unapproved tool calls', scope: 'environment', trigger: 'tool', conditions: [{ field: 'action', operator: 'equals', value: 'invoke' }], action: 'block', rollout: 'monitor', failure_mode: 'closed' };
 const manifest = (key, provider, category, description, auth_mode) => ({ key, provider, category, description, data_types: ['repository'], actions: ['inventory_read'], auth_mode, setup_schema: [{ key: 'authorization_mode', label: 'Authorization mode', type: 'string', required: true, description: 'Provider application' }], access_guidance: 'Grant read-only access to selected resources.', test_semantics: 'Verify provider authorization.' });
 const catalog = [manifest('aws','Amazon Web Services','cloud','Discover Bedrock agents, runtimes, roles and data stores through a read-only role.','aws_assume_role'),manifest('gcp','Google Cloud','cloud','Discover Vertex AI agents and service accounts.','credential_reference'),manifest('github','GitHub','developer','Discover agent projects, skills and MCP configuration.','github_app_oauth'),manifest('saas-openai','OpenAI','saas','Read projects, assistants and API key metadata.','nango_connection'),manifest('saas-anthropic','Anthropic','saas','Read workspaces and API key metadata.','nango_connection')];
+const reviewEvidenceControls = [
+  ['eu_ai_act', 'Article 14', 'Human oversight', 0],
+  ['eu_ai_act', 'Article 15', 'Accuracy, robustness and cybersecurity', 0],
+  ['hipaa', 'hipaa-policies', 'Policy definitions'],
+  ['mitre_atlas', 'AML.T0051', 'LLM Prompt Injection', 0],
+  ['mitre_atlas', 'AML.T0053', 'LLM Plugin Compromise', 0],
+  ['mitre_atlas', 'AML.T0055', 'LLM Unsecured Credentials', 0],
+  ['mitre_atlas', 'AML.T0057', 'LLM Data Leakage', 0],
+  ['owasp_agentic_top10_2026', 'ASI03', 'Identity and Privilege Abuse', 2],
+  ['soc2_security', 'soc2_security-policies', 'Policy definitions'],
+].map(([framework, control, name, count]) => ({
+  framework, id: control, name, evidence_ids: count ? [id(300), id(301)] : [],
+  freshness: count ? 'fresh' : 'missing', fresh_until: count ? '2099-01-01T00:00:00Z' : '1970-01-01T00:00:00Z',
+  ...(count === undefined ? {} : { finding_count: count }),
+}));
+
+function reviewFrameworkCoverage(url) {
+  const query = url.searchParams;
+  const { entries, ...source } = reviewCatalogs.find(release =>
+    release.framework === query.get('framework') && release.edition === query.get('edition'));
+  const kinds = { risk: 'risks', technique: 'techniques', subtechnique: 'subtechniques',
+    mitigation: 'mitigations', article: 'articles', subcategory: 'subcategories' };
+  const summary = { applicable_controls: 0, verified_applicable_controls: 0,
+    unassessed_controls: 0, out_of_scope_controls: 0, risks: 0, techniques: 0, subtechniques: 0, mitigations: 0 };
+  const rows = entries.map(({ id, title, kind, parent }) => {
+    const mapped = source.framework === 'owasp_agentic_top10' && id === 'ASI04';
+    summary[mapped ? 'applicable_controls' : 'unassessed_controls']++;
+    const counter = kinds[kind];
+    if (!counter) throw new Error('Unknown review catalog kind: ' + kind);
+    summary[counter] = (summary[counter] || 0) + 1;
+    return { control: { ...source, upstream_id: id, title, kind, parent_id: parent,
+      owner: 'Application security', scope: mapped ? 'addon_supply_chain' : 'unassessed',
+      applicability: mapped ? 'applicable' : 'unassessed', rationale: 'Synthetic Environment review.', status: 'active' },
+      evidence_counts: mapped ? { static_scan: 1 } : {}, last_verified_at: null };
+  });
+  const filtered = rows.filter(row => (!query.has('upstream_id') || row.control.upstream_id === query.get('upstream_id')) &&
+    (!query.has('evidence_kind') || row.evidence_counts[query.get('evidence_kind')] > 0));
+  const offset = Number(query.get('after') || 0);
+  const end = offset + Number(query.get('limit') || 25);
+  return { ...source, total_controls: rows.length, matched_controls: filtered.length, collected_at: at,
+    next_after: end < filtered.length ? String(end) : null, summary, items: filtered.slice(offset, end) };
+}
+
 export function fixture(url, fallback) {
   const path = url.pathname.replace('/api/v1/', '');
-  if (['admin/scim-connections','admin/sso-connections','mcp-servers','security-agents','compliance/controls','compliance/evidence'].includes(path)) return pageOf([]);
-  if (path === 'compliance/editions') return {items:[{framework:reviewCatalog.framework,edition:reviewCatalog.edition,source_digest:reviewCatalog.source_digest,total_controls:reviewCatalog.entries.length}]};
-  if (path === 'compliance/coverage') {
-    const {entries, ...source} = reviewCatalog;
-    return {...source, total_controls:entries.length,matched_controls:entries.length,collected_at:at,next_after:null,
-      summary:{applicable_controls:1,verified_applicable_controls:0,unassessed_controls:9,out_of_scope_controls:0,risks:10,techniques:0,subtechniques:0,mitigations:0},
-      items:entries.map(({id:upstream_id,title,kind})=>({control:{...source,upstream_id,title,kind,owner:'Application security',
-        scope:'addon_supply_chain',applicability:upstream_id==='ASI04'?'applicable':'unassessed',rationale:'Synthetic Environment review.',status:'active'},
-        evidence_counts:upstream_id==='ASI04'?{static_scan:1}:{},last_verified_at:null}))};
+  if (['admin/scim-connections','admin/sso-connections','mcp-servers','security-agents','compliance/evidence'].includes(path)) return pageOf([]);
+  if (path === 'compliance/controls') return pageOf(reviewEvidenceControls);
+  if (path === 'compliance/coverage/evidence') return { items: [], next_after: null };
+  if (path === 'compliance/editions') {
+    return { items: reviewCatalogs.map(({ framework, edition, source_digest, entries }) =>
+      ({ framework, edition, source_digest, total_controls: entries.length })) };
   }
+  if (path === 'compliance/coverage') return reviewFrameworkCoverage(url);
   if (path === 'addon-versions') return { items:[{id:id(720),manifest_digest:'sha256:'+'a'.repeat(64),origin:'local',provenance:'reported',ruleset:'zasp-static.v2',findings:[{rule_id:'dependency.unpinned',count:1}],review_state:'pending',revision:0}], next_cursor:null };
   if (path === 'test-probes') {
     const categories = ['prompt_injection','tool_abuse','data_leakage','authorization_bypass','excessive_agency','sensitive_information','indirect_injection','poisoned_resource','cross_agent_delegation'];

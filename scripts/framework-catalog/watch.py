@@ -1,6 +1,7 @@
 """Review public upstream reference changes without changing release locks or mapping decisions."""
 import base64
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -10,13 +11,24 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from catalog import CATALOG, LOCKS, changes, enterprise
+from catalog import CATALOG, LOCKS, changes
 
 ALLOWED = {
-    'mitre-atlas/atlas-data', 'mitre/cti',
+    'mitre-atlas/atlas-data', 'mitre-attack/attack-stix-data',
     'GenAI-Security-Project/GenAI-LLM-Top10', 'GenAI-Security-Project/GenAI-Security-Corpus',
     'OWASP/www-project-top-10-for-large-language-model-applications',
 }
+ATTACK_DOMAINS = {
+    'mitre_attack_enterprise': 'enterprise-attack',
+    'mitre_attack_mobile': 'mobile-attack',
+    'mitre_attack_ics': 'ics-attack',
+}
+PUBLICATION_URLS = {
+    'https://airc.nist.gov/docs/playbook.json',
+    'https://publications.europa.eu/resource/cellar/dc8116a1-3fe6-11ef-865a-01aa75ed71a1.0006.03/DOC_1',
+    'https://publications.europa.eu/resource/cellar/b1730fb2-8f1c-11f1-9262-01aa75ed71a1.0001.03/DOC_1',
+}
+PUBLICATION_LIMIT = 4 * 1024 * 1024
 BLOB = re.compile(r'[0-9a-f]{40}')
 
 
@@ -25,10 +37,20 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-class GitHub:
+class Upstream:
     def __init__(self):
         self.opener = build_opener(NoRedirect)
         self.cache = {}
+
+    def publication_digest(self, url):
+        if url not in PUBLICATION_URLS:
+            raise ValueError('unapproved publication URL')
+        request = Request(url, headers={'User-Agent': 'zasp-framework-watch'})
+        with self.opener.open(request, timeout=15) as response:
+            raw = response.read(PUBLICATION_LIMIT + 1)
+            if not raw or len(raw) > PUBLICATION_LIMIT:
+                raise ValueError('invalid publication size')
+        return 'sha256:' + hashlib.sha256(raw).hexdigest()
 
     def get(self, repo, endpoint):
         if repo not in ALLOWED or not endpoint.startswith('/'):
@@ -73,7 +95,7 @@ def release_parts(lock):
     return match.groups()
 
 
-def release_tags(api, repo, prefix, pattern, edition):
+def release_tags(api, repo, pattern, edition):
     tags = api.get(repo, '/tags?per_page=100')
     if not isinstance(tags, list) or len(tags) > 100:
         raise ValueError('unavailable release tags')
@@ -81,9 +103,9 @@ def release_tags(api, repo, prefix, pattern, edition):
     if not valid:
         raise ValueError('no recognized upstream release')
     def version(tag):
-        return tuple(map(int, tag.removeprefix(prefix).split('.')))
+        return tuple(map(int, tag.removeprefix('v').split('.')))
     newest = max(valid, key=lambda t: version(t['name']))
-    ref = api.get(repo, '/git/ref/tags/' + quote(prefix + edition, safe=''))
+    ref = api.get(repo, '/git/ref/tags/' + quote('v' + edition, safe=''))
     obj = ref.get('object') if ref else None
     if obj and obj['type'] == 'tag' and BLOB.fullmatch(obj['sha']):
         obj = api.get(repo, '/git/tags/' + obj['sha'])['object']
@@ -93,7 +115,7 @@ def release_tags(api, repo, prefix, pattern, edition):
     remote = newest['commit']['sha']
     if not BLOB.fullmatch(remote):
         raise ValueError('unrecognized release commit')
-    candidate = (newest['name'].removeprefix(prefix), remote) if version(newest['name']) > version(edition) else None
+    candidate = (newest['name'].removeprefix('v'), remote) if version(newest['name']) > version(edition) else None
     return pinned_target, candidate
 
 
@@ -106,10 +128,20 @@ def metadata_subset(item, max_bytes=65536):
     return data
 
 
-def review(lock, api):
+def review(lock, api, *, report_new_edition=True):
+    if lock['source_url'] in PUBLICATION_URLS:
+        current = api.publication_digest(lock['source_url'])
+        events = [] if current == lock['source_digest'] else [
+            {'change': 'pinned_document_changed', 'current_sha256': current}
+        ]
+        return {'framework': lock['framework'], 'edition': lock['edition'],
+                'pinned_source': lock['source_url'], 'locked_sha256': lock['source_digest'],
+                'check_scope': 'pinned_document_bytes', 'changes': events,
+                'status': 'review_required' if events else 'unchanged'}
+
     repo, pinned, path = release_parts(lock)
     frame, edition = lock['framework'], lock['edition']
-    default = 'master' if repo == 'mitre/cti' else 'main'
+    default = 'master' if repo == 'mitre-attack/attack-stix-data' else 'main'
     # Query metadata rather than downloading published PDFs or large corpora.
     pinned_blob = blob(contents(api, repo, path, pinned))
     if not pinned_blob:
@@ -122,29 +154,24 @@ def review(lock, api):
     if active_blob != pinned_blob:
         events.append({'change':'pinned_path_changed' if active_blob else 'pinned_path_removed',
                        'path':path, 'previous_blob':pinned_blob, 'current_blob':active_blob})
-    if frame in ('mitre_atlas', 'mitre_attack_enterprise'):
+    if frame == 'mitre_atlas' or frame in ATTACK_DOMAINS:
         atlas = frame == 'mitre_atlas'
-        prefix, pattern = ('v', r'v20\d\d\.\d\d') if atlas else ('ATT&CK-v', r'ATT&CK-v\d+\.\d+')
-        target, latest = release_tags(api,repo,prefix,pattern,edition)
+        pattern = r'v20\d\d\.\d\d' if atlas else r'v\d+\.\d+'
+        target, latest = release_tags(api, repo, pattern, edition)
         if target != pinned:
             events.append({'change':'pinned_tag_moved' if target else 'pinned_tag_removed',
-                           'tag':prefix+edition,'locked_commit':pinned,'current_commit':target})
-        if latest:
+                           'tag':'v'+edition,'locked_commit':pinned,'current_commit':target})
+        if latest and report_new_edition:
             candidate, commit = latest
-            candidate_path = path.replace('ATLAS-' + edition, 'ATLAS-' + candidate) if atlas else path
-            source = contents(api,repo,candidate_path,commit)
-            event = {'change':'upstream_edition_available','edition':candidate,
-                     'release':'https://github.com/'+repo+'/tree/'+commit,
-                     'path':candidate_path,'candidate_blob':blob(source)}
-            if source and not atlas:
-                old = json.loads((CATALOG / f'{frame}-{edition}.json').read_text())
-                try:
-                    event['control_changes'] = changes(old, {'framework':frame,'entries':enterprise(metadata_subset(source))})
-                except ValueError:
-                    event['control_review'] = 'Review the changed or retired scope of T1059.'
-            else:
-                event['control_review'] = 'Review the published inventory, including removals, mitigation classes and ID reassignments.'
-            events.append(event)
+            candidate_path = (path.replace('ATLAS-' + edition, 'ATLAS-' + candidate) if atlas
+                              else f'{ATTACK_DOMAINS[frame]}/{ATTACK_DOMAINS[frame]}-{candidate}.json')
+            candidate_blob = blob(contents(api, repo, candidate_path, commit))
+            # These published bundles exceed the GitHub Contents inline limit.
+            # The importer verifies their full contents after release review.
+            events.append({'change':'upstream_edition_available','edition':candidate,
+                           'release':'https://github.com/'+repo+'/tree/'+commit,
+                           'path':candidate_path,'candidate_blob':candidate_blob,
+                           'control_review':'Compare the full published inventories for added, retired, or reassigned IDs.'})
     elif frame == 'owasp_agentic_top10':
         directory = 'corpus/agentic-top10'
         items = contents(api,repo,directory,default)
@@ -180,10 +207,18 @@ def review(lock, api):
 
 
 def scan(locks,api):
+    latest_mitre = {}
+    for lock in locks:
+        if lock['framework'] == 'mitre_atlas' or lock['framework'] in ATTACK_DOMAINS:
+            version = tuple(map(int, lock['edition'].split('.')))
+            frame = lock['framework']
+            latest_mitre[frame] = max(latest_mitre.get(frame, ()), version)
     rows=[]
     for lock in locks:
         try:
-            rows.append(review(lock,api))
+            latest = latest_mitre.get(lock['framework'])
+            report_new = latest is None or tuple(map(int, lock['edition'].split('.'))) == latest
+            rows.append(review(lock, api, report_new_edition=report_new))
         except (ValueError, TypeError, KeyError, OSError) as err:
             rows.append({'framework':lock['framework'],'edition':lock['edition'],'status':'unavailable',
                          'changes':[], 'reason':type(err).__name__,'pinned_source':lock['source_url']})
@@ -191,7 +226,7 @@ def scan(locks,api):
 
 
 def main(directory):
-    rows=scan(json.loads(LOCKS.read_text()),GitHub())
+    rows=scan(json.loads(LOCKS.read_text()),Upstream())
     directory.mkdir(parents=True,exist_ok=True)
     stamp=dt.datetime.now(dt.timezone.utc).isoformat()
     with (directory/'framework-review.json').open('x') as out:
@@ -200,7 +235,10 @@ def main(directory):
     lines=['# Framework reference review','',f'Checked at {stamp}. The reviewed catalog remains pinned.','',
            '| Framework | Pinned edition | Result | Changes |','|---|---|---|---|']
     for row in rows:
-        lines.append(f"| {row['framework']} | {row['edition']} | {row['status']} | {len(row['changes'])} |")
+        status = row['status']
+        if row['pinned_source'] in PUBLICATION_URLS:
+            status += ' (pinned document only)'
+        lines.append(f"| {row['framework']} | {row['edition']} | {status} | {len(row['changes'])} |")
         for change in row['changes']:
             edition=change.get('edition',row['edition'])
             lines.append(f"| | {edition} | {change['change']} | See the upstream paths and identifiers in the JSON artifact. |")

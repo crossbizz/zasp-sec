@@ -19,18 +19,18 @@ func TestFrameworkReportingSeparatesEditionScopeEvidenceAndCounts(t *testing.T) 
 	duplicate := base
 	duplicate.Rule = "other.scoped_rule"
 	rows := []coverageEvidence{base, base, duplicate}
-	page := buildCoveragePage(f, rows, at)
+	page := builtInCoverageCatalogs[coverageEditionKey{f.framework, f.edition}].page(f, rows, at)
 	if page.Total != 10 || page.Matched != 10 || page.Summary.Risks != 10 || len(page.Items) != 2 || page.Next == nil || page.Summary.Verified != 0 {
 		t.Fatalf("unexpected denominator: %+v", page)
 	}
 	f.after = *page.Next
 	f.kind = "static_scan"
-	page = buildCoveragePage(f, rows, at)
+	page = builtInCoverageCatalogs[coverageEditionKey{f.framework, f.edition}].page(f, rows, at)
 	if page.Total != 10 || page.Matched != 1 || len(page.Items) != 1 || page.Items[0].Control.UpstreamID != "ASI04" || page.Items[0].Counts["static_scan"] != 1 || page.Items[0].Verified != nil {
 		t.Fatal("duplicates inflated one local version or static evidence became verification")
 	}
 	f.kind = "verified_prevention"
-	page = buildCoveragePage(f, rows, at)
+	page = builtInCoverageCatalogs[coverageEditionKey{f.framework, f.edition}].page(f, rows, at)
 	if page.Matched != 0 || page.Total != 10 {
 		t.Fatal("missing proof removed denominator")
 	}
@@ -66,7 +66,7 @@ func TestFrameworkReportingCurrentProofUsesObservationWindow(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			proof.At = tc.at
-			page := buildCoveragePage(f, []coverageEvidence{proof}, now)
+			page := builtInCoverageCatalogs[coverageEditionKey{f.framework, f.edition}].page(f, []coverageEvidence{proof}, now)
 			row := page.Items[0]
 			if (page.Summary.Verified == 1) != tc.current || (row.Verified != nil) != tc.historical || (row.Counts["verified_prevention"] == 1) != tc.historical || row.Verified != nil && !row.Verified.Equal(tc.at) {
 				t.Fatalf("summary=%+v last=%v counts=%v", page.Summary, row.Verified, row.Counts)
@@ -74,8 +74,8 @@ func TestFrameworkReportingCurrentProofUsesObservationWindow(t *testing.T) {
 		})
 	}
 	proof.At = cutoff
-	original := buildCoveragePage(f, []coverageEvidence{proof}, now)
-	later := buildCoveragePage(f, []coverageEvidence{proof}, now.Add(time.Second))
+	original := builtInCoverageCatalogs[coverageEditionKey{f.framework, f.edition}].page(f, []coverageEvidence{proof}, now)
+	later := builtInCoverageCatalogs[coverageEditionKey{f.framework, f.edition}].page(f, []coverageEvidence{proof}, now.Add(time.Second))
 	if original.Summary.Verified != 1 || later.Summary.Verified != 0 || !later.Items[0].Verified.Equal(cutoff) {
 		t.Fatal("historical proof or collection-time freshness changed")
 	}

@@ -1,0 +1,606 @@
+{
+  "framework": "eu_ai_act",
+  "edition": "2026-07-27",
+  "source_url": "https://publications.europa.eu/resource/cellar/b1730fb2-8f1c-11f1-9262-01aa75ed71a1.0001.03/DOC_1",
+  "source_digest": "sha256:5e7719f77e8a606b257dc25958ee3222c4383300a5a34270a5b850a2ce8b8715",
+  "digest_basis": "upstream_bytes",
+  "license": "CC-BY-4.0",
+  "attribution": "© European Union, Regulation (EU) 2024/1689, consolidated text of 27 July 2026. Index of numbered article headings. Whitespace and a stray punctuation mark were normalized.",
+  "entries": [
+    {
+      "id": "Article 1",
+      "title": "Subject matter",
+      "kind": "article"
+    },
+    {
+      "id": "Article 10",
+      "title": "Data and data governance",
+      "kind": "article"
+    },
+    {
+      "id": "Article 100",
+      "title": "Administrative fines on Union institutions, bodies, offices and agencies",
+      "kind": "article"
+    },
+    {
+      "id": "Article 101",
+      "title": "Fines for providers of general-purpose AI models",
+      "kind": "article"
+    },
+    {
+      "id": "Article 102",
+      "title": "Amendment to Regulation (EC) No 300/2008",
+      "kind": "article"
+    },
+    {
+      "id": "Article 103",
+      "title": "Amendment to Regulation (EU) No 167/2013",
+      "kind": "article"
+    },
+    {
+      "id": "Article 104",
+      "title": "Amendment to Regulation (EU) No 168/2013",
+      "kind": "article"
+    },
+    {
+      "id": "Article 105",
+      "title": "Amendment to Directive 2014/90/EU",
+      "kind": "article"
+    },
+    {
+      "id": "Article 106",
+      "title": "Amendment to Directive (EU) 2016/797",
+      "kind": "article"
+    },
+    {
+      "id": "Article 107",
+      "title": "Amendment to Regulation (EU) 2018/858",
+      "kind": "article"
+    },
+    {
+      "id": "Article 108",
+      "title": "Amendments to Regulation (EU) 2018/1139",
+      "kind": "article"
+    },
+    {
+      "id": "Article 109",
+      "title": "Amendment to Regulation (EU) 2019/2144",
+      "kind": "article"
+    },
+    {
+      "id": "Article 11",
+      "title": "Technical documentation",
+      "kind": "article"
+    },
+    {
+      "id": "Article 110",
+      "title": "Amendment to Directive (EU) 2020/1828",
+      "kind": "article"
+    },
+    {
+      "id": "Article 111",
+      "title": "AI systems already placed on the market or put into service and general-purpose AI models already placed on the marked",
+      "kind": "article"
+    },
+    {
+      "id": "Article 112",
+      "title": "Evaluation and review",
+      "kind": "article"
+    },
+    {
+      "id": "Article 113",
+      "title": "Entry into force and application",
+      "kind": "article"
+    },
+    {
+      "id": "Article 12",
+      "title": "Record-keeping",
+      "kind": "article"
+    },
+    {
+      "id": "Article 13",
+      "title": "Transparency and provision of information to deployers",
+      "kind": "article"
+    },
+    {
+      "id": "Article 14",
+      "title": "Human oversight",
+      "kind": "article"
+    },
+    {
+      "id": "Article 15",
+      "title": "Accuracy, robustness and cybersecurity",
+      "kind": "article"
+    },
+    {
+      "id": "Article 16",
+      "title": "Obligations of providers of high-risk AI systems",
+      "kind": "article"
+    },
+    {
+      "id": "Article 17",
+      "title": "Quality management system",
+      "kind": "article"
+    },
+    {
+      "id": "Article 18",
+      "title": "Documentation keeping",
+      "kind": "article"
+    },
+    {
+      "id": "Article 19",
+      "title": "Automatically generated logs",
+      "kind": "article"
+    },
+    {
+      "id": "Article 2",
+      "title": "Scope",
+      "kind": "article"
+    },
+    {
+      "id": "Article 20",
+      "title": "Corrective actions and duty of information",
+      "kind": "article"
+    },
+    {
+      "id": "Article 21",
+      "title": "Cooperation with competent authorities",
+      "kind": "article"
+    },
+    {
+      "id": "Article 22",
+      "title": "Authorised representatives of providers of high-risk AI systems",
+      "kind": "article"
+    },
+    {
+      "id": "Article 23",
+      "title": "Obligations of importers",
+      "kind": "article"
+    },
+    {
+      "id": "Article 24",
+      "title": "Obligations of distributors",
+      "kind": "article"
+    },
+    {
+      "id": "Article 25",
+      "title": "Responsibilities along the AI value chain",
+      "kind": "article"
+    },
+    {
+      "id": "Article 26",
+      "title": "Obligations of deployers of high-risk AI systems",
+      "kind": "article"
+    },
+    {
+      "id": "Article 27",
+      "title": "Fundamental rights impact assessment for high-risk AI systems",
+      "kind": "article"
+    },
+    {
+      "id": "Article 28",
+      "title": "Notifying authorities",
+      "kind": "article"
+    },
+    {
+      "id": "Article 29",
+      "title": "Application of a conformity assessment body for notification",
+      "kind": "article"
+    },
+    {
+      "id": "Article 3",
+      "title": "Definitions",
+      "kind": "article"
+    },
+    {
+      "id": "Article 30",
+      "title": "Notification procedure",
+      "kind": "article"
+    },
+    {
+      "id": "Article 31",
+      "title": "Requirements relating to notified bodies",
+      "kind": "article"
+    },
+    {
+      "id": "Article 32",
+      "title": "Presumption of conformity with requirements relating to notified bodies",
+      "kind": "article"
+    },
+    {
+      "id": "Article 33",
+      "title": "Subsidiaries of notified bodies and subcontracting",
+      "kind": "article"
+    },
+    {
+      "id": "Article 34",
+      "title": "Operational obligations of notified bodies",
+      "kind": "article"
+    },
+    {
+      "id": "Article 35",
+      "title": "Identification numbers and lists of notified bodies",
+      "kind": "article"
+    },
+    {
+      "id": "Article 36",
+      "title": "Changes to notifications",
+      "kind": "article"
+    },
+    {
+      "id": "Article 37",
+      "title": "Challenge to the competence of notified bodies",
+      "kind": "article"
+    },
+    {
+      "id": "Article 38",
+      "title": "Coordination of notified bodies",
+      "kind": "article"
+    },
+    {
+      "id": "Article 39",
+      "title": "Conformity assessment bodies of third countries",
+      "kind": "article"
+    },
+    {
+      "id": "Article 4",
+      "title": "AI literacy",
+      "kind": "article"
+    },
+    {
+      "id": "Article 40",
+      "title": "Harmonised standards and standardisation deliverables",
+      "kind": "article"
+    },
+    {
+      "id": "Article 41",
+      "title": "Common specifications",
+      "kind": "article"
+    },
+    {
+      "id": "Article 42",
+      "title": "Presumption of conformity with certain requirements",
+      "kind": "article"
+    },
+    {
+      "id": "Article 43",
+      "title": "Conformity assessment",
+      "kind": "article"
+    },
+    {
+      "id": "Article 44",
+      "title": "Certificates",
+      "kind": "article"
+    },
+    {
+      "id": "Article 45",
+      "title": "Information obligations of notified bodies",
+      "kind": "article"
+    },
+    {
+      "id": "Article 46",
+      "title": "Derogation from conformity assessment procedure",
+      "kind": "article"
+    },
+    {
+      "id": "Article 47",
+      "title": "EU declaration of conformity",
+      "kind": "article"
+    },
+    {
+      "id": "Article 48",
+      "title": "CE marking",
+      "kind": "article"
+    },
+    {
+      "id": "Article 49",
+      "title": "Registration",
+      "kind": "article"
+    },
+    {
+      "id": "Article 4a",
+      "title": "Processing of special categories of personal data for bias detection and correction",
+      "kind": "article"
+    },
+    {
+      "id": "Article 5",
+      "title": "Prohibited AI practices",
+      "kind": "article"
+    },
+    {
+      "id": "Article 50",
+      "title": "Transparency obligations for providers and deployers of certain AI systems",
+      "kind": "article"
+    },
+    {
+      "id": "Article 51",
+      "title": "Classification of general-purpose AI models as general-purpose AI models with systemic risk",
+      "kind": "article"
+    },
+    {
+      "id": "Article 52",
+      "title": "Procedure",
+      "kind": "article"
+    },
+    {
+      "id": "Article 53",
+      "title": "Obligations for providers of general-purpose AI models",
+      "kind": "article"
+    },
+    {
+      "id": "Article 54",
+      "title": "Authorised representatives of providers of general-purpose AI models",
+      "kind": "article"
+    },
+    {
+      "id": "Article 55",
+      "title": "Obligations of providers of general-purpose AI models with systemic risk",
+      "kind": "article"
+    },
+    {
+      "id": "Article 56",
+      "title": "Codes of practice",
+      "kind": "article"
+    },
+    {
+      "id": "Article 57",
+      "title": "AI regulatory sandboxes",
+      "kind": "article"
+    },
+    {
+      "id": "Article 58",
+      "title": "Detailed arrangements for, and functioning of, AI regulatory sandboxes",
+      "kind": "article"
+    },
+    {
+      "id": "Article 59",
+      "title": "Further processing of personal data for developing certain AI systems in the public interest in the AI regulatory sandbox",
+      "kind": "article"
+    },
+    {
+      "id": "Article 6",
+      "title": "Classification rules for high-risk AI systems",
+      "kind": "article"
+    },
+    {
+      "id": "Article 60",
+      "title": "Testing of high-risk AI systems in real world conditions outside AI regulatory sandboxes",
+      "kind": "article"
+    },
+    {
+      "id": "Article 60a",
+      "title": "Testing of high-risk AI systems covered by Union harmonisation legislation listed in Section B of Annex I in real-world conditions outside AI regulatory sandboxes",
+      "kind": "article"
+    },
+    {
+      "id": "Article 61",
+      "title": "Informed consent to participate in testing in real world conditions outside AI regulatory sandboxes",
+      "kind": "article"
+    },
+    {
+      "id": "Article 62",
+      "title": "Measures for providers and deployers, in particular SMEs, including start-ups",
+      "kind": "article"
+    },
+    {
+      "id": "Article 63",
+      "title": "Derogations for specific operators",
+      "kind": "article"
+    },
+    {
+      "id": "Article 64",
+      "title": "AI Office",
+      "kind": "article"
+    },
+    {
+      "id": "Article 65",
+      "title": "Establishment and structure of the European Artificial Intelligence Board",
+      "kind": "article"
+    },
+    {
+      "id": "Article 66",
+      "title": "Tasks of the Board",
+      "kind": "article"
+    },
+    {
+      "id": "Article 67",
+      "title": "Advisory forum",
+      "kind": "article"
+    },
+    {
+      "id": "Article 68",
+      "title": "Scientific panel of independent experts",
+      "kind": "article"
+    },
+    {
+      "id": "Article 69",
+      "title": "Access to the pool of experts by the Member States",
+      "kind": "article"
+    },
+    {
+      "id": "Article 7",
+      "title": "Amendments to Annex III",
+      "kind": "article"
+    },
+    {
+      "id": "Article 70",
+      "title": "Designation of national competent authorities and single points of contact",
+      "kind": "article"
+    },
+    {
+      "id": "Article 71",
+      "title": "EU database for high-risk AI systems listed in Annex III",
+      "kind": "article"
+    },
+    {
+      "id": "Article 72",
+      "title": "Post-market monitoring by providers and post-market monitoring plan for high-risk AI systems",
+      "kind": "article"
+    },
+    {
+      "id": "Article 73",
+      "title": "Reporting of serious incidents",
+      "kind": "article"
+    },
+    {
+      "id": "Article 74",
+      "title": "Market surveillance and control of AI systems in the Union market",
+      "kind": "article"
+    },
+    {
+      "id": "Article 75",
+      "title": "Market surveillance and control of AI systems and mutual assistance",
+      "kind": "article"
+    },
+    {
+      "id": "Article 75a",
+      "title": "Supervisory and enforcement powers of the AI Office",
+      "kind": "article"
+    },
+    {
+      "id": "Article 75b",
+      "title": "Commitments",
+      "kind": "article"
+    },
+    {
+      "id": "Article 75c",
+      "title": "Non-compliance, fines and periodic penalty payments",
+      "kind": "article"
+    },
+    {
+      "id": "Article 75d",
+      "title": "Safeguards and further specification",
+      "kind": "article"
+    },
+    {
+      "id": "Article 76",
+      "title": "Supervision of testing in real world conditions by market surveillance authorities",
+      "kind": "article"
+    },
+    {
+      "id": "Article 77",
+      "title": "Powers of authorities protecting fundamental rights and cooperation with market surveillance authorities",
+      "kind": "article"
+    },
+    {
+      "id": "Article 78",
+      "title": "Confidentiality",
+      "kind": "article"
+    },
+    {
+      "id": "Article 79",
+      "title": "Procedure at national level for dealing with AI systems presenting a risk",
+      "kind": "article"
+    },
+    {
+      "id": "Article 8",
+      "title": "Compliance with the requirements",
+      "kind": "article"
+    },
+    {
+      "id": "Article 80",
+      "title": "Procedure for dealing with AI systems classified by the provider as non-high-risk in application of Annex III",
+      "kind": "article"
+    },
+    {
+      "id": "Article 81",
+      "title": "Union safeguard procedure",
+      "kind": "article"
+    },
+    {
+      "id": "Article 82",
+      "title": "Compliant AI systems which present a risk",
+      "kind": "article"
+    },
+    {
+      "id": "Article 83",
+      "title": "Formal non-compliance",
+      "kind": "article"
+    },
+    {
+      "id": "Article 84",
+      "title": "Union AI testing support structures",
+      "kind": "article"
+    },
+    {
+      "id": "Article 85",
+      "title": "Right to lodge a complaint with a market surveillance authority",
+      "kind": "article"
+    },
+    {
+      "id": "Article 86",
+      "title": "Right to explanation of individual decision-making",
+      "kind": "article"
+    },
+    {
+      "id": "Article 87",
+      "title": "Reporting of infringements and protection of reporting persons",
+      "kind": "article"
+    },
+    {
+      "id": "Article 88",
+      "title": "Enforcement of the obligations of providers of general-purpose AI models",
+      "kind": "article"
+    },
+    {
+      "id": "Article 89",
+      "title": "Monitoring actions",
+      "kind": "article"
+    },
+    {
+      "id": "Article 9",
+      "title": "Risk management system",
+      "kind": "article"
+    },
+    {
+      "id": "Article 90",
+      "title": "Alerts of systemic risks by the scientific panel",
+      "kind": "article"
+    },
+    {
+      "id": "Article 91",
+      "title": "Power to request documentation and information",
+      "kind": "article"
+    },
+    {
+      "id": "Article 92",
+      "title": "Power to conduct evaluations",
+      "kind": "article"
+    },
+    {
+      "id": "Article 93",
+      "title": "Power to request measures",
+      "kind": "article"
+    },
+    {
+      "id": "Article 94",
+      "title": "Procedural rights of economic operators of the general-purpose AI model",
+      "kind": "article"
+    },
+    {
+      "id": "Article 95",
+      "title": "Codes of conduct for voluntary application of specific requirements",
+      "kind": "article"
+    },
+    {
+      "id": "Article 96",
+      "title": "Guidelines from the Commission on the implementation of this Regulation",
+      "kind": "article"
+    },
+    {
+      "id": "Article 97",
+      "title": "Exercise of the delegation",
+      "kind": "article"
+    },
+    {
+      "id": "Article 98",
+      "title": "Committee procedure",
+      "kind": "article"
+    },
+    {
+      "id": "Article 99",
+      "title": "Penalties",
+      "kind": "article"
+    }
+  ]
+}

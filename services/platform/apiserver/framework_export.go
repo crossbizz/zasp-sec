@@ -33,21 +33,28 @@ func (r *ComplianceExportsRepository) createFrameworkExport(ctx context.Context,
 	if !ok {
 		return ComplianceExportJob{}, ErrRepositoryOperation
 	}
-	data, err := r.source.frameworkEvidence(ctx, i, "createComplianceExport", f)
+	catalog, data, err := r.source.coverageSelection(ctx, i, "createComplianceExport", f)
 	if err != nil {
 		return ComplianceExportJob{}, err
 	}
-	f.limit = len(compliancemap.EditionCatalog()) + len(data) + 1
+	pack := freezeFrameworkReport(catalog, data, f, i.Scope.OrganizationID().String(), i.Scope.WorkspaceID().String(), i.Scope.EnvironmentID().String(), time.Now().UTC())
+	encoded, err := json.Marshal(pack)
+	if err != nil || len(encoded) > frameworkSnapshotLimit {
+		return ComplianceExportJob{}, ErrComplianceCapacity
+	}
+	selectors, _ := json.Marshal(pack.Selector)
+	return r.job(ctx, i, digest, frameworkExportCreateSQL, key, string(selectors), string(encoded))
+}
+
+const frameworkSnapshotLimit = 3 << 20
+
+func freezeFrameworkReport(catalog coverageCatalog, data []coverageEvidence, f coverageFilter, org, workspace, environment string, at time.Time) compliancemap.FrozenReport {
+	f.limit = len(catalog.entries) + len(data) + 1
 	selector := compliancemap.ReportSelector{Framework: f.framework, Edition: f.edition, Upstream: f.upstream, EvidenceKind: f.kind}
 	rows, _ := evidencePage(f, data)
-	pack := compliancemap.FrozenReport{Schema: "framework-coverage.v1", Organization: i.Scope.OrganizationID().String(), Workspace: i.Scope.WorkspaceID().String(), Environment: i.Scope.EnvironmentID().String(), Selector: selector, Coverage: buildCoveragePage(f, data, time.Now().UTC()), Evidence: rows}
+	pack := compliancemap.FrozenReport{Schema: "framework-coverage.v1", Organization: org, Workspace: workspace, Environment: environment, Selector: selector, Coverage: catalog.page(f, data, at), Evidence: rows}
 	for n, row := range pack.Coverage.Items {
 		pack.Coverage.Items[n].VerificationStatus = compliancemap.VerificationFreshness(row.Verified, pack.Coverage.Collected)
 	}
-	encoded, err := json.Marshal(pack)
-	if err != nil || len(encoded) > 3<<20 {
-		return ComplianceExportJob{}, ErrComplianceCapacity
-	}
-	selectors, _ := json.Marshal(selector)
-	return r.job(ctx, i, digest, frameworkExportCreateSQL, key, string(selectors), string(encoded))
+	return pack
 }

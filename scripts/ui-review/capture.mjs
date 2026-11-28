@@ -110,7 +110,10 @@ for (viewport of viewports) {
           if (item.route === '/compliance/evidence') {
             const coverage = page.getByRole('button', {name:'Framework coverage',exact:true});
             await coverage.click();
-            await page.getByRole('table',{name:'Coverage by control'}).waitFor();
+            await page.getByLabel('Catalog framework').selectOption('mitre_attack_enterprise');
+            await page.getByText('750 of 750 catalog entries', { exact: true }).waitFor();
+            assert.equal(await page.getByLabel('Edition', { exact: true }).inputValue(), '20.1');
+            await page.getByRole('table', { name: 'Coverage by control' }).waitFor();
             await capture('Framework coverage', item.route, 'View', coverage);
           }
           if (item.route === '/investigate/sessions') {

@@ -1,0 +1,11 @@
+{
+  "key": "custom_internal_security",
+  "name": "Internal Security Standard",
+  "edition": "2026.1",
+  "source_url": "https://example.org/standards/internal-security/2026.1",
+  "license": "Internal use",
+  "controls": [
+    { "id": "AC-01", "title": "Review access to production systems" },
+    { "id": "IR-01", "title": "Test the incident response plan" }
+  ]
+}

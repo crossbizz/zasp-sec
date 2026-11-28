@@ -41,7 +41,7 @@ describe("Sessions, compliance, and data controls", () => {
     const client = { DELETE: vi.fn(async () => ({ response: new Response("{}", { status: 200, headers: { "content-type": "application/json" } }), data: {} })) } as unknown as APIClient;
     await expect(createSessionsComplianceAPI(client).revokeSession("session-live", 1)).rejects.toMatchObject({ kind: "invalid_response" });
   });
-  it("renders legacy evidence without claiming current freshness or exports", async () => { render(<SessionsComplianceView surface="compliance" api={api()} />); expect(await screen.findByText("SOC 2 · Security")).toBeVisible(); expect(screen.getByText(/asset-1/)).toBeVisible(); expect(screen.getByText("Evidence exports unavailable")).toBeVisible(); expect(screen.getByText("Legacy evidence (current freshness unavailable)")).toBeVisible(); expect(screen.queryByRole("button", { name: /export/i })).not.toBeInTheDocument(); });
+  it("renders legacy evidence without claiming current freshness or exports", async () => { render(<SessionsComplianceView surface="compliance" api={api()} />); expect(await screen.findByRole("rowheader", { name: "SOC 2 Security" })).toBeVisible(); expect(screen.getByText(/asset-1/)).toBeVisible(); expect(screen.getByText("Evidence exports unavailable")).toBeVisible(); expect(screen.getByText("Legacy evidence (current freshness unavailable)")).toBeVisible(); expect(screen.queryByRole("button", { name: /export/i })).not.toBeInTheDocument(); });
   it("rereads the authoritative retention after an uncertain save", async () => {
     const original = await api().getDataControls();
     const getDataControls = vi.fn().mockResolvedValueOnce(original).mockResolvedValue({ ...original, version: 2, retention_days: 60 });
@@ -226,7 +226,7 @@ describe("current compliance UI", () => {
     render(<SessionsComplianceView surface="compliance" client={complianceClient()} complianceBoundary={boundary} />);
     const link = await screen.findByRole("link", { name: "Open policy policy-production version 2" });
     expect(link.getAttribute("href")).toContain("source_kind=policy&source_id=policy-production&source_version=2");
-    expect(screen.getByText("2026-09-01T12:00:00Z")).toBeVisible();
+    expect(screen.getByText("1 Sep 2026, 12:00 UTC")).toHaveAttribute("datetime", "2026-09-01T12:00:00Z");
     expect(screen.getByText("stale")).toBeVisible(); expect(screen.getByText("missing")).toBeVisible();
     await userEvent.selectOptions(screen.getByLabelText("Framework"), "hipaa");
     expect(screen.queryByRole("link", { name: /Open policy/ })).not.toBeInTheDocument();

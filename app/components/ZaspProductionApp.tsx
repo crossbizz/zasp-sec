@@ -85,6 +85,9 @@ function ProductionRouteSurface({ path, location, navigate }: { path: string; lo
     return <SessionsComplianceView surface="compliance" client={client} selectedExport={compliance.state === "export" ? compliance.id : undefined} selectedCatalog={catalog.state === "selected" ? catalog.target : undefined} selectedSource={compliance.state === "selected" ? compliance.target : undefined} onNavigate={navigate} complianceBoundary={{
       principalID: session.principal.id, organizationID: session.organizationID, workspaceID: session.workspaceID, environmentID: session.environmentID, generation: queryGeneration,
       permitted: queryScopeKey !== null && session.hasCapability("compliance.read") && ["view", "view_audit", "view_compliance"].every(permission => session.permissions.includes(permission)),
+      organizationReference: session.principal.organization_reference,
+      canImportFramework: queryScopeKey !== null && session.principal.active && session.principal.organization_id === session.organizationID
+        && session.principal.role === "organization_admin" && session.permissions.includes("manage_identity"),
       fresh: session.isFreshAuthenticated, reauthenticate: session.reauthenticate,
       isCurrent: () => expiry === getSessionInvalidationGeneration() && stale === getScopeStaleGeneration(),
     }} />;

@@ -47,6 +47,29 @@ describe("production scoped activity navigation", () => {
     expect(document.activeElement).toHaveAttribute("id", "calibration-exports");
     expect(screen.getByRole("button", { name: "Verify identity to export" })).toBeVisible();
   });
+  it.each([
+    ["organization_admin", true],
+    ["security_admin", false],
+    ["compliance_viewer", false],
+  ] as const)("shows framework import for the active organization administrator (%s)", async (role, allowed) => {
+    window.history.replaceState({}, "", "/compliance/evidence");
+    const session = bootstrap(principal);
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/session/bootstrap") return json({
+        ...session, principal: { ...session.principal, role },
+        capabilities: ["compliance.read", "identity.manage"],
+        permissions: ["view", "view_audit", "view_compliance", "manage_identity"],
+      });
+      if (path === "/api/v1/compliance/editions") return json({items: []});
+      if (path.startsWith("/api/v1/compliance/")) return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      return json({ code: "unavailable", message: "Temporarily unavailable", retryable: true, correlation_id: principal }, 503);
+    });
+    render(<ZaspProductionApp />);
+    await screen.findByRole("heading", { name: "Compliance evidence" });
+    if (allowed) expect(screen.getByRole("button", { name: "Import framework" })).toBeVisible();
+    else expect(screen.queryByRole("button", { name: "Import framework" })).toBeNull();
+  });
   it("keeps the scoped compliance detail when skipping navigation and reloading", async () => {
     window.history.replaceState({}, "", `/compliance/evidence?source_kind=administration&source_id=audit:42&source_version=1&organization_id=${organization}&workspace_id=${workspace}&environment_id=${environment}`);
     const reads: string[] = [];

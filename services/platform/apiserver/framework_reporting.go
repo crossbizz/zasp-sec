@@ -46,26 +46,31 @@ type coverageFilter struct {
 	limit                                                 int
 }
 
-func availableEditions() []coverageEdition {
-	result := []coverageEdition{}
+type coverageEditionKey struct{ framework, edition string }
+type coverageCatalog struct {
+	edition coverageEdition
+	entries []compliancemap.CatalogEntry
+}
+
+// Only publisher editions are process-wide. Organization imports are loaded
+// under the current request grant and never placed in this index.
+var builtInCoverageCatalogs = func() map[coverageEditionKey]coverageCatalog {
+	sets := make(map[coverageEditionKey]coverageCatalog)
 	for _, entry := range compliancemap.EditionCatalog() {
-		if len(result) == 0 || result[len(result)-1].Framework != entry.Framework || result[len(result)-1].Edition != entry.Edition {
-			result = append(result, coverageEdition{Framework: entry.Framework, Edition: entry.Edition, Digest: entry.SourceDigest})
+		key := coverageEditionKey{entry.Framework, entry.Edition}
+		catalog, found := sets[key]
+		if !found {
+			catalog.edition = coverageEdition{Framework: entry.Framework, Edition: entry.Edition, Digest: entry.SourceDigest}
 		}
 		if entry.Status != "retired" {
-			result[len(result)-1].Total++
+			catalog.edition.Total++
 		}
+		catalog.entries = append(catalog.entries, entry)
+		sets[key] = catalog
 	}
-	return result
-}
-func (f coverageFilter) selectedEdition() (coverageEdition, bool) {
-	for _, row := range availableEditions() {
-		if row.Framework == f.framework && row.Edition == f.edition {
-			return row, true
-		}
-	}
-	return coverageEdition{}, false
-}
+	return sets
+}()
+
 func validCoverageKind(v string) bool {
 	return stringIn(v, "posture_finding", "static_scan", "observed_event", "tested_control", "verified_prevention")
 }
@@ -89,7 +94,10 @@ func parseCoverageFilter(q url.Values, evidence bool) (coverageFilter, bool) {
 	if f.source != "" || f.id != "" {
 		return f, evidence && f.framework == "" && f.edition == "" && f.upstream == "" && stringIn(f.source, "finding", "addon_version", "runtime_action", "ticket_test") && validProductID(f.id)
 	}
-	if _, ok := f.selectedEdition(); !ok {
+	if validCustomFrameworkKey(f.framework) {
+		return f, validCustomFrameworkID(f.edition) && (f.upstream == "" && !evidence || validCustomFrameworkID(f.upstream))
+	}
+	if _, ok := builtInCoverageCatalogs[coverageEditionKey{f.framework, f.edition}]; !ok {
 		return f, false
 	}
 	if f.upstream != "" {
@@ -108,7 +116,12 @@ func (h *complianceHTTPHandler) frameworkReport(w http.ResponseWriter, r *http.R
 			writeComplianceError(w, r, ErrRepositoryOperation)
 			return
 		}
-		writeJSONValue(w, r, 200, map[string]any{"items": availableEditions()}, nil)
+		editions, err := h.source.coverageEditions(r.Context(), i)
+		if err != nil {
+			writeComplianceError(w, r, err)
+			return
+		}
+		writeJSONValue(w, r, 200, map[string]any{"items": editions}, nil)
 		return
 	}
 	values, err := url.ParseQuery(r.URL.RawQuery)
@@ -117,7 +130,7 @@ func (h *complianceHTTPHandler) frameworkReport(w http.ResponseWriter, r *http.R
 		writeComplianceError(w, r, ErrRepositoryOperation)
 		return
 	}
-	evidence, err := h.source.frameworkEvidence(r.Context(), i, op, f)
+	catalog, evidence, err := h.source.coverageSelection(r.Context(), i, op, f)
 	if err != nil {
 		writeComplianceError(w, r, err)
 		return
@@ -127,7 +140,7 @@ func (h *complianceHTTPHandler) frameworkReport(w http.ResponseWriter, r *http.R
 		writeJSONValue(w, r, 200, map[string]any{"items": rows, "next_after": next}, nil)
 		return
 	}
-	writeJSONValue(w, r, 200, buildCoveragePage(f, evidence, time.Now().UTC()), nil)
+	writeJSONValue(w, r, 200, catalog.page(f, evidence, time.Now().UTC()), nil)
 }
 
 func (r *ComplianceRepository) frameworkEvidence(ctx context.Context, i RequestIdentity, op string, f coverageFilter) ([]coverageEvidence, error) {
@@ -277,15 +290,12 @@ func evidencePage(f coverageFilter, all []coverageEvidence) ([]coverageEvidence,
 	}
 	return result, nil
 }
-func buildCoveragePage(f coverageFilter, evidence []coverageEvidence, at time.Time) coveragePage {
-	ed, _ := f.selectedEdition()
+func (catalog coverageCatalog) page(f coverageFilter, evidence []coverageEvidence, at time.Time) coveragePage {
+	ed := catalog.edition
 	p := coveragePage{ReportEdition: ed, Collected: at, Items: []coverageRow{}}
 	byID := map[string]coverageRow{}
 	seen := map[string]bool{}
-	for _, entry := range compliancemap.EditionCatalog() {
-		if entry.Framework != ed.Framework || entry.Edition != ed.Edition {
-			continue
-		}
+	for _, entry := range catalog.entries {
 		if entry.Status == "retired" && f.upstream != entry.UpstreamID {
 			continue
 		}
@@ -302,6 +312,8 @@ func buildCoveragePage(f coverageFilter, evidence []coverageEvidence, at time.Ti
 			p.Summary.Unassessed++
 		}
 		switch entry.Kind {
+		case "control":
+			p.Summary.Controls++
 		case "risk":
 			p.Summary.Risks++
 		case "technique":
@@ -310,6 +322,10 @@ func buildCoveragePage(f coverageFilter, evidence []coverageEvidence, at time.Ti
 			p.Summary.Subtechniques++
 		case "mitigation":
 			p.Summary.Mitigations++
+		case "article":
+			p.Summary.Articles++
+		case "subcategory":
+			p.Summary.Subcategories++
 		}
 	}
 	for _, x := range evidence {

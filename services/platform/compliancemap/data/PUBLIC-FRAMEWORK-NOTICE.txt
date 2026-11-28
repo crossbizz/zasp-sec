@@ -1,0 +1,28 @@
+NIST AI Risk Management Framework 1.0
+
+Reprinted courtesy of the National Institute of Standards and Technology,
+U.S. Department of Commerce. The AI RMF Core subcategory outcomes are U.S.
+Government work and are not subject to copyright in the United States.
+The index contains the subcategory identifiers and outcomes from the NIST
+AI RMF Playbook JSON. Spacing is normalized.
+https://doi.org/10.6028/NIST.AI.100-1
+https://airc.nist.gov/airmf-resources/playbook/
+https://www.nist.gov/nist-research-library/library-faqs
+
+European Union Artificial Intelligence Act
+
+© European Union. The article indexes reproduce numbered article headings
+from the English text of Regulation (EU) 2024/1689 in the Official Journal
+of 12 July 2024 and the consolidated text of 27 July 2026. The publisher
+identified by each edition's source URL is the Publications Office of the
+European Union. Spacing and a stray punctuation mark in the Article 1
+heading have been normalized. The indexes omit operative paragraphs,
+recitals and annexes.
+
+Reuse of the original Official Journal document is governed by Commission
+Decision 2011/833/EU. The consolidated text is licensed under Creative
+Commons Attribution 4.0 International (CC BY 4.0).
+https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng
+https://eur-lex.europa.eu/eli/reg/2024/1689/2026-07-27/eng
+https://eur-lex.europa.eu/content/legal-notice/legal-notice.html
+https://creativecommons.org/licenses/by/4.0/

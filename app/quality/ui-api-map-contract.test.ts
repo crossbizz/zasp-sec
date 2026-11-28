@@ -339,6 +339,7 @@ const expectedMap: MapDocument = {
       label: "Compliance",
       actions: [
         { id: "view_framework_editions", operation_id: "listComplianceEditions", availability: "available" },
+        { id: "import_framework_edition", operation_id: "importComplianceEdition", availability: "available" },
         { id: "view_framework_coverage", operation_id: "listComplianceCoverage", availability: "available" },
         { id: "view_framework_coverage_evidence", operation_id: "listComplianceCoverageEvidence", availability: "available" },
         { id: "view_compliance_controls", operation_id: "listComplianceControls", availability: "available" },
@@ -810,6 +811,7 @@ describe("M1-25 UI API map seed", () => {
       "getSecurityAgentApproval",
       "decideSecurityAgentApproval",
       "listComplianceEditions",
+      "importComplianceEdition",
       "listComplianceCoverage",
       "listComplianceCoverageEvidence",
       "listComplianceControls",

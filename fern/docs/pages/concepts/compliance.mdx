@@ -3,28 +3,42 @@ title: Compliance
 description: Evidence per framework and control, exports, the evidence pack of one agent, and the audit log.
 ---
 
-Zasp produces evidence for review. It does not certify anything.
-
-<Warning>
-Evidence shows what was observed. Freshness and exports do not establish certification or control effectiveness. A finding listed under a control is relevant to that control; it does not state that the control is met or failed.
-</Warning>
+Open **Compliance** to review the evidence your account can read in the selected Environment. A finding links a product observation to a control. Certification and control effectiveness require a separate assessment.
 
 ## Frameworks
 
-| Framework | Kind |
-| --- | --- |
-| SOC 2 Security | Product evidence framework |
-| HIPAA | Product evidence framework |
-| OWASP Top 10 for Agentic Applications | AI security framework |
-| OWASP Top 10 for LLM Applications | AI security framework |
-| MITRE ATLAS | AI security framework |
-| NIST AI RMF 1.0 | AI security framework |
-| ISO/IEC 42001 | AI security framework |
-| EU AI Act | AI security framework |
+Use **Evidence controls** to answer “What evidence do we have for this control?” Choose a framework, then a control. For SOC 2 Security and HIPAA, each row shows the freshness of the required product records. For OWASP, MITRE ATLAS, NIST AI RMF, ISO/IEC 42001 and the EU AI Act, this view shows controls that Zasp has mapped to finding rules. A mapped control can have zero findings in your Environment.
 
-A product evidence framework lists, per control, the product records that are evidence for it: findings, attack paths, runtime decisions, Security Agent run audits and test results, each with its freshness. An AI security framework lists its own controls, and under each control the findings whose rule maps to it, with their count.
+Use **Framework coverage** to answer “Which entries in this edition have evidence?” Choose the framework and edition to see its catalog, including entries with no mapped evidence. For MITRE, choose ATLAS or an ATT&CK domain such as Enterprise, Mobile or ICS. The catalog counts techniques, sub-techniques and mitigations separately. Open an entry to see its source, applicability and evidence. The verification count uses a 30-day window and covers only applicable entries.
 
-You see and count only the findings you may read.
+## Import an organization framework
+
+An active organization administrator can import a framework for the organization. Members with compliance access can then select its edition in **Framework coverage**. Each Environment continues to show its own evidence.
+
+1. In **Compliance**, select **Import framework** and download the JSON template.
+2. Give the framework a stable key beginning with `custom_`, a display name and an edition. Include an HTTPS source URL, the license or internal authorization for using the material, and a unique ID and title for each control. Use material your organization has permission to share.
+3. Choose the completed file. Review the edition, source and controls in the preview. Renew your browser session if prompted.
+4. Select **Import edition** to publish the catalog. Each imported control appears as unassessed, with zero mapped findings and no recorded verification.
+
+This example describes an organization’s access review policy.
+
+```json
+{
+  "key": "custom_access_review",
+  "name": "Access review policy",
+  "edition": "2026.1",
+  "source_url": "https://policy.example.org/access-review/2026.1",
+  "license": "Organization-owned policy, internal use",
+  "controls": [
+    { "id": "AR-01", "title": "Review privileged accounts quarterly" },
+    { "id": "AR-02", "title": "Record the account owner's decision" }
+  ]
+}
+```
+
+A file can contain 1 to 1,000 controls and can be up to 512 KiB. After `custom_`, start the key with a lowercase letter and use up to 39 more lowercase letters, digits or underscores. Control IDs and edition labels can contain up to 64 characters. Start them with a letter or digit, then use letters, digits, periods, underscores, colons or hyphens.
+
+Published editions are immutable. Reimporting the same content reuses the edition, even when the controls appear in a different order. For a change to titles or controls, keep the framework key and publish a new edition. Earlier editions remain available for review.
 
 ## Exports
 

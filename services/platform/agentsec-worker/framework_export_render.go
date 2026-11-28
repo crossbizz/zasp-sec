@@ -41,7 +41,11 @@ func renderFrameworkReport(l complianceExportLease, s complianceFrozenSnapshot) 
 		_ = c.Write(fields)
 	}
 	write("record", "framework", "edition", "control", "title", "applicability", "evidence_kind", "count", "source_kind", "source_id", "rule", "rule_version", "occurred_at", "last_verified_at", "source_digest", "manifest_digest", "verification_status")
-	fmt.Fprintf(&human, "%s %s\nCollected %s UTC. %d selected of %d published controls.\nCatalog source digest %s\n", p.Framework, p.Edition, p.Collected.UTC().Format(time.RFC3339), p.Matched, p.Total, p.Digest)
+	label := p.Framework
+	if p.Name != "" {
+		label = fmt.Sprintf("%s (%s)", p.Name, p.Framework)
+	}
+	fmt.Fprintf(&human, "%s %s\nCollected %s UTC. %d selected of %d published controls.\nCatalog source digest %s\n", label, p.Edition, p.Collected.UTC().Format(time.RFC3339), p.Matched, p.Total, p.Digest)
 	seen := map[string]bool{}
 	for _, row := range p.Items {
 		entry := row.Control

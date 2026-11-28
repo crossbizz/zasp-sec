@@ -68,13 +68,19 @@ func TestComplianceReadSurfaceRegistersExactOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	baseRoutes, extended := base.(*operationRouter).operations, router.(*operationRouter).operations
-	if len(extended) != len(baseRoutes)+4 {
+	if len(extended) != len(baseRoutes)+5 {
 		t.Fatalf("read surface registered %d operations beyond the base", len(extended)-len(baseRoutes))
 	}
 	served := map[string]bool{}
 	for _, operation := range extended {
 		if operation.handler == http.Handler(surface) {
 			served[operation.operationID] = true
+			if operation.operationID == "importComplianceEdition" {
+				if operation.method != http.MethodPost || operation.permission != "manage_identity" || !operation.requireCSRF || !operation.requireFreshAuth || len(operation.security) != 1 || operation.security[0] != CredentialBrowserSession {
+					t.Fatalf("import security contract: %#v", operation)
+				}
+				continue
+			}
 			if operation.method != http.MethodGet || operation.requireCSRF || operation.permission != "view_compliance" {
 				t.Fatalf("read operation %s has a mutation contract: %#v", operation.operationID, operation)
 			}
@@ -83,7 +89,7 @@ func TestComplianceReadSurfaceRegistersExactOperations(t *testing.T) {
 			t.Fatalf("export operation %s registered without storage", operation.operationID)
 		}
 	}
-	if len(served) != 6 || !served["listComplianceEditions"] || !served["listComplianceCoverage"] || !served["listComplianceCoverageEvidence"] || !served["listComplianceControls"] || !served["listComplianceEvidence"] || !served["getComplianceEvidence"] {
+	if len(served) != 7 || !served["importComplianceEdition"] || !served["listComplianceEditions"] || !served["listComplianceCoverage"] || !served["listComplianceCoverageEvidence"] || !served["listComplianceControls"] || !served["listComplianceEvidence"] || !served["getComplianceEvidence"] {
 		t.Fatalf("read surface operations: %v", served)
 	}
 }
@@ -94,7 +100,7 @@ func TestComplianceReadSurfaceRefusesOtherOperations(t *testing.T) {
 	_, surface, identity := complianceReadSurfaceFixture(t)
 	for _, tc := range []struct{ method, operation string }{
 		{"POST", "createComplianceExport"}, {"GET", "getComplianceExport"}, {"POST", "createComplianceDownloadGrant"},
-		{"POST", "downloadComplianceExport"}, {"POST", "listComplianceControls"}, {"GET", "listAuditEvents"},
+		{"GET", "importComplianceEdition"}, {"POST", "downloadComplianceExport"}, {"POST", "listComplianceControls"}, {"GET", "listAuditEvents"},
 	} {
 		t.Run(tc.method+" "+tc.operation, func(t *testing.T) {
 			r := httptest.NewRequest(tc.method, "/api/v1/compliance/exports", strings.NewReader(`{}`))
@@ -141,5 +147,52 @@ func TestComplianceReadHandlerRequiresCurrentAuthorization(t *testing.T) {
 	cancel()
 	if h, err := NewComplianceReadHandler(cancelled, current, key); h != nil || !errors.Is(err, ErrRepositoryConfiguration) {
 		t.Fatalf("cancelled context admitted: %v %v", h, err)
+	}
+}
+
+func TestComplianceEditionImportRouteGuards(t *testing.T) {
+	r, err := NewCompositionWithCompliance(auditExportCompositionDependencies(), nil, handlerResponse("admitted"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := fixtureRequestIdentity(t)
+	h, err := NewProductMiddleware(ProductSecurity{
+		PublicOrigin: "https://console.example.test", MaximumBodyBytes: 16 << 10,
+		Authenticate:          func(context.Context, Credential) (RequestIdentity, error) { return identity, nil },
+		GenerateCorrelationID: func() string { return testCorrelationID },
+	}, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name       string
+		permission string
+		fresh      bool
+		change     func(*http.Request)
+		path       string
+		bytes      int
+		status     int
+	}{
+		{"admit catalog over default write limit", "manage_identity", true, nil, "/api/v1/compliance/editions", complianceImportBodyLimit, http.StatusOK},
+		{"reject oversized catalog", "manage_identity", true, nil, "/api/v1/compliance/editions", complianceImportBodyLimit + 1, http.StatusRequestEntityTooLarge},
+		{"retain other route limit", "manage_identity", true, nil, "/api/v1/compliance/exports", (16 << 10) + 1, http.StatusRequestEntityTooLarge},
+		{"reject compliance viewer", "view_compliance", true, nil, "/api/v1/compliance/editions", 2, http.StatusForbidden},
+		{"require fresh session", "manage_identity", false, nil, "/api/v1/compliance/editions", 2, http.StatusForbidden},
+		{"require scope", "manage_identity", true, func(r *http.Request) { r.Header.Del(expectedScopeHeader) }, "/api/v1/compliance/editions", 2, http.StatusConflict},
+		{"require CSRF token", "manage_identity", true, func(r *http.Request) { r.Header.Del("X-CSRF-Token") }, "/api/v1/compliance/editions", 2, http.StatusForbidden},
+		{"require origin", "manage_identity", true, func(r *http.Request) { r.Header.Del("Origin") }, "/api/v1/compliance/editions", 2, http.StatusForbidden},
+		{"reject bearer token", "manage_identity", true, func(r *http.Request) { r.Header.Del("Cookie"); r.Header.Set("Authorization", "Bearer example") }, "/api/v1/compliance/editions", 2, http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			identity.FreshAuthenticated = tc.fresh
+			identity.Permissions = []string{tc.permission}
+			w := complianceHTTPRequest(t, h, identity, http.MethodPost, tc.path, strings.Repeat(" ", tc.bytes-2)+"{}", tc.change)
+			if w.Code != tc.status {
+				t.Fatalf("status=%d response=%s", w.Code, w.Body.String())
+			}
+		})
+	}
+	if got, err := authorizationTargetPolicy("importComplianceEdition"); err != nil || got != (authorizationOperationTarget{Mode: "scope", Kind: "organization_identity"}) {
+		t.Fatalf("authorization target: %#v, %v", got, err)
 	}
 }

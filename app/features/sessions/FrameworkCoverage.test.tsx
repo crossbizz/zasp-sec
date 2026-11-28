@@ -6,7 +6,7 @@ import { decodeCoverage, decodeCoverageEvidence, type CatalogFramework } from ".
 import { catalogLink, parseCatalogLink } from "../../domain/coverage-links";
 import { parseActivityLink } from "../../domain/activity-links";
 import { SessionsComplianceView } from "./SessionsComplianceView";
-import { SourceFrameworkEvidence } from "./FrameworkCoverage";
+import { FrameworkCoverage, SourceFrameworkEvidence } from "./FrameworkCoverage";
 
 const productID = (n: number) => "pid_00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const organizationID = productID(1), workspaceID = productID(2), environmentID = productID(3);
@@ -34,7 +34,8 @@ function coverage(framework: string, edition: string, hasEvidence = true) {
   };
 }
 
-function setup(args: { denyDetail?: boolean; blank?: boolean; environment?: string; verified?: string } = {}) {
+type EditionFixture = { framework: CatalogFramework; edition: string; name?: string };
+function setup(args: { denyDetail?: boolean; blank?: boolean; environment?: string; verified?: string; editions?: EditionFixture[] } = {}) {
   const requests: { path: string; body?: unknown; scope?: string | null }[] = [];
   const client = createAPIClient({
     getCSRFToken: () => "c".repeat(32), getExpectedScope: () => [organizationID, workspaceID, args.environment ?? environmentID].join("/"),
@@ -48,6 +49,10 @@ function setup(args: { denyDetail?: boolean; blank?: boolean; environment?: stri
       }
       if (path.endsWith("/coverage")) {
         const page = coverage(q.get("framework")!, q.get("edition")!, !args.blank);
+        if (q.get("framework")?.startsWith("custom_")) {
+          Object.assign(page.summary, { risks: 0, controls: 10 });
+          for (const row of page.items) Object.assign(row.control, { kind: "control", digest_basis: "organization_import" });
+        }
         if (args.verified) Object.assign(page.items[0], {last_verified_at:args.verified});
         if (q.get("upstream_id") || q.get("evidence_kind")) {
           page.items = page.items.filter(item => (!q.has("upstream_id") || item.control.upstream_id === q.get("upstream_id")) &&
@@ -57,9 +62,9 @@ function setup(args: { denyDetail?: boolean; blank?: boolean; environment?: stri
         }
         return response(page);
       }
-      if (path.endsWith("/editions")) return response({ items: [
+      if (path.endsWith("/editions")) return response({ items: (args.editions ?? [
         { framework, edition: "2026" }, { framework: "owasp_llm_top10", edition: "2025" }, { framework: "owasp_llm_top10", edition: "2026" },
-      ].map(item => ({ ...item, source_digest: digest, total_controls: 10 })) });
+      ]).map(item => ({ ...item, source_digest: digest, total_controls: 10 })) });
       if (path.endsWith("/exports")) return response({ id: productID(8), status: "pending", formats: ["json","csv","human"], created_at: at, expires_at: "2099-01-01T00:00:00Z", failure_code: null, mapping_revision: "product-evidence-v1" }, 201);
       if (path.endsWith("/controls") || path.endsWith("/evidence")) return response({ items: [], page_info: { has_more: false, next_cursor: null } });
       if (path.includes("/exports/")) return response({ code: "source_unavailable", message: "Unavailable" }, 404);
@@ -139,6 +144,63 @@ describe("Edition-qualified framework coverage", () => {
     view.rerender(<SessionsComplianceView surface="compliance" client={second.client} complianceBoundary={{ ...boundary, permitted: false, generation: 2 }} selectedCatalog={entry} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Access denied");
     expect(second.requests).toEqual([]);
+  });
+
+  it("opens the latest preferred edition, preserves exact links and rejects malformed filters before a request", async () => {
+    const { client, requests } = setup({ editions: [
+      { framework: "mitre_atlas", edition: "2026.9" }, { framework, edition: "2026" }, { framework: "mitre_atlas", edition: "2026.11" },
+    ] });
+    const props = { client, boundary, busy: false, create() {} };
+    const view = render(<FrameworkCoverage {...props} preferredFramework="mitre_atlas" />);
+    const editionPicker = await screen.findByLabelText("Edition");
+    expect(editionPicker).toHaveValue("2026.11");
+    const field = screen.getByRole("textbox", { name: "Control ID" });
+    expect(field).toHaveAttribute("placeholder", "e.g. AML.T0051");
+    await userEvent.type(field, "invalid/id{Enter}");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Export this selection" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Apply control" })).toBeDisabled();
+    expect(requests.some(request => request.path.includes("upstream_id="))).toBe(false);
+    view.rerender(<FrameworkCoverage key="deep-link" {...props} preferredFramework="mitre_atlas"
+      preferredEdition={{ framework: "mitre_atlas", edition: "2026.9" }} initial={entry} />);
+    expect(await screen.findByLabelText("Catalog framework")).toHaveValue(framework);
+    expect(screen.getByLabelText("Control ID")).toHaveValue(entry.upstream_id);
+  });
+
+  it("opens the exact newly added edition and presents the organization’s framework name", async () => {
+    const custom = "custom_internal";
+    const { client } = setup({ editions: [
+      { framework: custom, name: "Internal Assurance", edition: "2026.10" },
+      { framework: custom, name: "Internal Assurance", edition: "2026.1" },
+    ] });
+    render(<FrameworkCoverage client={client} boundary={boundary} busy={false} create={() => {}}
+      preferredEdition={{ framework: custom, edition: "2026.1" }} />);
+    expect(await screen.findByRole("heading", { name: "Internal Assurance" })).toBeVisible();
+    expect(screen.getByText("Edition includes 10 controls")).toBeVisible();
+    expect(screen.getByLabelText("Edition")).toHaveValue("2026.1");
+    expect(screen.getByRole("option", { name: "Internal Assurance" })).toHaveValue(custom);
+    await userEvent.click(screen.getByRole("button", { name: /LLM03 · Supply chain/ }));
+    expect(screen.getByRole("link", { name: "Reference supplied by your organization" })).toBeVisible();
+    await userEvent.click(screen.getByText("Catalog source digest"));
+    expect(screen.getByText("Imported framework contents")).toBeVisible();
+  });
+
+  it("keeps an unavailable linked edition visible and lets a reviewer recover through the edition selector", async () => {
+    const { client, requests } = setup();
+    render(<FrameworkCoverage client={client} boundary={boundary} busy={false} create={() => {}}
+      initial={{ framework, edition: "2020", upstream_id: "ASI04" }} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("linked edition is unavailable");
+    expect(screen.getByLabelText("Edition")).toHaveValue("2020");
+    expect(requests.some(request => request.path.includes("/coverage?"))).toBe(false);
+    await userEvent.selectOptions(screen.getByLabelText("Edition"), "2026");
+    expect(await screen.findByText("10 of 10 catalog entries")).toBeVisible();
+    expect(screen.getByLabelText("Control ID")).toHaveValue("");
+    const pages = screen.getByRole("navigation", { name: "Catalog pages" });
+    await userEvent.click(within(pages).getByRole("button", { name: "Next page" }));
+    expect(await screen.findByText("Page 2")).toBeVisible();
+    expect(requests.some(request => request.path.includes("after=next"))).toBe(true);
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Catalog pages" })).getByRole("button", { name: "Previous page" }));
+    expect(await screen.findByText("Page 1")).toBeVisible();
   });
 
   it("looks up memberships for an exact authorized source and rejects cross-scope or ambiguous links", async () => {

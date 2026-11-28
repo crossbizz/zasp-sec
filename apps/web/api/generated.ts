@@ -1432,7 +1432,11 @@ export type paths = {
         /** List available framework editions */
         readonly get: operations["listComplianceEditions"];
         readonly put?: never;
-        readonly post?: never;
+        /**
+         * Import a framework edition for this organization
+         * @description Requires an active organization administrator with manage_identity, fresh authentication and same-origin CSRF. The request supplies reference metadata up to 512 KiB. Controls start unassessed. An identical import returns the existing edition. A changed edition must have a new edition ID.
+         */
+        readonly post: operations["importComplianceEdition"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -5339,6 +5343,8 @@ export type components = {
             /** @description Base64 uncompressed P-256 public point in 65-byte SEC1 format. */
             readonly public_key: string;
         };
+        /** @enum {string} */
+        readonly BuiltInCoverageFramework: "owasp_agentic_top10" | "owasp_llm_top10" | "mitre_atlas" | "mitre_attack_enterprise" | "mitre_attack_mobile" | "mitre_attack_ics" | "nist_ai_rmf_1_0" | "eu_ai_act" | "hipaa_security_rule";
         readonly BuiltInRole: {
             readonly permissions: readonly components["schemas"]["Permission"][];
             readonly role: components["schemas"]["BuiltInRoleName"];
@@ -5579,7 +5585,7 @@ export type components = {
             readonly framework?: components["schemas"]["ComplianceFrameworkID"] | components["schemas"]["CoverageFramework"];
             readonly pilot_cohort?: string;
             readonly upstream_id?: string;
-        } & (unknown & unknown & unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown);
         /** @enum {string} */
         readonly ComplianceFrameworkID: "soc2_security" | "hipaa" | "owasp_agentic_top10_2026" | "owasp_llm_top10_2025" | "mitre_atlas" | "nist_ai_rmf_1_0" | "iso_iec_42001_2023" | "eu_ai_act";
         readonly CompliancePageInfo: {
@@ -5638,11 +5644,11 @@ export type components = {
             readonly applicability: "applicable" | "unassessed" | "out_of_scope";
             readonly attribution: string;
             /** @enum {string} */
-            readonly digest_basis: "upstream_bytes" | "reviewed_index";
+            readonly digest_basis: "upstream_bytes" | "reviewed_index" | "organization_import";
             readonly edition: string;
             readonly framework: string;
             /** @enum {string} */
-            readonly kind: "risk" | "technique" | "subtechnique" | "mitigation";
+            readonly kind: "risk" | "technique" | "subtechnique" | "mitigation" | "subcategory" | "article" | "section" | "standard" | "implementation_specification" | "control";
             readonly license: string;
             readonly owner: string;
             readonly parent_id?: string;
@@ -5670,6 +5676,7 @@ export type components = {
             readonly framework: components["schemas"]["CoverageFramework"];
             readonly items: readonly components["schemas"]["CoverageControl"][];
             readonly matched_controls: number;
+            readonly name?: string;
             readonly next_after: string | null;
             readonly source_digest: string;
             readonly summary: components["schemas"]["CoverageSummary"];
@@ -5678,6 +5685,7 @@ export type components = {
         readonly CoverageEdition: {
             readonly edition: string;
             readonly framework: components["schemas"]["CoverageFramework"];
+            readonly name?: string;
             readonly source_digest: string;
             readonly total_controls: number;
         };
@@ -5690,8 +5698,7 @@ export type components = {
             readonly items: readonly components["schemas"]["CoverageSource"][];
             readonly next_after: string | null;
         };
-        /** @enum {string} */
-        readonly CoverageFramework: "owasp_agentic_top10" | "owasp_llm_top10" | "mitre_atlas" | "mitre_attack_enterprise";
+        readonly CoverageFramework: components["schemas"]["BuiltInCoverageFramework"] | components["schemas"]["CustomCoverageFramework"];
         readonly CoverageSource: {
             readonly edition: string;
             readonly evidence_kind: components["schemas"]["CoverageEvidenceKind"];
@@ -5710,9 +5717,15 @@ export type components = {
         };
         readonly CoverageSummary: {
             readonly applicable_controls: number;
+            readonly articles?: number;
+            readonly controls?: number;
+            readonly implementation_specifications?: number;
             readonly mitigations: number;
             readonly out_of_scope_controls: number;
             readonly risks: number;
+            readonly sections?: number;
+            readonly standards?: number;
+            readonly subcategories?: number;
             readonly subtechniques: number;
             readonly techniques: number;
             readonly unassessed_controls: number;
@@ -5720,6 +5733,7 @@ export type components = {
         };
         /** @description Opaque canonical base64url cursor without padding. */
         readonly Cursor: string;
+        readonly CustomCoverageFramework: string;
         readonly CustomSecurityAgent: {
             readonly definition: components["schemas"]["CustomSecurityAgentDefinition"];
             readonly id: components["schemas"]["ProductID"];
@@ -6147,6 +6161,22 @@ export type components = {
             /** @enum {string} */
             readonly status: "open" | "under_review" | "resolved";
         };
+        readonly FrameworkImportInput: {
+            readonly controls: readonly {
+                /** @description Unique ID within this edition. */
+                readonly id: string;
+                readonly title: string;
+            }[];
+            readonly edition: string;
+            readonly key: components["schemas"]["CustomCoverageFramework"];
+            readonly license: string;
+            readonly name: string;
+            /**
+             * Format: uri
+             * @description HTTPS source URL without credentials, up to 2048 bytes.
+             */
+            readonly source_url: string;
+        };
         /** @description One decision of the hosted gateway. It holds no prompt, argument, tool result or answer. */
         readonly GatewayDecision: {
             /** @description The agent the request named in X-Zasp-Agent-Id. */
@@ -6331,6 +6361,9 @@ export type components = {
         });
         /** @description The ARN of an AWS managed policy, or of a customer managed policy of the agent's own account. */
         readonly IAMManagedPolicyARN: string;
+        readonly ImportedCoverageEdition: components["schemas"]["CoverageEdition"] & {
+            readonly name: string;
+        };
         readonly Integration: {
             readonly configuration: components["schemas"]["IntegrationConfiguration"];
             readonly connector_key: string;
@@ -9305,6 +9338,7 @@ export type BrowserOriginDay = components['schemas']['BrowserOriginDay'];
 export type BrowserOriginReport = components['schemas']['BrowserOriginReport'];
 export type BrowserProfile = components['schemas']['BrowserProfile'];
 export type BrowserProfileRegistration = components['schemas']['BrowserProfileRegistration'];
+export type BuiltInCoverageFramework = components['schemas']['BuiltInCoverageFramework'];
 export type BuiltInRole = components['schemas']['BuiltInRole'];
 export type BuiltInRoleName = components['schemas']['BuiltInRoleName'];
 export type BuiltInRolePage = components['schemas']['BuiltInRolePage'];
@@ -9360,6 +9394,7 @@ export type CoverageFramework = components['schemas']['CoverageFramework'];
 export type CoverageSource = components['schemas']['CoverageSource'];
 export type CoverageSummary = components['schemas']['CoverageSummary'];
 export type Cursor = components['schemas']['Cursor'];
+export type CustomCoverageFramework = components['schemas']['CustomCoverageFramework'];
 export type CustomSecurityAgent = components['schemas']['CustomSecurityAgent'];
 export type CustomSecurityAgentDefinition = components['schemas']['CustomSecurityAgentDefinition'];
 export type CustomSecurityAgentPage = components['schemas']['CustomSecurityAgentPage'];
@@ -9409,6 +9444,7 @@ export type FindingSeverity = components['schemas']['FindingSeverity'];
 export type FindingStatus = components['schemas']['FindingStatus'];
 export type FindingTicket = components['schemas']['FindingTicket'];
 export type FindingUpdateInput = components['schemas']['FindingUpdateInput'];
+export type FrameworkImportInput = components['schemas']['FrameworkImportInput'];
 export type GatewayDecision = components['schemas']['GatewayDecision'];
 export type GatewayDecisionPage = components['schemas']['GatewayDecisionPage'];
 export type GatewayJsonrpcMessage = components['schemas']['GatewayJSONRPCMessage'];
@@ -9428,6 +9464,7 @@ export type GuardrailPolicyRule = components['schemas']['GuardrailPolicyRule'];
 export type GuardrailRuleId = components['schemas']['GuardrailRuleID'];
 export type HomeSummary = components['schemas']['HomeSummary'];
 export type IamManagedPolicyArn = components['schemas']['IAMManagedPolicyARN'];
+export type ImportedCoverageEdition = components['schemas']['ImportedCoverageEdition'];
 export type Integration = components['schemas']['Integration'];
 export type IntegrationAuthorization = components['schemas']['IntegrationAuthorization'];
 export type IntegrationAuthorizationRemediationInput = components['schemas']['IntegrationAuthorizationRemediationInput'];
@@ -12567,6 +12604,49 @@ export interface operations {
                 };
             };
             readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly importComplianceEdition: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["FrameworkImportInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Previously imported identical edition. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ImportedCoverageEdition"];
+                };
+            };
+            /** @description Newly imported organization edition. */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ImportedCoverageEdition"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly 413: components["responses"]["ProductErrorResponse"];
+            readonly 429: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };

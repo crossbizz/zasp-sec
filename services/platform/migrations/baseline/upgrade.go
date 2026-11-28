@@ -19,13 +19,18 @@ const precedingV5Artifact = "2d7533115019c98e7f36940d7154ab6f0aca970ff9b88067f9a
 
 const precedingV6Artifact = "75ad24d6a5cdd3510352ac07e0a1fdc8c41156016609dc67a95fbbd077b8853d"
 
+const precedingSkillScannerArtifact = "a7a683b55e6730e1a68c8c49e5fc07804a12066429acf1427ec9f526f4c65796"
+
 func supportedPredecessor(artifact string) bool {
 	switch artifact {
-	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact:
+	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact:
 		return true
 	}
 	return false
 }
+
+//go:embed custom_framework_editions.sql
+var customFrameworkEditionsDDL string
 
 //go:embed endpoint_skill_scan.sql
 var endpointSkillScanDDL string
@@ -149,16 +154,16 @@ func UpgradeToV6(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 		// The operator is a member of the discovery authority and owns the
 		// registry of private scan grants. Running as that principal permits
 		// the explicit owner transitions for both kinds of object.
-		if artifact == precedingV2Artifact {
-			if err = execScript(ctx, conn, featureV2DDL); err != nil {
-				return refuse(StageObjects, "V2 upgrade", err)
-			}
-		}
 		var updates []string
-		if artifact == precedingV2Artifact || artifact == precedingFrameworkArtifact {
-			updates = []string{frameworkContextDDL, frameworkAddonDDL, frameworkReportingDDL, frameworkProviderHooksDDL, frameworkEndpointDDL, intentClassifierDDL, policyReplayDDL, providerReadinessDDL}
-		}
-		if artifact != precedingV5Artifact && artifact != precedingV6Artifact {
+		// Each supported seal starts at its first missing schema change.
+		switch artifact {
+		case precedingV2Artifact:
+			updates = append(updates, featureV2DDL)
+			fallthrough
+		case precedingFrameworkArtifact:
+			updates = append(updates, frameworkContextDDL, frameworkAddonDDL, frameworkReportingDDL, frameworkProviderHooksDDL, frameworkEndpointDDL, intentClassifierDDL, policyReplayDDL, providerReadinessDDL)
+			fallthrough
+		case precedingV3Artifact:
 			for _, name := range strings.Fields(v3Order) {
 				ddl, err := v3Sources.ReadFile(name)
 				if err != nil {
@@ -166,11 +171,16 @@ func UpgradeToV6(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 				}
 				updates = append(updates, string(ddl))
 			}
-		}
-		if artifact != precedingV6Artifact {
+			fallthrough
+		case precedingV5Artifact:
 			updates = append(updates, memberLifecycleDDL, organizationRenameDDL)
+			fallthrough
+		case precedingV6Artifact:
+			updates = append(updates, endpointSkillScanDDL)
+			fallthrough
+		case precedingSkillScannerArtifact:
+			updates = append(updates, customFrameworkEditionsDDL)
 		}
-		updates = append(updates, endpointSkillScanDDL)
 		for _, ddl := range updates {
 			if err = execScript(ctx, conn, ddl); err != nil {
 				return refuse(StageObjects, "feature schema upgrade", err)

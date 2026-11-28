@@ -1,0 +1,464 @@
+{
+  "framework": "hipaa_security_rule",
+  "edition": "2025-10-01",
+  "source_url": "https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-part164-subpartC.xml",
+  "source_digest": "sha256:8bc80e6fa373a6d051551edf16cef6e02876fca6c5a967cec74f29a1b20883e9",
+  "digest_basis": "upstream_bytes",
+  "license": "U.S. Government work (public domain in the United States)",
+  "attribution": "U.S. Department of Health and Human Services. 45 CFR Part 164, Subpart C, 1 October 2025 annual edition, GovInfo. Section headings, standards and implementation specifications. Four untitled plan sponsor clauses have editorial labels.",
+  "entries": [
+    {
+      "id": "164.302",
+      "title": "Applicability",
+      "kind": "section"
+    },
+    {
+      "id": "164.304",
+      "title": "Definitions",
+      "kind": "section"
+    },
+    {
+      "id": "164.306",
+      "title": "Security standards: General rules",
+      "kind": "section"
+    },
+    {
+      "id": "164.308",
+      "title": "Administrative safeguards",
+      "kind": "section"
+    },
+    {
+      "id": "164.308(a)(1)(i)",
+      "title": "Security management process",
+      "kind": "standard",
+      "parent": "164.308"
+    },
+    {
+      "id": "164.308(a)(1)(ii)(A)",
+      "title": "Risk analysis (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(1)(i)"
+    },
+    {
+      "id": "164.308(a)(1)(ii)(B)",
+      "title": "Risk management (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(1)(i)"
+    },
+    {
+      "id": "164.308(a)(1)(ii)(C)",
+      "title": "Sanction policy (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(1)(i)"
+    },
+    {
+      "id": "164.308(a)(1)(ii)(D)",
+      "title": "Information system activity review (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(1)(i)"
+    },
+    {
+      "id": "164.308(a)(2)",
+      "title": "Assigned security responsibility",
+      "kind": "standard",
+      "parent": "164.308"
+    },
+    {
+      "id": "164.308(a)(3)(i)",
+      "title": "Workforce security",
+      "kind": "standard",
+      "parent": "164.308"
+    },
+    {
+      "id": "164.308(a)(3)(ii)(A)",
+      "title": "Authorization and/or supervision (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(3)(i)"
+    },
+    {
+      "id": "164.308(a)(3)(ii)(B)",
+      "title": "Workforce clearance procedure (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(3)(i)"
+    },
+    {
+      "id": "164.308(a)(3)(ii)(C)",
+      "title": "Termination procedures (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(3)(i)"
+    },
+    {
+      "id": "164.308(a)(4)(i)",
+      "title": "Information access management",
+      "kind": "standard",
+      "parent": "164.308"
+    },
+    {
+      "id": "164.308(a)(4)(ii)(A)",
+      "title": "Isolating health care clearinghouse functions (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(4)(i)"
+    },
+    {
+      "id": "164.308(a)(4)(ii)(B)",
+      "title": "Access authorization (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(4)(i)"
+    },
+    {
+      "id": "164.308(a)(4)(ii)(C)",
+      "title": "Access establishment and modification (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(4)(i)"
+    },
+    {
+      "id": "164.308(a)(5)(i)",
+      "title": "Security awareness and training",
+      "kind": "standard",
+      "parent": "164.308"
+    },
+    {
+      "id": "164.308(a)(5)(ii)(A)",
+      "title": "Security reminders (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(5)(i)"
+    },
+    {
+      "id": "164.308(a)(5)(ii)(B)",
+      "title": "Protection from malicious software (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(5)(i)"
+    },
+    {
+      "id": "164.308(a)(5)(ii)(C)",
+      "title": "Log-in monitoring (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(5)(i)"
+    },
+    {
+      "id": "164.308(a)(5)(ii)(D)",
+      "title": "Password management (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(5)(i)"
+    },
+    {
+      "id": "164.308(a)(6)(i)",
+      "title": "Security incident procedures",
+      "kind": "standard",
+      "parent": "164.308"
+    },
+    {
+      "id": "164.308(a)(6)(ii)",
+      "title": "Response and reporting (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(6)(i)"
+    },
+    {
+      "id": "164.308(a)(7)(i)",
+      "title": "Contingency plan",
+      "kind": "standard",
+      "parent": "164.308"
+    },
+    {
+      "id": "164.308(a)(7)(ii)(A)",
+      "title": "Data backup plan (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(7)(i)"
+    },
+    {
+      "id": "164.308(a)(7)(ii)(B)",
+      "title": "Disaster recovery plan (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(7)(i)"
+    },
+    {
+      "id": "164.308(a)(7)(ii)(C)",
+      "title": "Emergency mode operation plan (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(7)(i)"
+    },
+    {
+      "id": "164.308(a)(7)(ii)(D)",
+      "title": "Testing and revision procedures (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(7)(i)"
+    },
+    {
+      "id": "164.308(a)(7)(ii)(E)",
+      "title": "Applications and data criticality analysis (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.308(a)(7)(i)"
+    },
+    {
+      "id": "164.308(a)(8)",
+      "title": "Evaluation",
+      "kind": "standard",
+      "parent": "164.308"
+    },
+    {
+      "id": "164.308(b)(1)",
+      "title": "Business associate contracts and other arrangements",
+      "kind": "standard",
+      "parent": "164.308"
+    },
+    {
+      "id": "164.308(b)(3)",
+      "title": "Written contract or other arrangement (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.308(b)(1)"
+    },
+    {
+      "id": "164.310",
+      "title": "Physical safeguards",
+      "kind": "section"
+    },
+    {
+      "id": "164.310(a)(1)",
+      "title": "Facility access controls",
+      "kind": "standard",
+      "parent": "164.310"
+    },
+    {
+      "id": "164.310(a)(2)(i)",
+      "title": "Contingency operations (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.310(a)(1)"
+    },
+    {
+      "id": "164.310(a)(2)(ii)",
+      "title": "Facility security plan (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.310(a)(1)"
+    },
+    {
+      "id": "164.310(a)(2)(iii)",
+      "title": "Access control and validation procedures (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.310(a)(1)"
+    },
+    {
+      "id": "164.310(a)(2)(iv)",
+      "title": "Maintenance records (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.310(a)(1)"
+    },
+    {
+      "id": "164.310(b)",
+      "title": "Workstation use",
+      "kind": "standard",
+      "parent": "164.310"
+    },
+    {
+      "id": "164.310(c)",
+      "title": "Workstation security",
+      "kind": "standard",
+      "parent": "164.310"
+    },
+    {
+      "id": "164.310(d)(1)",
+      "title": "Device and media controls",
+      "kind": "standard",
+      "parent": "164.310"
+    },
+    {
+      "id": "164.310(d)(2)(i)",
+      "title": "Disposal (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.310(d)(1)"
+    },
+    {
+      "id": "164.310(d)(2)(ii)",
+      "title": "Media re-use (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.310(d)(1)"
+    },
+    {
+      "id": "164.310(d)(2)(iii)",
+      "title": "Accountability (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.310(d)(1)"
+    },
+    {
+      "id": "164.310(d)(2)(iv)",
+      "title": "Data backup and storage (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.310(d)(1)"
+    },
+    {
+      "id": "164.312",
+      "title": "Technical safeguards",
+      "kind": "section"
+    },
+    {
+      "id": "164.312(a)(1)",
+      "title": "Access control",
+      "kind": "standard",
+      "parent": "164.312"
+    },
+    {
+      "id": "164.312(a)(2)(i)",
+      "title": "Unique user identification (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.312(a)(1)"
+    },
+    {
+      "id": "164.312(a)(2)(ii)",
+      "title": "Emergency access procedure (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.312(a)(1)"
+    },
+    {
+      "id": "164.312(a)(2)(iii)",
+      "title": "Automatic logoff (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.312(a)(1)"
+    },
+    {
+      "id": "164.312(a)(2)(iv)",
+      "title": "Encryption and decryption (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.312(a)(1)"
+    },
+    {
+      "id": "164.312(b)",
+      "title": "Audit controls",
+      "kind": "standard",
+      "parent": "164.312"
+    },
+    {
+      "id": "164.312(c)(1)",
+      "title": "Integrity",
+      "kind": "standard",
+      "parent": "164.312"
+    },
+    {
+      "id": "164.312(c)(2)",
+      "title": "Mechanism to authenticate electronic protected health information (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.312(c)(1)"
+    },
+    {
+      "id": "164.312(d)",
+      "title": "Person or entity authentication",
+      "kind": "standard",
+      "parent": "164.312"
+    },
+    {
+      "id": "164.312(e)(1)",
+      "title": "Transmission security",
+      "kind": "standard",
+      "parent": "164.312"
+    },
+    {
+      "id": "164.312(e)(2)(i)",
+      "title": "Integrity controls (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.312(e)(1)"
+    },
+    {
+      "id": "164.312(e)(2)(ii)",
+      "title": "Encryption (Addressable)",
+      "kind": "implementation_specification",
+      "parent": "164.312(e)(1)"
+    },
+    {
+      "id": "164.314",
+      "title": "Organizational requirements",
+      "kind": "section"
+    },
+    {
+      "id": "164.314(a)(1)",
+      "title": "Business associate contracts or other arrangements",
+      "kind": "standard",
+      "parent": "164.314"
+    },
+    {
+      "id": "164.314(a)(2)(i)",
+      "title": "Business associate contracts (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.314(a)(1)"
+    },
+    {
+      "id": "164.314(a)(2)(ii)",
+      "title": "Other arrangements (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.314(a)(1)"
+    },
+    {
+      "id": "164.314(a)(2)(iii)",
+      "title": "Business associate contracts with subcontractors (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.314(a)(1)"
+    },
+    {
+      "id": "164.314(b)(1)",
+      "title": "Requirements for group health plans",
+      "kind": "standard",
+      "parent": "164.314"
+    },
+    {
+      "id": "164.314(b)(2)(i)",
+      "title": "Safeguards for electronic protected health information (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.314(b)(1)"
+    },
+    {
+      "id": "164.314(b)(2)(ii)",
+      "title": "Security measures supporting separation of plan and sponsor (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.314(b)(1)"
+    },
+    {
+      "id": "164.314(b)(2)(iii)",
+      "title": "Security measures for agents receiving plan information (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.314(b)(1)"
+    },
+    {
+      "id": "164.314(b)(2)(iv)",
+      "title": "Reporting security incidents to the group health plan (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.314(b)(1)"
+    },
+    {
+      "id": "164.316",
+      "title": "Policies and procedures and documentation requirements",
+      "kind": "section"
+    },
+    {
+      "id": "164.316(a)",
+      "title": "Policies and procedures",
+      "kind": "standard",
+      "parent": "164.316"
+    },
+    {
+      "id": "164.316(b)(1)",
+      "title": "Documentation",
+      "kind": "standard",
+      "parent": "164.316"
+    },
+    {
+      "id": "164.316(b)(2)(i)",
+      "title": "Time limit (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.316(b)(1)"
+    },
+    {
+      "id": "164.316(b)(2)(ii)",
+      "title": "Availability (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.316(b)(1)"
+    },
+    {
+      "id": "164.316(b)(2)(iii)",
+      "title": "Updates (Required)",
+      "kind": "implementation_specification",
+      "parent": "164.316(b)(1)"
+    },
+    {
+      "id": "164.318",
+      "title": "Compliance dates for the initial implementation of the security standards",
+      "kind": "section"
+    }
+  ]
+}

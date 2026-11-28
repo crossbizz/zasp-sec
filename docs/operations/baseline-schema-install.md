@@ -108,7 +108,7 @@ Use the V6 release's operator binary and a direct connection as the database own
 /app/agentsec-migrate verify-baseline
 ```
 
-Both commands read `ZASP_POSTGRES_DSN`. The upgrade recognizes the sealed pre-V2, framework, V2, V3/V4 and V5 artifacts recorded in the release. V5 shipped the preceding catalog at commit `299c4290`. It obtains the catalog lock, applies pending migrations, restores temporary grants, seals the catalog and checks readiness in one transaction. Existing tenant data and service credentials carry forward. A failed migration rolls back. Repeating the command against the current release checks readiness again. The older command names `upgrade-feature-v2`, `upgrade-feature-v3` and `upgrade-feature-v5` remain available.
+Both commands read `ZASP_POSTGRES_DSN`. The upgrade recognizes the sealed pre-V2, framework, V2, V3/V4, V5 and V6 skill scanner artifacts recorded in the release. The V6 skill scanner baseline at commit `168624a8` gains organization-scoped framework editions on upgrade. It obtains the catalog lock, applies pending migrations, restores temporary grants, seals the catalog and checks readiness in one transaction. Existing tenant data and service credentials carry forward. A failed migration rolls back. Repeating the command against the current release checks readiness again. The older command names `upgrade-feature-v2`, `upgrade-feature-v3` and `upgrade-feature-v5` remain available.
 
 If the upgrade refuses an unknown artifact or reports drift, keep the database and its backup. Record the installed artifact with `verify-baseline` and identify the source version or catalog change before planning its migration.
 

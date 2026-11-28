@@ -1,0 +1,51 @@
+.framework-import {
+  display: grid;
+  gap: 24px;
+  margin: 20px;
+  overflow-wrap: anywhere;
+}
+.framework-import section > .framework-import__heading {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.framework-import section + section {
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+.framework-import__file {
+  display: grid;
+  gap: 6px;
+  margin: 18px 0 4px;
+}
+.framework-import__file input {
+  max-width: 100%;
+  min-width: 0;
+}
+.framework-import__file input::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 10px;
+  background: var(--action-secondary-bg);
+  border: 1px solid var(--action-secondary-border);
+  border-radius: var(--radius-control);
+  color: var(--action-secondary-fg);
+  cursor: pointer;
+  font: inherit;
+}
+.framework-import__fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 14px 0;
+}
+.framework-import__fields dt { color: var(--muted); }
+.framework-import__fields dd { margin: 0; }
+.framework-import__controls {
+  padding: 12px;
+  margin-bottom: 16px;
+  background: var(--surface2);
+  border-radius: var(--radius-control);
+}
+.framework-import__controls ul { margin-top: 6px; }
+.framework-import p[role="alert"] { color: var(--critical); }

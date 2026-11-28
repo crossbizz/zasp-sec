@@ -1921,6 +1921,17 @@ paths:
       x-fern-sdk-group-name: compliance
       x-fern-sdk-method-name: listEditions
       description: 'Authentication: a browser session only. An API token is refused.'
+    post:
+      tags:
+        - Compliance
+      x-fern-sdk-group-name: compliance
+      x-fern-sdk-method-name: importEdition
+      description: >-
+        Requires an active organization administrator with manage_identity, fresh authentication and same-origin CSRF. The request supplies reference metadata
+        up to 512 KiB. Controls start unassessed. An identical import returns the existing edition. A changed edition must have a new edition ID.
+
+
+        Authentication: a browser session only. An API token is refused.
   /api/v1/compliance/coverage:
     get:
       tags:

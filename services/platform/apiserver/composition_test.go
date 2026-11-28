@@ -79,8 +79,8 @@ func TestCoreCompositionMatchesPublicOpenAPI(t *testing.T) {
 			public[key] = documented.OperationID
 		}
 	}
-	if len(seen) != 275 || len(public) != 289 {
-		t.Fatalf("base/public operation counts = %d/%d, want 275/289", len(seen), len(public))
+	if len(seen) != 275 || len(public) != 290 {
+		t.Fatalf("base/public operation counts = %d/%d, want 275/290", len(seen), len(public))
 	}
 	extended, err := NewCompositionWithSecurityAgentExports(auditExportCompositionDependencies(), handlerResponse("export"), handlerResponse("compliance"), handlerResponse("agent-export"))
 	if err != nil {
@@ -91,7 +91,7 @@ func TestCoreCompositionMatchesPublicOpenAPI(t *testing.T) {
 		if public[key] != operation.operationID {
 			t.Fatalf("mounted extended route %s does not match published operation", key)
 		}
-		if operation.operationID == "createAuditExport" || operation.operationID == "getAuditExport" || stringIn(operation.operationID, "listComplianceEditions", "listComplianceCoverage", "listComplianceCoverageEvidence", "getComplianceEvidence", "createComplianceExport", "getComplianceExport", "createComplianceDownloadGrant", "downloadComplianceExport", "getSecurityAgentExport", "createSecurityAgentExportDownloadGrant", "downloadSecurityAgentExport") {
+		if operation.operationID == "createAuditExport" || operation.operationID == "getAuditExport" || stringIn(operation.operationID, "importComplianceEdition", "listComplianceEditions", "listComplianceCoverage", "listComplianceCoverageEvidence", "getComplianceEvidence", "createComplianceExport", "getComplianceExport", "createComplianceDownloadGrant", "downloadComplianceExport", "getSecurityAgentExport", "createSecurityAgentExportDownloadGrant", "downloadSecurityAgentExport") {
 			if _, present := seen[key]; present {
 				t.Fatal("default router unexpectedly mounted export")
 			}

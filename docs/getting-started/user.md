@@ -1051,12 +1051,11 @@ Open **Compliance**.
 2. Choose a **Control**. For an AI framework, the page lists the findings
    relevant to that control.
 
-The page is explicit about what this is: "Product evidence for review.
-Freshness and exports do not establish certification or control effectiveness."
+Use these records to review what happened in the selected Environment. Certification and control effectiveness require a separate assessment.
 
 ### Versioned framework coverage
 
-Open **Risk** → **Compliance** → **Framework coverage**. Choose the framework and edition. The catalog includes all ten risks in each available OWASP edition, the pinned MITRE ATLAS techniques, sub-techniques and mitigations, and the reviewed subset of Enterprise ATT&CK. The page shows the full edition size, the number of matching entries and how many applicable entries have verified coverage. Unassessed and out-of-scope entries keep their own counts.
+Open **Risk** → **Compliance** → **Framework coverage**. Choose the framework and edition. The catalog includes all ten risks in each available OWASP edition, MITRE ATLAS, and the Enterprise, Mobile and ICS domains of MITRE ATT&CK. Choose a MITRE edition to browse its techniques, sub-techniques and mitigations. The page shows the full edition size, the number of matching entries and how many applicable entries have verified coverage. Unassessed and out-of-scope entries keep their own counts.
 
 Choose **Evidence kind** to filter by posture finding, static scan, observed event, tested control or verified prevention. You can also enter an exact **Control ID** and select **Apply control**. Open a row to see its scope, owner, applicability rationale, upstream source and the evidence you can read in the current Environment. The last-verification date identifies the most recent verification on record. Evidence older than 30 days is labeled stale and remains available to review. A category without mapped evidence shows unknown coverage.
 

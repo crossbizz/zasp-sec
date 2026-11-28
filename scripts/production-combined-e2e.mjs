@@ -2360,12 +2360,14 @@ INSERT INTO zasp_workflow_records(organization_id,workspace_id,environment_id,ki
   // Both mounted chains must traverse an actual >512-character SQL/HTTP cursor.
   // These owned paging records are removed before export, whose 100-record cap
   // and original single-record byte assertions stay unchanged.
-  await waitForBrowserText(cdp,new RegExp(pagingLast));
-  const pagingLinks=await cdp.send("Runtime.evaluate",{expression:`[...document.querySelectorAll('a')].filter(e=>e.getAttribute('aria-label')==='Open policy ${pagingLast} version 7').length`,returnByValue:true});
-  assert.equal(pagingLinks.result.value,2,"all frameworks must include the last maximum-ID policy");
+  for (const framework of ["SOC 2 Security", "HIPAA"]) {
+    await selectBrowserOption(cdp, "Framework", framework);
+    await selectBrowserOption(cdp, "Control", "Policy definitions");
+    await waitForBrowserText(cdp, new RegExp(pagingLast));
+    const pagingLinks = await cdp.send("Runtime.evaluate", {expression: `[...document.querySelectorAll('a')].filter(e=>e.getAttribute('aria-label')==='Open policy ${pagingLast} version 7').length`, returnByValue:true});
+    assert.equal(pagingLinks.result.value, 1, framework + " must include the last maximum-ID policy");
+  }
   for(const framework of ["soc2_security","hipaa"]) assert.ok(complianceResponseTrace.some(entry=>entry.path==="/api/v1/compliance/evidence"&&entry.scope===selectedScope&&entry.framework===framework&&entry.cursorLength>512&&entry.status===200),framework+" mounted long-cursor continuation missing");
-  await selectBrowserOption(cdp,"Framework","HIPAA");
-  await selectBrowserOption(cdp,"Control","Policy definitions");
   await clickBrowserAria(cdp,`Open policy ${pagingLast} version 7`);
   assert.match(await waitForBrowserText(cdp,/Evidence source/),/2020-01-01T00:00:00(?:\.0+)?Z[\s\S]*stale/);
   const hipaaURL=new URL(await browserCurrentURL(cdp));

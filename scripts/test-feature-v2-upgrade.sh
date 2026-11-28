@@ -150,27 +150,33 @@ for pass in 1 2; do
   cmp "$fixture_dir/v4-members.before" "$fixture_dir/v5-members.after"
 done
 
-# A V5 installation already has the member lifecycle DDL. Its existing review
-# must survive the added endpoint scan origin, including a repeated upgrade.
-v5_release=299c429062f360148da0f9d79d1bbc4a00c386c8
-mkdir "$fixture_dir/v5-release"
-git -C "$repo_dir" archive "$v5_release" services/platform services/health | tar -x -C "$fixture_dir/v5-release"
-go build -C "$fixture_dir/v5-release/services/platform" -o "$fixture_dir/v5-release-migrate" ./agentsec-migrate
-"$pg_bin/createdb" -O zasp_operator -T template0 v6_upgrade
-v6_dsn="postgres://zasp_operator@/v6_upgrade?host=$socket_dir&sslmode=disable"
-ZASP_POSTGRES_DSN="$v6_dsn" "$fixture_dir/v5-release-migrate" install-baseline
-"$pg_bin/psql" -X -v ON_ERROR_STOP=1 -d v6_upgrade <<'SQL'
+# V5 records local reviews. The V6 scanner also records reviews from endpoints.
+# Exercise the operator shipped with each release and preserve its reviewed row.
+check_skill_predecessor() {
+  local release="$1" commit="$2" origin="$3" ruleset="$4"
+  local tree="$fixture_dir/$release"
+  local database="${release}_upgrade"
+  local dsn="postgres://zasp_operator@/$database?host=$socket_dir&sslmode=disable"
+  mkdir "$tree"
+  git -C "$repo_dir" archive "$commit" services/platform services/health | tar -x -C "$tree"
+  go build -C "$tree/services/platform" -o "$tree/migrate" ./agentsec-migrate
+  "$pg_bin/createdb" -O zasp_operator -T template0 "$database"
+  ZASP_POSTGRES_DSN="$dsn" "$tree/migrate" install-baseline
+  "$pg_bin/psql" -X -v ON_ERROR_STOP=1 -v origin="$origin" -v ruleset="$ruleset" -d "$database" <<'SQL'
 INSERT INTO public.zasp_addon_versions
  (organization_id,workspace_id,environment_id,id,manifest_digest,origin,origin_credential,ruleset,findings,review_state)
 VALUES ('org','workspace','staging','pid_10000001-0000-4000-8000-000000000001','sha256:'||repeat('b',64),
- 'local','staging-credential','zasp-static.v1','[]','approved');
+ :'origin','staging-credential',:'ruleset','[]','approved');
 SQL
-for operation in ensure-baseline upgrade-feature-v6; do
-  ZASP_POSTGRES_DSN="$v6_dsn" "$fixture_dir/current-migrate" "$operation"
-  ZASP_POSTGRES_DSN="$v6_dsn" "$fixture_dir/current-migrate" verify-baseline
-  [[ "$("$pg_bin/psql" -XAt "$v6_dsn" -c 'SELECT zasp_baseline.content()')" == "$fresh_catalog" ]]
-  [[ "$("$pg_bin/psql" -XAt -d v6_upgrade -c "SELECT review_state FROM public.zasp_addon_versions WHERE origin_credential='staging-credential'")" == approved ]]
-done
+  for operation in ensure-baseline upgrade-feature-v6; do
+    ZASP_POSTGRES_DSN="$dsn" "$fixture_dir/current-migrate" "$operation"
+    ZASP_POSTGRES_DSN="$dsn" "$fixture_dir/current-migrate" verify-baseline
+    [[ "$("$pg_bin/psql" -XAt "$dsn" -c 'SELECT zasp_baseline.content()')" == "$fresh_catalog" ]]
+    [[ "$("$pg_bin/psql" -XAt -d "$database" -c "SELECT review_state FROM public.zasp_addon_versions WHERE origin_credential='staging-credential'")" == approved ]]
+  done
+}
+check_skill_predecessor v5_skill 299c429062f360148da0f9d79d1bbc4a00c386c8 local zasp-static.v1
+check_skill_predecessor v6_skill 168624a82590029639dc024f9d7ebd713501e553 endpoint zasp-static.v2
 
 if [[ "$upgrade_only" == true ]]; then exit 0; fi
 

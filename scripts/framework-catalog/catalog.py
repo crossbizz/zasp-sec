@@ -8,6 +8,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from public_indexes import eu_articles, nist_core
+
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / 'services/platform/compliancemap/data'
@@ -37,7 +39,13 @@ def owasp(source, framework, edition):
 def atlas(source, edition):
     import yaml  # Import-time tool only. The production binary embeds plain JSON.
     release = yaml.safe_load(source)
-    if release['format-version'] != '6.1.0' or release['collection']['version'] != edition:
+    # Content editions and serialization versions are independently published.
+    editions = {
+        '2026.10': ('6.1.0', {'technique': 129, 'subtechnique': 92, 'mitigation': 44}),
+        '2026.11': ('6.2.0', {'technique': 137, 'subtechnique': 98, 'mitigation': 44}),
+    }
+    fmt, expected_counts = editions[edition]
+    if release['format-version'] != fmt or release['collection']['version'] != edition:
         raise ValueError('unexpected ATLAS content or schema version')
     entries = []
     for group in ('techniques', 'mitigations'):
@@ -49,27 +57,69 @@ def atlas(source, edition):
             entry = dict(id=ident, title=record['name'], kind=kind, identity=record['uuid'])
             if ident.count('.') == 2:
                 entry.update(kind='subtechnique', parent=ident.rsplit('.', 1)[0])
-                if entry['parent'] not in release['techniques']:
-                    raise ValueError('subtechnique without its parent')
+                parents = release['relationships'].get(ident, {}).get('specializes', [])
+                if (entry['parent'] not in release['techniques']
+                        or not any(link['source'] == ident and link['target'] == entry['parent'] for link in parents)):
+                    raise ValueError('subtechnique without its published parent')
             entries.append(entry)
     counts = Counter(entry['kind'] for entry in entries)
-    if counts != {'technique': 129, 'subtechnique': 92, 'mitigation': 44}:
+    if counts != expected_counts:
         raise ValueError(f'unreviewed release counts {counts}')
-    # Zasp's legacy reference is absent in this release. Keep the historical
-    # label for lookup, outside the published active denominator.
-    entries.append(dict(id='AML.T0057', title='LLM Data Leakage', kind='technique', status='retired'))
+    # Preserve the lookup compatibility record shipped in the October index.
+    if edition == '2026.10':
+        entries.append(dict(id='AML.T0057', title='LLM Data Leakage', kind='technique', status='retired'))
     return entries
 
 
-def enterprise(source):
-    records = json.loads(source)['objects']
-    if len(records) != 1 or records[0]['type'] != 'attack-pattern':
-        raise ValueError('expected one reviewed Enterprise technique')
-    record = records[0]
-    ids = [x.get('external_id') for x in record['external_references'] if x['source_name'] == 'mitre-attack']
-    if ids != ['T1059'] or record.get('revoked') or record.get('x_mitre_deprecated'):
-        raise ValueError('unexpected Enterprise object')
-    return [dict(id=ids[0], title=record['name'], kind='technique', identity=record['id'])]
+ATTACK_COLLECTIONS = {
+    'mitre_attack_enterprise': 'Enterprise ATT&CK',
+    'mitre_attack_mobile': 'Mobile ATT&CK',
+    'mitre_attack_ics': 'ICS ATT&CK',
+}
+
+
+def attack(source, framework, edition):
+    bundle = json.loads(source)
+    records = bundle['objects']
+    collections = [(r['name'], r['x_mitre_version']) for r in records
+                   if r['type'] == 'x-mitre-collection']
+    if bundle['type'] != 'bundle' or collections != [(ATTACK_COLLECTIONS[framework], edition)]:
+        raise ValueError('unexpected ATT&CK domain or collection version')
+
+    domain = framework.removeprefix('mitre_attack_') + '-attack'
+    entries = {}
+    parents = {}
+    for record in records:
+        if record.get('revoked') or record.get('x_mitre_deprecated'):
+            continue
+        record_type = record['type']
+        if record_type == 'relationship' and record['relationship_type'] == 'subtechnique-of':
+            if record['source_ref'] in parents:
+                raise ValueError('multiple ATT&CK subtechnique parents')
+            parents[record['source_ref']] = record['target_ref']
+        if record_type not in ('attack-pattern', 'course-of-action'):
+            continue
+        if domain not in record['x_mitre_domains']:
+            raise ValueError('ATT&CK entry outside its collection domain')
+        ids = [ref.get('external_id', '') for ref in record['external_references']
+               if ref['source_name'] == 'mitre-attack']
+        if record_type == 'course-of-action':
+            kind, pattern = 'mitigation', r'M\d{4}'
+        elif record.get('x_mitre_is_subtechnique'):
+            kind, pattern = 'subtechnique', r'T\d{4}\.\d{3}'
+        else:
+            kind, pattern = 'technique', r'T\d{4}'
+        if len(ids) != 1 or not re.fullmatch(pattern, ids[0]) or record['id'] in entries:
+            raise ValueError('invalid or duplicate ATT&CK identifier')
+        entries[record['id']] = dict(id=ids[0], title=record['name'], kind=kind, identity=record['id'])
+
+    for row in entries.values():
+        if row['kind'] == 'subtechnique':
+            parent = entries.get(parents.get(row['identity']))
+            if not parent or parent['kind'] != 'technique' or row['id'].split('.')[0] != parent['id']:
+                raise ValueError('missing or mismatched active ATT&CK subtechnique parent')
+            row['parent'] = parent['id']
+    return list(entries.values())
 
 
 def build_release(lock, source):
@@ -79,8 +129,12 @@ def build_release(lock, source):
     framework, edition = lock['framework'], lock['edition']
     if framework == 'mitre_atlas':
         rows = atlas(source, edition)
-    elif framework == 'mitre_attack_enterprise':
-        rows = enterprise(source)
+    elif framework in ATTACK_COLLECTIONS:
+        rows = attack(source, framework, edition)
+    elif framework == 'nist_ai_rmf_1_0':
+        rows = nist_core(source, edition)
+    elif framework == 'eu_ai_act':
+        rows = eu_articles(source, edition)
     else:
         rows = owasp(source, framework, edition)
     if len({r['id'] for r in rows}) != len(rows) or any(not r['title'].strip() for r in rows):

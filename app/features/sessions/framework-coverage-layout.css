@@ -1,0 +1,135 @@
+.coverage-panel {
+  container-type: inline-size;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.coverage-panel > p { margin: 0; padding: 1.25rem; }
+.coverage-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(5rem, .6fr) minmax(0, 1fr) minmax(15rem, 1.3fr);
+  align-items: end;
+  gap: 1rem;
+  padding: 1.25rem;
+  border-block-end: 1px solid var(--border);
+}
+.coverage-id-filter, .coverage-heading, .coverage-matches, .coverage-pagination,
+.coverage-session, .coverage-tags, .coverage-verification {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+.coverage-panel > .coverage-filter-note { padding: .75rem 1.25rem 0; color: var(--muted); font-size: .875rem; }
+.coverage-id-filter { flex-wrap: nowrap; align-items: end; }
+.coverage-id-filter .field { flex: 1; }
+.coverage-filters :is(input, select, button) { min-height: 2.5rem; }
+.coverage-results { min-width: 0; }
+.coverage-overview { padding: 1.25rem; }
+.coverage-heading, .coverage-matches { justify-content: space-between; }
+.coverage-heading h2 { margin: 0; color: var(--text); font-size: 1.125rem; line-height: 1.4; font-weight: 600; }
+.coverage-heading p { margin: .25rem 0 0; color: var(--muted); font-size: .875rem; }
+.coverage-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.25rem 0 0;
+  padding: 1rem 1.125rem;
+  border-radius: var(--radius-control);
+  background: var(--surface2);
+}
+.coverage-metrics > div + div { padding-inline-start: 1.125rem; border-inline-start: 1px solid var(--border); }
+.coverage-metrics dt, .coverage-facts dt { color: var(--muted); font-size: .8125rem; }
+.coverage-metrics dd { margin: .375rem 0 0; font-size: 1.375rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.coverage-metrics dd span { color: var(--muted); font-size: .8125rem; font-weight: 400; }
+.coverage-session { margin-block-start: 1rem; }
+.coverage-matches { padding: .25rem 1.25rem .875rem; font-size: .875rem; }
+.coverage-matches span, .coverage-muted { color: var(--muted); }
+.coverage-no-matches { margin: 0; padding: 1.25rem; border-block-start: 1px solid var(--border); color: var(--muted); }
+.coverage-table-wrap { border-end-start-radius: var(--radius-panel); border-end-end-radius: var(--radius-panel); }
+.coverage-table { table-layout: fixed; white-space: normal; }
+.coverage-table > thead > tr > th:first-child { width: 36%; }
+.coverage-table > thead > tr > th:nth-child(2) { width: 17%; }
+.coverage-table > thead > tr > th:nth-child(3) { width: 25%; }
+.coverage-table > thead > tr > th, .coverage-table > tbody > tr > :is(td, th) {
+  padding: .75rem 1rem;
+  overflow-wrap: anywhere;
+}
+.coverage-table > tbody > .coverage-control-row > th { background: var(--surface); }
+.coverage-table > tbody > .coverage-control-row > td { font-size: .875rem; }
+.coverage-table > tbody > .coverage-control-row:hover > :is(td, th) { background: var(--hover); }
+.coverage-table .coverage-control-toggle {
+  justify-content: flex-start;
+  max-width: 100%;
+  padding: .25rem .375rem;
+  text-align: start;
+  white-space: normal;
+  line-height: 1.35;
+}
+.coverage-control-toggle > svg { flex: none; transform: rotate(-90deg); }
+.coverage-control-toggle[aria-expanded="true"] > svg { transform: none; }
+.coverage-control-toggle > span { min-width: 0; }
+.coverage-upstream-id, .coverage-title { display: block; }
+.coverage-upstream-id { font: .75rem/1.5 var(--font-geist-mono); color: var(--muted); }
+.coverage-title { margin-top: .125rem; color: var(--blue-text); font-size: .9375rem; font-weight: 500; }
+.coverage-mobile-label { display: none; }
+.coverage-verification { gap: .375rem; }
+.coverage-table .coverage-verification time { white-space: normal; }
+.coverage-table > tbody > .coverage-detail-row > td { padding: 1rem 1.25rem; background: var(--surface2); }
+.coverage-details { display: grid; justify-items: start; gap: .875rem; min-width: 0; max-width: 80ch; }
+.coverage-details > :is(ul, p, dl), .coverage-details dd { margin: 0; }
+.coverage-details details, .coverage-details code { max-width: 100%; overflow-wrap: anywhere; }
+.coverage-details summary { cursor: pointer; color: var(--blue-text); }
+.coverage-details dd { margin-top: .125rem; }
+.coverage-facts { display: flex; flex-wrap: wrap; gap: .75rem 2rem; }
+.coverage-pagination { justify-content: flex-end; padding: .875rem 1.25rem; font-size: .875rem; }
+.coverage-details .coverage-pagination { padding: 0; }
+
+@container (max-width: 64rem) {
+  .coverage-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (max-width: 43rem) {
+  .coverage-table-wrap { overflow: visible; }
+  .coverage-table, .coverage-table > tbody, .coverage-table > tbody > tr { display: block; }
+  .coverage-table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .coverage-table > tbody > .coverage-control-row {
+    padding: .875rem 1rem;
+    border-block-start: 1px solid var(--border);
+  }
+  .coverage-table > tbody > .coverage-control-row > :is(th, td) {
+    display: block;
+    height: auto;
+    padding: .1875rem 0;
+    border: 0;
+  }
+  .coverage-table > tbody > .coverage-control-row > td {
+    display: grid;
+    grid-template-columns: minmax(6.5rem, .6fr) minmax(0, 1.4fr);
+    align-items: baseline;
+    justify-items: start;
+    gap: 0 .75rem;
+  }
+  .coverage-control-row td > :not(.coverage-mobile-label) { grid-column: 2; }
+  .coverage-mobile-label { display: block; grid-column: 1; color: var(--muted); font-size: .8125rem; }
+  .coverage-table > tbody > .coverage-detail-row > td { display: block; }
+  .coverage-matches { align-items: start; flex-direction: column; gap: .25rem; }
+}
+
+@container (max-width: 31rem) {
+  .coverage-filters { grid-template-columns: minmax(0, 1fr); }
+  .coverage-filters, .coverage-overview { padding: 1rem; }
+  .coverage-metrics { gap: .625rem; padding: .75rem; }
+  .coverage-metrics > div + div { padding-inline-start: .625rem; }
+  .coverage-metrics dd span { display: block; }
+  .coverage-matches, .coverage-pagination { padding-inline: 1rem; }
+}
+
+@container (max-width: 19rem) {
+  .coverage-metrics { grid-template-columns: minmax(0, 1fr); }
+  .coverage-metrics > div + div { padding-inline: 0; padding-block-start: .5rem; border-inline: 0; border-block-start: 1px solid var(--border); }
+  .coverage-id-filter { flex-wrap: wrap; }
+  .coverage-id-filter .field { flex-basis: 100%; }
+}
