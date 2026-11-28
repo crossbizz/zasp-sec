@@ -18,7 +18,7 @@ import { PilotEvidenceForm } from "./PilotEvidenceForm";
 import { Time } from "../../components/time";
 import "./evidence-layout.css";
 
-export type ComplianceBoundary = ActivityScope & { principalID: string; organizationReference?: string; generation: number; permitted: boolean; canImportFramework?: boolean; fresh: boolean; isCurrent(): boolean; reauthenticate?(): void };
+export type ComplianceBoundary = ActivityScope & { principalID: string; organizationReference?: string; generation: number; permitted: boolean; canExport?: boolean; canImportFramework?: boolean; fresh: boolean; isCurrent(): boolean; reauthenticate?(): void };
 export type ComplianceViewProps = { api: SessionsComplianceAPI | null; client?: APIClient; complianceBoundary?: ComplianceBoundary; selectedSource?: ComplianceEvidenceTarget; selectedExport?: string; selectedCatalog?: CatalogTarget; onNavigate?(path: string): void };
 function message(error: unknown) {
   if (error instanceof APIProductError) {
@@ -60,7 +60,7 @@ const catalogOnlyFrameworks = Object.entries(frameworkNames).filter(
 
 export function ComplianceEvidenceView(props: ComplianceViewProps) {
   const b = props.complianceBoundary;
-  const key = b ? `${b.principalID}/${b.organizationID}/${b.workspaceID}/${b.environmentID}/${b.generation}` : "legacy";
+  const key = b ? `${b.principalID}/${b.organizationID}/${b.workspaceID}/${b.environmentID}/${b.generation}/${Boolean(b.canExport)}` : "legacy";
   // A changed principal, selected scope or session generation owns fresh state.
   const source = props.selectedSource;
   const catalog = props.selectedCatalog;
@@ -68,6 +68,7 @@ export function ComplianceEvidenceView(props: ComplianceViewProps) {
 }
 function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, selectedSource, selectedCatalog, selectedExport, onNavigate }: ComplianceViewProps) {
   const remote = useMemo(() => client && boundary ? createComplianceAPI(client, boundary) : null, [client, boundary]);
+  const exportAPI = boundary?.canExport ? remote : null;
   const [importedEdition, setImportedEdition] = useState<CatalogEdition>();
   const [importRevision, setImportRevision] = useState(0);
   const [preferredFramework, setPreferredFramework] = useState<CatalogFramework>();
@@ -130,13 +131,13 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
     return () => { active = false; controller.abort(); };
   }, [api, remote, boundary, sourceKey, selectedSource, revision, showCatalog]);
   const readJobStatus = useCallback(async (id: string) => {
-    if (!remote || !boundary?.permitted) return;
+    if (!exportAPI || !boundary?.permitted) return;
     statusRequest.current?.abort();
     const controller = new AbortController();
     statusRequest.current = controller;
     const valid = () => !controller.signal.aborted && boundary.isCurrent();
     try {
-      const value = await remote.status(id, controller.signal);
+      const value = await exportAPI.status(id, controller.signal);
       if (valid()) { setJob(value); setExportError(null); }
     } catch (e) {
       if (valid()) {
@@ -146,7 +147,7 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
     } finally {
       if (valid()) setRefreshingExport(null);
     }
-  }, [remote, boundary]);
+  }, [exportAPI, boundary]);
   useEffect(() => {
     let active = true;
     if (selectedExport) queueMicrotask(() => { if (active) void readJobStatus(selectedExport); });
@@ -154,18 +155,18 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
   }, [selectedExport, readJobStatus]);
   const registered = controls.length > 0 && controls.every(control => control.freshness !== undefined);
   function refreshJob() {
-    if (!remote || !job || !current() || busy) return;
+    if (!exportAPI || !job || !current() || busy) return;
     setRefreshingExport({ id: job.id, route: selectedExport }); setExportError(null);
     void readJobStatus(job.id);
   }
   async function createJob(pilot?: ComplianceExportInput) {
-    if (!remote || (!registered && !pilot) || !boundary?.fresh || !current() || busy) return;
+    if (!exportAPI || (!registered && !pilot) || !boundary?.fresh || !current() || busy) return;
     statusRequest.current?.abort();
     const input: ComplianceExportInput = pilot ?? { ...(framework ? { framework } : {}), ...(controlID ? { control_id: controlID } : {}) };
     if (!retryIntent.current || JSON.stringify(retryIntent.current.input) !== JSON.stringify(input)) retryIntent.current = { input, key: `compliance-${crypto.randomUUID()}` };
     setBusy(true); setExportError(null); setNotice(null);
     try {
-      const value = await remote.create(input, retryIntent.current.key, lifetime.current!.signal);
+      const value = await exportAPI.create(input, retryIntent.current.key, lifetime.current!.signal);
       if (current()) {
         setJob(value); retryIntent.current = null;
         const link = complianceExportLink(value.id, boundary);
@@ -176,10 +177,10 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
     finally { if (current()) setBusy(false); }
   }
   async function download(format: ComplianceDownloadFormat) {
-    if (!remote || !job || job.status !== "completed" || Date.parse(job.expires_at) <= Date.now() || !current() || busy) return;
+    if (!exportAPI || !job || job.status !== "completed" || Date.parse(job.expires_at) <= Date.now() || !current() || busy) return;
     setBusy(true); setExportError(null); setNotice(null);
     try {
-      const blob = await remote.download(job.id, format, lifetime.current!.signal, current);
+      const blob = await exportAPI.download(job.id, format, lifetime.current!.signal, current);
       if (!current()) return;
       const url = URL.createObjectURL(blob);
       try {
@@ -232,7 +233,7 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
   const matches = controls.filter(c => !framework || frameworkID(c.framework) === framework);
   const linkedCatalog = framework ? referenceFrameworks[framework] : undefined;
   const expired = job !== null && Date.parse(job.expires_at) <= clock;
-  const exportAvailable = Boolean(remote && (registered || job || showCatalog));
+  const exportAvailable = Boolean(exportAPI && (registered || job || showCatalog));
   return <div className="page compliance-page">{header}{views}
     {showCatalog && importedEdition && <p role="status" className="compliance-import-status">{importedEdition.name ?? importedEdition.framework}, edition {importedEdition.edition}, is available in your organization.</p>}
     {showCatalog && client && boundary ? (
@@ -245,7 +246,7 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
         <header className="compliance-section-heading">
           <div><h2 id="mapped-controls-heading">Evidence controls</h2>
             <p>{framework ? <><strong>{matches.length} {matches.length === 1 ? "control" : "controls"}</strong> mapped to product evidence for {frameworkName(framework)}.</> : "Controls mapped to findings and product records in this environment."} {catalogAvailable && "Browse published editions in Framework coverage."}</p></div>
-          {registered && remote && <Button variant="primary" icon={<Download size={16} aria-hidden="true" />} disabled={busy || !boundary?.fresh}
+          {registered && exportAPI && <Button variant="primary" icon={<Download size={16} aria-hidden="true" />} disabled={busy || !boundary?.fresh}
             onClick={() => void createJob()}>Create evidence export</Button>}
         </header>
         <div className="compliance-filters">
@@ -273,11 +274,12 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
       </section>}
     </>}
     {exportError && <p role="alert">{exportError}</p>}
-    {(!showCatalog || job) && <section className="compliance-export-panel" aria-labelledby="compliance-exports-heading">
+    {(!showCatalog || job || !exportAPI) && <section className="compliance-export-panel" aria-labelledby="compliance-exports-heading">
       <div className="compliance-section-heading">
         <div><h2 id="compliance-exports-heading">{exportAvailable ? "Evidence exports" : "Evidence exports unavailable"}</h2>
           <p>{exportAvailable
             ? "Exports capture evidence for the selected framework and control. Evidence supports review and does not establish certification."
+            : remote && !exportAPI ? "The export service is unavailable for this session."
             : "Current source and export service are not available for this view. Legacy records are not current-source proof."}</p></div>
       </div>
       {exportAvailable && !boundary?.fresh && <div className="compliance-actions">Fresh authentication required. <Button onClick={() => boundary?.reauthenticate?.()}>Reauthenticate</Button></div>}
@@ -294,7 +296,7 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
           </>}
         </div>
       </section>}
-      {!showCatalog && client && remote && boundary?.permitted &&
+      {!showCatalog && client && exportAPI && boundary?.permitted &&
         <PilotEvidenceForm client={client} environmentID={boundary.environmentID} fresh={boundary.fresh} busy={busy}
           reauthenticate={boundary.reauthenticate} create={(input) => void createJob(input)} />}
     </section>}

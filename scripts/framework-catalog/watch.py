@@ -24,6 +24,7 @@ ATTACK_DOMAINS = {
     'mitre_attack_ics': 'ics-attack',
 }
 PUBLICATION_URLS = {
+    'https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-part164-subpartC.xml',
     'https://airc.nist.gov/docs/playbook.json',
     'https://publications.europa.eu/resource/cellar/dc8116a1-3fe6-11ef-865a-01aa75ed71a1.0006.03/DOC_1',
     'https://publications.europa.eu/resource/cellar/b1730fb2-8f1c-11f1-9262-01aa75ed71a1.0001.03/DOC_1',

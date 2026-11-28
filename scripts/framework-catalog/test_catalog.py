@@ -6,7 +6,12 @@ from catalog import attack, build_release, changes, CATALOG, LOCKS
 
 class ReleaseTests(unittest.TestCase):
     def test_locked_provenance_and_bad_input(self):
-        for lock in json.loads(LOCKS.read_text()):
+        locks = json.loads(LOCKS.read_text())
+        self.assertCountEqual(
+            (f"{lock['framework']}-{lock['edition']}.json" for lock in locks),
+            (path.name for path in CATALOG.glob('*.json')),
+        )
+        for lock in locks:
             data = json.loads((CATALOG / f"{lock['framework']}-{lock['edition']}.json").read_text())
             self.assertEqual({k: data[k] for k in lock}, lock)
             with self.assertRaisesRegex(ValueError, 'source bytes'):

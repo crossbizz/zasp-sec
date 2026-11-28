@@ -48,6 +48,26 @@ func TestFrameworkReportingSeparatesEditionScopeEvidenceAndCounts(t *testing.T) 
 		t.Fatal("unstable continuation")
 	}
 }
+func TestFrameworkReportingFreezesCFRSelectorAndEditionCounts(t *testing.T) {
+	q := url.Values{"framework": {"hipaa_security_rule"}, "edition": {"2025-10-01"}, "upstream_id": {"164.308(a)(1)(ii)(A)"}}
+	f, ok := parseCoverageFilter(q, false)
+	if !ok {
+		t.Fatal("published CFR identifier was rejected")
+	}
+	catalog := builtInCoverageCatalogs[coverageEditionKey{f.framework, f.edition}]
+	frozen := freezeFrameworkReport(catalog, nil, f, "org", "workspace", "environment", time.Now().UTC())
+	page := frozen.Coverage
+	if page.Total != 77 || page.Matched != 1 || len(page.Items) != 1 || page.Next != nil ||
+		page.Summary != (coverageSummary{Sections: 9, Standards: 22, ImplementationSpecifications: 46, Unassessed: 77}) {
+		t.Fatalf("unexpected HIPAA edition counts: total=%d matched=%d summary=%+v", page.Total, page.Matched, page.Summary)
+	}
+	row := page.Items[0]
+	if row.Control.UpstreamID != f.upstream || row.Control.ParentID != "164.308(a)(1)(i)" ||
+		len(row.Counts) != 0 || len(frozen.Evidence) != 0 || row.VerificationStatus != "unknown" {
+		t.Fatalf("incorrect HIPAA reference or evidence: %+v", row)
+	}
+}
+
 func TestFrameworkReportingCurrentProofUsesObservationWindow(t *testing.T) {
 	f := coverageFilter{framework: "owasp_agentic_top10", edition: "2026", upstream: "ASI04", limit: 1}
 	now := time.Date(2026, 1, 31, 12, 0, 0, 0, time.UTC)

@@ -125,7 +125,7 @@ func scopeReview(entry CatalogEntry) (owner, applicability, scope, rationale str
 			return "Detection engineering", "unassessed", allSurfaces, "No reviewed association to a supported adapter or workflow is recorded for this entry. Each surface remains unassessed."
 		}
 	}
-	if entry.Framework == NISTAIRMF || entry.Framework == EUAIAct {
+	if entry.Framework == NISTAIRMF || entry.Framework == EUAIAct || entry.Framework == HIPAASecurityRule {
 		if scope, ok := governanceScopes[entry.UpstreamID]; ok {
 			return "Governance", "applicable", strings.Join(scope, ","), governanceRationales[entry.UpstreamID]
 		}

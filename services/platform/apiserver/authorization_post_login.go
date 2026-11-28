@@ -58,6 +58,7 @@ func (a *OpenFGAAuthorizer) preparePostLogin(ctx context.Context, i RequestIdent
 		}
 		slices.Sort(g.permissions)
 		g.environmentAudit = c.decisions[c.request(environment, "view_audit")]
+		g.environmentCompliance = g.environmentAudit && c.decisions[c.request(environment, "view")] && c.decisions[c.request(environment, "view_compliance")]
 		g.capabilities = append(g.capabilities, "scope.switch")
 	}
 	current, err := a.Reader.Revision(ctx, i.Scope.OrganizationID().String())

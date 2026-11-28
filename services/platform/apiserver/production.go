@@ -342,14 +342,19 @@ func mustDeploymentAuthenticator(authenticate Authenticator, mode string, organi
 	return wrapped
 }
 
+type bootstrapInstallation struct {
+	coreRelease       bool
+	auditExports      bool
+	complianceExports bool
+}
+
 type sessionHTTPHandler struct {
-	coreRelease           bool
-	repository            sessionRepository
-	provider              CallbackProvider
-	cookie                CookiePolicy
-	deploymentMode        string
-	organizationID        domain.ProductID
-	auditExportsInstalled bool
+	installation   bootstrapInstallation
+	repository     sessionRepository
+	provider       CallbackProvider
+	cookie         CookiePolicy
+	deploymentMode string
+	organizationID domain.ProductID
 }
 
 func (handler *sessionHTTPHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -375,7 +380,7 @@ func (handler *sessionHTTPHandler) ServeHTTP(writer http.ResponseWriter, request
 		}
 		payload, err := handler.repository.Bootstrap(request.Context(), identity)
 		if err == nil {
-			payload, err = postLoginBootstrap(request.Context(), payload, identity, handler.auditExportsInstalled, handler.coreRelease)
+			payload, err = postLoginBootstrap(request.Context(), payload, identity, handler.installation)
 		}
 		writeProductionResponse(writer, request, http.StatusOK, payload, err)
 	case "/api/v1/session/callback":
@@ -475,19 +480,22 @@ func (handler *sessionHTTPHandler) ServeHTTP(writer http.ResponseWriter, request
 }
 
 func authorizedBootstrap(payload json.RawMessage, identity RequestIdentity) (json.RawMessage, error) {
-	return authorizedBootstrapForInstallation(payload, identity, false, false)
+	return authorizedBootstrapForInstallation(payload, identity, bootstrapInstallation{})
 }
 
-func authorizedBootstrapForInstallation(payload json.RawMessage, identity RequestIdentity, auditExportsInstalled, coreRelease bool) (json.RawMessage, error) {
+func authorizedBootstrapForInstallation(payload json.RawMessage, identity RequestIdentity, installation bootstrapInstallation) (json.RawMessage, error) {
 	var value map[string]json.RawMessage
 	if json.Unmarshal(payload, &value) != nil {
 		return nil, ErrRepositoryUnavailable
 	}
 	capabilities := capabilitiesForPermissions(identity.Permissions)
-	if auditExportsInstalled && slices.Contains(identity.Permissions, "view_audit") {
+	if installation.auditExports && slices.Contains(identity.Permissions, "view_audit") {
 		capabilities = append(capabilities, "audit.exports")
 	}
-	if coreRelease {
+	if installation.complianceExports && compliancePermissions(context.Background(), identity) {
+		capabilities = append(capabilities, "compliance.exports")
+	}
+	if installation.coreRelease {
 		capabilities = coreReleaseCapabilities(capabilities)
 	}
 	replacements := map[string]any{

@@ -17,8 +17,10 @@ func TestEditionIntegrity(t *testing.T) {
 		"mitre_attack_enterprise/20.1/technique": 227, "mitre_attack_enterprise/20.1/subtechnique": 479, "mitre_attack_enterprise/20.1/mitigation": 44,
 		"mitre_attack_mobile/20.1/technique": 78, "mitre_attack_mobile/20.1/subtechnique": 47, "mitre_attack_mobile/20.1/mitigation": 13,
 		"mitre_attack_ics/20.1/technique": 78, "mitre_attack_ics/20.1/subtechnique": 26, "mitre_attack_ics/20.1/mitigation": 53,
-		"nist_ai_rmf_1_0/1.0/subcategory": 72,
-		"eu_ai_act/2024-07-12/article":    113, "eu_ai_act/2026-07-27/article": 119,
+		"nist_ai_rmf_1_0/1.0/subcategory":        72,
+		"hipaa_security_rule/2025-10-01/section": 9, "hipaa_security_rule/2025-10-01/standard": 22,
+		"hipaa_security_rule/2025-10-01/implementation_specification": 46,
+		"eu_ai_act/2024-07-12/article":                                113, "eu_ai_act/2026-07-27/article": 119,
 	}
 	counts := map[string]int{}
 	retired := 0
@@ -40,6 +42,15 @@ func TestEditionIntegrity(t *testing.T) {
 			parent, ok := LookupEdition(r.Framework, r.Edition, r.ParentID)
 			if !ok || parent.Kind != "technique" || parent.Status != "active" || !strings.HasPrefix(r.UpstreamID, parent.UpstreamID+".") {
 				t.Fatalf("bad parent of %s", r.UpstreamID)
+			}
+		} else if r.Kind == "standard" || r.Kind == "implementation_specification" {
+			parent, ok := LookupEdition(r.Framework, r.Edition, r.ParentID)
+			wantKind := "standard"
+			if r.Kind == "standard" {
+				wantKind = "section"
+			}
+			if !ok || parent.Kind != wantKind || parent.Status != "active" {
+				t.Fatalf("bad %s parent of %s: %s", wantKind, r.UpstreamID, r.ParentID)
 			}
 		} else if r.ParentID != "" {
 			t.Fatal(r)

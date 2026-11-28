@@ -106,5 +106,14 @@
     "digest_basis": "upstream_bytes",
     "license": "CC-BY-4.0",
     "attribution": "© European Union, Regulation (EU) 2024/1689, consolidated text of 27 July 2026. Index of numbered article headings. Whitespace and a stray punctuation mark were normalized."
+  },
+  {
+    "framework": "hipaa_security_rule",
+    "edition": "2025-10-01",
+    "source_url": "https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-part164-subpartC.xml",
+    "source_digest": "sha256:8bc80e6fa373a6d051551edf16cef6e02876fca6c5a967cec74f29a1b20883e9",
+    "digest_basis": "upstream_bytes",
+    "license": "U.S. Government work (public domain in the United States)",
+    "attribution": "U.S. Department of Health and Human Services. 45 CFR Part 164, Subpart C, 1 October 2025 annual edition, GovInfo. Section headings, standards and implementation specifications. Four untitled plan sponsor clauses have editorial labels."
   }
 ]

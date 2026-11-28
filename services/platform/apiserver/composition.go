@@ -396,9 +396,11 @@ func newComposition(dependencies Dependencies, exports http.Handler, compliance 
 	// A copy keeps disabled/enabled routers and the original dependencies independent.
 	if session, ok := dependencies.Session.(*sessionHTTPHandler); ok {
 		local := *session
-		local.coreRelease = dependencies.CoreRelease
+		local.installation.coreRelease = dependencies.CoreRelease
 		surface, installed := exports.(*auditExportProductionSurface)
-		local.auditExportsInstalled = installed && surface != nil && surface.repository != nil && !nilInterface(surface.Handler)
+		local.installation.auditExports = installed && surface != nil && surface.repository != nil && !nilInterface(surface.Handler)
+		full, installed := complianceHandler.(*complianceProductionSurface)
+		local.installation.complianceExports = installed && full != nil && full.complianceHTTPHandler != nil && full.exports != nil && !nilInterface(full.reader)
 		dependencies.Session = &local
 	}
 

@@ -299,7 +299,7 @@ it("keeps one compliance controls read per scope through shell renders and cance
     const url = new URL(request.url);
     const scope = request.headers.get("X-Zasp-Expected-Scope");
     if (url.pathname === "/api/v1/session/bootstrap") return json({
-      ...bootstrap(["scope.switch", "compliance.read"], activeEnvironment), permissions: ["view", "view_audit", "view_compliance"],
+      ...bootstrap(["scope.switch", "compliance.read", "compliance.exports"], activeEnvironment), permissions: ["view", "view_audit", "view_compliance"],
     });
     if (url.pathname === "/api/v1/session/scopes") return json({ items: [
       { organization_id: org, workspace_id: workspace, environment_id: environment, label: "Production" },

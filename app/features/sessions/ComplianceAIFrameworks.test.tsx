@@ -12,7 +12,7 @@ const environment = "pid_10000003-0000-4000-8000-000000000003";
 const principal = "pid_10000004-0000-4000-8000-000000000004";
 const findingA = "pid_6b000001-0000-4000-8000-000000000001";
 const findingB = "pid_6b000002-0000-4000-8000-000000000002";
-const boundary = { principalID: principal, organizationID: organization, workspaceID: workspace, environmentID: environment, generation: 1, permitted: true, fresh: true, isCurrent: () => true };
+const boundary = { principalID: principal, organizationID: organization, workspaceID: workspace, environmentID: environment, generation: 1, permitted: true, canExport: true, fresh: true, isCurrent: () => true };
 const product = { id: "soc2_security-policies", framework: "soc2_security", name: "Policy definitions", evidence_ids: [], fresh_until: "1970-01-01T00:00:00Z", freshness: "missing" };
 const identity = { id: "ASI03", framework: "owasp_agentic_top10_2026", name: "Identity and Privilege Abuse", evidence_ids: [findingA, findingB], fresh_until: "2026-11-15T00:00:00Z", freshness: "fresh", finding_count: 2 };
 const rogue = { id: "ASI10", framework: "owasp_agentic_top10_2026", name: "Rogue Agents", evidence_ids: [], fresh_until: "1970-01-01T00:00:00Z", freshness: "missing", finding_count: 0 };

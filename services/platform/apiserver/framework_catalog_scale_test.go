@@ -13,7 +13,7 @@ import (
 
 // A full Enterprise edition spans many HTTP pages. The export must freeze even
 // entries outside the current page, including those with no local evidence.
-func TestFullEnterpriseEditionPagesAndExportOnInstalledBaseline(t *testing.T) {
+func TestFrameworkEnterpriseEditionPagesAndExportOnInstalledBaselinePostgres(t *testing.T) {
 	b := startInstalledV2Baseline(t)
 	if err := b.product.RequireCurrentAuthorization(); err != nil {
 		t.Fatal(err)

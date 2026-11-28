@@ -86,7 +86,7 @@ const organization = "pid_10000001-0000-4000-8000-000000000001";
 const target = { source_kind: "policy" as const, source_id: "policy-production", source_version: 2 };
 const record = { id: "policy-production", asset_id: "policy-production", source: "policy", at: "2026-09-01T12:00:00Z", target, metadata: { verification: "definition_only" } };
 const control = { id: "soc2-policy", framework: "soc2_security", name: "Policy definition", evidence_ids: [record.id], fresh_until: "2026-10-01T12:00:00Z", freshness: "stale" };
-const boundary = { principalID: principal, organizationID: organization, workspaceID: workspace, environmentID: environment, generation: 1, permitted: true, fresh: true, isCurrent: () => true };
+const boundary = { principalID: principal, organizationID: organization, workspaceID: workspace, environmentID: environment, generation: 1, permitted: true, canExport: true, fresh: true, isCurrent: () => true };
 const job = { id: principal, status: "pending", formats: ["json", "csv", "human"], created_at: "2026-09-01T00:00:00Z", expires_at: "2099-09-02T00:00:00Z", failure_code: null, mapping_revision: "product-evidence-v1" };
 function complianceClient(handle?: (request: Request) => Promise<Response | undefined>) {
   return createAPIClient({ getCSRFToken: () => "c".repeat(32), getExpectedScope: () => `${organization}/${workspace}/${environment}`, fetch: async request => {
@@ -146,6 +146,25 @@ describe("compliance retained-service compatibility", () => {
   });
 });
 describe("current compliance UI", () => {
+  it("keeps evidence readable without an export service, including on a saved export link", async () => {
+    const paths: string[] = [];
+    const client = complianceClient(async request => { paths.push(new URL(request.url).pathname); return undefined; });
+    const props = { surface: "compliance" as const, client, selectedExport: job.id };
+    const readsOnly = { ...boundary, canExport: false };
+    const view = render(<SessionsComplianceView {...props} complianceBoundary={readsOnly} />);
+    expect(await screen.findByRole("link", { name: /Open policy/ })).toBeVisible();
+    expect(screen.getByText("The export service is unavailable for this session.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /export|download/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Managed pilot evidence" })).not.toBeInTheDocument();
+    expect(paths.filter(path => path.includes("/exports"))).toEqual([]);
+
+    view.rerender(<SessionsComplianceView {...props} complianceBoundary={boundary} />);
+    expect(await screen.findByRole("button", { name: "Download JSON" })).toBeEnabled();
+    view.rerender(<SessionsComplianceView {...props} complianceBoundary={readsOnly} />);
+    expect(await screen.findByRole("link", { name: /Open policy/ })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Compliance export status" })).not.toBeInTheDocument();
+    expect(paths.filter(path => path.includes("/exports"))).toHaveLength(1);
+  });
   it("loads populated HIPAA and SOC2 with independent cursor chains through the mounted client", async () => {
     const seen: string[] = [];
     const hipaa = { ...control, id: "hipaa-policies", framework: "hipaa", name: "HIPAA policy definitions" };

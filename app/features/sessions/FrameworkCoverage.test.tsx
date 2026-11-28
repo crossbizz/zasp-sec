@@ -10,7 +10,7 @@ import { FrameworkCoverage, SourceFrameworkEvidence } from "./FrameworkCoverage"
 
 const productID = (n: number) => "pid_00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const organizationID = productID(1), workspaceID = productID(2), environmentID = productID(3);
-const boundary = { organizationID, workspaceID, environmentID, principalID: productID(4), fresh: true, permitted: true, isCurrent: () => true, generation: 0 };
+const boundary = { organizationID, workspaceID, environmentID, principalID: productID(4), fresh: true, permitted: true, canExport: true, isCurrent: () => true, generation: 0 };
 const digest = "sha256:" + "d".repeat(64);
 const at = "2026-11-21T10:00:00Z";
 const owner = "Application security";
@@ -75,6 +75,18 @@ function setup(args: { denyDetail?: boolean; blank?: boolean; environment?: stri
 }
 
 describe("Edition-qualified framework coverage", () => {
+  it("keeps catalog entries and their mapped evidence available without offering exports", async () => {
+    const { client } = setup();
+    const readBoundary = { ...boundary, fresh: false, canExport: false };
+    render(<SessionsComplianceView surface="compliance" client={client} complianceBoundary={readBoundary} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Framework coverage" }));
+    await userEvent.click(await screen.findByRole("button", { name: "ASI04 · Supply chain" }));
+    const details = screen.getByRole("region", { name: "ASI04 details" });
+    expect(await within(details).findByRole("link", { name: "Open add-on version" })).toBeVisible();
+    expect(screen.getByText("The export service is unavailable for this session.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /export/i })).not.toBeInTheDocument();
+  });
+
   it("keeps the full denominator and unknown coverage, drills into a static scan and exports the same scope and filters", async () => {
     const { client, requests } = setup();
     render(<SessionsComplianceView surface="compliance" client={client} complianceBoundary={boundary} />);

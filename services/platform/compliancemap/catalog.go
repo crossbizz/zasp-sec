@@ -17,6 +17,7 @@ const (
 	EnterpriseFramework        = "mitre_attack_enterprise"
 	MobileFramework            = "mitre_attack_mobile"
 	ICSFramework               = "mitre_attack_ics"
+	HIPAASecurityRule          = "hipaa_security_rule"
 	ATLASEdition               = "2026.10"
 	CurrentATLASEdition        = "2026.11"
 	EnterpriseEdition          = "20.1"

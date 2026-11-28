@@ -1061,6 +1061,8 @@ Choose **Evidence kind** to filter by posture finding, static scan, observed eve
 
 For a laptop skill with an unpinned dependency, open its exact version in **Inventory** → **Tools & MCP** → **Add-ons** and follow its **ASI04** reference into the OWASP Agentic 2026 catalog. The **Static scan** link returns to the version review. The affected local file and its path stay in the developer's local report. For an analyzed action, open **View framework references** from its finding in **Policies**. A source with a verified session or test-run link opens the corresponding authorized record.
 
+The core deployment includes framework catalogs, evidence reads and organization imports. Export actions require a configured compliance export service and worker.
+
 Select **Export this selection** to capture the chosen framework, edition and filters, or expand a row and choose its control-specific export. Use **Refresh export status** and the JSON, CSV or readable download controls under **Evidence exports**. The retained report records the edition and source digest at capture time. Changing to a different Environment requires a new query and export.
 
 ### Exports

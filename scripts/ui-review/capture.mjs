@@ -112,7 +112,7 @@ for (viewport of viewports) {
             await coverage.click();
             await page.getByLabel('Catalog framework').selectOption('mitre_attack_enterprise');
             await page.getByText('750 of 750 catalog entries', { exact: true }).waitFor();
-            assert.equal(await page.getByLabel('Edition', { exact: true }).inputValue(), '20.1');
+            assert.equal(await page.getByRole('combobox', { name: 'Edition', exact: true }).inputValue(), '20.1');
             await page.getByRole('table', { name: 'Coverage by control' }).waitFor();
             await capture('Framework coverage', item.route, 'View', coverage);
           }

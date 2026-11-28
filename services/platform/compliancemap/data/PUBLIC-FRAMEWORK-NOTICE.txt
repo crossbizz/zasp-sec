@@ -26,3 +26,12 @@ https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng
 https://eur-lex.europa.eu/eli/reg/2024/1689/2026-07-27/eng
 https://eur-lex.europa.eu/content/legal-notice/legal-notice.html
 https://creativecommons.org/licenses/by/4.0/
+
+HIPAA Security Rule
+
+The source is the U.S. Department of Health and Human Services regulation
+at 45 CFR Part 164, Subpart C, in the October 1, 2025 annual edition of
+the Code of Federal Regulations published by GovInfo. The index retains
+section and paragraph citations. Four untitled implementation
+specifications under § 164.314(b)(2) have editorial labels.
+https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-part164-subpartC.xml

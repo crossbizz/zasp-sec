@@ -73,6 +73,7 @@ type postLoginAuthorization struct {
 	purpose                   string
 	permissions, capabilities []string
 	environmentAudit          bool
+	environmentCompliance     bool
 }
 
 func postLoginBinding(i RequestIdentity) (json.RawMessage, error) {
@@ -183,16 +184,16 @@ func postLoginOperation(p string) bool {
 	return p == "bootstrapSession" || p == "getCurrentPrincipal" || p == "listSessionScopes"
 }
 
-func postLoginBootstrap(ctx context.Context, payload json.RawMessage, i RequestIdentity, exports, coreRelease bool) (json.RawMessage, error) {
+func postLoginBootstrap(ctx context.Context, payload json.RawMessage, i RequestIdentity, installation bootstrapInstallation) (json.RawMessage, error) {
 	g, ok := ctx.Value(postLoginContextKey{}).(postLoginAuthorization)
 	if !ok {
-		return authorizedBootstrapForInstallation(payload, i, exports, coreRelease)
+		return authorizedBootstrapForInstallation(payload, i, installation)
 	}
 	if g.purpose != "bootstrapSession" || g.identity.PrincipalID != i.PrincipalID || g.identity.Scope != i.Scope {
 		return nil, authorization.ErrUnavailable
 	}
 	i.Permissions = append([]string{}, g.permissions...)
-	body, err := authorizedBootstrapForInstallation(payload, i, false, false)
+	body, err := authorizedBootstrap(payload, i)
 	if err != nil {
 		return nil, err
 	}
@@ -201,10 +202,13 @@ func postLoginBootstrap(ctx context.Context, payload json.RawMessage, i RequestI
 		return nil, authorization.ErrUnavailable
 	}
 	caps := append([]string{}, g.capabilities...)
-	if exports && g.environmentAudit {
+	if installation.auditExports && g.environmentAudit {
 		caps = append(caps, "audit.exports")
 	}
-	if coreRelease {
+	if installation.complianceExports && g.environmentCompliance {
+		caps = append(caps, "compliance.exports")
+	}
+	if installation.coreRelease {
 		caps = coreReleaseCapabilities(caps)
 	}
 	slices.Sort(caps)

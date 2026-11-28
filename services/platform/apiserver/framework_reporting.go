@@ -326,6 +326,12 @@ func (catalog coverageCatalog) page(f coverageFilter, evidence []coverageEvidenc
 			p.Summary.Articles++
 		case "subcategory":
 			p.Summary.Subcategories++
+		case "section":
+			p.Summary.Sections++
+		case "standard":
+			p.Summary.Standards++
+		case "implementation_specification":
+			p.Summary.ImplementationSpecifications++
 		}
 	}
 	for _, x := range evidence {

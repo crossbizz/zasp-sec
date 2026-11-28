@@ -178,7 +178,7 @@ function EditionCoverage({ edition, initialID, pickers, api, ...actions }: Actio
       </form>
     </div>
     {invalidID ? <p className="coverage-filter-note" id={errorID}>Use a control ID from this edition, such as {example ?? "CTRL-01"}.</p> :
-      filterID !== id && <p className="coverage-filter-note" role="status">Apply the control ID to update the results and export.</p>}
+      filterID !== id && <p className="coverage-filter-note" role="status">Apply the control ID to update the results{actions.boundary.canExport && " and export"}.</p>}
     <CoveragePage key={id + "/" + kind} api={api} selector={selector} edition={edition} pendingFilter={filterID !== id} {...actions} />
   </>;
 }
@@ -199,15 +199,15 @@ function CoveragePage({ api, selector, edition, boundary, busy, create, pendingF
     <div className="coverage-overview">
       <div className="coverage-heading">
         <div><h2>{frameworkLabel(selector.framework, edition.name)}</h2><p>Edition {selector.edition} · Evidence as of <Time value={page.collected_at} /></p></div>
-        <Button variant="primary" icon={<Download size={16} aria-hidden="true" />} disabled={busy || !boundary.fresh || pendingFilter}
-          onClick={() => { if (boundary.fresh && boundary.isCurrent()) create(selector); }}>Export this selection</Button>
+        {boundary.canExport && <Button variant="primary" icon={<Download size={16} aria-hidden="true" />} disabled={busy || !boundary.fresh || pendingFilter}
+          onClick={() => { if (boundary.fresh && boundary.isCurrent()) create(selector); }}>Export this selection</Button>}
       </div>
       <dl className="coverage-metrics" aria-label="Edition coverage">
         <div><dt>Verified in 30 days</dt><dd>{page.summary.verified_applicable_controls} <span>of {page.summary.applicable_controls} applicable</span></dd></div>
         <div><dt>Unassessed</dt><dd>{page.summary.unassessed_controls}</dd></div>
         <div><dt>Out of scope</dt><dd>{page.summary.out_of_scope_controls}</dd></div>
       </dl>
-      {!boundary.fresh && <div className="coverage-session"><span>Fresh authentication required to export.</span><Button onClick={boundary.reauthenticate}>Reauthenticate to export</Button></div>}
+      {boundary.canExport && !boundary.fresh && <div className="coverage-session"><span>Fresh authentication required to export.</span><Button onClick={boundary.reauthenticate}>Reauthenticate to export</Button></div>}
     </div>
     <div className="coverage-matches">
       <strong>{page.matched} of {page.total} catalog entries</strong>
@@ -223,14 +223,14 @@ function CoveragePage({ api, selector, edition, boundary, busy, create, pendingF
       <div className="table-scroll coverage-table-wrap"><table className="data-table coverage-table" aria-label="Coverage by control">
         <thead><tr><th scope="col">Control</th><th scope="col">Applicability</th><th scope="col">Mapped evidence</th><th scope="col">Last verified</th></tr></thead>
         <tbody>{page.items.map(row => <ControlRow key={row.control.upstream_id} row={row} api={api} scope={boundary} selector={selector}
-          asOf={page.collected_at} initialOpen={selector.upstream_id === row.control.upstream_id} exportable={boundary.fresh && !busy} create={input => { if (boundary.isCurrent()) create(input); }} />)}</tbody>
+          asOf={page.collected_at} initialOpen={selector.upstream_id === row.control.upstream_id} exportable={boundary.fresh && !busy} create={boundary.canExport ? input => { if (boundary.isCurrent()) create(input); } : undefined} />)}</tbody>
       </table></div>}
     <PageControls label="Catalog pages" pages={pages} setPages={setPages} next={page.next_after} />
   </div>}</ProtectedRead>;
 }
 
 function ControlRow({ row, api, scope, selector, initialOpen, exportable, create, asOf }: {
-  row: CoverageRow; api: CoverageAPI; scope: ActivityScope; selector: CoverageSelector; initialOpen: boolean; exportable: boolean; create(input: CoverageSelector): void; asOf: string;
+  row: CoverageRow; api: CoverageAPI; scope: ActivityScope; selector: CoverageSelector; initialOpen: boolean; exportable: boolean; create?(input: CoverageSelector): void; asOf: string;
 }) {
   const [open, setOpen] = useState(initialOpen);
   const detailID = useId();
@@ -257,6 +257,6 @@ function ControlRow({ row, api, scope, selector, initialOpen, exportable, create
     <p><a className="evidence-reference-link" href={c.source_url} target="_blank" rel="noreferrer">{imported ? "Reference supplied by your organization" : "Upstream reference"}</a> · {c.attribution} · {c.license}</p>
     <details><summary>Catalog source digest</summary><p>{digestNames[c.digest_basis]}</p><code>{c.source_digest}</code></details>
     <EvidenceList api={api} selector={target} scope={scope} />
-    {!selector.upstream_id && <Button disabled={!exportable} onClick={() => create(target)}>Export {c.upstream_id} evidence</Button>}
+    {!selector.upstream_id && create && <Button disabled={!exportable} onClick={() => create(target)}>Export {c.upstream_id} evidence</Button>}
   </section></td></tr>}</>;
 }

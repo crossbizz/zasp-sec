@@ -8,6 +8,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from hipaa_index import hipaa_security_rule
 from public_indexes import eu_articles, nist_core
 
 
@@ -135,6 +136,8 @@ def build_release(lock, source):
         rows = nist_core(source, edition)
     elif framework == 'eu_ai_act':
         rows = eu_articles(source, edition)
+    elif framework == 'hipaa_security_rule':
+        rows = hipaa_security_rule(source, edition)
     else:
         rows = owasp(source, framework, edition)
     if len({r['id'] for r in rows}) != len(rows) or any(not r['title'].strip() for r in rows):
