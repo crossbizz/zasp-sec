@@ -90,20 +90,11 @@ A finding that is part of a path links to it, and a path lists its findings.
 
 ## Frameworks
 
-A finding lists the controls of six AI security frameworks its rule relates to:
+A finding can carry reviewed references to OWASP, MITRE ATLAS, NIST AI RMF, ISO/IEC 42001 or the EU AI Act. The **Evidence controls** view groups these findings by control. For example, finding an agent without an owner can provide evidence for a review of its assigned responsibilities. A reviewer still needs to assess the control. [Compliance](/concepts/compliance)
 
-- OWASP Top 10 for Agentic Applications
-- OWASP Top 10 for LLM Applications
-- MITRE ATLAS
-- NIST AI RMF
-- ISO/IEC 42001
-- EU AI Act
+**Framework coverage** shows published entries for a selected edition, including entries with no mapped evidence. Each OWASP edition has ten risks. NIST AI RMF 1.0 includes the 72 Core subcategories across Govern, Map, Measure and Manage. The EU AI Act index contains 113 numbered articles in the original text and 119 in the July 2026 consolidated text. The counts cover article headings. Individual obligations and annexes are outside those counts. [NIST AI RMF Core](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/) · [EU AI Act](https://eur-lex.europa.eu/eli/reg/2024/1689)
 
-<Warning>
-A reference says a finding is relevant to a control. It does not say the control is met or failed, and a framework with no findings is not a passed framework.
-</Warning>
-
-The same mapping drives the [Compliance](/concepts/compliance) page, where each control lists the findings relevant to it.
+The 2025 HIPAA Security Rule catalog indexes 9 sections, 22 standards and 46 implementation specifications. In **Evidence controls**, HIPAA and SOC 2 Security each have five product evidence groups. For example, the audit review group links to audit records for the selected environment. ISO/IEC 42001 has three reviewed posture control references. For an assessment, consult the applicable edition of the published standard or regulation. [AICPA Trust Services Criteria](https://www.aicpa-cima.com/resources/download/2017-trust-services-criteria-with-revised-points-of-focus-2022) · [2025 HIPAA Security Rule, 45 CFR Part 164, Subpart C](https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-part164-subpartC.xml) · [ISO/IEC 42001](https://www.iso.org/standard/81230.html)
 
 ## Findings over the API
 

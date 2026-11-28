@@ -66,6 +66,23 @@ func (m *mappingSet) llm(previous string) {
 	m.link(LLMFramework, "2025", previous, "mapped", "")
 	m.link(LLMFramework, "2026", llm2026[previous], "mapped", "")
 }
+
+// Both pinned ATLAS editions have the same identity and scope for the
+// reviewed associations. The retired identifier exists only in 2026.10.
+func (m *mappingSet) atlas(id, disposition, qualification string) {
+	for _, edition := range []string{ATLASEdition, CurrentATLASEdition} {
+		entry, ok := LookupEdition(ATLASFramework, edition, id)
+		if !ok {
+			continue
+		}
+		reason := qualification
+		if disposition == "insufficient_evidence" {
+			reason = entry.Rationale
+		}
+		m.link(ATLASFramework, edition, id, disposition, reason)
+	}
+}
+
 func (m *mappingSet) agentic(id string) { m.link(AgenticFramework, "2026", id, "mapped", "") }
 
 // RuleMappings is the current review for a trusted, server-owned posture rule.
@@ -90,8 +107,13 @@ func ScopedRuleMappings(rule, ruleVersion string) []RuleMapping {
 			case OWASPLLM:
 				m.llm(reference.Control)
 			case MITREATLAS:
-				entry, _ := LookupEdition(ATLASFramework, ATLASEdition, reference.Control)
-				m.link(ATLASFramework, ATLASEdition, reference.Control, "insufficient_evidence", entry.Rationale)
+				m.atlas(reference.Control, "insufficient_evidence", "")
+			case NISTAIRMF:
+				m.link(NISTAIRMF, NISTAIRMFCatalogEdition, reference.Control, "mapped", "")
+			case EUAIAct:
+				// The three reviewed articles retain their full text in both editions.
+				m.link(EUAIAct, EUAIActOriginalEdition, reference.Control, "mapped", "")
+				m.link(EUAIAct, EUAIActConsolidatedEdition, reference.Control, "mapped", "")
 			}
 		}
 		if rule == "no_runtime_coverage" {
@@ -153,7 +175,7 @@ func (m *mappingSet) context(classification string) {
 		default:
 			return
 		}
-		m.link(ATLASFramework, ATLASEdition, "AML.M0014", "mapped", "The named SQLite adapter checks the approval signature and content digest on promotion. This application observation is scoped to that verifier.")
+		m.atlas("AML.M0014", "mapped", "The named SQLite adapter checks the approval signature and content digest on promotion. This application observation is scoped to that verifier.")
 	case "context.grounded_decision":
 		if classification != "" && classification != "document" {
 			return
@@ -187,7 +209,7 @@ func (m *mappingSet) ticket() {
 		return
 	}
 	m.agentic("ASI02")
-	m.link(ATLASFramework, ATLASEdition, "AML.M0028", "mapped", "The published entry describes a defensive mitigation.")
+	m.atlas("AML.M0028", "mapped", "The published entry describes a defensive mitigation.")
 }
 
 func (m *mappingSet) workflow() {

@@ -37,6 +37,7 @@ export ZASP_BASELINE_RELEASE_TEST_DSN="postgres://postgres@/core_acceptance?host
 
 cases=(
   TestCoreReleaseRoutes
+  TestCoreReleaseComplianceSurfaces
   TestCoreEdgeAcceptsTraefikHostnameOnlyFromTrustedIngress
   TestCoreReleaseBootstrapCapabilities
   TestCoreReleaseRuntimeScope

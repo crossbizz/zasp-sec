@@ -33,7 +33,7 @@ export function EvidenceGraph(props: EvidenceGraphProps) {
     <div ref={host}>{width > 0 && <Suspense fallback={null}><Canvas {...props} width={width} /></Suspense>}</div>
     <ol aria-label="Path steps" className="evidence-graph__steps">{props.nodes.map(node => <li key={node.id}>
       {props.onSelect
-        ? <button type="button" aria-pressed={props.selectedID === node.id} onClick={() => props.onSelect?.(node.id)}>{node.label}</button>
+        ? <button type="button" className="button button--secondary" aria-pressed={props.selectedID === node.id} onClick={() => props.onSelect?.(node.id)}>{node.label}</button>
         : <span>{node.label}</span>}
     </li>)}</ol>
   </section>;

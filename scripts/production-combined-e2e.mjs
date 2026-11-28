@@ -2399,10 +2399,21 @@ SELECT zasp_compliance_register_workers('compliance_executor','compliance_cleanu
   // Both mounted chains must traverse an actual >512-character SQL/HTTP cursor.
   // These owned paging records are removed before export, whose 100-record cap
   // and original single-record byte assertions stay unchanged.
-  await waitForCompliancePagingLinks(cdp,`Open policy ${pagingLast} version 7`,selectedScope,pagingStart);
-  for(const framework of ["soc2_security","hipaa"]) assert.ok(complianceResponseTrace.slice(pagingStart).some(entry=>entry.path==="/api/v1/compliance/evidence"&&entry.scope===selectedScope&&entry.framework===framework&&entry.cursorLength>512&&entry.status===200),framework+" mounted long-cursor continuation missing");
-  await selectBrowserOption(cdp,"Framework","HIPAA");
-  await selectBrowserOption(cdp,"Control","Policy definitions");
+  const policyLink = `Open policy ${pagingLast} version 7`;
+  // One framework's policies appear on the first controls page. Wait for the
+  // scoped evidence reads before using the filters to check both frameworks.
+  await waitForCompliancePagingLinks(cdp, policyLink, selectedScope, pagingStart, {expectedLinks: null});
+  for (const [framework, name] of [["soc2_security", "SOC 2 Security"], ["hipaa", "HIPAA"]]) {
+    await selectBrowserOption(cdp, "Framework", name);
+    await selectBrowserOption(cdp, "Control", "Policy definitions");
+    await waitForBrowserSelectedOption(cdp, "Framework", name);
+    await waitForBrowserSelectedOption(cdp, "Control", "Policy definitions");
+    await waitForCompliancePagingLinks(cdp, policyLink, selectedScope, pagingStart, {expectedLinks: 1});
+    assert.ok(complianceResponseTrace.slice(pagingStart).some(entry =>
+      entry.path === "/api/v1/compliance/evidence" && entry.scope === selectedScope &&
+      entry.framework === framework && entry.cursorLength > 512 && entry.status === 200
+    ), name + " mounted long-cursor continuation missing");
+  }
   await clickBrowserAria(cdp,`Open policy ${pagingLast} version 7`);
   const assertStaleSourceDetail = async id => {
     await waitForBrowserText(cdp, /Evidence source/);
@@ -6904,7 +6915,7 @@ async function waitForInitialComplianceEvidence(cdp, scope, traceStart) {
     if (result.result?.value === true) {
       // The initial scope has one controls page and one evidence page per framework.
       await waitForCompliancePagingLinks(cdp, "Open policy policy-compliance-read-only version 3", scope, traceStart,
-        {pagesPerFramework: 1, requireBothFrameworks: false});
+        {pagesPerFramework: 1, expectedLinks: null});
       return;
     }
     await delay(50);
@@ -6912,7 +6923,7 @@ async function waitForInitialComplianceEvidence(cdp, scope, traceStart) {
   throw new Error("Signed-in compliance page did not select the initial scope");
 }
 
-async function waitForCompliancePagingLinks(cdp, label, scope, traceStart, {pagesPerFramework = 2, requireBothFrameworks = true} = {}) {
+async function waitForCompliancePagingLinks(cdp, label, scope, traceStart, {pagesPerFramework = 2, expectedLinks = 2} = {}) {
   const expression = `(() => {
     const links = [...document.querySelectorAll('a[href]')].filter(link => {
       if (link.getAttribute('aria-label') !== ${JSON.stringify(label)}) return false;
@@ -6933,7 +6944,7 @@ async function waitForCompliancePagingLinks(cdp, label, scope, traceStart, {page
   while (performance.now() < deadline) {
     const result = await cdp.send("Runtime.evaluate", {expression, returnByValue: true});
     last = result.result?.value;
-    if (requireBothFrameworks ? last?.links === 2 : last?.links > 0) return;
+    if (expectedLinks === null ? last?.links > 0 : last?.links === expectedLinks) return;
     await delay(50);
   }
   const evidencePaths = new Map([["/api/v1/compliance/evidence","evidence"],["/api/v1/compliance/controls","controls"]]);
@@ -6949,7 +6960,9 @@ async function waitForCompliancePagingLinks(cdp, label, scope, traceStart, {page
   const state = ["loading","forbidden","unavailable","read-error","sign-in","pending","session-error","no-access","switching","evidence"].includes(last?.state) ? last.state : "other";
   const links = last?.links === 0 || last?.links === 1 ? last.links : "other";
   console.error(`ZASP_COMPLIANCE_PAGING=ui-${state}-links-${links}-route-${last?.onEvidence ? "evidence" : "other"} ${[...observations].slice(-12).join(" ")}`);
-  throw new Error(requireBothFrameworks ? "Expected both frameworks to render the final policy link" : "Expected the initial scope to render the read-only policy link");
+  if (pagesPerFramework === 1) throw new Error("Expected the initial scope to render the read-only policy link");
+  if (expectedLinks === 2) throw new Error("Expected both frameworks to render the final policy link");
+  throw new Error("Expected the selected scope to render the final policy link");
 }
 
 async function waitForBrowserText(cdp, pattern) {

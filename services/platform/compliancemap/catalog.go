@@ -11,12 +11,19 @@ import (
 )
 
 const (
-	AgenticFramework    = "owasp_agentic_top10"
-	LLMFramework        = "owasp_llm_top10"
-	ATLASFramework      = "mitre_atlas"
-	EnterpriseFramework = "mitre_attack_enterprise"
-	ATLASEdition        = "2026.10"
-	EnterpriseEdition   = "19.1"
+	AgenticFramework           = "owasp_agentic_top10"
+	LLMFramework               = "owasp_llm_top10"
+	ATLASFramework             = "mitre_atlas"
+	EnterpriseFramework        = "mitre_attack_enterprise"
+	MobileFramework            = "mitre_attack_mobile"
+	ICSFramework               = "mitre_attack_ics"
+	HIPAASecurityRule          = "hipaa_security_rule"
+	ATLASEdition               = "2026.10"
+	CurrentATLASEdition        = "2026.11"
+	EnterpriseEdition          = "20.1"
+	NISTAIRMFCatalogEdition    = "1.0"
+	EUAIActOriginalEdition     = "2024-07-12"
+	EUAIActConsolidatedEdition = "2026-07-27"
 )
 
 // CatalogEntry describes a published reference and Zasp's scope review.

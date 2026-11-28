@@ -5,6 +5,7 @@ import "time"
 // These fields are frozen at export admission. Renderers read the captured
 // edition and its evidence without consulting the currently shipped catalog.
 type ReportEdition struct {
+	Name      string `json:"name,omitempty"`
 	Framework string `json:"framework"`
 	Edition   string `json:"edition"`
 	Total     int    `json:"total_controls"`
@@ -31,14 +32,20 @@ func VerificationFreshness(verified *time.Time, collected time.Time) string {
 }
 
 type ReportSummary struct {
-	Applicable    int `json:"applicable_controls"`
-	Verified      int `json:"verified_applicable_controls"`
-	Unassessed    int `json:"unassessed_controls"`
-	Outside       int `json:"out_of_scope_controls"`
-	Risks         int `json:"risks"`
-	Techniques    int `json:"techniques"`
-	Subtechniques int `json:"subtechniques"`
-	Mitigations   int `json:"mitigations"`
+	Controls                     int `json:"controls,omitempty"`
+	Applicable                   int `json:"applicable_controls"`
+	Verified                     int `json:"verified_applicable_controls"`
+	Unassessed                   int `json:"unassessed_controls"`
+	Outside                      int `json:"out_of_scope_controls"`
+	Risks                        int `json:"risks"`
+	Techniques                   int `json:"techniques"`
+	Subtechniques                int `json:"subtechniques"`
+	Mitigations                  int `json:"mitigations"`
+	Articles                     int `json:"articles,omitempty"`
+	Subcategories                int `json:"subcategories,omitempty"`
+	Sections                     int `json:"sections,omitempty"`
+	Standards                    int `json:"standards,omitempty"`
+	ImplementationSpecifications int `json:"implementation_specifications,omitempty"`
 }
 type ReportPage struct {
 	ReportEdition

@@ -47,6 +47,46 @@ describe("production scoped activity navigation", () => {
     expect(document.activeElement).toHaveAttribute("id", "calibration-exports");
     expect(screen.getByRole("button", { name: "Verify identity to export" })).toBeVisible();
   });
+  it.each([
+    ["organization_admin", true],
+    ["security_admin", false],
+    ["compliance_viewer", false],
+  ] as const)("shows framework import for the active organization administrator (%s)", async (role, allowed) => {
+    window.history.replaceState({}, "", "/compliance/evidence");
+    const session = bootstrap(principal);
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/session/bootstrap") return json({
+        ...session, principal: { ...session.principal, role },
+        capabilities: ["compliance.read", "identity.manage"],
+        permissions: ["view", "view_audit", "view_compliance", "manage_identity"],
+      });
+      if (path === "/api/v1/compliance/editions") return json({items: []});
+      if (path.startsWith("/api/v1/compliance/")) return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      return json({ code: "unavailable", message: "Temporarily unavailable", retryable: true, correlation_id: principal }, 503);
+    });
+    render(<ZaspProductionApp />);
+    await screen.findByRole("heading", { name: "Compliance evidence" });
+    if (allowed) expect(screen.getByRole("button", { name: "Import framework" })).toBeVisible();
+    else expect(screen.queryByRole("button", { name: "Import framework" })).toBeNull();
+  });
+  it.each([true, false])("reflects the installed compliance export capability (enabled %s)", async canExport => {
+    window.history.replaceState({}, "", "/compliance/evidence");
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/session/bootstrap") return json({
+        ...bootstrap(principal), permissions: ["view", "view_audit", "view_compliance"],
+        capabilities: canExport ? ["compliance.read", "compliance.exports"] : ["compliance.read"],
+      });
+      const control = { id: "soc2-policy", framework: "soc2_security", name: "Policy definition",
+        evidence_ids: [], fresh_until: "2026-11-28T00:00:00Z", freshness: "missing" };
+      const items = path === "/api/v1/compliance/controls" ? [control] : [];
+      return json({ items, page_info: { has_more: false, next_cursor: null } });
+    });
+    render(<ZaspProductionApp />);
+    await screen.findByRole("heading", { name: canExport ? "Evidence exports" : "Evidence exports unavailable" });
+    expect(Boolean(screen.queryByRole("button", { name: "Create evidence export" }))).toBe(canExport);
+  });
   it("keeps the scoped compliance detail when skipping navigation and reloading", async () => {
     window.history.replaceState({}, "", `/compliance/evidence?source_kind=administration&source_id=audit:42&source_version=1&organization_id=${organization}&workspace_id=${workspace}&environment_id=${environment}`);
     const reads: string[] = [];
@@ -71,6 +111,40 @@ describe("production scoped activity navigation", () => {
     expect(reads.some(path => path.includes("security-agent") || path === "/api/v1/session/scope")).toBe(false);
     view.unmount(); render(<ZaspProductionApp />);
     expect(await screen.findByRole("heading", { name: "Evidence source" })).toBeVisible();
+  });
+  it.each([
+    { manage: true, readSettings: false, mode: "extended", worker: null, expected: "Drop a skill ZIP here" },
+    { manage: false, mode: "extended", worker: null, expected: "Private uploads require a data-controls administrator" },
+    { manage: true, mode: "metadata_only", worker: "encrypted_24h", expected: "This Environment uses metadata-only collection" },
+    { manage: true, mode: "extended", worker: "unconfigured", expected: "This Environment has no private scan worker" },
+    { manage: true, mode: "extended", worker: "memory_only", expected: "Drop a skill ZIP here" },
+    { manage: true, mode: "extended", worker: "encrypted_24h", expected: "Drop a skill ZIP here" },
+    { manage: true, mode: "extended", worker: null, expected: "Drop a skill ZIP here" },
+  ])("opens the skill scanner with unavailable inventory (administrator $manage, $mode, worker $worker)", async ({ manage, readSettings = true, mode, worker, expected }) => {
+    window.history.replaceState({}, "", "/inventory/tools");
+    const reads: string[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      reads.push(path);
+      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), permissions: ["view", ...(readSettings ? ["view_compliance"] : []), ...(manage ? ["manage_data_controls"] : [])], capabilities: ["inventory.read", ...(manage ? ["data-controls.manage"] : [])] });
+      if (path === "/api/v1/settings/data-controls") {
+        const response = json({ environment_id: environment, environment_class: "development", collection_mode: mode, retention_days: 30, deletion_enabled: true, version: 1 });
+        if (worker) response.headers.set("X-Zasp-Private-Scan", worker);
+        return response;
+      }
+      if (path === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
+      return json({ code: "unavailable", message: "Unavailable", correlation_id: principal, retryable: false }, 502);
+    });
+    render(<ZaspProductionApp />);
+    const tab = await screen.findByRole("tab", { name: "Skill scanner" });
+    expect(reads).not.toContain("/api/v1/settings/data-controls");
+    await userEvent.click(tab);
+    expect(await screen.findByText(new RegExp(expected))).toBeVisible();
+    expect(screen.getByText("Scan this device")).toBeVisible();
+    expect(reads.includes("/api/v1/settings/data-controls")).toBe(manage && readSettings);
+    expect(screen.queryByRole("checkbox", { name: /Retain an encrypted/ }) !== null)
+      .toBe(manage && mode === "extended" && worker === "encrypted_24h");
+    expect(reads).not.toContain("/api/v1/addon-scan-uploads");
   });
   const inventoryRoutes = [
     ["/discovery/assets", "agents", "agent", "Support agent"],

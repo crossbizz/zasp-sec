@@ -12,7 +12,7 @@ const environment = "pid_10000003-0000-4000-8000-000000000003";
 const principal = "pid_10000004-0000-4000-8000-000000000004";
 const findingA = "pid_6b000001-0000-4000-8000-000000000001";
 const findingB = "pid_6b000002-0000-4000-8000-000000000002";
-const boundary = { principalID: principal, organizationID: organization, workspaceID: workspace, environmentID: environment, generation: 1, permitted: true, fresh: true, isCurrent: () => true };
+const boundary = { principalID: principal, organizationID: organization, workspaceID: workspace, environmentID: environment, generation: 1, permitted: true, canExport: true, fresh: true, isCurrent: () => true };
 const product = { id: "soc2_security-policies", framework: "soc2_security", name: "Policy definitions", evidence_ids: [], fresh_until: "1970-01-01T00:00:00Z", freshness: "missing" };
 const identity = { id: "ASI03", framework: "owasp_agentic_top10_2026", name: "Identity and Privilege Abuse", evidence_ids: [findingA, findingB], fresh_until: "2026-11-15T00:00:00Z", freshness: "fresh", finding_count: 2 };
 const rogue = { id: "ASI10", framework: "owasp_agentic_top10_2026", name: "Rogue Agents", evidence_ids: [], fresh_until: "1970-01-01T00:00:00Z", freshness: "missing", finding_count: 0 };
@@ -30,22 +30,24 @@ function client(requests: { path: string; body?: unknown }[] = []) {
 }
 
 describe("AI security frameworks on the compliance page", () => {
-  it("offers the eight frameworks", async () => {
+  it("offers eight evidence frameworks and a direct route to separate reference catalogs", async () => {
     render(<SessionsComplianceView surface="compliance" client={client()} complianceBoundary={boundary} />);
     const select = await screen.findByLabelText("Framework");
-    expect(within(select).getAllByRole("option").map(option => (option as HTMLOptionElement).value)).toEqual(["", "soc2_security", "hipaa", "owasp_agentic_top10_2026", "owasp_llm_top10_2025", "mitre_atlas", "nist_ai_rmf_1_0", "iso_iec_42001_2023", "eu_ai_act"]);
+    expect(Array.from(select.querySelectorAll("option")).map(option => option.value).filter(value => !value.startsWith("catalog-"))).toEqual(["", "soc2_security", "hipaa", "owasp_agentic_top10_2026", "owasp_llm_top10_2025", "mitre_atlas", "nist_ai_rmf_1_0", "iso_iec_42001_2023", "eu_ai_act"]);
     expect(complianceFrameworks).toHaveLength(8);
+    expect(within(select).getByRole("group", { name: "Browse full catalog" })).toBeInTheDocument();
+    expect(within(select).getByRole("option", { name: "MITRE Enterprise ATT&CK" })).toHaveValue("catalog-mitre_attack_enterprise");
   });
 
   it("lists each AI control with its finding count and links to the findings", async () => {
     render(<SessionsComplianceView surface="compliance" client={client()} complianceBoundary={boundary} />);
-    expect(await screen.findByText("OWASP Top 10 for Agentic Applications · ASI03 · Identity and Privilege Abuse")).toBeVisible();
+    expect(await screen.findByRole("rowheader", { name: /OWASP Top 10 for Agentic Applications.*Identity and Privilege Abuse.*ASI03/ })).toBeVisible();
     expect(screen.getByText("2 findings")).toBeVisible();
     const findings = within(screen.getByRole("list", { name: "Findings for ASI03" })).getAllByRole("link");
     expect(findings.map(link => link.getAttribute("href"))).toEqual([findingA, findingB].map(id => expect.stringContaining(id)));
     expect(findings[0].getAttribute("href")).toContain("/violations?entity_id=");
     // A control without findings says so; it is not "missing required evidence".
-    expect(screen.getByText("OWASP Top 10 for Agentic Applications · ASI10 · Rogue Agents")).toBeVisible();
+    expect(screen.getByRole("rowheader", { name: /OWASP Top 10 for Agentic Applications.*Rogue Agents.*ASI10/ })).toBeVisible();
     expect(screen.getByText("No findings")).toBeVisible();
     expect(screen.queryByRole("list", { name: "Findings for ASI10" })).not.toBeInTheDocument();
     // More findings than the bounded preview.
@@ -56,7 +58,7 @@ describe("AI security frameworks on the compliance page", () => {
 
     await userEvent.selectOptions(screen.getByLabelText("Framework"), "nist_ai_rmf_1_0");
     expect(screen.queryByText(/ASI03/)).not.toBeInTheDocument();
-    expect(screen.getByText("NIST AI RMF 1.0 · GOVERN 1.6 · Mechanisms are in place to inventory AI systems")).toBeVisible();
+    expect(screen.getByRole("rowheader", { name: /NIST AI RMF 1.0.*Mechanisms are in place to inventory AI systems.*GOVERN 1.6/ })).toBeVisible();
     expect(within(screen.getByLabelText("Control")).getByRole("option", { name: "GOVERN 1.6 · Mechanisms are in place to inventory AI systems" })).toBeInTheDocument();
   });
 

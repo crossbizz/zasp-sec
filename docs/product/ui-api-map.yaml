@@ -768,6 +768,9 @@ screens:
       - id: view_framework_editions
         operation_id: listComplianceEditions
         availability: available
+      - id: import_framework_edition
+        operation_id: importComplianceEdition
+        availability: available
       - id: view_framework_coverage
         operation_id: listComplianceCoverage
         availability: available

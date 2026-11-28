@@ -3,6 +3,7 @@ package compliancemap
 import (
 	_ "embed"
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -87,12 +88,31 @@ var llm2026 = map[string]string{
 	"LLM06": "LLM03", "LLM07": "LLM08", "LLM08": "LLM09", "LLM09": "LLM07", "LLM10": "LLM06",
 }
 
+// Limit applicability to the product surfaces named by the original posture
+// reviews. Adding the rest of a published framework supplies no new evidence.
+var governanceScopes = func() map[string][]string {
+	scopes := make(map[string][]string)
+	for _, mapping := range Mappings() {
+		if mapping.Framework != NISTAIRMF && mapping.Framework != EUAIAct {
+			continue
+		}
+		surface := postureReviews[mapping.Rule].scope
+		if known := scopes[mapping.Control]; !slices.Contains(known, surface) {
+			scopes[mapping.Control] = append(known, surface)
+		}
+	}
+	return scopes
+}()
+
 func scopeReview(entry CatalogEntry) (owner, applicability, scope, rationale string) {
 	if entry.Status == "retired" {
 		return "Detection engineering", "out_of_scope", allSurfaces, "Legacy Zasp identifier absent from the pinned release. Historical links retain their old title. No successor or current evidence is inferred."
 	}
-	if entry.Framework == EnterpriseFramework {
+	if entry.Framework == EnterpriseFramework && entry.UpstreamID == "T1059" {
 		return "Endpoint security", "applicable", managedEndpoint, "Scoped T1059 review requires an attributable process launch, interpreter identity, supported OS, adapter version and session. An installed script or source-code match does not establish execution."
+	}
+	if entry.Framework == EnterpriseFramework || entry.Framework == MobileFramework || entry.Framework == ICSFramework {
+		return "Detection engineering", "unassessed", allSurfaces, "This entry has no reviewed association with a supported product surface."
 	}
 	if entry.Framework == ATLASFramework {
 		if review, ok := atlasReviews[entry.UpstreamID]; ok {
@@ -104,6 +124,12 @@ func scopeReview(entry CatalogEntry) (owner, applicability, scope, rationale str
 		default:
 			return "Detection engineering", "unassessed", allSurfaces, "No reviewed association to a supported adapter or workflow is recorded for this entry. Each surface remains unassessed."
 		}
+	}
+	if entry.Framework == NISTAIRMF || entry.Framework == EUAIAct || entry.Framework == HIPAASecurityRule {
+		if scope, ok := governanceScopes[entry.UpstreamID]; ok {
+			return "Governance", "applicable", strings.Join(scope, ","), governanceRationales[entry.UpstreamID]
+		}
+		return "Governance", "unassessed", allSurfaces, "This entry has no reviewed association with a supported product surface."
 	}
 	id := entry.UpstreamID
 	if entry.Framework == LLMFramework && entry.Edition == "2026" {

@@ -1,0 +1,4990 @@
+{
+  "framework": "mitre_attack_enterprise",
+  "edition": "20.1",
+  "source_url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/f59b03ecf828579d5f9e93683ce25b7e2e5fd9d7/enterprise-attack/enterprise-attack-20.1.json",
+  "source_digest": "sha256:539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5",
+  "digest_basis": "upstream_bytes",
+  "license": "MITRE ATT&CK Terms of Use",
+  "attribution": "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation.",
+  "entries": [
+    {
+      "id": "M1013",
+      "title": "Application Developer Guidance",
+      "kind": "mitigation",
+      "identity": "course-of-action--25dc1ce8-eb55-4333-ae30-a7cb4f5894a1"
+    },
+    {
+      "id": "M1015",
+      "title": "Active Directory Configuration",
+      "kind": "mitigation",
+      "identity": "course-of-action--e3388c78-2a8d-47c2-8422-c1398b324462"
+    },
+    {
+      "id": "M1016",
+      "title": "Vulnerability Scanning",
+      "kind": "mitigation",
+      "identity": "course-of-action--15437c6d-b998-4a36-be41-4ace3d54d266"
+    },
+    {
+      "id": "M1017",
+      "title": "User Training",
+      "kind": "mitigation",
+      "identity": "course-of-action--2a4f6c11-a4a7-4cb9-b0ef-6ae1bb3a718a"
+    },
+    {
+      "id": "M1018",
+      "title": "User Account Management",
+      "kind": "mitigation",
+      "identity": "course-of-action--93e7968a-9074-4eac-8ae9-9f5200ec3317"
+    },
+    {
+      "id": "M1019",
+      "title": "Threat Intelligence Program",
+      "kind": "mitigation",
+      "identity": "course-of-action--874c0166-e407-45c2-a1d9-e4e3a6570fd8"
+    },
+    {
+      "id": "M1020",
+      "title": "SSL/TLS Inspection",
+      "kind": "mitigation",
+      "identity": "course-of-action--7bb5fae9-53ad-4424-866b-f0ea2a8b731d"
+    },
+    {
+      "id": "M1021",
+      "title": "Restrict Web-Based Content",
+      "kind": "mitigation",
+      "identity": "course-of-action--21da4fd4-27ad-4e9c-b93d-0b9b14d02c96"
+    },
+    {
+      "id": "M1022",
+      "title": "Restrict File and Directory Permissions",
+      "kind": "mitigation",
+      "identity": "course-of-action--987988f0-cf86-4680-a875-2f6456ab2448"
+    },
+    {
+      "id": "M1024",
+      "title": "Restrict Registry Permissions",
+      "kind": "mitigation",
+      "identity": "course-of-action--a2c36a5d-4058-475e-8e77-fff75e50d3b9"
+    },
+    {
+      "id": "M1025",
+      "title": "Privileged Process Integrity",
+      "kind": "mitigation",
+      "identity": "course-of-action--72dade3e-1cba-4182-b3b3-a77ca52f02a1"
+    },
+    {
+      "id": "M1026",
+      "title": "Privileged Account Management",
+      "kind": "mitigation",
+      "identity": "course-of-action--9bb9e696-bff8-4ae1-9454-961fc7d91d5f"
+    },
+    {
+      "id": "M1027",
+      "title": "Password Policies",
+      "kind": "mitigation",
+      "identity": "course-of-action--90c218c3-fbf8-4830-98a7-e8cfb7eaa485"
+    },
+    {
+      "id": "M1028",
+      "title": "Operating System Configuration",
+      "kind": "mitigation",
+      "identity": "course-of-action--2f316f6c-ae42-44fe-adf8-150989e0f6d3"
+    },
+    {
+      "id": "M1029",
+      "title": "Remote Data Storage",
+      "kind": "mitigation",
+      "identity": "course-of-action--20a2baeb-98c2-4901-bad7-dc62d0a03dea"
+    },
+    {
+      "id": "M1030",
+      "title": "Network Segmentation",
+      "kind": "mitigation",
+      "identity": "course-of-action--86598de0-b347-4928-9eb0-0acbfc21908c"
+    },
+    {
+      "id": "M1031",
+      "title": "Network Intrusion Prevention",
+      "kind": "mitigation",
+      "identity": "course-of-action--12241367-a8b7-49b4-b86e-2236901ba50c"
+    },
+    {
+      "id": "M1032",
+      "title": "Multi-factor Authentication",
+      "kind": "mitigation",
+      "identity": "course-of-action--b045d015-6bed-4490-bd38-56b41ece59a0"
+    },
+    {
+      "id": "M1033",
+      "title": "Limit Software Installation",
+      "kind": "mitigation",
+      "identity": "course-of-action--23843cff-f7b9-4659-a7b7-713ef347f547"
+    },
+    {
+      "id": "M1034",
+      "title": "Limit Hardware Installation",
+      "kind": "mitigation",
+      "identity": "course-of-action--2995bc22-2851-4345-ad19-4e7e295be264"
+    },
+    {
+      "id": "M1035",
+      "title": "Limit Access to Resource Over Network",
+      "kind": "mitigation",
+      "identity": "course-of-action--1dcaeb21-9348-42ea-950a-f842aaf1ae1f"
+    },
+    {
+      "id": "M1036",
+      "title": "Account Use Policies",
+      "kind": "mitigation",
+      "identity": "course-of-action--f9f9e6ef-bc0a-41ad-ba11-0924e5e84c4c"
+    },
+    {
+      "id": "M1037",
+      "title": "Filter Network Traffic",
+      "kind": "mitigation",
+      "identity": "course-of-action--20f6a9df-37c4-4e20-9e47-025983b1b39d"
+    },
+    {
+      "id": "M1038",
+      "title": "Execution Prevention",
+      "kind": "mitigation",
+      "identity": "course-of-action--47e0e9fe-96ce-4f65-8bb1-8be1feacb5db"
+    },
+    {
+      "id": "M1039",
+      "title": "Environment Variable Permissions",
+      "kind": "mitigation",
+      "identity": "course-of-action--609191bf-7d06-40e4-b1f8-9e11eb3ff8a6"
+    },
+    {
+      "id": "M1040",
+      "title": "Behavior Prevention on Endpoint",
+      "kind": "mitigation",
+      "identity": "course-of-action--90f39ee1-d5a3-4aaa-9f28-3b42815b0d46"
+    },
+    {
+      "id": "M1041",
+      "title": "Encrypt Sensitive Information",
+      "kind": "mitigation",
+      "identity": "course-of-action--feff9142-e8c2-46f4-842b-bd6fb3d41157"
+    },
+    {
+      "id": "M1042",
+      "title": "Disable or Remove Feature or Program",
+      "kind": "mitigation",
+      "identity": "course-of-action--eb88d97c-32f1-40be-80f0-d61a4b0b4b31"
+    },
+    {
+      "id": "M1043",
+      "title": "Credential Access Protection",
+      "kind": "mitigation",
+      "identity": "course-of-action--49c06d54-9002-491d-9147-8efb537fbd26"
+    },
+    {
+      "id": "M1044",
+      "title": "Restrict Library Loading",
+      "kind": "mitigation",
+      "identity": "course-of-action--e8242a33-481c-4891-af63-4cf3e4cf6aff"
+    },
+    {
+      "id": "M1045",
+      "title": "Code Signing",
+      "kind": "mitigation",
+      "identity": "course-of-action--590777b3-b475-4c7c-aaf8-f4a73b140312"
+    },
+    {
+      "id": "M1046",
+      "title": "Boot Integrity",
+      "kind": "mitigation",
+      "identity": "course-of-action--7da0387c-ba92-4553-b291-b636ee42b2eb"
+    },
+    {
+      "id": "M1047",
+      "title": "Audit",
+      "kind": "mitigation",
+      "identity": "course-of-action--cc2399fd-3cd3-4319-8d0a-fbd6420cdaf8"
+    },
+    {
+      "id": "M1048",
+      "title": "Application Isolation and Sandboxing",
+      "kind": "mitigation",
+      "identity": "course-of-action--b9f0c069-abbe-4a07-a245-2481219a1463"
+    },
+    {
+      "id": "M1049",
+      "title": "Antivirus/Antimalware",
+      "kind": "mitigation",
+      "identity": "course-of-action--a6a47a06-08fc-4ec4-bdc3-20373375ebb9"
+    },
+    {
+      "id": "M1050",
+      "title": "Exploit Protection",
+      "kind": "mitigation",
+      "identity": "course-of-action--d2a24649-9694-4c97-9c62-ce7b270bf6a3"
+    },
+    {
+      "id": "M1051",
+      "title": "Update Software",
+      "kind": "mitigation",
+      "identity": "course-of-action--e5d930e9-775a-40ad-9bdb-b941d8dfe86b"
+    },
+    {
+      "id": "M1052",
+      "title": "User Account Control",
+      "kind": "mitigation",
+      "identity": "course-of-action--2c2ad92a-d710-41ab-a996-1db143bb4808"
+    },
+    {
+      "id": "M1053",
+      "title": "Data Backup",
+      "kind": "mitigation",
+      "identity": "course-of-action--3efe43d1-6f3f-4fcb-ab39-4a730971f70b"
+    },
+    {
+      "id": "M1054",
+      "title": "Software Configuration",
+      "kind": "mitigation",
+      "identity": "course-of-action--b5dbb4c5-b0b1-40b1-80b6-e9e84ab90067"
+    },
+    {
+      "id": "M1055",
+      "title": "Do Not Mitigate",
+      "kind": "mitigation",
+      "identity": "course-of-action--787fb64d-c87b-4ee5-a341-0ef17ec4c15c"
+    },
+    {
+      "id": "M1056",
+      "title": "Pre-compromise",
+      "kind": "mitigation",
+      "identity": "course-of-action--78bb71be-92b4-46de-acd6-5f998fedf1cc"
+    },
+    {
+      "id": "M1057",
+      "title": "Data Loss Prevention",
+      "kind": "mitigation",
+      "identity": "course-of-action--65401701-019d-44ff-b223-08d520bb0e7b"
+    },
+    {
+      "id": "M1060",
+      "title": "Out-of-Band Communications Channel",
+      "kind": "mitigation",
+      "identity": "course-of-action--80a0e940-f683-4fbd-ac00-e9f935f2f808"
+    },
+    {
+      "id": "T1001",
+      "title": "Data Obfuscation",
+      "kind": "technique",
+      "identity": "attack-pattern--ad255bfe-a9e6-4b52-a258-8d3462abe842"
+    },
+    {
+      "id": "T1001.001",
+      "title": "Junk Data",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f7c0689c-4dbd-489b-81be-7cb7c7079ade",
+      "parent": "T1001"
+    },
+    {
+      "id": "T1001.002",
+      "title": "Steganography",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--eec23884-3fa1-4d8a-ac50-6f104d51e235",
+      "parent": "T1001"
+    },
+    {
+      "id": "T1001.003",
+      "title": "Protocol or Service Impersonation",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c325b232-d5bc-4dde-a3ec-71f3db9e8adc",
+      "parent": "T1001"
+    },
+    {
+      "id": "T1003",
+      "title": "OS Credential Dumping",
+      "kind": "technique",
+      "identity": "attack-pattern--0a3ead4e-6d47-4ccb-854c-a6a4f9d96b22"
+    },
+    {
+      "id": "T1003.001",
+      "title": "LSASS Memory",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--65f2d882-3f41-4d48-8a06-29af77ec9f90",
+      "parent": "T1003"
+    },
+    {
+      "id": "T1003.002",
+      "title": "Security Account Manager",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1644e709-12d2-41e5-a60f-3470991f5011",
+      "parent": "T1003"
+    },
+    {
+      "id": "T1003.003",
+      "title": "NTDS",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--edf91964-b26e-4b4a-9600-ccacd7d7df24",
+      "parent": "T1003"
+    },
+    {
+      "id": "T1003.004",
+      "title": "LSA Secrets",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1ecfdab8-7d59-4c98-95d4-dc41970f57fc",
+      "parent": "T1003"
+    },
+    {
+      "id": "T1003.005",
+      "title": "Cached Domain Credentials",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6add2ab5-2711-4e9d-87c8-7a0be8531530",
+      "parent": "T1003"
+    },
+    {
+      "id": "T1003.006",
+      "title": "DCSync",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f303a39a-6255-4b89-aecc-18c4d8ca7163",
+      "parent": "T1003"
+    },
+    {
+      "id": "T1003.007",
+      "title": "Proc Filesystem",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3120b9fa-23b8-4500-ae73-09494f607b7d",
+      "parent": "T1003"
+    },
+    {
+      "id": "T1003.008",
+      "title": "/etc/passwd and /etc/shadow",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d0b4fcdb-d67d-4ed2-99ce-788b12f8c0f4",
+      "parent": "T1003"
+    },
+    {
+      "id": "T1005",
+      "title": "Data from Local System",
+      "kind": "technique",
+      "identity": "attack-pattern--3c4a2599-71ee-4405-ba1e-0e28414b4bc5"
+    },
+    {
+      "id": "T1006",
+      "title": "Direct Volume Access",
+      "kind": "technique",
+      "identity": "attack-pattern--0c8ab3eb-df48-4b9c-ace7-beacaac81cc5"
+    },
+    {
+      "id": "T1007",
+      "title": "System Service Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--322bad5a-1c49-4d23-ab79-76d641794afa"
+    },
+    {
+      "id": "T1008",
+      "title": "Fallback Channels",
+      "kind": "technique",
+      "identity": "attack-pattern--f24faf46-3b26-4dbb-98f2-63460498e433"
+    },
+    {
+      "id": "T1010",
+      "title": "Application Window Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--4ae4f953-fe58-4cc8-a327-33257e30a830"
+    },
+    {
+      "id": "T1011",
+      "title": "Exfiltration Over Other Network Medium",
+      "kind": "technique",
+      "identity": "attack-pattern--51ea26b1-ff1e-4faa-b1a0-1114cd298c87"
+    },
+    {
+      "id": "T1011.001",
+      "title": "Exfiltration Over Bluetooth",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--613d08bc-e8f4-4791-80b0-c8b974340dfd",
+      "parent": "T1011"
+    },
+    {
+      "id": "T1012",
+      "title": "Query Registry",
+      "kind": "technique",
+      "identity": "attack-pattern--c32f7008-9fea-41f7-8366-5eb9b74bd896"
+    },
+    {
+      "id": "T1014",
+      "title": "Rootkit",
+      "kind": "technique",
+      "identity": "attack-pattern--0f20e3cb-245b-4a61-8a91-2d93f7cb0e9b"
+    },
+    {
+      "id": "T1016",
+      "title": "System Network Configuration Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--707399d6-ab3e-4963-9315-d9d3818cd6a0"
+    },
+    {
+      "id": "T1016.001",
+      "title": "Internet Connection Discovery",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--132d5b37-aac5-4378-a8dc-3127b18a73dc",
+      "parent": "T1016"
+    },
+    {
+      "id": "T1016.002",
+      "title": "Wi-Fi Discovery",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--494ab9f0-36e0-4b06-b10d-57285b040a06",
+      "parent": "T1016"
+    },
+    {
+      "id": "T1018",
+      "title": "Remote System Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--e358d692-23c0-4a31-9eb6-ecc13a8d7735"
+    },
+    {
+      "id": "T1020",
+      "title": "Automated Exfiltration",
+      "kind": "technique",
+      "identity": "attack-pattern--774a3188-6ba9-4dc4-879d-d54ee48a5ce9"
+    },
+    {
+      "id": "T1020.001",
+      "title": "Traffic Duplication",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7c46b364-8496-4234-8a56-f7e6727e21e1",
+      "parent": "T1020"
+    },
+    {
+      "id": "T1021",
+      "title": "Remote Services",
+      "kind": "technique",
+      "identity": "attack-pattern--54a649ff-439a-41a4-9856-8d144a2551ba"
+    },
+    {
+      "id": "T1021.001",
+      "title": "Remote Desktop Protocol",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--eb062747-2193-45de-8fa2-e62549c37ddf",
+      "parent": "T1021"
+    },
+    {
+      "id": "T1021.002",
+      "title": "SMB/Windows Admin Shares",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4f9ca633-15c5-463c-9724-bdcd54fde541",
+      "parent": "T1021"
+    },
+    {
+      "id": "T1021.003",
+      "title": "Distributed Component Object Model",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--68a0c5ed-bee2-4513-830d-5b0d650139bd",
+      "parent": "T1021"
+    },
+    {
+      "id": "T1021.004",
+      "title": "SSH",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2db31dcd-54da-405d-acef-b9129b816ed6",
+      "parent": "T1021"
+    },
+    {
+      "id": "T1021.005",
+      "title": "VNC",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--01327cde-66c4-4123-bf34-5f258d59457b",
+      "parent": "T1021"
+    },
+    {
+      "id": "T1021.006",
+      "title": "Windows Remote Management",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--60d0c01d-e2bf-49dd-a453-f8a9c9fa6f65",
+      "parent": "T1021"
+    },
+    {
+      "id": "T1021.007",
+      "title": "Cloud Services",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8861073d-d1b8-4941-82ce-dce621d398f0",
+      "parent": "T1021"
+    },
+    {
+      "id": "T1021.008",
+      "title": "Direct Cloud VM Connections",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--45241b9e-9bbc-4826-a2cc-78855e51ca09",
+      "parent": "T1021"
+    },
+    {
+      "id": "T1025",
+      "title": "Data from Removable Media",
+      "kind": "technique",
+      "identity": "attack-pattern--1b7ba276-eedc-4951-a762-0ceea2c030ec"
+    },
+    {
+      "id": "T1027",
+      "title": "Obfuscated Files or Information",
+      "kind": "technique",
+      "identity": "attack-pattern--b3d682b6-98f2-4fb0-aa3b-b4df007ca70a"
+    },
+    {
+      "id": "T1027.001",
+      "title": "Binary Padding",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--5bfccc3f-2326-4112-86cc-c1ece9d8a2b5",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.002",
+      "title": "Software Packing",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--deb98323-e13f-4b0c-8d94-175379069062",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.003",
+      "title": "Steganography",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c2e147a9-d1a8-4074-811a-d8789202d916",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.004",
+      "title": "Compile After Delivery",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c726e0a2-a57a-4b7b-a973-d0f013246617",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.005",
+      "title": "Indicator Removal from Tools",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b0533c6e-8fea-4788-874f-b799cacc4b92",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.006",
+      "title": "HTML Smuggling",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d4dc46e3-5ba5-45b9-8204-010867cacfcb",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.007",
+      "title": "Dynamic API Resolution",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ea4c2f9c-9df1-477c-8c42-6da1118f2ac4",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.008",
+      "title": "Stripped Payloads",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2f41939b-54c3-41d6-8f8b-35f1ec18ed97",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.009",
+      "title": "Embedded Payloads",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0533ab23-3f7d-463f-9bd8-634d27e4dee1",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.010",
+      "title": "Command Obfuscation",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d511a6f6-4a33-41d5-bc95-c343875d1377",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.011",
+      "title": "Fileless Storage",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--02c5abff-30bf-4703-ab92-1f6072fae939",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.012",
+      "title": "LNK Icon Smuggling",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--887274fc-2d63-4bdc-82f3-fae56d1d5fdc",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.013",
+      "title": "Encrypted/Encoded File",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0d91b3c0-5e50-47c3-949a-2a796f04d144",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.014",
+      "title": "Polymorphic Code",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b577dfc1-0177-4522-8d5a-782127c8592b",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.015",
+      "title": "Compression",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--fbd91bfc-75c2-4f0c-8116-3b4e722906b3",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.016",
+      "title": "Junk Code Insertion",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--671cd17f-a765-48fd-adc4-dad1941b1ae3",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.017",
+      "title": "SVG Smuggling",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--78b9e70d-1605-459c-b23d-e3a25036968c",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1027.018",
+      "title": "Invisible Unicode",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e9b75bb0-b5ec-42c8-b728-f4f424d9c39e",
+      "parent": "T1027"
+    },
+    {
+      "id": "T1029",
+      "title": "Scheduled Transfer",
+      "kind": "technique",
+      "identity": "attack-pattern--4eeaf8a9-c86b-4954-a663-9555fb406466"
+    },
+    {
+      "id": "T1030",
+      "title": "Data Transfer Size Limits",
+      "kind": "technique",
+      "identity": "attack-pattern--c3888c54-775d-4b2f-b759-75a2ececcbfd"
+    },
+    {
+      "id": "T1033",
+      "title": "System Owner/User Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--03d7999c-1f4c-42cc-8373-e7690d318104"
+    },
+    {
+      "id": "T1036",
+      "title": "Masquerading",
+      "kind": "technique",
+      "identity": "attack-pattern--42e8de7b-37b2-4258-905a-6897815e58e0"
+    },
+    {
+      "id": "T1036.001",
+      "title": "Invalid Code Signature",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b4b7458f-81f2-4d38-84be-1c5ba0167a52",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.002",
+      "title": "Right-to-Left Override",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--77eae145-55db-4519-8ae5-77b0c7215d69",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.003",
+      "title": "Rename Legitimate Utilities",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bd5b58a4-a52d-4a29-bc0d-3f1d3968eb6b",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.004",
+      "title": "Masquerade Task or Service",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7bdca9d5-d500-4d7d-8c52-5fd47baf4c0c",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.005",
+      "title": "Match Legitimate Resource Name or Location",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1c4e5d32-1fe9-4116-9d9d-59e3925bd6a2",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.006",
+      "title": "Space after Filename",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e51137a5-1cdc-499e-911a-abaedaa5ac86",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.007",
+      "title": "Double File Extension",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--11f29a39-0942-4d62-92b6-fe236cf3066e",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.008",
+      "title": "Masquerade File Type",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--208884f1-7b83-4473-ac22-4e1cf6c41471",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.009",
+      "title": "Break Process Trees",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--34a80bc4-80f2-46e6-94ff-f3265a4b657c",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.010",
+      "title": "Masquerade Account Name",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d349c66e-18e1-4d8b-a2d7-65af7cbd2ba0",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.011",
+      "title": "Overwrite Process Arguments",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--514dc7b3-0b80-4382-80a9-2e2d294f5019",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1036.012",
+      "title": "Browser Fingerprint",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--afac5dbc-4383-4fb6-9ba6-45b25d49e530",
+      "parent": "T1036"
+    },
+    {
+      "id": "T1037",
+      "title": "Boot or Logon Initialization Scripts",
+      "kind": "technique",
+      "identity": "attack-pattern--03259939-0b57-482f-8eb5-87c0e0d54334"
+    },
+    {
+      "id": "T1037.001",
+      "title": "Logon Script (Windows)",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--eb125d40-0b2d-41ac-a71a-3229241c2cd3",
+      "parent": "T1037"
+    },
+    {
+      "id": "T1037.002",
+      "title": "Login Hook",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--43ba2b05-cf72-4b6c-8243-03a4aba41ee0",
+      "parent": "T1037"
+    },
+    {
+      "id": "T1037.003",
+      "title": "Network Logon Script",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c63a348e-ffc2-486a-b9d9-d7f11ec54d99",
+      "parent": "T1037"
+    },
+    {
+      "id": "T1037.004",
+      "title": "RC Scripts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--dca670cf-eeec-438f-8185-fd959d9ef211",
+      "parent": "T1037"
+    },
+    {
+      "id": "T1037.005",
+      "title": "Startup Items",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c0dfe7b0-b873-4618-9ff8-53e31f70907f",
+      "parent": "T1037"
+    },
+    {
+      "id": "T1039",
+      "title": "Data from Network Shared Drive",
+      "kind": "technique",
+      "identity": "attack-pattern--ae676644-d2d2-41b7-af7e-9bed1b55898c"
+    },
+    {
+      "id": "T1040",
+      "title": "Network Sniffing",
+      "kind": "technique",
+      "identity": "attack-pattern--3257eb21-f9a7-4430-8de1-d8b6e288f529"
+    },
+    {
+      "id": "T1041",
+      "title": "Exfiltration Over C2 Channel",
+      "kind": "technique",
+      "identity": "attack-pattern--92d7da27-2d91-488e-a00c-059dc162766d"
+    },
+    {
+      "id": "T1046",
+      "title": "Network Service Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--e3a12395-188d-4051-9a16-ea8e14d07b88"
+    },
+    {
+      "id": "T1047",
+      "title": "Windows Management Instrumentation",
+      "kind": "technique",
+      "identity": "attack-pattern--01a5a209-b94c-450b-b7f9-946497d91055"
+    },
+    {
+      "id": "T1048",
+      "title": "Exfiltration Over Alternative Protocol",
+      "kind": "technique",
+      "identity": "attack-pattern--a19e86f8-1c0a-4fea-8407-23b73d615776"
+    },
+    {
+      "id": "T1048.001",
+      "title": "Exfiltration Over Symmetric Encrypted Non-C2 Protocol",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--79a4052e-1a89-4b09-aea6-51f1d11fe19c",
+      "parent": "T1048"
+    },
+    {
+      "id": "T1048.002",
+      "title": "Exfiltration Over Asymmetric Encrypted Non-C2 Protocol",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8e350c1d-ac79-4b5c-bd4e-7476d7e84ec5",
+      "parent": "T1048"
+    },
+    {
+      "id": "T1048.003",
+      "title": "Exfiltration Over Unencrypted Non-C2 Protocol",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--fb8d023d-45be-47e9-bc51-f56bcae6435b",
+      "parent": "T1048"
+    },
+    {
+      "id": "T1049",
+      "title": "System Network Connections Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--7e150503-88e7-4861-866b-ff1ac82c4475"
+    },
+    {
+      "id": "T1052",
+      "title": "Exfiltration Over Physical Medium",
+      "kind": "technique",
+      "identity": "attack-pattern--e6415f09-df0e-48de-9aba-928c902b7549"
+    },
+    {
+      "id": "T1052.001",
+      "title": "Exfiltration over USB",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a3e1e6c5-9c74-4fc0-a16c-a9d228c17829",
+      "parent": "T1052"
+    },
+    {
+      "id": "T1053",
+      "title": "Scheduled Task/Job",
+      "kind": "technique",
+      "identity": "attack-pattern--35dd844a-b219-4e2b-a6bb-efa9a75995a9"
+    },
+    {
+      "id": "T1053.002",
+      "title": "At",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f3d95a1f-bba2-44ce-9af7-37866cd63fd0",
+      "parent": "T1053"
+    },
+    {
+      "id": "T1053.003",
+      "title": "Cron",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2acf44aa-542f-4366-b4eb-55ef5747759c",
+      "parent": "T1053"
+    },
+    {
+      "id": "T1053.005",
+      "title": "Scheduled Task",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--005a06c6-14bf-4118-afa0-ebcd8aebb0c9",
+      "parent": "T1053"
+    },
+    {
+      "id": "T1053.006",
+      "title": "Systemd Timers",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a542bac9-7bc1-4da7-9a09-96f69e23cc21",
+      "parent": "T1053"
+    },
+    {
+      "id": "T1053.007",
+      "title": "Container Orchestration Job",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1126cab1-c700-412f-a510-61f4937bb096",
+      "parent": "T1053"
+    },
+    {
+      "id": "T1055",
+      "title": "Process Injection",
+      "kind": "technique",
+      "identity": "attack-pattern--43e7dc91-05b2-474c-b9ac-2ed4fe101f4d"
+    },
+    {
+      "id": "T1055.001",
+      "title": "Dynamic-link Library Injection",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f4599aa0-4f85-4a32-80ea-fc39dc965945",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.002",
+      "title": "Portable Executable Injection",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--806a49c4-970d-43f9-9acc-ac0ee11e6662",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.003",
+      "title": "Thread Execution Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--41d9846c-f6af-4302-a654-24bba2729bc6",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.004",
+      "title": "Asynchronous Procedure Call",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7c0f17c9-1af6-4628-9cbd-9e45482dd605",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.005",
+      "title": "Thread Local Storage",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e49ee9d2-0d98-44ef-85e5-5d3100065744",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.008",
+      "title": "Ptrace System Calls",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ea016b56-ae0e-47fe-967a-cc0ad51af67f",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.009",
+      "title": "Proc Memory",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d201d4cc-214d-4a74-a1ba-b3fa09fd4591",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.011",
+      "title": "Extra Window Memory Injection",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0042a9f5-f053-4769-b3ef-9ad018dfa298",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.012",
+      "title": "Process Hollowing",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b200542e-e877-4395-875b-cf1a44537ca4",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.013",
+      "title": "Process Doppelgänging",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7007935a-a8a7-4c0b-bd98-4e85be8ed197",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.014",
+      "title": "VDSO Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--98be40f2-c86b-4ade-b6fc-4964932040e5",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1055.015",
+      "title": "ListPlanting",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--eb2cb5cb-ae87-4de0-8c35-da2a17aafb99",
+      "parent": "T1055"
+    },
+    {
+      "id": "T1056",
+      "title": "Input Capture",
+      "kind": "technique",
+      "identity": "attack-pattern--bb5a00de-e086-4859-a231-fa793f6797e2"
+    },
+    {
+      "id": "T1056.001",
+      "title": "Keylogging",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--09a60ea3-a8d1-4ae5-976e-5783248b72a4",
+      "parent": "T1056"
+    },
+    {
+      "id": "T1056.002",
+      "title": "GUI Input Capture",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a2029942-0a85-4947-b23c-ca434698171d",
+      "parent": "T1056"
+    },
+    {
+      "id": "T1056.003",
+      "title": "Web Portal Capture",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--69e5226d-05dc-4f15-95d7-44f5ed78d06e",
+      "parent": "T1056"
+    },
+    {
+      "id": "T1056.004",
+      "title": "Credential API Hooking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f5946b5e-9408-485f-a7f7-b5efc88909b6",
+      "parent": "T1056"
+    },
+    {
+      "id": "T1057",
+      "title": "Process Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--8f4a33ec-8b1f-4b80-a2f6-642b2e479580"
+    },
+    {
+      "id": "T1059",
+      "title": "Command and Scripting Interpreter",
+      "kind": "technique",
+      "identity": "attack-pattern--7385dfaf-6886-4229-9ecd-6fd678040830"
+    },
+    {
+      "id": "T1059.001",
+      "title": "PowerShell",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--970a3432-3237-47ad-bcca-7d8cbb217736",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.002",
+      "title": "AppleScript",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--37b11151-1776-4f8f-b328-30939fbf2ceb",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.003",
+      "title": "Windows Command Shell",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d1fcf083-a721-4223-aedf-bf8960798d62",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.004",
+      "title": "Unix Shell",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a9d4b653-6915-42af-98b2-5758c4ceee56",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.005",
+      "title": "Visual Basic",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--dfd7cc1d-e1d8-4394-a198-97c4cab8aa67",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.006",
+      "title": "Python",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cc3502b5-30cc-4473-ad48-42d51a6ef6d1",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.007",
+      "title": "JavaScript",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0f4a0c76-ab2d-4cb0-85d3-3f0efb8cba0d",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.008",
+      "title": "Network Device CLI",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--818302b2-d640-477b-bf88-873120ce85c4",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.009",
+      "title": "Cloud API",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--55bb4471-ff1f-43b4-88c1-c9384ec47abf",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.010",
+      "title": "AutoHotKey & AutoIT",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3a32740a-11b0-4bcf-b0a9-3abd0f6d3cd5",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.011",
+      "title": "Lua",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--afddee82-3385-4682-ad90-eeced33f2d07",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.012",
+      "title": "Hypervisor CLI",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d2d642da-61ff-4211-b4df-7923c9ca220c",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1059.013",
+      "title": "Container CLI/API",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c283d88f-8c23-4318-9da5-3d50cecad756",
+      "parent": "T1059"
+    },
+    {
+      "id": "T1068",
+      "title": "Exploitation for Privilege Escalation",
+      "kind": "technique",
+      "identity": "attack-pattern--b21c3b2d-02e6-45b1-980b-e69051040839"
+    },
+    {
+      "id": "T1069",
+      "title": "Permission Groups Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--15dbf668-795c-41e6-8219-f0447c0e64ce"
+    },
+    {
+      "id": "T1069.001",
+      "title": "Local Groups",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a01bf75f-00b2-4568-a58f-565ff9bf202b",
+      "parent": "T1069"
+    },
+    {
+      "id": "T1069.002",
+      "title": "Domain Groups",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2aed01ad-3df3-4410-a8cb-11ea4ded587c",
+      "parent": "T1069"
+    },
+    {
+      "id": "T1069.003",
+      "title": "Cloud Groups",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--16e94db9-b5b1-4cd0-b851-f38fbd0a70f2",
+      "parent": "T1069"
+    },
+    {
+      "id": "T1070",
+      "title": "Indicator Removal",
+      "kind": "technique",
+      "identity": "attack-pattern--799ace7f-e227-4411-baa0-8868704f2a69"
+    },
+    {
+      "id": "T1070.003",
+      "title": "Clear Command History",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3aef9463-9a7a-43ba-8957-a867e07c1e6a",
+      "parent": "T1070"
+    },
+    {
+      "id": "T1070.004",
+      "title": "File Deletion",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d63a3fb8-9452-4e9d-a60a-54be68d5998c",
+      "parent": "T1070"
+    },
+    {
+      "id": "T1070.005",
+      "title": "Network Share Connection Removal",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a750a9f6-0bde-4bb3-9aae-1e2786e9780c",
+      "parent": "T1070"
+    },
+    {
+      "id": "T1070.006",
+      "title": "Timestomp",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--47f2d673-ca62-47e9-929b-1b0be9657611",
+      "parent": "T1070"
+    },
+    {
+      "id": "T1070.007",
+      "title": "Clear Network Connection History and Configurations",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3975dbb5-0e1e-4f5b-bae1-cf2ab84b46dc",
+      "parent": "T1070"
+    },
+    {
+      "id": "T1070.008",
+      "title": "Clear Mailbox Data",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--438c967d-3996-4870-bfc2-3954752a1927",
+      "parent": "T1070"
+    },
+    {
+      "id": "T1070.009",
+      "title": "Clear Persistence",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d2c4e5ea-dbdf-4113-805a-b1e2a337fb33",
+      "parent": "T1070"
+    },
+    {
+      "id": "T1070.010",
+      "title": "Relocate Malware",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cc36eeae-2209-4e63-89d3-c97e19edf280",
+      "parent": "T1070"
+    },
+    {
+      "id": "T1071",
+      "title": "Application Layer Protocol",
+      "kind": "technique",
+      "identity": "attack-pattern--355be19c-ffc9-46d5-8d50-d6a036c675b6"
+    },
+    {
+      "id": "T1071.001",
+      "title": "Web Protocols",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--df8b2a25-8bdf-4856-953c-a04372b1c161",
+      "parent": "T1071"
+    },
+    {
+      "id": "T1071.002",
+      "title": "File Transfer Protocols",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--9a60a291-8960-4387-8a4a-2ab5c18bb50b",
+      "parent": "T1071"
+    },
+    {
+      "id": "T1071.003",
+      "title": "Mail Protocols",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--54b4c251-1f0e-4eba-ba6b-dbc7a6f6f06b",
+      "parent": "T1071"
+    },
+    {
+      "id": "T1071.004",
+      "title": "DNS",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1996eef1-ced3-4d7f-bf94-33298cabbf72",
+      "parent": "T1071"
+    },
+    {
+      "id": "T1071.005",
+      "title": "Publish/Subscribe Protocols",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--241f9ea8-f6ae-4f38-92f5-cef5b7e539dd",
+      "parent": "T1071"
+    },
+    {
+      "id": "T1072",
+      "title": "Software Deployment Tools",
+      "kind": "technique",
+      "identity": "attack-pattern--92a78814-b191-47ca-909c-1ccfe3777414"
+    },
+    {
+      "id": "T1074",
+      "title": "Data Staged",
+      "kind": "technique",
+      "identity": "attack-pattern--7dd95ff6-712e-4056-9626-312ea4ab4c5e"
+    },
+    {
+      "id": "T1074.001",
+      "title": "Local Data Staging",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1c34f7aa-9341-4a48-bfab-af22e51aca6c",
+      "parent": "T1074"
+    },
+    {
+      "id": "T1074.002",
+      "title": "Remote Data Staging",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--359b00ad-9425-420b-bba5-6de8d600cbc0",
+      "parent": "T1074"
+    },
+    {
+      "id": "T1078",
+      "title": "Valid Accounts",
+      "kind": "technique",
+      "identity": "attack-pattern--b17a1a56-e99c-403c-8948-561df0cffe81"
+    },
+    {
+      "id": "T1078.001",
+      "title": "Default Accounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6151cbea-819b-455a-9fa6-99a1cc58797d",
+      "parent": "T1078"
+    },
+    {
+      "id": "T1078.002",
+      "title": "Domain Accounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c3d4bdd9-2cfe-4a80-9d0c-07a29ecdce8f",
+      "parent": "T1078"
+    },
+    {
+      "id": "T1078.003",
+      "title": "Local Accounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--fdc47f44-dd32-4b99-af5f-209f556f63c2",
+      "parent": "T1078"
+    },
+    {
+      "id": "T1078.004",
+      "title": "Cloud Accounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f232fa7a-025c-4d43-abc7-318e81a73d65",
+      "parent": "T1078"
+    },
+    {
+      "id": "T1080",
+      "title": "Taint Shared Content",
+      "kind": "technique",
+      "identity": "attack-pattern--246fd3c7-f5e3-466d-8787-4c13d9e3b61c"
+    },
+    {
+      "id": "T1082",
+      "title": "System Information Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--354a7f88-63fb-41b5-a801-ce3b377b36f1"
+    },
+    {
+      "id": "T1083",
+      "title": "File and Directory Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--7bc57495-ea59-4380-be31-a64af124ef18"
+    },
+    {
+      "id": "T1087",
+      "title": "Account Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--72b74d71-8169-42aa-92e0-e7b04b9f5a08"
+    },
+    {
+      "id": "T1087.001",
+      "title": "Local Account",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--25659dd6-ea12-45c4-97e6-381e3e4b593e",
+      "parent": "T1087"
+    },
+    {
+      "id": "T1087.002",
+      "title": "Domain Account",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--21875073-b0ee-49e3-9077-1e2a885359af",
+      "parent": "T1087"
+    },
+    {
+      "id": "T1087.003",
+      "title": "Email Account",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4bc31b94-045b-4752-8920-aebaebdb6470",
+      "parent": "T1087"
+    },
+    {
+      "id": "T1087.004",
+      "title": "Cloud Account",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8f104855-e5b7-4077-b1f5-bc3103b41abe",
+      "parent": "T1087"
+    },
+    {
+      "id": "T1090",
+      "title": "Proxy",
+      "kind": "technique",
+      "identity": "attack-pattern--731f4f55-b6d0-41d1-a7a9-072a66389aea"
+    },
+    {
+      "id": "T1090.001",
+      "title": "Internal Proxy",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f6dacc85-b37d-458e-b58d-74fc4bbf5755",
+      "parent": "T1090"
+    },
+    {
+      "id": "T1090.002",
+      "title": "External Proxy",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--69b8fd78-40e8-4600-ae4d-662c9d7afdb3",
+      "parent": "T1090"
+    },
+    {
+      "id": "T1090.003",
+      "title": "Multi-hop Proxy",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a782ebe2-daba-42c7-bc82-e8e9d923162d",
+      "parent": "T1090"
+    },
+    {
+      "id": "T1090.004",
+      "title": "Domain Fronting",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ca9d3402-ada3-484d-876a-d717bd6e05f2",
+      "parent": "T1090"
+    },
+    {
+      "id": "T1091",
+      "title": "Replication Through Removable Media",
+      "kind": "technique",
+      "identity": "attack-pattern--3b744087-9945-4a6f-91e8-9dbceda417a4"
+    },
+    {
+      "id": "T1092",
+      "title": "Communication Through Removable Media",
+      "kind": "technique",
+      "identity": "attack-pattern--64196062-5210-42c3-9a02-563a0d1797ef"
+    },
+    {
+      "id": "T1095",
+      "title": "Non-Application Layer Protocol",
+      "kind": "technique",
+      "identity": "attack-pattern--c21d5a77-d422-4a69-acd7-2c53c1faa34b"
+    },
+    {
+      "id": "T1098",
+      "title": "Account Manipulation",
+      "kind": "technique",
+      "identity": "attack-pattern--a10641f4-87b4-45a3-a906-92a149cb2c27"
+    },
+    {
+      "id": "T1098.001",
+      "title": "Additional Cloud Credentials",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8a2f40cf-8325-47f9-96e4-b1ca4c7389bd",
+      "parent": "T1098"
+    },
+    {
+      "id": "T1098.002",
+      "title": "Additional Email Delegate Permissions",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e74de37c-a829-446c-937d-56a44f0e9306",
+      "parent": "T1098"
+    },
+    {
+      "id": "T1098.003",
+      "title": "Additional Cloud Roles",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2dbbdcd5-92cf-44c0-aea2-fe24783a6bc3",
+      "parent": "T1098"
+    },
+    {
+      "id": "T1098.004",
+      "title": "SSH Authorized Keys",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6b57dc31-b814-4a03-8706-28bc20d739c4",
+      "parent": "T1098"
+    },
+    {
+      "id": "T1098.005",
+      "title": "Device Registration",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7decb26c-715c-40cf-b7e0-026f7d7cc215",
+      "parent": "T1098"
+    },
+    {
+      "id": "T1098.006",
+      "title": "Additional Container Cluster Roles",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--35d30338-5bfa-41b0-a170-ec06dfd75f64",
+      "parent": "T1098"
+    },
+    {
+      "id": "T1098.007",
+      "title": "Additional Local or Domain Groups",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3e6831b2-bf4c-4ae6-b328-2e7c6633b291",
+      "parent": "T1098"
+    },
+    {
+      "id": "T1102",
+      "title": "Web Service",
+      "kind": "technique",
+      "identity": "attack-pattern--830c9528-df21-472c-8c14-a036bf17d665"
+    },
+    {
+      "id": "T1102.001",
+      "title": "Dead Drop Resolver",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f7827069-0bf2-4764-af4f-23fae0d181b7",
+      "parent": "T1102"
+    },
+    {
+      "id": "T1102.002",
+      "title": "Bidirectional Communication",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--be055942-6e63-49d7-9fa1-9cb7d8a8f3f4",
+      "parent": "T1102"
+    },
+    {
+      "id": "T1102.003",
+      "title": "One-Way Communication",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--9c99724c-a483-4d60-ad9d-7f004e42e8e8",
+      "parent": "T1102"
+    },
+    {
+      "id": "T1104",
+      "title": "Multi-Stage Channels",
+      "kind": "technique",
+      "identity": "attack-pattern--84e02621-8fdf-470f-bd58-993bb6a89d91"
+    },
+    {
+      "id": "T1105",
+      "title": "Ingress Tool Transfer",
+      "kind": "technique",
+      "identity": "attack-pattern--e6919abc-99f9-4c6c-95a5-14761e7b2add"
+    },
+    {
+      "id": "T1106",
+      "title": "Native API",
+      "kind": "technique",
+      "identity": "attack-pattern--391d824f-0ef1-47a0-b0ee-c59a75e27670"
+    },
+    {
+      "id": "T1110",
+      "title": "Brute Force",
+      "kind": "technique",
+      "identity": "attack-pattern--a93494bb-4b80-4ea1-8695-3236a49916fd"
+    },
+    {
+      "id": "T1110.001",
+      "title": "Password Guessing",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--09c4c11e-4fa1-4f8c-8dad-3cf8e69ad119",
+      "parent": "T1110"
+    },
+    {
+      "id": "T1110.002",
+      "title": "Password Cracking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1d24cdee-9ea2-4189-b08e-af110bf2435d",
+      "parent": "T1110"
+    },
+    {
+      "id": "T1110.003",
+      "title": "Password Spraying",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--692074ae-bb62-4a5e-a735-02cb6bde458c",
+      "parent": "T1110"
+    },
+    {
+      "id": "T1110.004",
+      "title": "Credential Stuffing",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b2d03cea-aec1-45ca-9744-9ee583c1e1cc",
+      "parent": "T1110"
+    },
+    {
+      "id": "T1111",
+      "title": "Multi-Factor Authentication Interception",
+      "kind": "technique",
+      "identity": "attack-pattern--dd43c543-bb85-4a6f-aa6e-160d90d06a49"
+    },
+    {
+      "id": "T1112",
+      "title": "Modify Registry",
+      "kind": "technique",
+      "identity": "attack-pattern--57340c81-c025-4189-8fa0-fc7ede51bae4"
+    },
+    {
+      "id": "T1113",
+      "title": "Screen Capture",
+      "kind": "technique",
+      "identity": "attack-pattern--0259baeb-9f63-4c69-bf10-eb038c390688"
+    },
+    {
+      "id": "T1114",
+      "title": "Email Collection",
+      "kind": "technique",
+      "identity": "attack-pattern--1608f3e1-598a-42f4-a01a-2e252e81728f"
+    },
+    {
+      "id": "T1114.001",
+      "title": "Local Email Collection",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1e9eb839-294b-48cc-b0d3-c45555a2a004",
+      "parent": "T1114"
+    },
+    {
+      "id": "T1114.002",
+      "title": "Remote Email Collection",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b4694861-542c-48ea-9eb1-10d356e7140a",
+      "parent": "T1114"
+    },
+    {
+      "id": "T1114.003",
+      "title": "Email Forwarding Rule",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7d77a07d-02fe-4e88-8bd9-e9c008c01bf0",
+      "parent": "T1114"
+    },
+    {
+      "id": "T1115",
+      "title": "Clipboard Data",
+      "kind": "technique",
+      "identity": "attack-pattern--30973a08-aed9-4edf-8604-9084ce1b5c4f"
+    },
+    {
+      "id": "T1119",
+      "title": "Automated Collection",
+      "kind": "technique",
+      "identity": "attack-pattern--30208d3e-0d6b-43c8-883e-44462a514619"
+    },
+    {
+      "id": "T1120",
+      "title": "Peripheral Device Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--348f1eef-964b-4eb6-bb53-69b3dcb0c643"
+    },
+    {
+      "id": "T1123",
+      "title": "Audio Capture",
+      "kind": "technique",
+      "identity": "attack-pattern--1035cdf2-3e5f-446f-a7a7-e8f6d7925967"
+    },
+    {
+      "id": "T1124",
+      "title": "System Time Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--f3c544dc-673c-4ef3-accb-53229f1ae077"
+    },
+    {
+      "id": "T1125",
+      "title": "Video Capture",
+      "kind": "technique",
+      "identity": "attack-pattern--6faf650d-bf31-4eb4-802d-1000cf38efaf"
+    },
+    {
+      "id": "T1127",
+      "title": "Trusted Developer Utilities Proxy Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--ff25900d-76d5-449b-a351-8824e62fc81b"
+    },
+    {
+      "id": "T1127.001",
+      "title": "MSBuild",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c92e3d68-2349-49e4-a341-7edca2deff96",
+      "parent": "T1127"
+    },
+    {
+      "id": "T1127.002",
+      "title": "ClickOnce",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cc279e50-df85-4c8e-be80-6dc2eda8849c",
+      "parent": "T1127"
+    },
+    {
+      "id": "T1127.003",
+      "title": "JamPlus",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7d356151-a69d-404e-896b-71618952702a",
+      "parent": "T1127"
+    },
+    {
+      "id": "T1129",
+      "title": "Shared Modules",
+      "kind": "technique",
+      "identity": "attack-pattern--0a5231ec-41af-4a35-83d0-6bdf11f28c65"
+    },
+    {
+      "id": "T1132",
+      "title": "Data Encoding",
+      "kind": "technique",
+      "identity": "attack-pattern--cc7b8c4e-9be0-47ca-b0bb-83915ec3ee2f"
+    },
+    {
+      "id": "T1132.001",
+      "title": "Standard Encoding",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--04fd5427-79c7-44ea-ae13-11b24778ff1c",
+      "parent": "T1132"
+    },
+    {
+      "id": "T1132.002",
+      "title": "Non-Standard Encoding",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d467bc38-284b-4a00-96ac-125f447799fc",
+      "parent": "T1132"
+    },
+    {
+      "id": "T1133",
+      "title": "External Remote Services",
+      "kind": "technique",
+      "identity": "attack-pattern--10d51417-ee35-4589-b1ff-b6df1c334e8d"
+    },
+    {
+      "id": "T1134",
+      "title": "Access Token Manipulation",
+      "kind": "technique",
+      "identity": "attack-pattern--dcaa092b-7de9-4a21-977f-7fcb77e89c48"
+    },
+    {
+      "id": "T1134.001",
+      "title": "Token Impersonation/Theft",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--86850eff-2729-40c3-b85e-c4af26da4a2d",
+      "parent": "T1134"
+    },
+    {
+      "id": "T1134.002",
+      "title": "Create Process with Token",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--677569f9-a8b0-459e-ab24-7f18091fa7bf",
+      "parent": "T1134"
+    },
+    {
+      "id": "T1134.003",
+      "title": "Make and Impersonate Token",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8cdeb020-e31e-4f88-a582-f53dcfbda819",
+      "parent": "T1134"
+    },
+    {
+      "id": "T1134.004",
+      "title": "Parent PID Spoofing",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--93591901-3172-4e94-abf8-6034ab26f44a",
+      "parent": "T1134"
+    },
+    {
+      "id": "T1134.005",
+      "title": "SID-History Injection",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b7dc639b-24cd-482d-a7f1-8897eda21023",
+      "parent": "T1134"
+    },
+    {
+      "id": "T1135",
+      "title": "Network Share Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--3489cfc5-640f-4bb3-a103-9137b97de79f"
+    },
+    {
+      "id": "T1136",
+      "title": "Create Account",
+      "kind": "technique",
+      "identity": "attack-pattern--e01be9c5-e763-4caf-aeb7-000b416aef67"
+    },
+    {
+      "id": "T1136.001",
+      "title": "Local Account",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--635cbe30-392d-4e27-978e-66774357c762",
+      "parent": "T1136"
+    },
+    {
+      "id": "T1136.002",
+      "title": "Domain Account",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7610cada-1499-41a4-b3dd-46467b68d177",
+      "parent": "T1136"
+    },
+    {
+      "id": "T1136.003",
+      "title": "Cloud Account",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a009cb25-4801-4116-9105-80a91cf15c1b",
+      "parent": "T1136"
+    },
+    {
+      "id": "T1137",
+      "title": "Office Application Startup",
+      "kind": "technique",
+      "identity": "attack-pattern--2c4d4e92-0ccf-4a97-b54c-86d662988a53"
+    },
+    {
+      "id": "T1137.001",
+      "title": "Office Template Macros",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--79a47ad0-fc3b-4821-9f01-a026b1ddba21",
+      "parent": "T1137"
+    },
+    {
+      "id": "T1137.002",
+      "title": "Office Test",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ed7efd4d-ce28-4a19-a8e6-c58011eb2c7a",
+      "parent": "T1137"
+    },
+    {
+      "id": "T1137.003",
+      "title": "Outlook Forms",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a9e2cea0-c805-4bf8-9e31-f5f0513a3634",
+      "parent": "T1137"
+    },
+    {
+      "id": "T1137.004",
+      "title": "Outlook Home Page",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bf147104-abf9-4221-95d1-e81585859441",
+      "parent": "T1137"
+    },
+    {
+      "id": "T1137.005",
+      "title": "Outlook Rules",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3d1b9d7e-3921-4d25-845a-7d9f15c0da44",
+      "parent": "T1137"
+    },
+    {
+      "id": "T1137.006",
+      "title": "Add-ins",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--34f1d81d-fe88-4f97-bd3b-a3164536255d",
+      "parent": "T1137"
+    },
+    {
+      "id": "T1140",
+      "title": "Deobfuscate/Decode Files or Information",
+      "kind": "technique",
+      "identity": "attack-pattern--3ccef7ae-cb5e-48f6-8302-897105fbf55c"
+    },
+    {
+      "id": "T1176",
+      "title": "Software Extensions",
+      "kind": "technique",
+      "identity": "attack-pattern--389735f1-f21c-4208-b8f0-f8031e7169b8"
+    },
+    {
+      "id": "T1176.001",
+      "title": "Browser Extensions",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--278716b1-61ce-4a74-8d17-891d0c494101",
+      "parent": "T1176"
+    },
+    {
+      "id": "T1176.002",
+      "title": "IDE Extensions",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--66b34be7-6915-4b83-8d5a-b0f0592b5e41",
+      "parent": "T1176"
+    },
+    {
+      "id": "T1185",
+      "title": "Browser Session Hijacking",
+      "kind": "technique",
+      "identity": "attack-pattern--544b0346-29ad-41e1-a808-501bb4193f47"
+    },
+    {
+      "id": "T1187",
+      "title": "Forced Authentication",
+      "kind": "technique",
+      "identity": "attack-pattern--b77cf5f3-6060-475d-bd60-40ccbf28fdc2"
+    },
+    {
+      "id": "T1189",
+      "title": "Drive-by Compromise",
+      "kind": "technique",
+      "identity": "attack-pattern--d742a578-d70e-4d0e-96a6-02a9c30204e6"
+    },
+    {
+      "id": "T1190",
+      "title": "Exploit Public-Facing Application",
+      "kind": "technique",
+      "identity": "attack-pattern--3f886f2a-874f-4333-b794-aa6075009b1c"
+    },
+    {
+      "id": "T1195",
+      "title": "Supply Chain Compromise",
+      "kind": "technique",
+      "identity": "attack-pattern--3f18edba-28f4-4bb9-82c3-8aa60dcac5f7"
+    },
+    {
+      "id": "T1195.001",
+      "title": "Compromise Software Dependencies and Development Tools",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--191cc6af-1bb2-4344-ab5f-28e496638720",
+      "parent": "T1195"
+    },
+    {
+      "id": "T1195.002",
+      "title": "Compromise Software Supply Chain",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bd369cd9-abb8-41ce-b5bb-fff23ee86c00",
+      "parent": "T1195"
+    },
+    {
+      "id": "T1195.003",
+      "title": "Compromise Hardware Supply Chain",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--39131305-9282-45e4-ac3b-591d2d4fc3ef",
+      "parent": "T1195"
+    },
+    {
+      "id": "T1197",
+      "title": "BITS Jobs",
+      "kind": "technique",
+      "identity": "attack-pattern--c8e87b83-edbb-48d4-9295-4974897525b7"
+    },
+    {
+      "id": "T1199",
+      "title": "Trusted Relationship",
+      "kind": "technique",
+      "identity": "attack-pattern--9fa07bef-9c81-421e-a8e5-ad4366c5a925"
+    },
+    {
+      "id": "T1200",
+      "title": "Hardware Additions",
+      "kind": "technique",
+      "identity": "attack-pattern--d40239b3-05ff-46d8-9bdd-b46d13463ef9"
+    },
+    {
+      "id": "T1201",
+      "title": "Password Policy Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--b6075259-dba3-44e9-87c7-e954f37ec0d5"
+    },
+    {
+      "id": "T1202",
+      "title": "Indirect Command Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--3b0e52ce-517a-4614-a523-1bd5deef6c5e"
+    },
+    {
+      "id": "T1203",
+      "title": "Exploitation for Client Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--be2dcee9-a7a7-4e38-afd6-21b31ecc3d63"
+    },
+    {
+      "id": "T1204",
+      "title": "User Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--8c32eb4d-805f-4fc5-bf60-c4d476c131b5"
+    },
+    {
+      "id": "T1204.001",
+      "title": "Malicious Link",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ef67e13e-5598-4adc-bdb2-998225874fa9",
+      "parent": "T1204"
+    },
+    {
+      "id": "T1204.002",
+      "title": "Malicious File",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--232b7f21-adf9-4b42-b936-b9d6f7df856e",
+      "parent": "T1204"
+    },
+    {
+      "id": "T1204.003",
+      "title": "Malicious Image",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b0c74ef9-c61e-4986-88cb-78da98a355ec",
+      "parent": "T1204"
+    },
+    {
+      "id": "T1204.004",
+      "title": "Malicious Copy and Paste",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e261a979-f354-41a8-963e-6cadac27c4bf",
+      "parent": "T1204"
+    },
+    {
+      "id": "T1204.005",
+      "title": "Malicious Library",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--73b24a10-6bf4-4af1-a81e-67b8bcb6c4e6",
+      "parent": "T1204"
+    },
+    {
+      "id": "T1205",
+      "title": "Traffic Signaling",
+      "kind": "technique",
+      "identity": "attack-pattern--451a9977-d255-43c9-b431-66de80130c8c"
+    },
+    {
+      "id": "T1205.001",
+      "title": "Port Knocking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8868cb5b-d575-4a60-acb2-07d37389a2fd",
+      "parent": "T1205"
+    },
+    {
+      "id": "T1205.002",
+      "title": "Socket Filters",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--005cc321-08ce-4d17-b1ea-cb5275926520",
+      "parent": "T1205"
+    },
+    {
+      "id": "T1207",
+      "title": "Rogue Domain Controller",
+      "kind": "technique",
+      "identity": "attack-pattern--564998d8-ab3e-4123-93fb-eccaa6b9714a"
+    },
+    {
+      "id": "T1210",
+      "title": "Exploitation of Remote Services",
+      "kind": "technique",
+      "identity": "attack-pattern--9db0cf3a-a3c9-4012-8268-123b9db6fd82"
+    },
+    {
+      "id": "T1211",
+      "title": "Exploitation for Stealth",
+      "kind": "technique",
+      "identity": "attack-pattern--fe926152-f431-4baf-956c-4ad3cb0bf23b"
+    },
+    {
+      "id": "T1212",
+      "title": "Exploitation for Credential Access",
+      "kind": "technique",
+      "identity": "attack-pattern--9c306d8d-cde7-4b4c-b6e8-d0bb16caca36"
+    },
+    {
+      "id": "T1213",
+      "title": "Data from Information Repositories",
+      "kind": "technique",
+      "identity": "attack-pattern--d28ef391-8ed4-45dc-bc4a-2f43abf54416"
+    },
+    {
+      "id": "T1213.001",
+      "title": "Confluence",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7ad38ef1-381a-406d-872a-38b136eb5ecc",
+      "parent": "T1213"
+    },
+    {
+      "id": "T1213.002",
+      "title": "Sharepoint",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0c4b4fda-9062-47da-98b9-ceae2dcf052a",
+      "parent": "T1213"
+    },
+    {
+      "id": "T1213.003",
+      "title": "Code Repositories",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cff94884-3b1c-4987-a70b-6d5643c621c3",
+      "parent": "T1213"
+    },
+    {
+      "id": "T1213.004",
+      "title": "Customer Relationship Management Software",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bbfbb096-6561-4d7d-aa2c-a5ee8e44c696",
+      "parent": "T1213"
+    },
+    {
+      "id": "T1213.005",
+      "title": "Messaging Applications",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--fb75213f-cfb0-40bf-a02f-3bad93d6601e",
+      "parent": "T1213"
+    },
+    {
+      "id": "T1213.006",
+      "title": "Databases",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--248d3fe1-7fe1-4d71-91c7-8bb7ef35cad3",
+      "parent": "T1213"
+    },
+    {
+      "id": "T1216",
+      "title": "System Script Proxy Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--f6fe9070-7a65-49ea-ae72-76292f42cebe"
+    },
+    {
+      "id": "T1216.001",
+      "title": "PubPrn",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--09cd431f-eaf4-4d2a-acaf-2a7acfe7ed58",
+      "parent": "T1216"
+    },
+    {
+      "id": "T1216.002",
+      "title": "SyncAppvPublishingServer",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e6f19759-dde3-47fc-99cc-d9f5fa4ade60",
+      "parent": "T1216"
+    },
+    {
+      "id": "T1217",
+      "title": "Browser Information Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--5e4a2073-9643-44cb-a0b5-e7f4048446c7"
+    },
+    {
+      "id": "T1218",
+      "title": "System Binary Proxy Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--457c7820-d331-465a-915e-42f85500ccc4"
+    },
+    {
+      "id": "T1218.001",
+      "title": "Compiled HTML File",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a6937325-9321-4e2e-bb2b-3ed2d40b2a9d",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.002",
+      "title": "Control Panel",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4ff5d6a8-c062-4c68-a778-36fc5edd564f",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.003",
+      "title": "CMSTP",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4cbc6a62-9e34-4f94-8a19-5c1a11392a49",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.004",
+      "title": "InstallUtil",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2cd950a6-16c4-404a-aa01-044322395107",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.005",
+      "title": "Mshta",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--840a987a-99bd-4a80-a5c9-0cb2baa6cade",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.007",
+      "title": "Msiexec",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--365be77f-fc0e-42ee-bac8-4faf806d9336",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.008",
+      "title": "Odbcconf",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6e3bd510-6b33-41a4-af80-2d80f3ee0071",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.009",
+      "title": "Regsvcs/Regasm",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c48a67ee-b657-45c1-91bf-6cdbe27205f8",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.010",
+      "title": "Regsvr32",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b97f1d35-4249-4486-a6b5-ee60ccf24fab",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.011",
+      "title": "Rundll32",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--045d0922-2310-4e60-b5e4-3302302cb3c5",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.012",
+      "title": "Verclsid",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--808e6329-ca91-4b87-ac2d-8eadc5f8f327",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.013",
+      "title": "Mavinject",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1bae753e-8e52-4055-a66d-2ead90303ca9",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.014",
+      "title": "MMC",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ffbcfdb0-de22-4106-9ed3-fc23c8a01407",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1218.015",
+      "title": "Electron Applications",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--561ae9aa-c28a-4144-9eec-e7027a14c8c3",
+      "parent": "T1218"
+    },
+    {
+      "id": "T1219",
+      "title": "Remote Access Tools",
+      "kind": "technique",
+      "identity": "attack-pattern--4061e78c-1284-44b4-9116-73e4ac3912f7"
+    },
+    {
+      "id": "T1219.001",
+      "title": "IDE Tunneling",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--77e29a47-e263-4f11-8692-e5012f44dbac",
+      "parent": "T1219"
+    },
+    {
+      "id": "T1219.002",
+      "title": "Remote Desktop Software",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d4287702-e2f7-4946-bdfa-2c7f5aaa5032",
+      "parent": "T1219"
+    },
+    {
+      "id": "T1219.003",
+      "title": "Remote Access Hardware",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a9fb6b3f-4a3c-4703-a4f1-f55f83d1e017",
+      "parent": "T1219"
+    },
+    {
+      "id": "T1220",
+      "title": "XSL Script Processing",
+      "kind": "technique",
+      "identity": "attack-pattern--ebbe170d-aa74-4946-8511-9921243415a3"
+    },
+    {
+      "id": "T1221",
+      "title": "Template Injection",
+      "kind": "technique",
+      "identity": "attack-pattern--dc31fe1e-d722-49da-8f5f-92c7b5aff534"
+    },
+    {
+      "id": "T1222",
+      "title": "File and Directory Permissions Modification",
+      "kind": "technique",
+      "identity": "attack-pattern--65917ae0-b854-4139-83fe-bf2441cf0196"
+    },
+    {
+      "id": "T1222.001",
+      "title": "Windows Permissions",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--34e793de-0274-4982-9c1a-246ed1c19dee",
+      "parent": "T1222"
+    },
+    {
+      "id": "T1222.002",
+      "title": "Linux and Mac Permissions",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--09b130a2-a77e-4af0-a361-f46f9aad1345",
+      "parent": "T1222"
+    },
+    {
+      "id": "T1480",
+      "title": "Execution Guardrails",
+      "kind": "technique",
+      "identity": "attack-pattern--853c4192-4311-43e1-bfbb-b11b14911852"
+    },
+    {
+      "id": "T1480.001",
+      "title": "Environmental Keying",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f244b8dd-af6c-4391-a497-fc03627ce995",
+      "parent": "T1480"
+    },
+    {
+      "id": "T1480.002",
+      "title": "Mutual Exclusion",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--49fca0d2-685d-41eb-8bd4-05451cc3a742",
+      "parent": "T1480"
+    },
+    {
+      "id": "T1482",
+      "title": "Domain Trust Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--767dbf9e-df3f-45cb-8998-4903ab5f80c0"
+    },
+    {
+      "id": "T1484",
+      "title": "Domain or Tenant Policy Modification",
+      "kind": "technique",
+      "identity": "attack-pattern--ebb42bbe-62d7-47d7-a55f-3b08b61d792d"
+    },
+    {
+      "id": "T1484.001",
+      "title": "Group Policy Modification",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--5d2be8b9-d24c-4e98-83bf-2f5f79477163",
+      "parent": "T1484"
+    },
+    {
+      "id": "T1484.002",
+      "title": "Trust Modification",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--24769ab5-14bd-4f4e-a752-cfb185da53ee",
+      "parent": "T1484"
+    },
+    {
+      "id": "T1485",
+      "title": "Data Destruction",
+      "kind": "technique",
+      "identity": "attack-pattern--d45a3d09-b3cf-48f4-9f0f-f521ee5cb05c"
+    },
+    {
+      "id": "T1485.001",
+      "title": "Lifecycle-Triggered Deletion",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1001e0d6-ee09-4dfc-aa90-e9320ffc8fe4",
+      "parent": "T1485"
+    },
+    {
+      "id": "T1486",
+      "title": "Data Encrypted for Impact",
+      "kind": "technique",
+      "identity": "attack-pattern--b80d107d-fa0d-4b60-9684-b0433e8bdba0"
+    },
+    {
+      "id": "T1489",
+      "title": "Service Stop",
+      "kind": "technique",
+      "identity": "attack-pattern--20fb2507-d71c-455d-9b6d-6104461cf26b"
+    },
+    {
+      "id": "T1490",
+      "title": "Inhibit System Recovery",
+      "kind": "technique",
+      "identity": "attack-pattern--f5d8eed6-48a9-4cdf-a3d7-d1ffa99c3d2a"
+    },
+    {
+      "id": "T1491",
+      "title": "Defacement",
+      "kind": "technique",
+      "identity": "attack-pattern--5909f20f-3c39-4795-be06-ef1ea40d350b"
+    },
+    {
+      "id": "T1491.001",
+      "title": "Internal Defacement",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8c41090b-aa47-4331-986b-8c9a51a91103",
+      "parent": "T1491"
+    },
+    {
+      "id": "T1491.002",
+      "title": "External Defacement",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0cfe31a7-81fc-472c-bc45-e2808d1066a3",
+      "parent": "T1491"
+    },
+    {
+      "id": "T1495",
+      "title": "Firmware Corruption",
+      "kind": "technique",
+      "identity": "attack-pattern--f5bb433e-bdf6-4781-84bc-35e97e43be89"
+    },
+    {
+      "id": "T1496",
+      "title": "Resource Hijacking",
+      "kind": "technique",
+      "identity": "attack-pattern--cd25c1b4-935c-4f0e-ba8d-552f28bc4783"
+    },
+    {
+      "id": "T1496.001",
+      "title": "Compute Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a718a0c8-5768-41a1-9958-a1cc3f995e99",
+      "parent": "T1496"
+    },
+    {
+      "id": "T1496.002",
+      "title": "Bandwidth Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--718cb208-6446-4572-a2f0-9c799c60091e",
+      "parent": "T1496"
+    },
+    {
+      "id": "T1496.003",
+      "title": "SMS Pumping",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--130d4494-b2d6-4040-bcea-6e59f05222fe",
+      "parent": "T1496"
+    },
+    {
+      "id": "T1496.004",
+      "title": "Cloud Service Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--924d273c-be0d-4d8d-af58-2dddb15ef1e2",
+      "parent": "T1496"
+    },
+    {
+      "id": "T1497",
+      "title": "Virtualization/Sandbox Evasion",
+      "kind": "technique",
+      "identity": "attack-pattern--82caa33e-d11a-433a-94ea-9b5a5fbef81d"
+    },
+    {
+      "id": "T1497.001",
+      "title": "System Checks",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--29be378d-262d-4e99-b00d-852d573628e6",
+      "parent": "T1497"
+    },
+    {
+      "id": "T1497.002",
+      "title": "User Activity Based Checks",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--91541e7e-b969-40c6-bbd8-1b5352ec2938",
+      "parent": "T1497"
+    },
+    {
+      "id": "T1497.003",
+      "title": "Time Based Checks",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4bed873f-0b7d-41d4-b93a-b6905d1f90b0",
+      "parent": "T1497"
+    },
+    {
+      "id": "T1498",
+      "title": "Network Denial of Service",
+      "kind": "technique",
+      "identity": "attack-pattern--d74c4a7e-ffbf-432f-9365-7ebf1f787cab"
+    },
+    {
+      "id": "T1498.001",
+      "title": "Direct Network Flood",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0bda01d5-4c1d-4062-8ee2-6872334383c3",
+      "parent": "T1498"
+    },
+    {
+      "id": "T1498.002",
+      "title": "Reflection Amplification",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--36b2a1d7-e09e-49bf-b45e-477076c2ec01",
+      "parent": "T1498"
+    },
+    {
+      "id": "T1499",
+      "title": "Endpoint Denial of Service",
+      "kind": "technique",
+      "identity": "attack-pattern--c675646d-e204-4aa8-978d-e3d6d65885c4"
+    },
+    {
+      "id": "T1499.001",
+      "title": "OS Exhaustion Flood",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0df05477-c572-4ed6-88a9-47c581f548f7",
+      "parent": "T1499"
+    },
+    {
+      "id": "T1499.002",
+      "title": "Service Exhaustion Flood",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--38eb0c22-6caf-46ce-8869-5964bd735858",
+      "parent": "T1499"
+    },
+    {
+      "id": "T1499.003",
+      "title": "Application Exhaustion Flood",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--18cffc21-3260-437e-80e4-4ab8bf2ba5e9",
+      "parent": "T1499"
+    },
+    {
+      "id": "T1499.004",
+      "title": "Application or System Exploitation",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2bee5ffb-7a7a-4119-b1f2-158151b19ac0",
+      "parent": "T1499"
+    },
+    {
+      "id": "T1505",
+      "title": "Server Software Component",
+      "kind": "technique",
+      "identity": "attack-pattern--d456de47-a16f-4e46-8980-e67478a12dcb"
+    },
+    {
+      "id": "T1505.001",
+      "title": "SQL Stored Procedures",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f9e9365a-9ca2-4d9c-8e7c-050d73d1101a",
+      "parent": "T1505"
+    },
+    {
+      "id": "T1505.002",
+      "title": "Transport Agent",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--35187df2-31ed-43b6-a1f5-2f1d3d58d3f1",
+      "parent": "T1505"
+    },
+    {
+      "id": "T1505.003",
+      "title": "Web Shell",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--5d0d3609-d06d-49e1-b9c9-b544e0c618cb",
+      "parent": "T1505"
+    },
+    {
+      "id": "T1505.004",
+      "title": "IIS Components",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b46a801b-fd98-491c-a25a-bca25d6e3001",
+      "parent": "T1505"
+    },
+    {
+      "id": "T1505.005",
+      "title": "Terminal Services DLL",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--379809f6-2fac-42c1-bd2e-e9dee70b27f8",
+      "parent": "T1505"
+    },
+    {
+      "id": "T1505.006",
+      "title": "vSphere Installation Bundles",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f8ba7d61-11c5-4130-bafd-7c3ff5fbf4b5",
+      "parent": "T1505"
+    },
+    {
+      "id": "T1518",
+      "title": "Software Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--e3b6daca-e963-4a69-aee6-ed4fd653ad58"
+    },
+    {
+      "id": "T1518.001",
+      "title": "Security Software Discovery",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cba37adb-d6fb-4610-b069-dd04c0643384",
+      "parent": "T1518"
+    },
+    {
+      "id": "T1518.002",
+      "title": "Backup Software Discovery",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4a6cfdae-1417-40c7-a84e-f59d21c58266",
+      "parent": "T1518"
+    },
+    {
+      "id": "T1525",
+      "title": "Implant Internal Image",
+      "kind": "technique",
+      "identity": "attack-pattern--4fd8a28b-4b3a-4cd6-a8cf-85ba5f824a7f"
+    },
+    {
+      "id": "T1526",
+      "title": "Cloud Service Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--e24fcba8-2557-4442-a139-1ee2f2e784db"
+    },
+    {
+      "id": "T1528",
+      "title": "Steal Application Access Token",
+      "kind": "technique",
+      "identity": "attack-pattern--890c9858-598c-401d-a4d5-c67ebcdd703a"
+    },
+    {
+      "id": "T1529",
+      "title": "System Shutdown/Reboot",
+      "kind": "technique",
+      "identity": "attack-pattern--ff73aa03-0090-4464-83ac-f89e233c02bc"
+    },
+    {
+      "id": "T1530",
+      "title": "Data from Cloud Storage",
+      "kind": "technique",
+      "identity": "attack-pattern--3298ce88-1628-43b1-87d9-0b5336b193d7"
+    },
+    {
+      "id": "T1531",
+      "title": "Account Access Removal",
+      "kind": "technique",
+      "identity": "attack-pattern--b24e2a20-3b3d-4bf0-823b-1ed765398fb0"
+    },
+    {
+      "id": "T1534",
+      "title": "Internal Spearphishing",
+      "kind": "technique",
+      "identity": "attack-pattern--9e7452df-5144-4b6e-b04a-b66dd4016747"
+    },
+    {
+      "id": "T1535",
+      "title": "Unused/Unsupported Cloud Regions",
+      "kind": "technique",
+      "identity": "attack-pattern--59bd0dec-f8b2-4b9a-9141-37a1e6899761"
+    },
+    {
+      "id": "T1537",
+      "title": "Transfer Data to Cloud Account",
+      "kind": "technique",
+      "identity": "attack-pattern--d4bdbdea-eaec-4071-b4f9-5105e12ea4b6"
+    },
+    {
+      "id": "T1538",
+      "title": "Cloud Service Dashboard",
+      "kind": "technique",
+      "identity": "attack-pattern--e49920b0-6c54-40c1-9571-73723653205f"
+    },
+    {
+      "id": "T1539",
+      "title": "Steal Web Session Cookie",
+      "kind": "technique",
+      "identity": "attack-pattern--10ffac09-e42d-4f56-ab20-db94c67d76ff"
+    },
+    {
+      "id": "T1542",
+      "title": "Pre-OS Boot",
+      "kind": "technique",
+      "identity": "attack-pattern--7f0ca133-88c4-40c6-a62f-b3083a7fbc2e"
+    },
+    {
+      "id": "T1542.001",
+      "title": "System Firmware",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--16ab6452-c3c1-497c-a47d-206018ca1ada",
+      "parent": "T1542"
+    },
+    {
+      "id": "T1542.002",
+      "title": "Component Firmware",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--791481f8-e96a-41be-b089-a088763083d4",
+      "parent": "T1542"
+    },
+    {
+      "id": "T1542.003",
+      "title": "Bootkit",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1b7b1806-7746-41a1-a35d-e48dae25ddba",
+      "parent": "T1542"
+    },
+    {
+      "id": "T1542.004",
+      "title": "ROMMONkit",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a6557c75-798f-42e4-be70-ab4502e0a3bc",
+      "parent": "T1542"
+    },
+    {
+      "id": "T1542.005",
+      "title": "TFTP Boot",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--28abec6c-4443-4b03-8206-07f2e264a6b4",
+      "parent": "T1542"
+    },
+    {
+      "id": "T1543",
+      "title": "Create or Modify System Process",
+      "kind": "technique",
+      "identity": "attack-pattern--106c0cf6-bf73-4601-9aa8-0945c2715ec5"
+    },
+    {
+      "id": "T1543.001",
+      "title": "Launch Agent",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d10cbd34-42e3-45c0-84d2-535a09849584",
+      "parent": "T1543"
+    },
+    {
+      "id": "T1543.002",
+      "title": "Systemd Service",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--dfefe2ed-4389-4318-8762-f0272b350a1b",
+      "parent": "T1543"
+    },
+    {
+      "id": "T1543.003",
+      "title": "Windows Service",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2959d63f-73fd-46a1-abd2-109d7dcede32",
+      "parent": "T1543"
+    },
+    {
+      "id": "T1543.004",
+      "title": "Launch Daemon",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--573ad264-1371-4ae0-8482-d2673b719dba",
+      "parent": "T1543"
+    },
+    {
+      "id": "T1543.005",
+      "title": "Container Service",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b0e54bf7-835e-4f44-bd8e-62f431b9b76a",
+      "parent": "T1543"
+    },
+    {
+      "id": "T1546",
+      "title": "Event Triggered Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--b6301b64-ef57-4cce-bb0b-77026f14a8db"
+    },
+    {
+      "id": "T1546.001",
+      "title": "Change Default File Association",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--98034fef-d9fb-4667-8dc4-2eab6231724c",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.002",
+      "title": "Screensaver",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ce4b7013-640e-48a9-b501-d0025a95f4bf",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.003",
+      "title": "Windows Management Instrumentation Event Subscription",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--910906dd-8c0a-475a-9cc1-5e029e2fad58",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.004",
+      "title": "Unix Shell Configuration Modification",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b63a34e8-0a61-4c97-a23b-bf8a2ed812e2",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.005",
+      "title": "Trap",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--63220765-d418-44de-8fae-694b3912317d",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.006",
+      "title": "LC_LOAD_DYLIB Addition",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--10ff21b9-5a01-4268-a1b5-3b55015f1847",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.007",
+      "title": "Netsh Helper DLL",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f63fe421-b1d1-45c0-b8a7-02cd16ff2bed",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.008",
+      "title": "Accessibility Features",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--70e52b04-2a0c-4cea-9d18-7149f1df9dc5",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.009",
+      "title": "AppCert DLLs",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7d57b371-10c2-45e5-b3cc-83a8fb380e4c",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.010",
+      "title": "AppInit DLLs",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cc89ecbd-3d33-4a41-bcca-001e702d18fd",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.011",
+      "title": "Application Shimming",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--42fe883a-21ea-4cfb-b94a-78b6476dcc83",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.012",
+      "title": "Image File Execution Options Injection",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6d4a7fb3-5a24-42be-ae61-6728a2b581f6",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.013",
+      "title": "PowerShell Profile",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0f2c410d-d740-4ed9-abb1-b8f4a7faf6c3",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.014",
+      "title": "Emond",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--9c45eaa3-8604-4780-8988-b5074dbb9ecd",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.015",
+      "title": "Component Object Model Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bc0f5e80-91c0-4e04-9fbb-e4e332c85dae",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.016",
+      "title": "Installer Packages",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--da051493-ae9c-4b1b-9760-c009c46c9b56",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.017",
+      "title": "Udev Rules",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f4c3f644-ab33-433d-8648-75cc03a95792",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1546.018",
+      "title": "Python Startup Hooks",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c5087385-9b7c-4488-9923-d9e370bf08df",
+      "parent": "T1546"
+    },
+    {
+      "id": "T1547",
+      "title": "Boot or Logon Autostart Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--1ecb2399-e8ba-4f6b-8ba7-5c27d49405cf"
+    },
+    {
+      "id": "T1547.001",
+      "title": "Registry Run Keys / Startup Folder",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--9efb1ea7-c37b-4595-9640-b7680cd84279",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.002",
+      "title": "Authentication Package",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b8cfed42-6a8a-4989-ad72-541af74475ec",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.003",
+      "title": "Time Providers",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--61afc315-860c-4364-825d-0d62b2e91edc",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.004",
+      "title": "Winlogon Helper DLL",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6836813e-8ec8-4375-b459-abb388cb1a35",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.005",
+      "title": "Security Support Provider",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--5095a853-299c-4876-abd7-ac0050fb5462",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.006",
+      "title": "Kernel Modules and Extensions",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a1b52199-c8c5-438a-9ded-656f1d0888c6",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.007",
+      "title": "Re-opened Applications",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e5cc9e7a-e61a-46a1-b869-55fb6eab058e",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.008",
+      "title": "LSASS Driver",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f0589bc3-a6ae-425a-a3d5-5659bfee07f4",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.009",
+      "title": "Shortcut Modification",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4ab929c6-ee2d-4fb5-aab4-b14be2ed7179",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.010",
+      "title": "Port Monitors",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--43881e51-ac74-445b-b4c6-f9f9e9bf23fe",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.012",
+      "title": "Print Processors",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2de47683-f398-448f-b947-9abcc3e32fad",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.013",
+      "title": "XDG Autostart Entries",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e0232cb0-ded5-4c2e-9dc7-2893142a5c11",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.014",
+      "title": "Active Setup",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--22522668-ddf6-470b-a027-9d6866679f67",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1547.015",
+      "title": "Login Items",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--84601337-6a55-4ad7-9c35-79e0d1ea2ab3",
+      "parent": "T1547"
+    },
+    {
+      "id": "T1548",
+      "title": "Abuse Elevation Control Mechanism",
+      "kind": "technique",
+      "identity": "attack-pattern--67720091-eee3-4d2d-ae16-8264567f6f5b"
+    },
+    {
+      "id": "T1548.001",
+      "title": "Setuid and Setgid",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6831414d-bb70-42b7-8030-d4e06b2660c9",
+      "parent": "T1548"
+    },
+    {
+      "id": "T1548.002",
+      "title": "Bypass User Account Control",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--120d5519-3098-4e1c-9191-2aa61232f073",
+      "parent": "T1548"
+    },
+    {
+      "id": "T1548.003",
+      "title": "Sudo and Sudo Caching",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1365fe3b-0f50-455d-b4da-266ce31c23b0",
+      "parent": "T1548"
+    },
+    {
+      "id": "T1548.004",
+      "title": "Elevated Execution with Prompt",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b84903f0-c7d5-435d-a69e-de47cc3578c0",
+      "parent": "T1548"
+    },
+    {
+      "id": "T1548.005",
+      "title": "Temporary Elevated Cloud Access",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6fa224c7-5091-4595-bf15-3fc9fe2f2c7c",
+      "parent": "T1548"
+    },
+    {
+      "id": "T1548.006",
+      "title": "TCC Manipulation",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e8a0a025-3601-4755-abfb-8d08283329fb",
+      "parent": "T1548"
+    },
+    {
+      "id": "T1550",
+      "title": "Use Alternate Authentication Material",
+      "kind": "technique",
+      "identity": "attack-pattern--51a14c76-dd3b-440b-9c20-2bf91d25a814"
+    },
+    {
+      "id": "T1550.001",
+      "title": "Application Access Token",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f005e783-57d4-4837-88ad-dbe7faee1c51",
+      "parent": "T1550"
+    },
+    {
+      "id": "T1550.002",
+      "title": "Pass the Hash",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e624264c-033a-424d-9fd7-fc9c3bbdb03e",
+      "parent": "T1550"
+    },
+    {
+      "id": "T1550.003",
+      "title": "Pass the Ticket",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7b211ac6-c815-4189-93a9-ab415deca926",
+      "parent": "T1550"
+    },
+    {
+      "id": "T1550.004",
+      "title": "Web Session Cookie",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c3c8c916-2f3c-4e71-94b2-240bdfc996f0",
+      "parent": "T1550"
+    },
+    {
+      "id": "T1552",
+      "title": "Unsecured Credentials",
+      "kind": "technique",
+      "identity": "attack-pattern--435dfb86-2697-4867-85b5-2fef496c0517"
+    },
+    {
+      "id": "T1552.001",
+      "title": "Credentials In Files",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--837f9164-50af-4ac0-8219-379d8a74cefc",
+      "parent": "T1552"
+    },
+    {
+      "id": "T1552.002",
+      "title": "Credentials in Registry",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--341e222a-a6e3-4f6f-b69c-831d792b1580",
+      "parent": "T1552"
+    },
+    {
+      "id": "T1552.003",
+      "title": "Shell History",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8187bd2a-866f-4457-9009-86b0ddedffa3",
+      "parent": "T1552"
+    },
+    {
+      "id": "T1552.004",
+      "title": "Private Keys",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--60b508a1-6a5e-46b1-821a-9f7b78752abf",
+      "parent": "T1552"
+    },
+    {
+      "id": "T1552.005",
+      "title": "Cloud Instance Metadata API",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--19bf235b-8620-4997-b5b4-94e0659ed7c3",
+      "parent": "T1552"
+    },
+    {
+      "id": "T1552.006",
+      "title": "Group Policy Preferences",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8d7bd4f5-3a89-4453-9c82-2c8894d5655e",
+      "parent": "T1552"
+    },
+    {
+      "id": "T1552.007",
+      "title": "Container API",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f8ef3a62-3f44-40a4-abca-761ab235c436",
+      "parent": "T1552"
+    },
+    {
+      "id": "T1552.008",
+      "title": "Chat Messages",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--9664ad0e-789e-40ac-82e2-d7b17fbe8fb3",
+      "parent": "T1552"
+    },
+    {
+      "id": "T1553",
+      "title": "Subvert Trust Controls",
+      "kind": "technique",
+      "identity": "attack-pattern--b83e166d-13d7-4b52-8677-dff90c548fd7"
+    },
+    {
+      "id": "T1553.001",
+      "title": "Gatekeeper Bypass",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--31a0a2ac-c67c-4a7e-b9ed-6a96477d4e8e",
+      "parent": "T1553"
+    },
+    {
+      "id": "T1553.002",
+      "title": "Code Signing",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--32901740-b42c-4fdd-bc02-345b5dc57082",
+      "parent": "T1553"
+    },
+    {
+      "id": "T1553.003",
+      "title": "SIP and Trust Provider Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--543fceb5-cb92-40cb-aacf-6913d4db58bc",
+      "parent": "T1553"
+    },
+    {
+      "id": "T1553.004",
+      "title": "Install Root Certificate",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c615231b-f253-4f58-9d47-d5b4cbdb6839",
+      "parent": "T1553"
+    },
+    {
+      "id": "T1553.005",
+      "title": "Mark-of-the-Web Bypass",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7e7c2fba-7cca-486c-9582-4c1bb2851961",
+      "parent": "T1553"
+    },
+    {
+      "id": "T1553.006",
+      "title": "Code Signing Policy Modification",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--565275d5-fcc3-4b66-b4e7-928e4cac6b8c",
+      "parent": "T1553"
+    },
+    {
+      "id": "T1554",
+      "title": "Compromise Host Software Binary",
+      "kind": "technique",
+      "identity": "attack-pattern--960c3c86-1480-4d72-b4e0-8c242e84a5c5"
+    },
+    {
+      "id": "T1555",
+      "title": "Credentials from Password Stores",
+      "kind": "technique",
+      "identity": "attack-pattern--3fc9b85a-2862-4363-a64d-d692e3ffbee0"
+    },
+    {
+      "id": "T1555.001",
+      "title": "Keychain",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1eaebf46-e361-4437-bc23-d5d65a3b92e3",
+      "parent": "T1555"
+    },
+    {
+      "id": "T1555.002",
+      "title": "Securityd Memory",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1a80d097-54df-41d8-9d33-34e755ec5e72",
+      "parent": "T1555"
+    },
+    {
+      "id": "T1555.003",
+      "title": "Credentials from Web Browsers",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--58a3e6aa-4453-4cc8-a51f-4befe80b31a8",
+      "parent": "T1555"
+    },
+    {
+      "id": "T1555.004",
+      "title": "Windows Credential Manager",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d336b553-5da9-46ca-98a8-0b23f49fb447",
+      "parent": "T1555"
+    },
+    {
+      "id": "T1555.005",
+      "title": "Password Managers",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--315f51f0-6b03-4c1e-bfb2-84740afb8e21",
+      "parent": "T1555"
+    },
+    {
+      "id": "T1555.006",
+      "title": "Cloud Secrets Management Stores",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cfb525cc-5494-401d-a82b-2539ca46a561",
+      "parent": "T1555"
+    },
+    {
+      "id": "T1556",
+      "title": "Modify Authentication Process",
+      "kind": "technique",
+      "identity": "attack-pattern--f4c1826f-a322-41cd-9557-562100848c84"
+    },
+    {
+      "id": "T1556.001",
+      "title": "Domain Controller Authentication",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d4b96d2c-1032-4b22-9235-2b5b649d0605",
+      "parent": "T1556"
+    },
+    {
+      "id": "T1556.002",
+      "title": "Password Filter DLL",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3731fbcd-0e43-47ae-ae6c-d15e510f0d42",
+      "parent": "T1556"
+    },
+    {
+      "id": "T1556.003",
+      "title": "Pluggable Authentication Modules",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--06c00069-771a-4d57-8ef5-d3718c1a8771",
+      "parent": "T1556"
+    },
+    {
+      "id": "T1556.004",
+      "title": "Network Device Authentication",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--fa44a152-ac48-441e-a524-dd7b04b8adcd",
+      "parent": "T1556"
+    },
+    {
+      "id": "T1556.005",
+      "title": "Reversible Encryption",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d50955c2-272d-4ac8-95da-10c29dda1c48",
+      "parent": "T1556"
+    },
+    {
+      "id": "T1556.006",
+      "title": "Multi-Factor Authentication",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b4409cd8-0da9-46e1-a401-a241afd4d1cc",
+      "parent": "T1556"
+    },
+    {
+      "id": "T1556.007",
+      "title": "Hybrid Identity",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--54ca26f3-c172-4231-93e5-ccebcac2161f",
+      "parent": "T1556"
+    },
+    {
+      "id": "T1556.008",
+      "title": "Network Provider DLL",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--90c4a591-d02d-490b-92aa-619d9701ac04",
+      "parent": "T1556"
+    },
+    {
+      "id": "T1556.009",
+      "title": "Conditional Access Policies",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ceaeb6d8-95ee-4da2-9d42-dc6aa6ca43ae",
+      "parent": "T1556"
+    },
+    {
+      "id": "T1557",
+      "title": "Adversary-in-the-Middle",
+      "kind": "technique",
+      "identity": "attack-pattern--035bb001-ab69-4a0b-9f6c-2de8b09e1b9d"
+    },
+    {
+      "id": "T1557.001",
+      "title": "Name Resolution Poisoning and SMB Relay",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--650c784b-7504-4df7-ab2c-4ea882384d1e",
+      "parent": "T1557"
+    },
+    {
+      "id": "T1557.002",
+      "title": "ARP Cache Poisoning",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cabe189c-a0e3-4965-a473-dcff00f17213",
+      "parent": "T1557"
+    },
+    {
+      "id": "T1557.003",
+      "title": "DHCP Spoofing",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--59ff91cd-1430-4075-8563-e6f15f4f9ff5",
+      "parent": "T1557"
+    },
+    {
+      "id": "T1557.004",
+      "title": "Evil Twin",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--48b836c6-e4ca-435a-82a3-29c03e5b492e",
+      "parent": "T1557"
+    },
+    {
+      "id": "T1558",
+      "title": "Steal or Forge Kerberos Tickets",
+      "kind": "technique",
+      "identity": "attack-pattern--3fc01293-ef5e-41c6-86ce-61f10706b64a"
+    },
+    {
+      "id": "T1558.001",
+      "title": "Golden Ticket",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--768dce68-8d0d-477a-b01d-0eea98b963a1",
+      "parent": "T1558"
+    },
+    {
+      "id": "T1558.002",
+      "title": "Silver Ticket",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d273434a-448e-4598-8e14-607f4a0d5e27",
+      "parent": "T1558"
+    },
+    {
+      "id": "T1558.003",
+      "title": "Kerberoasting",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f2877f7f-9a4c-4251-879f-1224e3006bee",
+      "parent": "T1558"
+    },
+    {
+      "id": "T1558.004",
+      "title": "AS-REP Roasting",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3986e7fd-a8e9-4ecb-bfc6-55920855912b",
+      "parent": "T1558"
+    },
+    {
+      "id": "T1558.005",
+      "title": "Ccache Files",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--394220d9-8efc-4252-9040-664f7b115be6",
+      "parent": "T1558"
+    },
+    {
+      "id": "T1559",
+      "title": "Inter-Process Communication",
+      "kind": "technique",
+      "identity": "attack-pattern--acd0ba37-7ba9-4cc5-ac61-796586cd856d"
+    },
+    {
+      "id": "T1559.001",
+      "title": "Component Object Model",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2f6b4ed7-fef1-44ba-bcb8-1b4beb610b64",
+      "parent": "T1559"
+    },
+    {
+      "id": "T1559.002",
+      "title": "Dynamic Data Exchange",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--232a7e42-cd6e-4902-8fe9-2960f529dd4d",
+      "parent": "T1559"
+    },
+    {
+      "id": "T1559.003",
+      "title": "XPC Services",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8252f135-ed26-4ce1-ae61-f26e94429a19",
+      "parent": "T1559"
+    },
+    {
+      "id": "T1560",
+      "title": "Archive Collected Data",
+      "kind": "technique",
+      "identity": "attack-pattern--53ac20cd-aca3-406e-9aa0-9fc7fdc60a5a"
+    },
+    {
+      "id": "T1560.001",
+      "title": "Archive via Utility",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--00f90846-cbd1-4fc5-9233-df5c2bf2a662",
+      "parent": "T1560"
+    },
+    {
+      "id": "T1560.002",
+      "title": "Archive via Library",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--41868330-6ee2-4d0f-b743-9f2294c3c9b6",
+      "parent": "T1560"
+    },
+    {
+      "id": "T1560.003",
+      "title": "Archive via Custom Method",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--143c0cbb-a297-4142-9624-87ffc778980b",
+      "parent": "T1560"
+    },
+    {
+      "id": "T1561",
+      "title": "Disk Wipe",
+      "kind": "technique",
+      "identity": "attack-pattern--1988cc35-ced8-4dad-b2d1-7628488fa967"
+    },
+    {
+      "id": "T1561.001",
+      "title": "Disk Content Wipe",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--fb640c43-aa6b-431e-a961-a279010424ac",
+      "parent": "T1561"
+    },
+    {
+      "id": "T1561.002",
+      "title": "Disk Structure Wipe",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0af0ca99-357d-4ba1-805f-674fdfb7bef9",
+      "parent": "T1561"
+    },
+    {
+      "id": "T1563",
+      "title": "Remote Service Session Hijacking",
+      "kind": "technique",
+      "identity": "attack-pattern--5b0ad6f8-6a16-4966-a4ef-d09ea6e2a9f5"
+    },
+    {
+      "id": "T1563.001",
+      "title": "SSH Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4d2a5b3e-340d-4600-9123-309dd63c9bf8",
+      "parent": "T1563"
+    },
+    {
+      "id": "T1563.002",
+      "title": "RDP Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e0033c16-a07e-48aa-8204-7c3ca669998c",
+      "parent": "T1563"
+    },
+    {
+      "id": "T1564",
+      "title": "Hide Artifacts",
+      "kind": "technique",
+      "identity": "attack-pattern--22905430-4901-4c2a-84f6-98243cb173f8"
+    },
+    {
+      "id": "T1564.001",
+      "title": "Hidden Files and Directories",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ec8fc7e2-b356-455c-8db5-2e37be158e7d",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.002",
+      "title": "Hidden Users",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8c4aef43-48d5-49aa-b2af-c0cd58d30c3d",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.003",
+      "title": "Hidden Window",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cbb66055-0325-4111-aca0-40547b6ad5b0",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.004",
+      "title": "NTFS File Attributes",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f2857333-11d4-45bf-b064-2c28d8525be5",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.005",
+      "title": "Hidden File System",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--dfebc3b7-d19d-450b-81c7-6dafe4184c04",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.006",
+      "title": "Run Virtual Instance",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b5327dd1-6bf9-4785-a199-25bcbd1f4a9d",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.007",
+      "title": "VBA Stomping",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c898c4b5-bf36-4e6e-a4ad-5b8c4c13e35b",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.008",
+      "title": "Email Hiding Rules",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0cf55441-b176-4332-89e7-2c4c7799d0ff",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.009",
+      "title": "Resource Forking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b22e5153-ac28-4cc6-865c-2054e36285cb",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.010",
+      "title": "Process Argument Spoofing",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ffe59ad3-ad9b-4b9f-b74f-5beb3c309dc1",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.011",
+      "title": "Ignore Process Interrupts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4a2975db-414e-4c0c-bd92-775987514b4b",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.012",
+      "title": "File/Path Exclusions",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--09b008a9-b4eb-462a-a751-a0eb58050cd9",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.013",
+      "title": "Bind Mounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--5bd41255-a224-4425-a2e2-e9d293eafe1c",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1564.014",
+      "title": "Extended Attributes",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--762e6f29-a62f-4d96-91ed-d0073181431f",
+      "parent": "T1564"
+    },
+    {
+      "id": "T1565",
+      "title": "Data Manipulation",
+      "kind": "technique",
+      "identity": "attack-pattern--ac9e6b22-11bf-45d7-9181-c1cb08360931"
+    },
+    {
+      "id": "T1565.001",
+      "title": "Stored Data Manipulation",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1cfcb312-b8d7-47a4-b560-4b16cc677292",
+      "parent": "T1565"
+    },
+    {
+      "id": "T1565.002",
+      "title": "Transmitted Data Manipulation",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d0613359-5781-4fd2-b5be-c269270be1f6",
+      "parent": "T1565"
+    },
+    {
+      "id": "T1565.003",
+      "title": "Runtime Data Manipulation",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--32ad5c86-2bcf-47d8-8fdc-d7f3d79a7490",
+      "parent": "T1565"
+    },
+    {
+      "id": "T1566",
+      "title": "Phishing",
+      "kind": "technique",
+      "identity": "attack-pattern--a62a8db3-f23a-4d8f-afd6-9dbc77e7813b"
+    },
+    {
+      "id": "T1566.001",
+      "title": "Spearphishing Attachment",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2e34237d-8574-43f6-aace-ae2915de8597",
+      "parent": "T1566"
+    },
+    {
+      "id": "T1566.002",
+      "title": "Spearphishing Link",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2b742742-28c3-4e1b-bab7-8350d6300fa7",
+      "parent": "T1566"
+    },
+    {
+      "id": "T1566.003",
+      "title": "Spearphishing via Service",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f6ad61ee-65f3-4bd0-a3f5-2f0accb36317",
+      "parent": "T1566"
+    },
+    {
+      "id": "T1566.004",
+      "title": "Spearphishing Voice",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bb5e59c4-abe7-40c7-8196-e373cb1e5974",
+      "parent": "T1566"
+    },
+    {
+      "id": "T1567",
+      "title": "Exfiltration Over Web Service",
+      "kind": "technique",
+      "identity": "attack-pattern--40597f16-0963-4249-bf4c-ac93b7fb9807"
+    },
+    {
+      "id": "T1567.001",
+      "title": "Exfiltration to Code Repository",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--86a96bf6-cf8b-411c-aaeb-8959944d64f7",
+      "parent": "T1567"
+    },
+    {
+      "id": "T1567.002",
+      "title": "Exfiltration to Cloud Storage",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bf1b6176-597c-4600-bfcd-ac989670f96b",
+      "parent": "T1567"
+    },
+    {
+      "id": "T1567.003",
+      "title": "Exfiltration to Text Storage Sites",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ba04e672-da86-4e69-aa15-0eca5db25f43",
+      "parent": "T1567"
+    },
+    {
+      "id": "T1567.004",
+      "title": "Exfiltration Over Webhook",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--43f2776f-b4bd-4118-94b8-fee47e69676d",
+      "parent": "T1567"
+    },
+    {
+      "id": "T1568",
+      "title": "Dynamic Resolution",
+      "kind": "technique",
+      "identity": "attack-pattern--7bd9c723-2f78-4309-82c5-47cad406572b"
+    },
+    {
+      "id": "T1568.001",
+      "title": "Fast Flux DNS",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--29ba5a15-3b7b-4732-b817-65ea8f6468e6",
+      "parent": "T1568"
+    },
+    {
+      "id": "T1568.002",
+      "title": "Domain Generation Algorithms",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--118f61a5-eb3e-4fb6-931f-2096647f4ecd",
+      "parent": "T1568"
+    },
+    {
+      "id": "T1568.003",
+      "title": "DNS Calculation",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--83a766f8-1501-4b3a-a2de-2e2849e8dfc1",
+      "parent": "T1568"
+    },
+    {
+      "id": "T1569",
+      "title": "System Services",
+      "kind": "technique",
+      "identity": "attack-pattern--d157f9d2-d09a-4efa-bb2a-64963f94e253"
+    },
+    {
+      "id": "T1569.001",
+      "title": "Launchctl",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--810aa4ad-61c9-49cb-993f-daa06199421d",
+      "parent": "T1569"
+    },
+    {
+      "id": "T1569.002",
+      "title": "Service Execution",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f1951e8a-500e-4a26-8803-76d95c4554b4",
+      "parent": "T1569"
+    },
+    {
+      "id": "T1569.003",
+      "title": "Systemctl",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4b46767d-4a61-4f30-995e-c19a75c2e536",
+      "parent": "T1569"
+    },
+    {
+      "id": "T1570",
+      "title": "Lateral Tool Transfer",
+      "kind": "technique",
+      "identity": "attack-pattern--bf90d72c-c00b-45e3-b3aa-68560560d4c5"
+    },
+    {
+      "id": "T1571",
+      "title": "Non-Standard Port",
+      "kind": "technique",
+      "identity": "attack-pattern--b18eae87-b469-4e14-b454-b171b416bc18"
+    },
+    {
+      "id": "T1572",
+      "title": "Protocol Tunneling",
+      "kind": "technique",
+      "identity": "attack-pattern--4fe28b27-b13c-453e-a386-c2ef362a573b"
+    },
+    {
+      "id": "T1573",
+      "title": "Encrypted Channel",
+      "kind": "technique",
+      "identity": "attack-pattern--b8902400-e6c5-4ba2-95aa-2d35b442b118"
+    },
+    {
+      "id": "T1573.001",
+      "title": "Symmetric Cryptography",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--24bfaeba-cb0d-4525-b3dc-507c77ecec41",
+      "parent": "T1573"
+    },
+    {
+      "id": "T1573.002",
+      "title": "Asymmetric Cryptography",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bf176076-b789-408e-8cba-7275e81c0ada",
+      "parent": "T1573"
+    },
+    {
+      "id": "T1574",
+      "title": "Hijack Execution Flow",
+      "kind": "technique",
+      "identity": "attack-pattern--aedfca76-3b30-4866-b2aa-0f1d7fd1e4b6"
+    },
+    {
+      "id": "T1574.001",
+      "title": "DLL",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2fee9321-3e71-4cf4-af24-d4d40d355b34",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.004",
+      "title": "Dylib Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--fc742192-19e3-466c-9eb5-964a97b29490",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.005",
+      "title": "Executable Installer File Permissions Weakness",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--70d81154-b187-45f9-8ec5-295d01255979",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.006",
+      "title": "Dynamic Linker Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--633a100c-b2c9-41bf-9be5-905c1b16c825",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.007",
+      "title": "Path Interception by PATH Environment Variable",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0c2d00da-7742-49e7-9928-4514e5075d32",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.008",
+      "title": "Path Interception by Search Order Hijacking",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--58af3705-8740-4c68-9329-ec015a7013c2",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.009",
+      "title": "Path Interception by Unquoted Path",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bf96a5a3-3bce-43b7-8597-88545984c07b",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.010",
+      "title": "Services File Permissions Weakness",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--9e8b28c9-35fe-48ac-a14d-e6cc032dcbcd",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.011",
+      "title": "Services Registry Permissions Weakness",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--17cc750b-e95b-4d7d-9dde-49e0de24148c",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.012",
+      "title": "COR_PROFILER",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ffeb0780-356e-4261-b036-cfb6bd234335",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.013",
+      "title": "KernelCallbackTable",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a4657bc9-d22f-47d2-a7b7-dd6ec33f3dde",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1574.014",
+      "title": "AppDomainManager",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--356662f7-e315-4759-86c9-6214e2a50ff8",
+      "parent": "T1574"
+    },
+    {
+      "id": "T1578",
+      "title": "Modify Cloud Compute Infrastructure",
+      "kind": "technique",
+      "identity": "attack-pattern--144e007b-e638-431d-a894-45d90c54ab90"
+    },
+    {
+      "id": "T1578.001",
+      "title": "Create Snapshot",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ed2e45f9-d338-4eb2-8ce5-3a2e03323bc1",
+      "parent": "T1578"
+    },
+    {
+      "id": "T1578.002",
+      "title": "Create Cloud Instance",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cf1c2504-433f-4c4e-a1f8-91de45a0318c",
+      "parent": "T1578"
+    },
+    {
+      "id": "T1578.003",
+      "title": "Delete Cloud Instance",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--70857657-bd0b-4695-ad3e-b13f92cac1b4",
+      "parent": "T1578"
+    },
+    {
+      "id": "T1578.004",
+      "title": "Revert Cloud Instance",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0708ae90-d0eb-4938-9a76-d0fc94f6eec1",
+      "parent": "T1578"
+    },
+    {
+      "id": "T1578.005",
+      "title": "Modify Cloud Compute Configurations",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ca00366b-83a1-4c7b-a0ce-8ff950a7c87f",
+      "parent": "T1578"
+    },
+    {
+      "id": "T1580",
+      "title": "Cloud Infrastructure Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--57a3d31a-d04f-4663-b2da-7df8ec3f8c9d"
+    },
+    {
+      "id": "T1583",
+      "title": "Acquire Infrastructure",
+      "kind": "technique",
+      "identity": "attack-pattern--0458aab9-ad42-4eac-9e22-706a95bafee2"
+    },
+    {
+      "id": "T1583.001",
+      "title": "Domains",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--40f5caa0-4cb7-4117-89fc-d421bb493df3",
+      "parent": "T1583"
+    },
+    {
+      "id": "T1583.002",
+      "title": "DNS Server",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--197ef1b9-e764-46c3-b96c-23f77985dc81",
+      "parent": "T1583"
+    },
+    {
+      "id": "T1583.003",
+      "title": "Virtual Private Server",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--79da0971-3147-4af6-a4f5-e8cd447cd795",
+      "parent": "T1583"
+    },
+    {
+      "id": "T1583.004",
+      "title": "Server",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--60c4b628-4807-4b0b-bbf5-fdac8643c337",
+      "parent": "T1583"
+    },
+    {
+      "id": "T1583.005",
+      "title": "Botnet",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--31225cd3-cd46-4575-b287-c2c14011c074",
+      "parent": "T1583"
+    },
+    {
+      "id": "T1583.006",
+      "title": "Web Services",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--88d31120-5bc7-4ce3-a9c0-7cf147be8e54",
+      "parent": "T1583"
+    },
+    {
+      "id": "T1583.007",
+      "title": "Serverless",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--04a5a8ab-3bc8-4c83-95c9-55274a89786d",
+      "parent": "T1583"
+    },
+    {
+      "id": "T1583.008",
+      "title": "Malvertising",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--155207c0-7f53-4f13-a06b-0a9907ef5096",
+      "parent": "T1583"
+    },
+    {
+      "id": "T1584",
+      "title": "Compromise Infrastructure",
+      "kind": "technique",
+      "identity": "attack-pattern--7e3beebd-8bfe-4e7b-a892-e44ab06a75f9"
+    },
+    {
+      "id": "T1584.001",
+      "title": "Domains",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f9cc4d06-775f-4ee1-b401-4e2cc0da30ba",
+      "parent": "T1584"
+    },
+    {
+      "id": "T1584.002",
+      "title": "DNS Server",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c2f59d25-87fe-44aa-8f83-e8e59d077bf5",
+      "parent": "T1584"
+    },
+    {
+      "id": "T1584.003",
+      "title": "Virtual Private Server",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--39cc9f64-cf74-4a48-a4d8-fe98c54a02e0",
+      "parent": "T1584"
+    },
+    {
+      "id": "T1584.004",
+      "title": "Server",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e196b5c5-8118-4a1c-ab8a-936586ce3db5",
+      "parent": "T1584"
+    },
+    {
+      "id": "T1584.005",
+      "title": "Botnet",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--810d8072-afb6-4a56-9ee7-86379ac4a6f3",
+      "parent": "T1584"
+    },
+    {
+      "id": "T1584.006",
+      "title": "Web Services",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ae797531-3219-49a4-bccf-324ad7a4c7b2",
+      "parent": "T1584"
+    },
+    {
+      "id": "T1584.007",
+      "title": "Serverless",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--df1bc34d-1634-4c93-b89e-8120994fce77",
+      "parent": "T1584"
+    },
+    {
+      "id": "T1584.008",
+      "title": "Network Devices",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--149b477f-f364-4824-b1b5-aa1d56115869",
+      "parent": "T1584"
+    },
+    {
+      "id": "T1585",
+      "title": "Establish Accounts",
+      "kind": "technique",
+      "identity": "attack-pattern--cdfc5f0a-9bb9-4352-b896-553cfa2d8fd8"
+    },
+    {
+      "id": "T1585.001",
+      "title": "Social Media Accounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b1ccd744-3f78-4a0e-9bb2-2002057f7928",
+      "parent": "T1585"
+    },
+    {
+      "id": "T1585.002",
+      "title": "Email Accounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--65013dd2-bc61-43e3-afb5-a14c4fa7437a",
+      "parent": "T1585"
+    },
+    {
+      "id": "T1585.003",
+      "title": "Cloud Accounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--926d8cfd-1d0d-4da2-ab49-3ca10ec3f3b5",
+      "parent": "T1585"
+    },
+    {
+      "id": "T1586",
+      "title": "Compromise Accounts",
+      "kind": "technique",
+      "identity": "attack-pattern--81033c3b-16a4-46e4-8fed-9b030dd03c4a"
+    },
+    {
+      "id": "T1586.001",
+      "title": "Social Media Accounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--274770e0-2612-4ccf-a678-ef8e7bad365d",
+      "parent": "T1586"
+    },
+    {
+      "id": "T1586.002",
+      "title": "Email Accounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3dc8c101-d4db-4f4d-8150-1b5a76ca5f1b",
+      "parent": "T1586"
+    },
+    {
+      "id": "T1586.003",
+      "title": "Cloud Accounts",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3d52e51e-f6db-4719-813c-48002a99f43a",
+      "parent": "T1586"
+    },
+    {
+      "id": "T1587",
+      "title": "Develop Capabilities",
+      "kind": "technique",
+      "identity": "attack-pattern--edadea33-549c-4ed1-9783-8f5a5853cbdf"
+    },
+    {
+      "id": "T1587.001",
+      "title": "Malware",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--212306d8-efa4-44c9-8c2d-ed3d2e224aa0",
+      "parent": "T1587"
+    },
+    {
+      "id": "T1587.002",
+      "title": "Code Signing Certificates",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--34b3f738-bd64-40e5-a112-29b0542bc8bf",
+      "parent": "T1587"
+    },
+    {
+      "id": "T1587.003",
+      "title": "Digital Certificates",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1cec9319-743b-4840-bb65-431547bce82a",
+      "parent": "T1587"
+    },
+    {
+      "id": "T1587.004",
+      "title": "Exploits",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bbc3cba7-84ae-410d-b18b-16750731dfa2",
+      "parent": "T1587"
+    },
+    {
+      "id": "T1588",
+      "title": "Obtain Capabilities",
+      "kind": "technique",
+      "identity": "attack-pattern--ce0687a0-e692-4b77-964a-0784a8e54ff1"
+    },
+    {
+      "id": "T1588.001",
+      "title": "Malware",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7807d3a4-a885-4639-a786-c1ed41484970",
+      "parent": "T1588"
+    },
+    {
+      "id": "T1588.002",
+      "title": "Tool",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a2fdce72-04b2-409a-ac10-cc1695f4fce0",
+      "parent": "T1588"
+    },
+    {
+      "id": "T1588.003",
+      "title": "Code Signing Certificates",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e7cbc1de-1f79-48ee-abfd-da1241c65a15",
+      "parent": "T1588"
+    },
+    {
+      "id": "T1588.004",
+      "title": "Digital Certificates",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--19401639-28d0-4c3c-adcc-bc2ba22f6421",
+      "parent": "T1588"
+    },
+    {
+      "id": "T1588.005",
+      "title": "Exploits",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f4b843c1-7e92-4701-8fed-ce82f8be2636",
+      "parent": "T1588"
+    },
+    {
+      "id": "T1588.006",
+      "title": "Vulnerabilities",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2b5aa86b-a0df-4382-848d-30abea443327",
+      "parent": "T1588"
+    },
+    {
+      "id": "T1588.007",
+      "title": "Artificial Intelligence",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0cc222f5-c3ff-48e6-9f52-3314baf9d37e",
+      "parent": "T1588"
+    },
+    {
+      "id": "T1589",
+      "title": "Gather Victim Identity Information",
+      "kind": "technique",
+      "identity": "attack-pattern--5282dd9a-d26d-4e16-88b7-7c0f4553daf4"
+    },
+    {
+      "id": "T1589.001",
+      "title": "Credentials",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bc76d0a4-db11-4551-9ac4-01a469cfb161",
+      "parent": "T1589"
+    },
+    {
+      "id": "T1589.002",
+      "title": "Email Addresses",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--69f897fd-12a9-4c89-ad6a-46d2f3c38262",
+      "parent": "T1589"
+    },
+    {
+      "id": "T1589.003",
+      "title": "Employee Names",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--76551c52-b111-4884-bc47-ff3e728f0156",
+      "parent": "T1589"
+    },
+    {
+      "id": "T1590",
+      "title": "Gather Victim Network Information",
+      "kind": "technique",
+      "identity": "attack-pattern--9d48cab2-7929-4812-ad22-f536665f0109"
+    },
+    {
+      "id": "T1590.001",
+      "title": "Domain Properties",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e3b168bd-fcd7-439e-9382-2e6c2f63514d",
+      "parent": "T1590"
+    },
+    {
+      "id": "T1590.002",
+      "title": "DNS",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0ff59227-8aa8-4c09-bf1f-925605bd07ea",
+      "parent": "T1590"
+    },
+    {
+      "id": "T1590.003",
+      "title": "Network Trust Dependencies",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--36aa137f-5166-41f8-b2f0-a4cfa1b4133e",
+      "parent": "T1590"
+    },
+    {
+      "id": "T1590.004",
+      "title": "Network Topology",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--34ab90a3-05f6-4259-8f21-621081fdaba5",
+      "parent": "T1590"
+    },
+    {
+      "id": "T1590.005",
+      "title": "IP Addresses",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0dda99f0-4701-48ca-9774-8504922e92d3",
+      "parent": "T1590"
+    },
+    {
+      "id": "T1590.006",
+      "title": "Network Security Appliances",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6c2957f9-502a-478c-b1dd-d626c0659413",
+      "parent": "T1590"
+    },
+    {
+      "id": "T1591",
+      "title": "Gather Victim Org Information",
+      "kind": "technique",
+      "identity": "attack-pattern--937e4772-8441-4e4a-8bf0-8d447d667e23"
+    },
+    {
+      "id": "T1591.001",
+      "title": "Determine Physical Locations",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ed730f20-0e44-48b9-85f8-0e2adeb76867",
+      "parent": "T1591"
+    },
+    {
+      "id": "T1591.002",
+      "title": "Business Relationships",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6ee2dc99-91ad-4534-a7d8-a649358c331f",
+      "parent": "T1591"
+    },
+    {
+      "id": "T1591.003",
+      "title": "Identify Business Tempo",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2339cf19-8f1e-48f7-8a91-0262ba547b6f",
+      "parent": "T1591"
+    },
+    {
+      "id": "T1591.004",
+      "title": "Identify Roles",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cc723aff-ec88-40e3-a224-5af9fd983cc4",
+      "parent": "T1591"
+    },
+    {
+      "id": "T1592",
+      "title": "Gather Victim Host Information",
+      "kind": "technique",
+      "identity": "attack-pattern--09312b1a-c3c6-4b45-9844-3ccc78e5d82f"
+    },
+    {
+      "id": "T1592.001",
+      "title": "Hardware",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--24286c33-d4a4-4419-85c2-1d094a896c26",
+      "parent": "T1592"
+    },
+    {
+      "id": "T1592.002",
+      "title": "Software",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--baf60e1a-afe5-4d31-830f-1b1ba2351884",
+      "parent": "T1592"
+    },
+    {
+      "id": "T1592.003",
+      "title": "Firmware",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--b85f6ce5-81e8-4f36-aff2-3df9d02a9c9d",
+      "parent": "T1592"
+    },
+    {
+      "id": "T1592.004",
+      "title": "Client Configurations",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--774ad5bb-2366-4c13-a8a9-65e50b292e7c",
+      "parent": "T1592"
+    },
+    {
+      "id": "T1593",
+      "title": "Search Open Websites/Domains",
+      "kind": "technique",
+      "identity": "attack-pattern--a0e6614a-7740-4b24-bd65-f1bde09fc365"
+    },
+    {
+      "id": "T1593.001",
+      "title": "Social Media",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bbe5b322-e2af-4a5e-9625-a4e62bf84ed3",
+      "parent": "T1593"
+    },
+    {
+      "id": "T1593.002",
+      "title": "Search Engines",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6e561441-8431-4773-a9b8-ccf28ef6a968",
+      "parent": "T1593"
+    },
+    {
+      "id": "T1593.003",
+      "title": "Code Repositories",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--70910fbd-58dc-4c1c-8c48-814d11fcd022",
+      "parent": "T1593"
+    },
+    {
+      "id": "T1594",
+      "title": "Search Victim-Owned Websites",
+      "kind": "technique",
+      "identity": "attack-pattern--16cdd21f-da65-4e4f-bc04-dd7d198c7b26"
+    },
+    {
+      "id": "T1595",
+      "title": "Active Scanning",
+      "kind": "technique",
+      "identity": "attack-pattern--67073dde-d720-45ae-83da-b12d5e73ca3b"
+    },
+    {
+      "id": "T1595.001",
+      "title": "Scanning IP Blocks",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--db8f5003-3b20-48f0-9b76-123e44208120",
+      "parent": "T1595"
+    },
+    {
+      "id": "T1595.002",
+      "title": "Vulnerability Scanning",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--5502c4e9-24ef-4d5f-8ee9-9e906c2f82c4",
+      "parent": "T1595"
+    },
+    {
+      "id": "T1595.003",
+      "title": "Wordlist Scanning",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--bed04f7d-e48a-4e76-bd0f-4c57fe31fc46",
+      "parent": "T1595"
+    },
+    {
+      "id": "T1596",
+      "title": "Search Open Technical Databases",
+      "kind": "technique",
+      "identity": "attack-pattern--55fc4df0-b42c-479a-b860-7a6761bcaad0"
+    },
+    {
+      "id": "T1596.001",
+      "title": "DNS/Passive DNS",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--17fd695c-b88c-455a-a3d1-43b6cb728532",
+      "parent": "T1596"
+    },
+    {
+      "id": "T1596.002",
+      "title": "WHOIS",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--166de1c6-2814-4fe5-8438-4e80f76b169f",
+      "parent": "T1596"
+    },
+    {
+      "id": "T1596.003",
+      "title": "Digital Certificates",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0979abf9-4e26-43ec-9b6e-54efc4e70fca",
+      "parent": "T1596"
+    },
+    {
+      "id": "T1596.004",
+      "title": "CDNs",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--91177e6d-b616-4a03-ba4b-f3b32f7dda75",
+      "parent": "T1596"
+    },
+    {
+      "id": "T1596.005",
+      "title": "Scan Databases",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ec4be82f-940c-4dcb-87fe-2bbdd17c692f",
+      "parent": "T1596"
+    },
+    {
+      "id": "T1597",
+      "title": "Search Closed Sources",
+      "kind": "technique",
+      "identity": "attack-pattern--a51eb150-93b1-484b-a503-e51453b127a4"
+    },
+    {
+      "id": "T1597.001",
+      "title": "Threat Intel Vendors",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--51e54974-a541-4fb6-a61b-0518e4c6de41",
+      "parent": "T1597"
+    },
+    {
+      "id": "T1597.002",
+      "title": "Purchase Technical Data",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0a241b6c-7bb2-48f9-98f7-128145b4d27f",
+      "parent": "T1597"
+    },
+    {
+      "id": "T1598",
+      "title": "Phishing for Information",
+      "kind": "technique",
+      "identity": "attack-pattern--cca0ccb6-a068-4574-a722-b1556f86833a"
+    },
+    {
+      "id": "T1598.001",
+      "title": "Spearphishing Service",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--f870408c-b1cd-49c7-a5c7-0ef0fc496cc6",
+      "parent": "T1598"
+    },
+    {
+      "id": "T1598.002",
+      "title": "Spearphishing Attachment",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8982a661-d84c-48c0-b4ec-1db29c6cf3bc",
+      "parent": "T1598"
+    },
+    {
+      "id": "T1598.003",
+      "title": "Spearphishing Link",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--2d3f5b3c-54ca-4f4d-bb1f-849346d31230",
+      "parent": "T1598"
+    },
+    {
+      "id": "T1598.004",
+      "title": "Spearphishing Voice",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6a5d222a-a7e0-4656-b110-782c33098289",
+      "parent": "T1598"
+    },
+    {
+      "id": "T1599",
+      "title": "Network Boundary Bridging",
+      "kind": "technique",
+      "identity": "attack-pattern--b8017880-4b1e-42de-ad10-ae7ac6705166"
+    },
+    {
+      "id": "T1599.001",
+      "title": "Network Address Translation Traversal",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4ffc1794-ec3b-45be-9e52-42dbcb2af2de",
+      "parent": "T1599"
+    },
+    {
+      "id": "T1600",
+      "title": "Weaken Encryption",
+      "kind": "technique",
+      "identity": "attack-pattern--1f9012ef-1e10-4e48-915e-e03563435fe8"
+    },
+    {
+      "id": "T1600.001",
+      "title": "Reduce Key Space",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3a40f208-a9c1-4efa-a598-4003c3681fb8",
+      "parent": "T1600"
+    },
+    {
+      "id": "T1600.002",
+      "title": "Disable Crypto Hardware",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--7efba77e-3bc4-4ca5-8292-d8201dcd64b5",
+      "parent": "T1600"
+    },
+    {
+      "id": "T1601",
+      "title": "Modify System Image",
+      "kind": "technique",
+      "identity": "attack-pattern--ae7f3575-0a5e-427e-991b-fe03ad44c754"
+    },
+    {
+      "id": "T1601.001",
+      "title": "Patch System Image",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d245808a-7086-4310-984a-a84aaaa43f8f",
+      "parent": "T1601"
+    },
+    {
+      "id": "T1601.002",
+      "title": "Downgrade System Image",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--fc74ba38-dc98-461f-8611-b3dbf9978e3d",
+      "parent": "T1601"
+    },
+    {
+      "id": "T1602",
+      "title": "Data from Configuration Repository",
+      "kind": "technique",
+      "identity": "attack-pattern--0ad7bc5c-235a-4048-944b-3b286676cb74"
+    },
+    {
+      "id": "T1602.001",
+      "title": "SNMP (MIB Dump)",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ee7ff928-801c-4f34-8a99-3df965e581a5",
+      "parent": "T1602"
+    },
+    {
+      "id": "T1602.002",
+      "title": "Network Device Configuration Dump",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--52759bf1-fe12-4052-ace6-c5b0cf7dd7fd",
+      "parent": "T1602"
+    },
+    {
+      "id": "T1606",
+      "title": "Forge Web Credentials",
+      "kind": "technique",
+      "identity": "attack-pattern--94cb00a4-b295-4d06-aa2b-5653b9c1be9c"
+    },
+    {
+      "id": "T1606.001",
+      "title": "Web Cookies",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--861b8fd2-57f3-4ee1-ab5d-c19c3b8c7a4a",
+      "parent": "T1606"
+    },
+    {
+      "id": "T1606.002",
+      "title": "SAML Tokens",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1f9c2bae-b441-4f66-a8af-b65946ee72f2",
+      "parent": "T1606"
+    },
+    {
+      "id": "T1608",
+      "title": "Stage Capabilities",
+      "kind": "technique",
+      "identity": "attack-pattern--84771bc3-f6a0-403e-b144-01af70e5fda0"
+    },
+    {
+      "id": "T1608.001",
+      "title": "Upload Malware",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--3ee16395-03f0-4690-a32e-69ce9ada0f9e",
+      "parent": "T1608"
+    },
+    {
+      "id": "T1608.002",
+      "title": "Upload Tool",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--506f6f49-7045-4156-9007-7474cb44ad6d",
+      "parent": "T1608"
+    },
+    {
+      "id": "T1608.003",
+      "title": "Install Digital Certificate",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c071d8c1-3b3a-4f22-9407-ca4e96921069",
+      "parent": "T1608"
+    },
+    {
+      "id": "T1608.004",
+      "title": "Drive-by Target",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--31fe0ba2-62fd-4fd9-9293-4043d84f7fe9",
+      "parent": "T1608"
+    },
+    {
+      "id": "T1608.005",
+      "title": "Link Target",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--84ae8255-b4f4-4237-b5c5-e717405a9701",
+      "parent": "T1608"
+    },
+    {
+      "id": "T1608.006",
+      "title": "SEO Poisoning",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--e5d550f3-2202-4634-85f2-4a200a1d49b3",
+      "parent": "T1608"
+    },
+    {
+      "id": "T1608.007",
+      "title": "AI Result Poisoning",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--4484fb29-439d-4396-bbc3-4a7976710c1c",
+      "parent": "T1608"
+    },
+    {
+      "id": "T1609",
+      "title": "Container Administration Command",
+      "kind": "technique",
+      "identity": "attack-pattern--7b50a1d3-4ca7-45d1-989d-a6503f04bfe1"
+    },
+    {
+      "id": "T1610",
+      "title": "Deploy Container",
+      "kind": "technique",
+      "identity": "attack-pattern--56e0d8b8-3e25-49dd-9050-3aa252f5aa92"
+    },
+    {
+      "id": "T1611",
+      "title": "Escape to Host",
+      "kind": "technique",
+      "identity": "attack-pattern--4a5b7ade-8bb5-4853-84ed-23f262002665"
+    },
+    {
+      "id": "T1612",
+      "title": "Build Image on Host",
+      "kind": "technique",
+      "identity": "attack-pattern--800f9819-7007-4540-a520-40e655876800"
+    },
+    {
+      "id": "T1613",
+      "title": "Container and Resource Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--0470e792-32f8-46b0-a351-652bc35e9336"
+    },
+    {
+      "id": "T1614",
+      "title": "System Location Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--c877e33f-1df6-40d6-b1e7-ce70f16f4979"
+    },
+    {
+      "id": "T1614.001",
+      "title": "System Language Discovery",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--c1b68a96-3c48-49ea-a6c0-9b27359f9c19",
+      "parent": "T1614"
+    },
+    {
+      "id": "T1615",
+      "title": "Group Policy Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--1b20efbf-8063-4fc3-a07d-b575318a301b"
+    },
+    {
+      "id": "T1619",
+      "title": "Cloud Storage Object Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--8565825b-21c8-4518-b75e-cbc4c717a156"
+    },
+    {
+      "id": "T1620",
+      "title": "Reflective Code Loading",
+      "kind": "technique",
+      "identity": "attack-pattern--4933e63b-9b77-476e-ab29-761bc5b7d15a"
+    },
+    {
+      "id": "T1621",
+      "title": "Multi-Factor Authentication Request Generation",
+      "kind": "technique",
+      "identity": "attack-pattern--954a1639-f2d6-407d-aef3-4917622ca493"
+    },
+    {
+      "id": "T1622",
+      "title": "Debugger Evasion",
+      "kind": "technique",
+      "identity": "attack-pattern--e4dc8c01-417f-458d-9ee0-bb0617c1b391"
+    },
+    {
+      "id": "T1647",
+      "title": "Plist File Modification",
+      "kind": "technique",
+      "identity": "attack-pattern--7d20fff9-8751-404e-badd-ccd71bda0236"
+    },
+    {
+      "id": "T1648",
+      "title": "Serverless Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--e848506b-8484-4410-8017-3d235a52f5b3"
+    },
+    {
+      "id": "T1649",
+      "title": "Steal or Forge Authentication Certificates",
+      "kind": "technique",
+      "identity": "attack-pattern--7de1f7ac-5d0c-4c9c-8873-627202205331"
+    },
+    {
+      "id": "T1650",
+      "title": "Acquire Access",
+      "kind": "technique",
+      "identity": "attack-pattern--d21bb61f-08ad-4dc1-b001-81ca6cb79954"
+    },
+    {
+      "id": "T1651",
+      "title": "Cloud Administration Command",
+      "kind": "technique",
+      "identity": "attack-pattern--d94b3ae9-8059-4989-8e9f-ea0f601f80a7"
+    },
+    {
+      "id": "T1652",
+      "title": "Device Driver Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--215d9700-5881-48b8-8265-6449dbb7195d"
+    },
+    {
+      "id": "T1653",
+      "title": "Power Settings",
+      "kind": "technique",
+      "identity": "attack-pattern--ea071aa0-8f17-416f-ab0d-2bab7e79003d"
+    },
+    {
+      "id": "T1654",
+      "title": "Log Enumeration",
+      "kind": "technique",
+      "identity": "attack-pattern--866d0d6d-02c6-42bd-aa2f-02907fdc0969"
+    },
+    {
+      "id": "T1657",
+      "title": "Financial Theft",
+      "kind": "technique",
+      "identity": "attack-pattern--851e071f-208d-4c79-adc6-5974c85c78f3"
+    },
+    {
+      "id": "T1659",
+      "title": "Content Injection",
+      "kind": "technique",
+      "identity": "attack-pattern--43c9bc06-715b-42db-972f-52d25c09a20c"
+    },
+    {
+      "id": "T1665",
+      "title": "Hide Infrastructure",
+      "kind": "technique",
+      "identity": "attack-pattern--eb897572-8979-4242-a089-56f294f4c91d"
+    },
+    {
+      "id": "T1666",
+      "title": "Modify Cloud Resource Hierarchy",
+      "kind": "technique",
+      "identity": "attack-pattern--0ce73446-8722-4086-9d43-514f1d0f669e"
+    },
+    {
+      "id": "T1667",
+      "title": "Email Bombing",
+      "kind": "technique",
+      "identity": "attack-pattern--bed81616-3dde-4685-be6e-ba9820f9a7ed"
+    },
+    {
+      "id": "T1668",
+      "title": "Exclusive Control",
+      "kind": "technique",
+      "identity": "attack-pattern--dff263cc-328e-42b4-afbc-1fee8b6a8913"
+    },
+    {
+      "id": "T1669",
+      "title": "Wi-Fi Networks",
+      "kind": "technique",
+      "identity": "attack-pattern--fde016f6-211a-41c8-a4ab-301f1e419c62"
+    },
+    {
+      "id": "T1671",
+      "title": "Cloud Application Integration",
+      "kind": "technique",
+      "identity": "attack-pattern--c31aebd6-c9b5-420f-ba2a-5853bbf897fa"
+    },
+    {
+      "id": "T1673",
+      "title": "Virtual Machine Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--6bc7f9aa-b91f-4b23-84b8-5e756eba68eb"
+    },
+    {
+      "id": "T1674",
+      "title": "Input Injection",
+      "kind": "technique",
+      "identity": "attack-pattern--63e3d25c-d57d-407d-8e6a-2cecd71f90be"
+    },
+    {
+      "id": "T1675",
+      "title": "ESXi Administration Command",
+      "kind": "technique",
+      "identity": "attack-pattern--31e5011f-090e-45be-9bb6-17a1c5e8219b"
+    },
+    {
+      "id": "T1677",
+      "title": "Poisoned Pipeline Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--7655ac3b-dfde-49c5-a967-242856174434"
+    },
+    {
+      "id": "T1678",
+      "title": "Delay Execution",
+      "kind": "technique",
+      "identity": "attack-pattern--a1df809c-7d0e-459f-8fe5-25474bab770b"
+    },
+    {
+      "id": "T1679",
+      "title": "Selective Exclusion",
+      "kind": "technique",
+      "identity": "attack-pattern--9b00925a-7c4b-4e53-bfc8-9a6a806fde03"
+    },
+    {
+      "id": "T1680",
+      "title": "Local Storage Discovery",
+      "kind": "technique",
+      "identity": "attack-pattern--f2514ae4-4e9b-4f26-a5ba-c4ae85fe93c3"
+    },
+    {
+      "id": "T1681",
+      "title": "Search Threat Vendor Data",
+      "kind": "technique",
+      "identity": "attack-pattern--63b24abc-5702-4745-b1e4-ac70b20a43f2"
+    },
+    {
+      "id": "T1682",
+      "title": "Query Public AI Services",
+      "kind": "technique",
+      "identity": "attack-pattern--143122a8-fcda-4dd7-aded-5b9387d9c2d6"
+    },
+    {
+      "id": "T1683",
+      "title": "Generate Content",
+      "kind": "technique",
+      "identity": "attack-pattern--b512fb8a-18dd-4bfc-bbad-acbaaeb7dde3"
+    },
+    {
+      "id": "T1683.001",
+      "title": "Written Content",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6a6f9892-c46a-46db-b331-c09a99200fcf",
+      "parent": "T1683"
+    },
+    {
+      "id": "T1683.002",
+      "title": "Audio-Visual Content",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--8f452cb4-cbf4-4522-8b11-448787be95c4",
+      "parent": "T1683"
+    },
+    {
+      "id": "T1684",
+      "title": "Social Engineering",
+      "kind": "technique",
+      "identity": "attack-pattern--41e4d77a-6275-4976-9e35-785985598519"
+    },
+    {
+      "id": "T1684.001",
+      "title": "Impersonation",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--cd92d2b8-ce43-4666-9472-f1b4b9f4f8be",
+      "parent": "T1684"
+    },
+    {
+      "id": "T1684.002",
+      "title": "Email Spoofing",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--fcf5bccf-be7a-48ff-b7a7-8d6019279301",
+      "parent": "T1684"
+    },
+    {
+      "id": "T1685",
+      "title": "Disable or Modify Tools",
+      "kind": "technique",
+      "identity": "attack-pattern--bbde9781-60aa-4b8a-a911-895b0c1b3872"
+    },
+    {
+      "id": "T1685.001",
+      "title": "Disable or Modify Windows Event Log",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--1411e6b8-80a6-4465-9909-54eaa9c67ce0",
+      "parent": "T1685"
+    },
+    {
+      "id": "T1685.002",
+      "title": "Disable or Modify Cloud Log",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--34ff60a3-a3f8-42e4-bed0-af9a2cb563d7",
+      "parent": "T1685"
+    },
+    {
+      "id": "T1685.003",
+      "title": "Modify or Spoof Tool UI",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--0ff4bd68-aebb-4039-9e00-9f92c705edf4",
+      "parent": "T1685"
+    },
+    {
+      "id": "T1685.004",
+      "title": "Disable or Modify Linux Audit System Log",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--23d69d00-80c4-42ff-9dac-dbd0459dad75",
+      "parent": "T1685"
+    },
+    {
+      "id": "T1685.005",
+      "title": "Clear Windows Event Logs",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--75b9a4d2-d4e2-4ca1-9aab-1badd9e05fd0",
+      "parent": "T1685"
+    },
+    {
+      "id": "T1685.006",
+      "title": "Clear Linux or Mac System Logs",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--5e29d64d-2b14-4f92-875e-4c9c498e213c",
+      "parent": "T1685"
+    },
+    {
+      "id": "T1685.007",
+      "title": "Impair Autonomous Defenses",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--6aa4bc38-0713-4d40-ad0b-949d912da852",
+      "parent": "T1685"
+    },
+    {
+      "id": "T1686",
+      "title": "Disable or Modify System Firewall",
+      "kind": "technique",
+      "identity": "attack-pattern--eec096b8-c207-43df-b6c1-11523861e452"
+    },
+    {
+      "id": "T1686.001",
+      "title": "Cloud Firewall",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--ee474564-64be-4b83-a958-53f238f49b01",
+      "parent": "T1686"
+    },
+    {
+      "id": "T1686.002",
+      "title": "Network Device Firewall",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--a29aa77c-a88d-4f19-bab9-7751941b2e2d",
+      "parent": "T1686"
+    },
+    {
+      "id": "T1686.003",
+      "title": "Windows Host Firewall",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--291ede6c-1473-454c-b614-5ac5ea63c987",
+      "parent": "T1686"
+    },
+    {
+      "id": "T1687",
+      "title": "Exploitation for Defense Impairment",
+      "kind": "technique",
+      "identity": "attack-pattern--01c9b54f-c04e-41ba-b0c3-cfe784b3a463"
+    },
+    {
+      "id": "T1688",
+      "title": "Safe Mode Boot",
+      "kind": "technique",
+      "identity": "attack-pattern--c7660f19-f8c5-4ae3-a5e5-24381c270376"
+    },
+    {
+      "id": "T1689",
+      "title": "Downgrade Attack",
+      "kind": "technique",
+      "identity": "attack-pattern--30904c16-39f9-41c6-b01a-500eb8878442"
+    },
+    {
+      "id": "T1690",
+      "title": "Prevent Command History Logging",
+      "kind": "technique",
+      "identity": "attack-pattern--b831f51c-d22f-4724-bbab-60d056bd1150"
+    },
+    {
+      "id": "T1696",
+      "title": "Anti-Automation Evasion",
+      "kind": "technique",
+      "identity": "attack-pattern--c5e8ef5d-e9b4-46b2-9dd8-afbb1c42090f"
+    },
+    {
+      "id": "T1696.001",
+      "title": "Automate CAPTCHA Completion",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d35b46b5-9be7-4a74-810b-2eabdd167fea",
+      "parent": "T1696"
+    },
+    {
+      "id": "T1696.002",
+      "title": "Avoid CAPTCHA",
+      "kind": "subtechnique",
+      "identity": "attack-pattern--d52e7766-3e2e-4500-8730-0bd1bb8f7eaf",
+      "parent": "T1696"
+    },
+    {
+      "id": "T1697",
+      "title": "Steal Application Specific Passwords",
+      "kind": "technique",
+      "identity": "attack-pattern--6c427a0d-e0df-41f8-b522-e59eaab44c47"
+    },
+    {
+      "id": "T1698",
+      "title": "Indirect Prompt Injection",
+      "kind": "technique",
+      "identity": "attack-pattern--2e45d340-f00b-4bd6-b5c9-c2ef54b8894c"
+    },
+    {
+      "id": "T1699",
+      "title": "Direct Prompt Injection",
+      "kind": "technique",
+      "identity": "attack-pattern--d7e9cba9-3b43-4208-8e90-fdb18bff4a6a"
+    },
+    {
+      "id": "T1700",
+      "title": "AI-Enabled Exfiltration",
+      "kind": "technique",
+      "identity": "attack-pattern--c0a6e9ec-9ef1-46b6-8a71-cc73863e8985"
+    }
+  ]
+}

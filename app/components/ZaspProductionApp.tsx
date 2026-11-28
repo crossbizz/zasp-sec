@@ -33,10 +33,9 @@ import { ProductionSessionsView } from "../features/sessions/RuntimeSessionsView
 import { ProductionSensorSurface } from "../features/sensors/ProductionSensorView";
 import { ProductionIntegrationsView, ProductionPoliciesView } from "../features/workflows/ProductionWorkflowViews";
 import { ProductionWorkflowMutationProvider, useWorkflowMutationScopeLock } from "../features/workflows/useRetainedWorkflowMutation";
-import { PrivateAddonScan } from "../features/tools/PrivateAddonScan";
 import { Button, LoadingState } from "./ui";
 import { ProductionGlobalSearch } from "./ProductionGlobalSearch";
-import { enrollSensorLocation, parseActivityLink } from "../domain/activity-links";
+import { deviceFleetLocation, enrollSensorLocation, parseActivityLink } from "../domain/activity-links";
 import { parseCatalogLink } from "../domain/coverage-links";
 import { parseComplianceLink } from "../domain/compliance-links";
 
@@ -81,14 +80,18 @@ function ProductionComplianceSurface({ session, location, navigate }: {
   const principalID = session.principal.id;
   const permitted = queryScopeKey === `${organizationID}/${workspaceID}/${environmentID}` && session.hasCapability("compliance.read") &&
     ["view", "view_audit", "view_compliance"].every(permission => session.permissions.includes(permission));
+  const organizationReference = session.principal.organization_reference;
+  const canExport = session.hasCapability("compliance.exports");
+  const canImportFramework = permitted && session.principal.active && session.principal.organization_id === organizationID
+    && session.principal.role === "organization_admin" && session.permissions.includes("manage_identity");
   const expiry = getSessionInvalidationGeneration(), stale = getScopeStaleGeneration();
   // Evidence requests restart when their authority changes. Keep an unrelated
   // shell render from cancelling a read that still belongs to this scope.
   const boundary = useMemo(() => ({
-    principalID, organizationID, workspaceID, environmentID, generation: queryGeneration, permitted,
+    principalID, organizationID, workspaceID, environmentID, generation: queryGeneration, permitted, organizationReference, canImportFramework, canExport,
     fresh: isFreshAuthenticated, reauthenticate,
     isCurrent: () => expiry === getSessionInvalidationGeneration() && stale === getScopeStaleGeneration(),
-  }), [principalID, organizationID, workspaceID, environmentID, queryGeneration, permitted, isFreshAuthenticated,
+  }), [principalID, organizationID, workspaceID, environmentID, queryGeneration, permitted, organizationReference, canImportFramework, canExport, isFreshAuthenticated,
     reauthenticate, expiry, stale, getSessionInvalidationGeneration, getScopeStaleGeneration]);
   const catalog = useMemo(() => parseCatalogLink(location, boundary), [location, boundary]);
   const compliance = useMemo(() => catalog.state === "selected" ? { state: "none" as const } : parseComplianceLink(location, boundary), [catalog, location, boundary]);
@@ -122,7 +125,7 @@ function ProductionRouteSurface({ path, location, navigate }: { path: string; lo
     return <ProductionGuardrailsView key={`${session.principal.id}/${session.organizationID}/${session.workspaceID}/${session.environmentID}/${queryGeneration}/${initialSection}`} initialSection={initialSection} canWrite={session.hasCapability("policies.write")} onNavigate={navigate} />;
   }
   if (path === "/connectors") return <ProductionIntegrationsView location={location} canWrite={session.hasCapability("integrations.write")} navigate={navigate} />;
-  if (path === "/integrations/sensors") return <ProductionSensorSurface startEnrollment={location === enrollSensorLocation} canManagePolicy={session.permissions.includes("manage_workflows")} canWrite={session.hasCapability("sensors.write")} fresh={session.isFreshAuthenticated} onReauthenticate={session.reauthenticate} />;
+  if (path === "/integrations/sensors") return <ProductionSensorSurface startDeviceFleet={location === deviceFleetLocation} startEnrollment={location === enrollSensorLocation} canManagePolicy={session.permissions.includes("manage_workflows")} canWrite={session.hasCapability("sensors.write")} fresh={session.isFreshAuthenticated} onReauthenticate={session.reauthenticate} />;
   if (path === "/protect/security-agents") return <ProductionSecurityAgentsView environmentID={session.environmentID} selectedID={selected?.id} onNavigate={navigate} />;
   if (path === "/protect/approvals") return <ProductionSecurityAgentsView environmentID={session.environmentID} surface="approvals" selectedID={selected?.kind === "approval" ? selected.id : undefined} onNavigate={navigate} />;
   if (path === "/administration/identity-access") {
@@ -148,11 +151,7 @@ function ProductionRouteSurface({ path, location, navigate }: { path: string; lo
     getScopeStaleGeneration,
   }} />;
   }
-  const inventory = <ProductionAgentSecurityView path={path} onNavigate={navigate} canWrite={session.hasCapability("inventory.write")} />;
-  if (path === "/inventory/tools" && session.hasCapability("data-controls.manage")) {
-    return <>{inventory}<PrivateAddonScan key={JSON.stringify([queryScopeKey, queryGeneration])} client={client} environment={session.environmentID} fresh={session.isFreshAuthenticated} reauthenticate={session.reauthenticate} /></>;
-  }
-  return inventory;
+  return <ProductionAgentSecurityView path={path} onNavigate={navigate} canWrite={session.hasCapability("inventory.write")} />;
 }
 
 function IdentityAdministration({ client, session }: { client: APIClient; session: SessionContextValue }) {

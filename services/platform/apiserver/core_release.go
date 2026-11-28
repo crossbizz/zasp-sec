@@ -36,9 +36,13 @@ func coreReleaseOperation(id string) bool {
 	case "listPolicies", "getPolicy", "createPolicy", "updatePolicy", "deletePolicy", "simulatePolicy", "rolloutPolicy", "disablePolicy",
 		"listPolicyDecisions", "getGuardrailPolicy", "putGuardrailPolicy", "getCalibrationMetrics", "getRuleSuppressionMode", "putRuleSuppressionMode":
 		return true
+	case "listComplianceControls", "listComplianceEvidence", "getComplianceEvidence", "listComplianceEditions",
+		"listComplianceCoverage", "listComplianceCoverageEvidence", "importComplianceEdition",
+		"createComplianceExport", "getComplianceExport", "createComplianceDownloadGrant", "downloadComplianceExport":
+		return true
 	case "listSessions", "getSession", "listSessionEvents", "getSessionEvent", "revokeSession", "getSessionIntent",
 		"listAuditEvents", "getOrganizationAIControls", "updateOrganizationAIControls", "getEnvironmentAIControls", "updateEnvironmentAIControls",
-		"listModelQualifications", "listComplianceControls", "listComplianceEvidence", "getDataControls", "updateDataControls", "getExternalDataFlows",
+		"listModelQualifications", "getDataControls", "updateDataControls", "getExternalDataFlows",
 		"getSystemStatus", "listSystemComponents", "getSystemVersion":
 		return true
 	}
@@ -53,7 +57,7 @@ func coreReleaseCapabilities(granted []string) []string {
 		case "inventory.read", "inventory.write", "scope.switch", "policies.read", "policies.write", "integrations.read",
 			"integrations.write", "sensors.read", "sensors.write", "findings.read", "findings.write", "attack-paths.read",
 			"administration.read", "system.read", "identity.manage", "identity.groups.manage", "identity.scopes.manage",
-			"api-access.manage", "audit.read", "sessions.read", "sessions.revoke", "compliance.read", "data-controls.manage":
+			"api-access.manage", "audit.read", "sessions.read", "sessions.revoke", "compliance.read", "compliance.exports", "data-controls.manage":
 			return false
 		}
 		return true

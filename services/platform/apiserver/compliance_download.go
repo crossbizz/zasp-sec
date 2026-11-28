@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore"
+	"github.com/zasp-ai/zasp-sec/services/platform/compliancemap"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 	"github.com/zasp-ai/zasp-sec/services/platform/evidencepack"
 	"github.com/zasp-ai/zasp-sec/services/platform/sessioncontrol"
@@ -129,11 +130,21 @@ func readComplianceDownload(ctx context.Context, reader complianceArtifactReader
 }
 
 func validCompliancePersistedEvidence(raw json.RawMessage, identity RequestIdentity) bool {
-	// An export that names one agent stores its evidence pack: one object,
-	// validated as the pack it is.
 	if trimmed := bytes.TrimSpace(raw); len(trimmed) > 0 && trimmed[0] == '{' {
-		_, err := evidencepack.Decode(raw)
-		return err == nil
+		var header struct {
+			Schema string `json:"schema_version"`
+		}
+		if json.Unmarshal(raw, &header) != nil {
+			return false
+		}
+		switch header.Schema {
+		case evidencepack.SchemaVersion:
+			_, err := evidencepack.Decode(raw)
+			return err == nil
+		case "framework-coverage.v1":
+			return validFrozenFrameworkDownload(raw, identity.Scope)
+		}
+		return false
 	}
 	var entries []json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil || entries == nil || len(entries) > 500 {
@@ -202,4 +213,79 @@ func validCompliancePersistedEvidence(raw json.RawMessage, identity RequestIdent
 		}
 	}
 	return true
+}
+
+// The receiver returns the immutable bytes after checking their scope and the
+// relationships captured at collection. A report can outlive its catalog edition.
+func validFrozenFrameworkDownload(raw json.RawMessage, scope domain.Scope) bool {
+	var report compliancemap.FrozenReport
+	if !validFrozenFrameworkKeys(json.NewDecoder(bytes.NewReader(raw)), 0) || decodeStrictDiscovery(raw, &report) != nil ||
+		report.Schema != "framework-coverage.v1" || report.Organization != scope.OrganizationID().String() ||
+		report.Workspace != scope.WorkspaceID().String() || report.Environment != scope.EnvironmentID().String() {
+		return false
+	}
+	q, p := report.Selector, report.Coverage
+	if !validCustomFrameworkID(q.Framework) || !validCustomFrameworkID(q.Edition) ||
+		q.Framework != p.Framework || q.Edition != p.Edition || !validAuditExportSHA256(strings.TrimPrefix(p.Digest, "sha256:")) ||
+		q.EvidenceKind != "" && !validCoverageKind(q.EvidenceKind) ||
+		p.Collected.IsZero() || p.Matched != len(p.Items) || p.Total < p.Matched || p.Next != nil || p.Items == nil || report.Evidence == nil {
+		return false
+	}
+	selected := make(map[string]bool, len(p.Items))
+	for _, row := range p.Items {
+		c := row.Control
+		if !complianceSafeText(c.UpstreamID, 64) || selected[c.UpstreamID] || c.Framework != q.Framework || c.Edition != q.Edition ||
+			c.SourceDigest != p.Digest || q.Upstream != "" && q.Upstream != c.UpstreamID ||
+			row.Counts == nil || q.EvidenceKind != "" && row.Counts[q.EvidenceKind] == 0 ||
+			row.VerificationStatus != "" && !stringIn(row.VerificationStatus, "current", "stale", "unknown") {
+			return false
+		}
+		for kind, n := range row.Counts {
+			if !validCoverageKind(kind) || n < 1 {
+				return false
+			}
+		}
+		selected[c.UpstreamID] = true
+	}
+	for _, e := range report.Evidence {
+		if !selected[e.Upstream] || e.Framework != q.Framework || e.Edition != q.Edition ||
+			q.EvidenceKind != "" && e.Kind != q.EvidenceKind || !validCoverageKind(e.Kind) || !validProductID(e.ID) ||
+			!stringIn(e.Source, "finding", "addon_version", "runtime_action", "ticket_test") || e.At.IsZero() || e.Rule == "" || e.Version == "" ||
+			e.ManifestDigest != "" && !addonDigest.MatchString(e.ManifestDigest) || e.Session != "" && !validProductID(e.Session) {
+			return false
+		}
+	}
+	return true
+}
+
+// Go's struct decoder accepts duplicate keys and case variants. Reject them
+// before handing the original document to a consumer with its own JSON parser.
+func validFrozenFrameworkKeys(decoder *json.Decoder, depth int) bool {
+	token, err := decoder.Token()
+	if err != nil || depth > 10 {
+		return false
+	}
+	delim, compound := token.(json.Delim)
+	if !compound {
+		return true
+	}
+	var seen map[string]bool
+	if delim == '{' {
+		seen = make(map[string]bool)
+	}
+	for decoder.More() {
+		if delim == '{' {
+			name, err := decoder.Token()
+			key, ok := name.(string)
+			if err != nil || !ok || strings.ToLower(key) != key || seen[key] {
+				return false
+			}
+			seen[key] = true
+		}
+		if !validFrozenFrameworkKeys(decoder, depth+1) {
+			return false
+		}
+	}
+	_, err = decoder.Token()
+	return err == nil
 }

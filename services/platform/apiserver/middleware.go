@@ -48,6 +48,8 @@ type RequestIdentity struct {
 
 type Authenticator func(context.Context, Credential) (RequestIdentity, error)
 
+const complianceImportBodyLimit = 512 << 10
+
 type ProductSecurity struct {
 	PublicOrigin     string
 	MaximumBodyBytes int64
@@ -96,6 +98,16 @@ func NewProductMiddleware(security ProductSecurity, next http.Handler) (http.Han
 		// its handler reads.
 		if maximumBody < guardrailMaxBodyBytes && request.URL != nil && request.URL.Path == guardrailDecisionPath && request.Method == http.MethodPost {
 			maximumBody = guardrailMaxBodyBytes
+		}
+		if request.URL != nil && request.Method == http.MethodPost {
+			if request.URL.Path == "/api/v1/compliance/editions" {
+				maximumBody = complianceImportBodyLimit
+			}
+			path, prefix := strings.CutPrefix(request.URL.Path, "/api/v1/devices/")
+			device, suffix := strings.CutSuffix(path, "/inventory-snapshots")
+			if prefix && suffix && validProductID(device) {
+				maximumBody = endpointInventoryBodyLimit
+			}
 		}
 		gateway := security.GatewayMaximumBodyBytes > maximumBody && request.URL != nil && HostedGatewayTrafficPath(request.URL.Path)
 		mcp := request.URL != nil && request.URL.Path == "/mcp"

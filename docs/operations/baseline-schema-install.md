@@ -101,14 +101,16 @@ The production Neon project was installed this way on 2026-11-12 in 7 seconds.
 
 ## Upgrading an existing baseline
 
-Use the V5 release's operator binary and a direct connection as the database owner. Take a backup and rehearse on a restored copy before upgrading a customer deployment.
+Use the V6 release's operator binary and a direct connection as the database owner. Take a backup and rehearse on a restored copy before upgrading a customer deployment.
 
 ```bash
-/app/agentsec-migrate upgrade-feature-v5
+/app/agentsec-migrate upgrade-feature-v6
 /app/agentsec-migrate verify-baseline
 ```
 
-Both commands read `ZASP_POSTGRES_DSN`. The upgrade recognizes the sealed pre-V2, framework, V2 and V3/V4 artifacts recorded in the release, including the artifact shipped in V4 at commit `a647c7a2`. It obtains the catalog lock, applies pending migrations, restores temporary grants, seals the catalog and checks readiness in one transaction. Existing tenant data and service credentials carry forward. A failed migration rolls back. Repeating the command against the current release checks readiness again. The older command names `upgrade-feature-v2` and `upgrade-feature-v3` remain available.
+Run the upgrade against the installed database before rolling out the V6 API with the production `zasp-core` chart. The API's init container runs `verify-baseline` and requires the V6 schema at startup.
+
+Both commands read `ZASP_POSTGRES_DSN`. The upgrade recognizes the sealed pre-V2, framework, V2, V3/V4, V5 and V6 skill scanner artifacts recorded in the release. The V6 skill scanner baseline at commit `168624a8` gains organization-scoped framework editions on upgrade. It obtains the catalog lock, applies pending migrations, restores temporary grants, seals the catalog and checks readiness in one transaction. Existing tenant data and service credentials carry forward. A failed migration rolls back. Repeating the command against the current release checks readiness again. The older command names `upgrade-feature-v2`, `upgrade-feature-v3` and `upgrade-feature-v5` remain available.
 
 If the upgrade refuses an unknown artifact or reports drift, keep the database and its backup. Record the installed artifact with `verify-baseline` and identify the source version or catalog change before planning its migration.
 
@@ -209,7 +211,7 @@ It needs Docker, Go and `psql`, and takes about five minutes. Without Docker, se
 
 ## Rehearsing populated upgrades
 
-Run `scripts/test-feature-v2-upgrade.sh --upgrade-only` as a non-root user with PostgreSQL 18, pgcrypto, Python 3, Go and the predecessor commits available in the checkout. Omit the flag to also run installed product tests, including member invitations, member removal and organization renaming.
+Run `scripts/test-feature-v2-upgrade.sh --upgrade-only` as a non-root user with PostgreSQL 18, pgcrypto, Python 3, Go and the predecessor commits available in the checkout. Omit the flag to also run installed product tests, including member invitations, member removal and organization renaming. The full rehearsal runs the guardrails SDK with `python3` from `PATH` and requires Python 3.11 or later.
 
 The V4-to-V5 rehearsal installs the preceding release at `a647c7a2`, seeds two tenants, runs the upgrade twice and compares the full tenant snapshots and final schema with a fresh V5 installation.
 

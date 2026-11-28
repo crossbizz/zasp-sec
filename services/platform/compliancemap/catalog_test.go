@@ -9,7 +9,19 @@ import (
 
 func TestEditionIntegrity(t *testing.T) {
 	rows := EditionCatalog()
-	want := map[string]int{"owasp_agentic_top10/2026/risk": 10, "owasp_llm_top10/2025/risk": 10, "owasp_llm_top10/2026/risk": 10, "mitre_atlas/2026.10/technique": 129, "mitre_atlas/2026.10/subtechnique": 92, "mitre_atlas/2026.10/mitigation": 44, "mitre_attack_enterprise/19.1/technique": 1}
+	want := map[string]int{
+		"owasp_agentic_top10/2026/risk": 10, "owasp_llm_top10/2025/risk": 10, "owasp_llm_top10/2026/risk": 10,
+		"mitre_atlas/2026.10/technique": 129, "mitre_atlas/2026.10/subtechnique": 92, "mitre_atlas/2026.10/mitigation": 44,
+		"mitre_atlas/2026.11/technique": 137, "mitre_atlas/2026.11/subtechnique": 98, "mitre_atlas/2026.11/mitigation": 44,
+		"mitre_attack_enterprise/19.1/technique": 222, "mitre_attack_enterprise/19.1/subtechnique": 475, "mitre_attack_enterprise/19.1/mitigation": 44,
+		"mitre_attack_enterprise/20.1/technique": 227, "mitre_attack_enterprise/20.1/subtechnique": 479, "mitre_attack_enterprise/20.1/mitigation": 44,
+		"mitre_attack_mobile/20.1/technique": 78, "mitre_attack_mobile/20.1/subtechnique": 47, "mitre_attack_mobile/20.1/mitigation": 13,
+		"mitre_attack_ics/20.1/technique": 78, "mitre_attack_ics/20.1/subtechnique": 26, "mitre_attack_ics/20.1/mitigation": 53,
+		"nist_ai_rmf_1_0/1.0/subcategory":        72,
+		"hipaa_security_rule/2025-10-01/section": 9, "hipaa_security_rule/2025-10-01/standard": 22,
+		"hipaa_security_rule/2025-10-01/implementation_specification": 46,
+		"eu_ai_act/2024-07-12/article":                                113, "eu_ai_act/2026-07-27/article": 119,
+	}
 	counts := map[string]int{}
 	retired := 0
 	digest := regexp.MustCompile("^sha256:[a-f0-9]{64}$")
@@ -30,6 +42,15 @@ func TestEditionIntegrity(t *testing.T) {
 			parent, ok := LookupEdition(r.Framework, r.Edition, r.ParentID)
 			if !ok || parent.Kind != "technique" || parent.Status != "active" || !strings.HasPrefix(r.UpstreamID, parent.UpstreamID+".") {
 				t.Fatalf("bad parent of %s", r.UpstreamID)
+			}
+		} else if r.Kind == "standard" || r.Kind == "implementation_specification" {
+			parent, ok := LookupEdition(r.Framework, r.Edition, r.ParentID)
+			wantKind := "standard"
+			if r.Kind == "standard" {
+				wantKind = "section"
+			}
+			if !ok || parent.Kind != wantKind || parent.Status != "active" {
+				t.Fatalf("bad %s parent of %s: %s", wantKind, r.UpstreamID, r.ParentID)
 			}
 		} else if r.ParentID != "" {
 			t.Fatal(r)
@@ -52,6 +73,42 @@ func TestEditionIntegrity(t *testing.T) {
 	rows[0].Title = "caller edits its own copy"
 	if EditionCatalog()[0].Title == rows[0].Title {
 		t.Fatal("shared mutable catalog result")
+	}
+}
+
+func TestATTACKCatalogScopeAndQualifiedATLASReceipts(t *testing.T) {
+	for _, row := range EditionCatalog() {
+		if row.Framework != EnterpriseFramework && row.Framework != MobileFramework && row.Framework != ICSFramework {
+			continue
+		}
+		expected := "unassessed"
+		if row.Framework == EnterpriseFramework && row.UpstreamID == "T1059" {
+			expected = "applicable"
+		}
+		if row.Applicability != expected {
+			t.Fatalf("%s/%s/%s unexpectedly marked %s", row.Framework, row.Edition, row.UpstreamID, row.Applicability)
+		}
+	}
+	for _, edition := range []string{ATLASEdition, CurrentATLASEdition} {
+		if !hasMapping(ScopedRuleMappings("ticket.control_pair", TicketMapVersion), ATLASFramework, edition, "AML.M0028", "mapped", "tested_control") {
+			t.Errorf("missing reviewed mitigation for edition %s", edition)
+		}
+	}
+}
+
+func TestGovernanceReferencesUseOnlyReviewedPostureAssociations(t *testing.T) {
+	for _, edition := range []string{EUAIActOriginalEdition, EUAIActConsolidatedEdition} {
+		mappings := ScopedRuleMappings("ownerless_agent", PostureMapVersion)
+		if !hasMapping(mappings, EUAIAct, edition, "Article 14", "mapped", "posture_finding") ||
+			!hasMapping(mappings, NISTAIRMF, NISTAIRMFCatalogEdition, "GOVERN 1.6", "mapped", "posture_finding") {
+			t.Fatalf("missing reviewed governance mapping for %s", edition)
+		}
+		for _, test := range []struct{ id, want string }{{"Article 14", "applicable"}, {"Article 1", "unassessed"}} {
+			row, ok := LookupEdition(EUAIAct, edition, test.id)
+			if !ok || row.Applicability != test.want {
+				t.Errorf("%s %s: %s", edition, test.id, row.Applicability)
+			}
+		}
 	}
 }
 

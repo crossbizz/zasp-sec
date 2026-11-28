@@ -5,19 +5,20 @@ import (
 	"net/http"
 )
 
-// complianceReadSurface mounts only the checked compliance source reads. It
-// owns no export repository and no artifact reader, so a deployment without
-// export storage still serves controls and evidence through the same
-// authorized statement instead of the unported administration fallback.
+// complianceReadSurface serves evidence reads and database-backed catalog imports
+// on deployments without an export repository or artifact reader.
 type complianceReadSurface struct{ handler *complianceHTTPHandler }
 
-func complianceReadOperation(operation string) bool {
-	return stringIn(operation, "listComplianceControls", "listComplianceEvidence", "getComplianceEvidence", "listComplianceEditions", "listComplianceCoverage", "listComplianceCoverageEvidence")
+func complianceDatabaseOperation(method, operation string) bool {
+	if method == http.MethodPost {
+		return operation == "importComplianceEdition"
+	}
+	return method == http.MethodGet && stringIn(operation, "listComplianceControls", "listComplianceEvidence", "getComplianceEvidence", "listComplianceEditions", "listComplianceCoverage", "listComplianceCoverageEvidence")
 }
 
 func (s *complianceReadSurface) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route, routed := RoutedOperationFromRequest(r)
-	if s == nil || s.handler == nil || s.handler.source == nil || r == nil || !routed || r.Method != http.MethodGet || !complianceReadOperation(route.OperationID) {
+	if s == nil || s.handler == nil || s.handler.source == nil || !routed || !complianceDatabaseOperation(r.Method, route.OperationID) {
 		writeComplianceError(w, r, ErrRepositoryNotFound)
 		return
 	}

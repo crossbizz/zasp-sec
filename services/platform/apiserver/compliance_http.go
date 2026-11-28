@@ -56,7 +56,7 @@ func (h *complianceHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		writeComplianceError(w, r, ErrRepositoryAuthentication)
 		return
 	}
-	if !compliancePermissions(r.Context(), identity) {
+	if route.OperationID != "importComplianceEdition" && !compliancePermissions(r.Context(), identity) {
 		writeComplianceError(w, r, ErrComplianceForbidden)
 		return
 	}
@@ -71,6 +71,10 @@ func (h *complianceHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	}
 	if r.Method != http.MethodPost || r.URL.RawQuery != "" || len(r.Header.Values("X-CSRF-Token")) != 1 || r.Header.Get("X-CSRF-Token") != identity.CSRFToken {
 		writeComplianceError(w, r, ErrRepositoryOperation)
+		return
+	}
+	if route.OperationID == "importComplianceEdition" {
+		h.importFrameworkEdition(w, r, identity)
 		return
 	}
 	body, err := complianceRequestBody(r)
@@ -222,12 +226,23 @@ func complianceClosedObject(raw []byte, optional []string, required ...string) (
 	return fields, true
 }
 func complianceRequestBody(r *http.Request) ([]byte, error) {
+	b, err := boundedComplianceRequestBody(r, 1024)
+	if err != nil {
+		return nil, ErrRepositoryOperation
+	}
+	return b, nil
+}
+
+func boundedComplianceRequestBody(r *http.Request, limit int64) ([]byte, error) {
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" || len(r.Header.Values("Content-Type")) != 1 || r.Body == nil {
 		return nil, ErrRepositoryOperation
 	}
-	b, err := io.ReadAll(io.LimitReader(r.Body, 1025))
-	if err != nil || len(b) > 1024 {
+	b, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if int64(len(b)) > limit {
+		return nil, errBodyTooLarge
+	}
+	if err != nil {
 		return nil, ErrRepositoryOperation
 	}
 	return b, nil

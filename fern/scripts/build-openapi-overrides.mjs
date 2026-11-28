@@ -335,6 +335,7 @@ const OPERATIONS = {
   getSessionEvent: ["sessions", "getEvent"],
 
   listComplianceEditions: ["compliance", "listEditions"],
+  importComplianceEdition: ["compliance", "importEdition"],
   listComplianceCoverage: ["compliance", "listCoverage"],
   listComplianceCoverageEvidence: ["compliance", "listCoverageEvidence"],
   listComplianceControls: ["compliance", "listControls"],

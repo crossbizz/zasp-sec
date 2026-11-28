@@ -164,7 +164,7 @@ export function SearchBox({ className = "", ...props }: InputHTMLAttributes<HTML
 }
 
 export function Select({ label, children, value, onChange, disabled, className = "" }: { label?: string; children: ReactNode; value?: string | number; onChange?: React.ChangeEventHandler<HTMLSelectElement>; disabled?: boolean; className?: string }) {
-  return <label className={`field ${className}`}>{label && <span>{label}</span>}<span className="select-wrap"><select value={value} onChange={onChange} disabled={disabled}>{children}</select><ChevronDown size={15} /></span></label>;
+  return <label className={`field ${className}`}>{label && <span>{label}</span>}<span className="select-wrap"><select aria-label={label} value={value} onChange={onChange} disabled={disabled}>{children}</select><ChevronDown size={15} /></span></label>;
 }
 
 type FieldProps = { label: string; error?: string; hint?: string } & (

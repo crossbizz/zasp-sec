@@ -396,9 +396,11 @@ func newComposition(dependencies Dependencies, exports http.Handler, compliance 
 	// A copy keeps disabled/enabled routers and the original dependencies independent.
 	if session, ok := dependencies.Session.(*sessionHTTPHandler); ok {
 		local := *session
-		local.coreRelease = dependencies.CoreRelease
+		local.installation.coreRelease = dependencies.CoreRelease
 		surface, installed := exports.(*auditExportProductionSurface)
-		local.auditExportsInstalled = installed && surface != nil && surface.repository != nil && !nilInterface(surface.Handler)
+		local.installation.auditExports = installed && surface != nil && surface.repository != nil && !nilInterface(surface.Handler)
+		full, installed := complianceHandler.(*complianceProductionSurface)
+		local.installation.complianceExports = installed && full != nil && full.complianceHTTPHandler != nil && full.exports != nil && !nilInterface(full.reader)
 		dependencies.Session = &local
 	}
 
@@ -457,14 +459,20 @@ func newComposition(dependencies Dependencies, exports http.Handler, compliance 
 	}
 	seenOperations := make(map[string]bool, len(operations))
 	if complianceHandler != nil {
-		_, readsOnly := complianceHandler.(*complianceReadSurface)
+		_, databaseOnly := complianceHandler.(*complianceReadSurface)
 		for _, definition := range complianceOperations {
 			// A storage-free surface never registers an export route.
-			if readsOnly && !complianceReadOperation(definition.OperationID) {
+			if databaseOnly && !complianceDatabaseOperation(definition.Method, definition.OperationID) {
 				continue
 			}
 			operations = append(operations, Operation{Method: definition.Method, Pattern: definition.Pattern, OperationID: definition.OperationID, Permission: "view_compliance", Security: []CredentialKind{CredentialBrowserSession}, RequireCSRF: definition.Method == http.MethodPost, RequireFreshAuth: definition.OperationID == "createComplianceExport", Handler: complianceHandler})
 		}
+		// Catalog editions live in the database and can be imported without export storage.
+		operations = append(operations, Operation{
+			Method: http.MethodPost, Pattern: "/api/v1/compliance/editions", OperationID: "importComplianceEdition",
+			Permission: "manage_identity", Security: []CredentialKind{CredentialBrowserSession},
+			RequireCSRF: true, RequireFreshAuth: true, Handler: complianceHandler,
+		})
 	}
 	if agentExportHandler != nil {
 		for _, definition := range securityAgentExportOperations {

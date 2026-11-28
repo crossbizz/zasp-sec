@@ -36,12 +36,84 @@
     "attribution": "Copyright 2021–2026 MITRE. Derived index of published ATLAS identifiers and titles."
   },
   {
+    "framework": "mitre_atlas",
+    "edition": "2026.11",
+    "source_url": "https://raw.githubusercontent.com/mitre-atlas/atlas-data/1d789c03d4a76db50bad63c0cd7a1a7e79e23e0e/dist/v6/ATLAS-2026.11.yaml",
+    "source_digest": "sha256:e35c866d6a8758643a81c0bb78b83516d96d60eb4f0a7044379ea9e4d500d3ce",
+    "digest_basis": "upstream_bytes",
+    "license": "Apache-2.0",
+    "attribution": "Copyright 2021–2026 MITRE. Derived index of published ATLAS identifiers and titles."
+  },
+  {
     "framework": "mitre_attack_enterprise",
     "edition": "19.1",
-    "source_url": "https://raw.githubusercontent.com/mitre/cti/68d2992ea01249fc72e966f569a0d0b663d98581/enterprise-attack/attack-pattern/attack-pattern--7385dfaf-6886-4229-9ecd-6fd678040830.json",
-    "source_digest": "sha256:ce26f71840ec8002858a8f2f2db087c2b25ea73c83e6960521e63539126036b9",
+    "source_url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/6c3719993d0401de199203ecc3f369544d9e091c/enterprise-attack/enterprise-attack-19.1.json",
+    "source_digest": "sha256:bdf1ce86a4e604214c5076d37ae4dcb322678afc528df8492e6fdc1b554f5da3",
     "digest_basis": "upstream_bytes",
     "license": "MITRE ATT&CK Terms of Use",
     "attribution": "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation."
+  },
+  {
+    "framework": "mitre_attack_enterprise",
+    "edition": "20.1",
+    "source_url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/f59b03ecf828579d5f9e93683ce25b7e2e5fd9d7/enterprise-attack/enterprise-attack-20.1.json",
+    "source_digest": "sha256:539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5",
+    "digest_basis": "upstream_bytes",
+    "license": "MITRE ATT&CK Terms of Use",
+    "attribution": "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation."
+  },
+  {
+    "framework": "mitre_attack_mobile",
+    "edition": "20.1",
+    "source_url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/f59b03ecf828579d5f9e93683ce25b7e2e5fd9d7/mobile-attack/mobile-attack-20.1.json",
+    "source_digest": "sha256:632e2ec40848394f9873a7a3485fc32f92b861a4e7271f7e88e0cb02f11bb6af",
+    "digest_basis": "upstream_bytes",
+    "license": "MITRE ATT&CK Terms of Use",
+    "attribution": "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation."
+  },
+  {
+    "framework": "mitre_attack_ics",
+    "edition": "20.1",
+    "source_url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/f59b03ecf828579d5f9e93683ce25b7e2e5fd9d7/ics-attack/ics-attack-20.1.json",
+    "source_digest": "sha256:3f6448369f9135ade84ff6437479441530d0b262f910dca991879a7146b524ff",
+    "digest_basis": "upstream_bytes",
+    "license": "MITRE ATT&CK Terms of Use",
+    "attribution": "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation."
+  },
+  {
+    "framework": "nist_ai_rmf_1_0",
+    "edition": "1.0",
+    "source_url": "https://airc.nist.gov/docs/playbook.json",
+    "source_digest": "sha256:aecbee3d3c8820816d295b11d10fb61324b17c25c2ff39ee95e2aa5654555bba",
+    "digest_basis": "upstream_bytes",
+    "license": "U.S. Government work (public domain in the United States)",
+    "attribution": "Reprinted courtesy of the National Institute of Standards and Technology, U.S. Department of Commerce. AI RMF 1.0 Core subcategory identifiers and outcomes."
+  },
+  {
+    "framework": "eu_ai_act",
+    "edition": "2024-07-12",
+    "source_url": "https://publications.europa.eu/resource/cellar/dc8116a1-3fe6-11ef-865a-01aa75ed71a1.0006.03/DOC_1",
+    "source_digest": "sha256:8f0b656302f9864cc87e040c371f209a9d65ae1a6cecc25ca5eb737e872d721a",
+    "digest_basis": "upstream_bytes",
+    "license": "European Commission Decision 2011/833/EU",
+    "attribution": "European Union, Regulation (EU) 2024/1689, Official Journal, 12 July 2024. Index of numbered article headings. Whitespace and a stray punctuation mark were normalized."
+  },
+  {
+    "framework": "eu_ai_act",
+    "edition": "2026-07-27",
+    "source_url": "https://publications.europa.eu/resource/cellar/b1730fb2-8f1c-11f1-9262-01aa75ed71a1.0001.03/DOC_1",
+    "source_digest": "sha256:5e7719f77e8a606b257dc25958ee3222c4383300a5a34270a5b850a2ce8b8715",
+    "digest_basis": "upstream_bytes",
+    "license": "CC-BY-4.0",
+    "attribution": "© European Union, Regulation (EU) 2024/1689, consolidated text of 27 July 2026. Index of numbered article headings. Whitespace and a stray punctuation mark were normalized."
+  },
+  {
+    "framework": "hipaa_security_rule",
+    "edition": "2025-10-01",
+    "source_url": "https://www.govinfo.gov/content/pkg/CFR-2025-title45-vol2/xml/CFR-2025-title45-vol2-part164-subpartC.xml",
+    "source_digest": "sha256:8bc80e6fa373a6d051551edf16cef6e02876fca6c5a967cec74f29a1b20883e9",
+    "digest_basis": "upstream_bytes",
+    "license": "U.S. Government work (public domain in the United States)",
+    "attribution": "U.S. Department of Health and Human Services. 45 CFR Part 164, Subpart C, 1 October 2025 annual edition, GovInfo. Section headings, standards and implementation specifications. Four untitled plan sponsor clauses have editorial labels."
   }
 ]

@@ -34,6 +34,23 @@ describe("AI frameworks on the compliance contract", () => {
     for (const id of ["soc2_security-audit", "hipaa-configuration", "ASI03", "LLM01", "AML.T0051", "GOVERN 1.6", "MEASURE 2.7", "MANAGE 2.4", "A.3.2", "A.6.2.6", "Article 9", "Article 15"]) assert.equal(control(id), true, id);
     for (const id of ["", "hipaa-unknown", "owasp_agentic_top10_2026-ASI03", "ASI3", "LLM001", "AML.T51", "GOVERN-1.6", "govern 1.6", "A.6", "Article", "Article 15 "]) assert.equal(control(id), false, id);
   });
+  it("admits organization editions through the browser-only import route", () => {
+    const operation = document.paths["/api/v1/compliance/editions"].post;
+    assert.deepEqual(operation.security, [{ BrowserSession: [], BrowserExpectedScope: [] }]);
+    assert.ok(operation.parameters.some(header => header.$ref === "#/components/parameters/CSRFToken"));
+    const validate = compile("FrameworkImportInput");
+    const pack = { key: "custom_engineering", name: "Engineering", edition: "2026.1",
+      source_url: "https://example.org/engineering", license: "Organization owned", controls: [{ id: "ENG.1", title: "Review changes" }] };
+    assert.equal(validate(pack), true);
+    for (const invalid of [{ ...pack, key: "mitre_atlas" }, { ...pack, controls: [] }, { ...pack, source_url: "http://example.org" },
+      { ...pack, edition: "a".repeat(65) }, { ...pack, controls: [{ id: "ENG 1", title: "Review changes" }] },
+      { ...pack, organization_id: agent }]) assert.equal(validate(invalid), false);
+    const validateExport = compile("ComplianceExportInput");
+    for (const framework of ["mitre_attack_mobile", "mitre_attack_ics", "custom_engineering"]) {
+      assert.equal(validateExport({ framework, edition: "2026.1" }), true);
+      assert.equal(validateExport({ framework }), false);
+    }
+  });
   it("carries a finding count on a control", () => {
     const control = compile("ComplianceControl");
     const base = { id: "ASI03", framework: "owasp_agentic_top10_2026", name: "Identity and Privilege Abuse", evidence_ids: [evidence], fresh_until: "2026-11-15T00:00:00Z", freshness: "fresh" };
