@@ -232,6 +232,7 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
 
   const matches = controls.filter(c => !framework || frameworkID(c.framework) === framework);
   const linkedCatalog = framework ? referenceFrameworks[framework] : undefined;
+  const mappingSource = framework === "soc2_security" || framework === "hipaa" ? "product records" : "finding rules";
   const expired = job !== null && Date.parse(job.expires_at) <= clock;
   const exportAvailable = Boolean(exportAPI && (registered || job || showCatalog));
   return <div className="page compliance-page">{header}{views}
@@ -245,7 +246,7 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
       {!error && <section className="compliance-evidence-panel" aria-labelledby="mapped-controls-heading">
         <header className="compliance-section-heading">
           <div><h2 id="mapped-controls-heading">Evidence controls</h2>
-            <p>{framework ? <><strong>{matches.length} {matches.length === 1 ? "control" : "controls"}</strong> mapped to product evidence for {frameworkName(framework)}.</> : "Controls mapped to findings and product records in this environment."} {catalogAvailable && "Browse published editions in Framework coverage."}</p></div>
+            <p>{framework ? <><strong>{matches.length} {matches.length === 1 ? "control" : "controls"}</strong> mapped to {mappingSource} for {frameworkName(framework)}.</> : "Controls mapped to findings and product records in this environment."} {catalogAvailable && "Browse published editions in Framework coverage."}</p></div>
           {registered && exportAPI && <Button variant="primary" icon={<Download size={16} aria-hidden="true" />} disabled={busy || !boundary?.fresh}
             onClick={() => void createJob()}>Create evidence export</Button>}
         </header>
