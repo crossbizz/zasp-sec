@@ -39,6 +39,7 @@ var (
 // for the generic saas provider (every SaaS platform read through the Nango
 // proxy); it also needs the Nango settings.
 type RuntimeConfig struct {
+	ReleaseScope                    string
 	DeploymentAdmin                 *deploymentadmin.Config
 	DelegationAuthorityFile         string
 	ClaudeEnterpriseHookFile        string
@@ -197,6 +198,7 @@ func loadRuntimeConfig(getenv func(string) string) (RuntimeConfig, error) {
 		return RuntimeConfig{}, errInvalidRuntimeConfig
 	}
 	config := RuntimeConfig{
+		ReleaseScope:                    getenv("ZASP_RELEASE_SCOPE"),
 		DeploymentAdmin:                 console,
 		DelegationAuthorityFile:         getenv("ZASP_DELEGATION_AUTHORITY_FILE"),
 		ClaudeEnterpriseHookFile:        getenv("ZASP_CLAUDE_ENTERPRISE_HOOK_FILE"),
@@ -237,7 +239,7 @@ func loadRuntimeConfig(getenv func(string) string) (RuntimeConfig, error) {
 }
 
 func validRuntimeConfig(config RuntimeConfig) bool {
-	if config.RuntimeServices.Validate() != nil {
+	if config.ReleaseScope != "" && config.ReleaseScope != "core" || config.RuntimeServices.Validate() != nil {
 		return false
 	}
 	if config.EvidenceExportWorkflow != "" && config.EvidenceExportWorkflow != "enabled" {

@@ -1,0 +1,169 @@
+{{- if or (ne .Release.Namespace "zasp") (ne .Release.Name "zasp-core") -}}
+{{- fail "install the core release as zasp-core in namespace zasp" -}}
+{{- end -}}
+{{- if not .Values.deploymentAdminExistingSecretName -}}
+{{- fail "set deploymentAdminExistingSecretName to an existing administrator console Secret in namespace zasp" -}}
+{{- end -}}
+{{- range $role := list "web" "api" "event-ingest" }}
+{{- $name := printf "zasp-core-%s" $role }}
+{{- $web := eq $role "web" }}
+{{- $api := eq $role "api" }}
+{{- $port := ternary 3000 8080 $web }}
+{{- $healthPort := ternary "product" "health" $web }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "core.labels" $role | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "core.labels" $role | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "core.selectors" $role | nindent 4 }}
+  ports:
+    - { name: product, protocol: TCP, port: {{ $port }}, targetPort: product }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "core.labels" $role | nindent 4 }}
+spec:
+  replicas: {{ index $.Values.replicas $role }}
+  minReadySeconds: 5
+  progressDeadlineSeconds: 600
+  revisionHistoryLimit: 3
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector:
+    matchLabels:
+      {{- include "core.selectors" $role | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "core.labels" $role | nindent 8 }}
+      annotations:
+        zasp.ai/release-commit: {{ $.Values.releaseCommit | quote }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with $.Values.imagePullSecret }}
+      imagePullSecrets: [{ name: {{ . | quote }} }]
+      {{- end }}
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      {{- if $api }}
+      initContainers:
+        - name: verify-baseline
+          image: {{ $.Values.images.api | quote }}
+          command: ["/app/agentsec-migrate"]
+          args: ["verify-baseline"]
+          securityContext:
+            {{- include "core.security" . | nindent 12 }}
+          resources:
+            {{- include "core.limits" . | nindent 12 }}
+          env:
+            - { name: PGSSLROOTCERT, value: /var/run/secrets/zasp-db/ca.crt }
+            - name: ZASP_POSTGRES_DSN
+              valueFrom: { secretKeyRef: { name: zasp-core-db-verifier, key: postgres-dsn } }
+          volumeMounts:
+            - { name: db-ca, mountPath: /var/run/secrets/zasp-db, readOnly: true }
+        - name: materialize-approval-key
+          image: {{ $.Values.images.api | quote }}
+          command: ["/bin/sh", "-ec"]
+          args: ["umask 077; cp -f /key-source/seed /key/delivery.key; chmod 0400 /key/delivery.key"]
+          securityContext:
+            {{- include "core.security" . | nindent 12 }}
+          resources:
+            {{- include "core.limits" . | nindent 12 }}
+          volumeMounts:
+            - { name: approval-seed, mountPath: /key-source, readOnly: true }
+            - { name: approval-key, mountPath: /key }
+      {{- end }}
+      containers:
+        - name: {{ $role }}
+          image: {{ index $.Values.images $role | quote }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- include "core.security" . | nindent 12 }}
+          resources:
+            {{- include "core.limits" . | nindent 12 }}
+          ports:
+            - { name: product, containerPort: {{ $port }}, protocol: TCP }
+            {{- if not $web }}
+            - { name: health, containerPort: 8081, protocol: TCP }
+            {{- end }}
+          startupProbe:
+            httpGet: { path: {{ ternary "/" "/healthz" $web }}, port: {{ $healthPort }} }
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:
+            httpGet: { path: {{ ternary "/" "/healthz" $web }}, port: {{ $healthPort }} }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: {{ ternary "/" "/readyz" $web }}, port: {{ $healthPort }} }
+            timeoutSeconds: 2
+            periodSeconds: 5
+          env:
+            - { name: ZASP_RELEASE_SCOPE, value: core }
+            {{- if $api }}
+            {{- include "core.apiEnv" $ | nindent 12 }}
+            {{- else if not $web }}
+            {{- include "core.ingestEnv" $ | nindent 12 }}
+            {{- end }}
+          {{- if not $web }}
+          volumeMounts:
+            - { name: web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
+            - { name: db-ca, mountPath: /var/run/secrets/zasp-db, readOnly: true }
+            {{- if $api }}
+            - { name: nango-client, mountPath: /var/run/secrets/zasp-nango, readOnly: true }
+            - { name: search-client, mountPath: /var/run/secrets/zasp-opensearch, readOnly: true }
+            - { name: runtime-services, mountPath: /var/run/secrets/runtime-services, readOnly: true }
+            - { name: admin, mountPath: /var/run/secrets/zasp-deployment-admin, readOnly: true }
+            - { name: approval-key, mountPath: /var/run/zasp-approval-maintenance, readOnly: true }
+            {{- end }}
+      volumes:
+        - name: web-identity
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: { audience: sts.amazonaws.com, expirationSeconds: 900, path: token }
+        - name: db-ca
+          secret: { secretName: zasp-core-db-ca, defaultMode: 0440, items: [{ key: ca.crt, path: ca.crt }] }
+        {{- if $api }}
+        - name: nango-client
+          secret:
+            secretName: nango-client
+            defaultMode: 0440
+            items: [{ key: service-key, path: service-key }, { key: ca.crt, path: ca/ca.crt }]
+        - name: search-client
+          secret: { secretName: opensearch-api-client, defaultMode: 0440 }
+        - name: runtime-services
+          secret: { secretName: zasp-core-runtime-services, defaultMode: 0440 }
+        - name: admin
+          secret: { secretName: {{ $.Values.deploymentAdminExistingSecretName | quote }}, defaultMode: 0440 }
+        - name: approval-seed
+          secret: { secretName: zasp-core-approval-key, defaultMode: 0440, items: [{ key: seed, path: seed }] }
+        - name: approval-key
+          emptyDir: { medium: Memory, sizeLimit: 64Ki }
+        {{- end }}
+      {{- end }}
+{{- end }}

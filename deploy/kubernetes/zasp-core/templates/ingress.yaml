@@ -1,0 +1,34 @@
+{{- if .Values.ingress.enabled -}}
+{{- $authority := trimPrefix "https://" .Values.publicOrigin -}}
+{{- $host := first (splitList ":" $authority) -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: zasp-core
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/instance: zasp-core
+    app.kubernetes.io/name: zasp-core
+    app.kubernetes.io/managed-by: Helm
+spec:
+  ingressClassName: {{ .Values.ingress.className | quote }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecretName | quote }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /internal/v1/sensor/heartbeat
+            pathType: Exact
+            backend: { service: { name: zasp-core-event-ingest, port: { number: 8080 } } }
+          - path: /internal/v1/runtime/events
+            pathType: Exact
+            backend: { service: { name: zasp-core-event-ingest, port: { number: 8080 } } }
+          - path: /api/v1
+            pathType: Prefix
+            backend: { service: { name: zasp-core-api, port: { number: 8080 } } }
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: zasp-core-web, port: { number: 3000 } } }
+{{- end }}

@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+# SHA-256 of services/platform/internal/testopenfga/credentials.go in this commit.
+[[allowlists]]
+description = "Source digest in the hosted connector fixture manifest"
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["5e2b8f02682f39c6d304b09a657be4e16dfe4b22"]
+paths = ['''^scripts/hosted-connector-nine\.mjs$''']
+regexes = ['''^dfec1ad636bf2cd248149b76a956436387018f2f91bf9993264f6bd728e41124$''']

@@ -627,6 +627,7 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	}
 	var composition http.Handler
 	handlers.Authorizer = authorizer
+	handlers.CoreRelease = config.ReleaseScope == "core"
 	if agentExports != nil {
 		composition, err = apiserver.NewCompositionWithSecurityAgentExports(handlers, auditExports, compliance, agentExports)
 	} else if compliance != nil {

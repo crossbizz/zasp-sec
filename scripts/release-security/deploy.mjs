@@ -4,25 +4,14 @@ import {appendFile, mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {loadAll, JSON_SCHEMA} from 'js-yaml';
+import {sameResources} from './helm-render.mjs';
+export {sameResources};
 import {verifyPromotion} from './verify.mjs';
 import {checkTestedMain, validateProductionResources, protectEvaluationRelease} from './production-cd.mjs';
 import {readBound, requireThat, sha256, verifySigned} from './trust.mjs';
 
 const self=fileURLToPath(import.meta.url);
 const repoRoot=fileURLToPath(new URL('../../',import.meta.url));
-function sorted(value){
-  if(Array.isArray(value))return value.map(sorted);
-  if(value && typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(key=>[key,sorted(value[key])]));
-  return value;
-}
-function resources(raw, regularOnly){
-  return loadAll(raw,{schema:JSON_SCHEMA}).filter(x=>x && (!regularOnly || !x.metadata?.annotations?.['helm.sh/hook'])).map(x=>JSON.stringify(sorted(x))).sort();
-}
-export function sameResources(expected,actual,regularOnly=false){
-  const a=resources(expected,regularOnly), b=resources(actual,false);
-  requireThat(a.length>0 && a.length===b.length && a.every((x,i)=>x===b[i]),'Helm output differs from approved release resources');
-}
 function cli(bin,args,options={}){
   return execFileSync(bin,args,{maxBuffer:32*1024**2,encoding:'utf8',stdio:['ignore','pipe','pipe'],...options});
 }

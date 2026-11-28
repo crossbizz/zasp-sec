@@ -183,16 +183,16 @@ func postLoginOperation(p string) bool {
 	return p == "bootstrapSession" || p == "getCurrentPrincipal" || p == "listSessionScopes"
 }
 
-func postLoginBootstrap(ctx context.Context, payload json.RawMessage, i RequestIdentity, exports bool) (json.RawMessage, error) {
+func postLoginBootstrap(ctx context.Context, payload json.RawMessage, i RequestIdentity, exports, coreRelease bool) (json.RawMessage, error) {
 	g, ok := ctx.Value(postLoginContextKey{}).(postLoginAuthorization)
 	if !ok {
-		return authorizedBootstrapForInstallation(payload, i, exports)
+		return authorizedBootstrapForInstallation(payload, i, exports, coreRelease)
 	}
 	if g.purpose != "bootstrapSession" || g.identity.PrincipalID != i.PrincipalID || g.identity.Scope != i.Scope {
 		return nil, authorization.ErrUnavailable
 	}
 	i.Permissions = append([]string{}, g.permissions...)
-	body, err := authorizedBootstrapForInstallation(payload, i, false)
+	body, err := authorizedBootstrapForInstallation(payload, i, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -203,6 +203,9 @@ func postLoginBootstrap(ctx context.Context, payload json.RawMessage, i RequestI
 	caps := append([]string{}, g.capabilities...)
 	if exports && g.environmentAudit {
 		caps = append(caps, "audit.exports")
+	}
+	if coreRelease {
+		caps = coreReleaseCapabilities(caps)
 	}
 	slices.Sort(caps)
 	value["capabilities"], _ = json.Marshal(caps)

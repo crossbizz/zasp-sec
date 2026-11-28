@@ -1,0 +1,5 @@
+apiVersion: v2
+name: zasp-core
+description: Administration, onboarding, integrations and runtime sensor intake
+type: application
+version: 0.1.0

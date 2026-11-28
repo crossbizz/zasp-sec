@@ -16,7 +16,7 @@ const allowed = new Set([
 ]);
 const shared = /(?:^|[-_/])(?:nango|opensearch)(?:$|[-_:./@])/i;
 
-function releaseDocuments(manifest, hooks = []) {
+export function releaseDocuments(manifest, hooks = []) {
   requireThat((typeof manifest === 'string' || Buffer.isBuffer(manifest)) && Array.isArray(hooks), 'Missing production release manifest');
   return [manifest.toString(), ...hooks.map(h => {
     requireThat(typeof h?.manifest === 'string', 'Unreadable previous release hook');
@@ -40,7 +40,7 @@ export function validateProductionResources(manifest, hooks = []) {
   }
 }
 
-function overlappingIngress(product, existing) {
+export function overlappingIngress(product, existing) {
   if (product.spec?.ingressClassName && existing.spec?.ingressClassName && product.spec.ingressClassName !== existing.spec.ingressClassName) return false;
   if (product.spec?.defaultBackend || existing.spec?.defaultBackend) return true;
   const rewrites = [product, existing].some(doc => Object.keys(doc.metadata.annotations ?? {}).some(name => /use-regex|rewrite-target/.test(name)));

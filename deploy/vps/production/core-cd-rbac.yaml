@@ -1,0 +1,123 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: zasp-core-cd, namespace: zasp}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: zasp-core-cd, namespace: zasp}
+rules:
+  # The core Helm release stores its revisions in ConfigMaps, with secret references only.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods, services, serviceaccounts, replicationcontrollers]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch]
+  # Kubernetes authorizes CREATE before applying resourceNames restrictions.
+  # The admission policy below checks the name, namespace and ownership on CREATE too.
+  - apiGroups: [""]
+    resources: [services, serviceaccounts]
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [create]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [services, serviceaccounts]
+    resourceNames: [zasp-core-web, zasp-core-api, zasp-core-event-ingest]
+    verbs: [update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [zasp-core-web, zasp-core-api, zasp-core-event-ingest]
+    verbs: [update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    resourceNames: [zasp-core]
+    verbs: [update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: zasp-core-cd, namespace: zasp}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: zasp-core-cd}
+subjects:
+  - {kind: ServiceAccount, name: zasp-core-cd, namespace: zasp}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: zasp-core-cd-inspect}
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    resourceNames: [kube-system, zasp]
+    verbs: [get]
+  # An Ingress can claim a production host in any namespace.
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [list]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies, validatingadmissionpolicybindings]
+    resourceNames: [zasp-core-cd-isolation]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: zasp-core-cd-inspect}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: zasp-core-cd-inspect}
+subjects:
+  - {kind: ServiceAccount, name: zasp-core-cd, namespace: zasp}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: zasp-core-cd-isolation}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: ['*']
+        apiVersions: ['*']
+        operations: [CREATE, UPDATE, DELETE]
+        resources: ['*']
+        scope: Namespaced
+  matchConditions:
+    - name: core-deployer
+      expression: "request.userInfo.username == 'system:serviceaccount:zasp:zasp-core-cd'"
+  validations:
+    - expression: "request.namespace == 'zasp'"
+      message: The core deployer is confined to the zasp namespace.
+    - expression: >-
+        [object, oldObject].all(o, o == null ||
+          (request.resource.group == '' && request.resource.resource == 'configmaps' ?
+            o.metadata.name.matches('^sh[.]helm[.]release[.]v1[.]zasp-core[.]v[1-9][0-9]*$') &&
+            has(o.metadata.labels) && 'owner' in o.metadata.labels && o.metadata.labels.owner == 'helm' &&
+            'name' in o.metadata.labels && o.metadata.labels.name == 'zasp-core' && has(o.data) && 'release' in o.data :
+            ((request.resource.group == '' && request.resource.resource in ['services', 'serviceaccounts'] ||
+              request.resource.group == 'apps' && request.resource.resource == 'deployments') &&
+              o.metadata.name in ['zasp-core-web', 'zasp-core-api', 'zasp-core-event-ingest'] ||
+              request.resource.group == 'networking.k8s.io' && request.resource.resource == 'ingresses' && o.metadata.name == 'zasp-core') &&
+            has(o.metadata.labels) && 'app.kubernetes.io/instance' in o.metadata.labels &&
+            o.metadata.labels['app.kubernetes.io/instance'] == 'zasp-core' &&
+            'app.kubernetes.io/managed-by' in o.metadata.labels && o.metadata.labels['app.kubernetes.io/managed-by'] == 'Helm' &&
+            has(o.metadata.annotations) && 'meta.helm.sh/release-name' in o.metadata.annotations &&
+            o.metadata.annotations['meta.helm.sh/release-name'] == 'zasp-core' &&
+            'meta.helm.sh/release-namespace' in o.metadata.annotations && o.metadata.annotations['meta.helm.sh/release-namespace'] == 'zasp'))
+      message: Both existing and proposed objects must belong to the dedicated production core release.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: zasp-core-cd-isolation}
+spec:
+  policyName: zasp-core-cd-isolation
+  validationActions: [Deny]

@@ -1,4 +1,5 @@
 # Single VPS. Size the heap, memory and volume for the deployment.
+allowCoreAPI: false   # Allow the independent zasp-core API to reach port 9200.
 image: opensearchproject/opensearch:3.8.0@sha256:bcc1797519726ceb6d651d4a3e60b7c30da91793914a8dfe75fd441d4f641509
 storage:
   size: 30Gi
