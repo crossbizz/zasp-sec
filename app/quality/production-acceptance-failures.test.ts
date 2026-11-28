@@ -116,11 +116,11 @@ describe("production acceptance failure reporting", () => {
     expect(run("platform-go", "Verify platform packages no other step runs").outcomes.get(feature)).toBe("success");
   });
 
-  it("requires successful core acceptance before the protected production promotion and upgrade", () => {
+  it("requires core acceptance before private deployment and a successful handoff before GHCR cleanup", () => {
     expect(cd.acceptance.uses).toBe("./.github/workflows/production-core-acceptance.yml");
-    expect(cd.promotion.needs).toEqual(expect.arrayContaining(["tested-main", "acceptance"]));
-    expect(cd.upgrade.needs).toBe("promotion");
-    for (const job of [cd.acceptance, cd.promotion, cd.upgrade]) {
+    expect(cd.handoff.needs).toEqual(expect.arrayContaining(["tested-main", "acceptance", "publish"]));
+    expect(cd.cleanup.needs).toEqual(expect.arrayContaining(["handoff", "publish"]));
+    for (const job of [cd.acceptance, cd.handoff, cd.cleanup]) {
       expect(job["continue-on-error"]).toBeUndefined();
       // With no status-function override, GitHub applies its implicit success() to needs.
       expect(job.if).not.toMatch(/\b(always|cancelled|failure|success)\s*\(/i);

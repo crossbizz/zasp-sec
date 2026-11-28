@@ -111,6 +111,10 @@ spec:
       expression: "object.spec.template.spec"
     - name: containers
       expression: "variables.pod.containers + (has(variables.pod.initContainers) ? variables.pod.initContainers : [])"
+    - name: repository
+      expression: "string(namespaceObject.metadata.annotations['zasp.io/core-' + variables.component + '-repository'])"
+    - name: image
+      expression: "string(variables.pod.containers[0].image)"
   validations:
     - expression: >-
         object == null || request.resource.resource != 'serviceaccounts' ||
@@ -174,8 +178,12 @@ spec:
             variables.pod.initContainers[1].args == ['umask 077; cp -f /key-source/seed /key/delivery.key; chmod 0400 /key/delivery.key'] :
             !has(variables.pod.initContainers) || size(variables.pod.initContainers) == 0) &&
           has(namespaceObject.metadata.annotations) && ('zasp.io/core-' + variables.component + '-repository') in namespaceObject.metadata.annotations &&
-          variables.pod.containers[0].image.startsWith(namespaceObject.metadata.annotations['zasp.io/core-' + variables.component + '-repository'] + '@sha256:') &&
-          variables.pod.containers[0].image.matches('^[^@]+@sha256:[0-9a-f]{64}$') &&
+          variables.repository.matches('^[a-z0-9][a-z0-9.-]*(:[0-9]+)?/[a-z0-9][a-z0-9._/-]*$') &&
+          variables.image.matches('^[^@]+@sha256:[0-9a-f]{64}$') &&
+          (variables.image.startsWith(variables.repository + '@sha256:') ||
+            ('zasp.ai/release-commit' in object.spec.template.metadata.annotations &&
+              string(object.spec.template.metadata.annotations['zasp.ai/release-commit']).matches('^[0-9a-f]{40}$') &&
+              variables.image.startsWith(variables.repository + ':' + string(object.spec.template.metadata.annotations['zasp.ai/release-commit']) + '@sha256:'))) &&
           variables.containers.all(c, c.image == variables.pod.containers[0].image &&
             !has(c.lifecycle) && (!has(c.startupProbe) || !has(c.startupProbe.exec)) &&
             (!has(c.livenessProbe) || !has(c.livenessProbe.exec)) && (!has(c.readinessProbe) || !has(c.readinessProbe.exec)) &&

@@ -67,17 +67,55 @@ Produce `rendered.yaml` with `helm --kube-context CONTEXT -n NAMESPACE template 
 
 ## Continuous deployment to private k3s
 
+Every push to `main` publishes three core images to GHCR using the workflow's `GITHUB_TOKEN`. The web image is `ghcr.io/crossbizz/zasp-sec`. The API and event-ingest images use `ghcr.io/crossbizz/zasp-sec-api` and `ghcr.io/crossbizz/zasp-sec-event-ingest`. Each carries the full commit SHA as its tag. The publish job records all three digests in its summary. [Production CD workflow](../../.github/workflows/production-cd.yml)
+
+The public `handoff` job starts on GitHub-hosted Ubuntu once the images are published and the same commit passes CI and core acceptance. It dispatches `deploy.yml` on the protected `main` branch of `crossbizz/zasp-deploy`, supplying the public source SHA, three image digests and a handoff ID made from the public run ID and attempt. GitHub returns the private run ID. The public job waits for that exact run and checks that both `promotion` and `upgrade` succeeded. [Private deployment workflow](https://github.com/crossbizz/zasp-deploy/blob/main/.github/workflows/deploy.yml)
+
+### Connect the two repositories
+
+In `crossbizz/zasp-sec`, restrict the `production-handoff` environment to the `main` branch. Add the environment secret `ZASP_DEPLOY_DISPATCH_TOKEN`. Use a fine-grained PAT that grants **Actions: Read and write** on the single private repository `crossbizz/zasp-deploy`. GitHub also grants read-only metadata access. The public repository's own `GITHUB_TOKEN` publishes the images and prunes old versions. [GitHub workflow dispatch permissions](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
+
+Protect `main` in both repositories and review changes to the private workflow and the public deployment scripts it runs. In `crossbizz/zasp-deploy`, limit write access to trusted release operators. Restrict its `production-promotion` and `production` environments to `main`. For a private repository owned by a personal account, GitHub Pro supports environment secrets and deployment branch restrictions. [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+Register two Linux runners with the **private repository**. Give them separate OS service accounts. The `zasp-release` runner checks the public source commit and verifies its independent signatures. Provide both runners with the signed bundle at `/var/lib/zasp/release-evidence/core/<commit>/` and the offline npm cache for that checkout. Set `ZASP_RELEASE_BUILD_PUBLIC_KEY`, `ZASP_RELEASE_INTAKE_PUBLIC_KEY`, `ZASP_RELEASE_SCANNER_PUBLIC_KEY` and `ZASP_RELEASE_APPSEC_PUBLIC_KEY` as variables in both private environments. The signing authorities keep their private keys.
+
+The `zasp-production-deploy` runner alone reads `/var/run/zasp-production-cd/kubeconfig` as `system:serviceaccount:zasp:zasp-core-cd`. Supply the verified `ZASP_VPS_KUBE_CONTEXT`, `ZASP_VPS_CLUSTER_UID` and `ZASP_VPS_INSTALLATION_ID` as private `production` environment secrets. The upgrade compares the dispatched digests with the signed inventory, renders each Pod image as `repository:commit@sha256:digest`, and uses Helm ConfigMap storage to install or upgrade `zasp-core` in `zasp`. [Core Helm deployment](../../scripts/release-security/deploy-core.mjs)
+
+### Prepare the cluster
+
+Before the first GHCR rollout, use the installation's administrator credentials to apply the core admission policy and bind the approved repositories. For an existing core installation moving from another registry, previous Helm revisions reference the old repositories. Reapplying one of those revisions requires the installer to approve those repositories again. [Core RBAC and admission policy](../../deploy/vps/production/core-cd-rbac.yaml)
+
+```sh
+sudo k3s kubectl apply -f deploy/vps/production/core-cd-rbac.yaml
+sudo k3s kubectl annotate namespace zasp --overwrite \
+  zasp.io/core-web-repository=ghcr.io/crossbizz/zasp-sec \
+  zasp.io/core-api-repository=ghcr.io/crossbizz/zasp-sec-api \
+  zasp.io/core-event-ingest-repository=ghcr.io/crossbizz/zasp-sec-event-ingest
+```
+
+The chart defaults to the `ghcr-pull` Secret. Create it once with a GitHub username that can read all three packages and a classic PAT with `read:packages`. The command prompts for the token on the VPS.
+
+```sh
+sudo k3s kubectl -n zasp create secret docker-registry ghcr-pull \
+  --docker-server=ghcr.io --docker-username='<GITHUB_USERNAME>' \
+  --docker-password="$(systemd-ask-password 'GHCR read:packages PAT')"
+```
+
+After the public handoff confirms the private Helm run succeeded, cleanup keeps the five newest versions of each package, including tagged versions. If dispatch fails, the wait times out, or either private job fails or skips, the public workflow leaves the packages intact. Cleanup also defers if a newer commit reached `main` or if pruning would remove a deployed digest. The public repository needs package admin access for the cleanup action. GitHub limits a single invocation to 100 deletions per package, so a larger backlog takes more than one successful run to clear. [GitHub Container registry permissions](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Package cleanup action](https://github.com/actions/delete-package-versions/tree/v5)
+
+## Previous agentsec VPS deployment
+
 To verify a batch of CD fixes before merging, include `[verify-production-cd]` in the last commit message you push to the pull request branch. GitHub runs the production acceptance suite on hosted runners for that commit with read-only repository access. [Pre-merge acceptance workflow](../../.github/workflows/production-acceptance-pr.yml)
 
-Each merge to `crossbizz/zasp-sec` main starts the production workflow. Its hosted enrollment step sets `ZASP_PRODUCTION_CD_ENABLED=true` for that step and reports the candidate commit in the Actions summary. The protected deployment job upgrades the `agentsec` Helm release in the `zasp` namespace. It waits for the main push checks and full acceptance suite at the candidate commit, then runs the existing protected production promotion. The upgrade job rechecks the signed evidence, the branch head and the identity of the target cluster. It serializes upgrades and waits for the workloads and migration jobs. Helm can roll back a failed release. Database recovery follows the migration runbook. [Production CD workflow](../../.github/workflows/production-cd.yml)
+The following enrollment and evidence instructions describe the earlier nine-image `vps-production` profile and its `agentsec` Helm release. Existing installations of that profile use a different chart, account and evidence directory. [Previous Helm entry point](../../scripts/release-security/deploy.mjs)
 
 ### Enroll the installation
 
-1. Protect `main`, the `production-promotion` and `production` GitHub environments, and changes to workflows, deploy scripts and charts. Limit each environment to `main` and configure the reviewers your release process requires. Restrict the private runner group `zasp-production` to this repository and the workflow `.github/workflows/production-cd.yml@refs/heads/main`. Use dedicated, ephemeral Linux runners with the label `zasp-production-deploy`, Helm 3, kubectl, Git, tar, Node 22 and a prewarmed locked npm cache. The private promotion runner retains its existing independent `zasp-release` assignment. Run pull request jobs on separate runners.
+1. Protect `main`, the `production-promotion` and `production` GitHub environments, and changes to workflows, deploy scripts and charts. Limit each environment to `main` and configure the reviewers your release process requires. If you operate a separate controller for this legacy release, restrict its private runner group to that controller's protected workflow. Use dedicated, ephemeral Linux runners with the label `zasp-production-deploy`, Helm 3, kubectl, Git, tar, Node 22 and a prewarmed locked npm cache. The private promotion runner retains its existing independent `zasp-release` assignment. Run pull request jobs on separate runners.
 2. An installer verifies the cluster's UID and applies the product namespace Role, the binding for the `zasp-cd` ServiceAccount the read-only cluster identity permission and the runner-specific admission policy (Kubernetes 1.30 or later). Give the deploy runner a private kubeconfig at `/var/run/zasp-production-cd/kubeconfig` for that account, using short-lived credentials. Its namespace Role includes reads of Helm revision Secrets to inspect both releases. The admission policy confines Secret writes to `agentsec` revision records and denies changes to objects owned by the evaluation release. Keep runner access restricted accordingly. Its only cluster-scoped grant reads the `zasp` and `kube-system` Namespace objects. [CD identity and RBAC](../../deploy/vps/production/cd-rbac.yaml)
 3. Set protected `production` environment secrets `ZASP_VPS_KUBE_CONTEXT`, `ZASP_VPS_CLUSTER_UID` and `ZASP_VPS_INSTALLATION_ID` from the verified installation inventory. The application namespace must have the matching `zasp.io/installation` label. Configure these Actions variables in both protected environments: `ZASP_RELEASE_BUILD_PUBLIC_KEY`, `ZASP_RELEASE_INTAKE_PUBLIC_KEY`, `ZASP_RELEASE_SCANNER_PUBLIC_KEY` and `ZASP_RELEASE_APPSEC_PUBLIC_KEY`. Each is the PEM-encoded public key for its existing, independent Ed25519 authority. Signing private keys stay with those authorities. The workflow uses its automatic read-only GitHub token for source and check reads. Deliver the signed evidence to each runner at `/var/lib/zasp/release-evidence/<commit>`.
 4. Build the nine product images from the exact commit, publish them to the cluster's registry and retain their immutable digests. The independent private build, intake, scan and AppSec authorities provide the signed evidence described above. Image publishing, signers, current advisory data and protected runner provisioning are deployment prerequisites.
-5. Perform the first installation using `./zasp --profile vps install application` from the signed checkout and the approved operator configuration. The underlying command `node scripts/release-security/deploy.mjs install-vps-production` requires an unused Helm release name in the preprovisioned application namespace. It enforces the same signed image, render and cluster identity checks as the upgrade. The ongoing CD job requires an installed product release and reports a skipped upgrade if it is absent. The workflow supplies the enrollment flag itself. A push to the upstream `main` or a manual dispatch on that branch starts the pipeline.
+5. Perform the first installation using `./zasp --profile vps install application` from the signed checkout and the approved operator configuration. The underlying command `node scripts/release-security/deploy.mjs install-vps-production` requires an unused Helm release name in the preprovisioned application namespace. It enforces the same signed image, render and cluster identity checks as the upgrade. A push to the upstream `main` triggers the three-image `zasp-core` pipeline described above.
 
 ### Build the private evidence bundle
 

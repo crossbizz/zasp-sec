@@ -19,13 +19,18 @@ const target = {
   profile:'vps-core', context:'test-vps', installationID:'fixture-prod',
   clusterUID:'00000000-0000-4000-a000-000000000001', namespace:'zasp', release:'zasp-core',
 };
-const images = Object.fromEntries(['web','api','event-ingest'].map(role => [role, 'example.invalid/core/'+role+'@sha256:'+sha256(role)]));
+const images = Object.fromEntries(['web','api','event-ingest'].map(role => {
+  const name = role === 'web' ? 'zasp-sec' : 'zasp-sec-' + role;
+  return [role, 'ghcr.io/crossbizz/' + name + '@sha256:' + sha256(role)];
+}));
 
-async function fixture(t) {
+async function fixture(t, tag = commit) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'zasp-core-deploy-test-'));
   t.after(() => rm(dir, {recursive:true,force:true}));
   const values = 'ingress: {enabled: false}\n';
-  const manifest = coreManifest({images});
+  const renderImages = Object.fromEntries(Object.entries(images).map(([role, pin]) =>
+    [role, tag ? pin.replace('@', ':' + tag + '@') : pin]));
+  const manifest = coreManifest({images:renderImages, releaseCommit:commit});
   const pair = generateKeyPairSync('ed25519');
   const raw = JSON.stringify({format:'zasp.release.candidate.v1', commit, productImages:images, deploymentTarget:target,
     productionValuesSha256:sha256(values), renderedSha256:sha256(manifest)});
@@ -35,10 +40,12 @@ async function fixture(t) {
   await writeFile(path.join(dir,'rendered.yaml'),manifest);
   const env = {
     ZASP_RELEASE_EVIDENCE_DIR:dir, ZASP_RELEASE_BUILD_PUBLIC_KEY:pair.publicKey.export({format:'pem',type:'spki'}), GITHUB_SHA:commit,
+    GITHUB_REPOSITORY:'CrossBizz/zasp-sec', ZASP_GHCR_WEB_DIGEST:'sha256:'+sha256('web'),
+    ZASP_GHCR_API_DIGEST:'sha256:'+sha256('api'), ZASP_GHCR_INGEST_DIGEST:'sha256:'+sha256('event-ingest'),
     ZASP_VPS_KUBE_CONTEXT:target.context, ZASP_VPS_CLUSTER_UID:target.clusterUID, ZASP_VPS_INSTALLATION_ID:target.installationID,
   };
   const policies = loadAll(readFileSync(new URL('../../deploy/vps/production/core-cd-rbac.yaml', import.meta.url),'utf8')).filter(Boolean);
-  return {values, manifest, env, dir, policies, candidateHash:sha256(raw)};
+  return {values, manifest, renderImages, env, dir, policies, candidateHash:sha256(raw)};
 }
 
 async function execute(f, settings = {}) {
@@ -106,14 +113,12 @@ async function execute(f, settings = {}) {
     if (action === 'status') {
       helmReads++;
       return JSON.stringify({name, namespace:'zasp', info:{status:'deployed'}, chart:{metadata:{name:settings.previousChart ?? name}},
-        version:settings.race && helmReads === 2 ? 2 : 1, config:{releaseCommit:previous}, manifest:f.manifest, hooks:[]});
+        version:settings.race && helmReads === 2 ? 2 : 1, config:{releaseCommit:previous}, manifest:coreManifest({images}), hooks:[]});
     }
-    if (action === 'template') {
-      const values = args.flatMap((arg,i) => arg === '--values' ? [args[i+1]] : []);
-      assert.equal(readFileSync(values[0],'utf8'),f.values);
-      assert.deepEqual(JSON.parse(readFileSync(values[1],'utf8')),{images,releaseCommit:commit,installationID:target.installationID});
-      return f.manifest;
-    }
+    const values = args.flatMap((arg,i) => arg === '--values' ? [args[i+1]] : []);
+    assert.equal(readFileSync(values[0],'utf8'),f.values);
+    assert.deepEqual(JSON.parse(readFileSync(values[1],'utf8')),{images,releaseCommit:commit,installationID:target.installationID});
+    if (action === 'template') return f.manifest;
     assert.equal(action, settings.upgrade ? 'upgrade' : 'install');
     assert.equal(args.includes('--reset-values'),settings.upgrade === true);
     for (const flag of ['--take-ownership','--create-namespace','--force','--install']) assert.ok(!args.includes(flag));
@@ -156,6 +161,22 @@ test('installs or upgrades only the signed core release after two live ownership
   await execute(f,{upgrade:true});
 });
 
+test('rejects a publication mismatch or a signed render missing the current commit tag', async t => {
+  const f = await fixture(t);
+  for (const [env, pattern] of [
+    [{GITHUB_REPOSITORY:''}, /Missing GitHub repository/],
+    [{GITHUB_REPOSITORY:'another/zasp-sec'}, /differs from signed candidate for web/],
+    [{ZASP_GHCR_WEB_DIGEST:''}, /Invalid published GHCR digest for web/],
+    [{ZASP_GHCR_API_DIGEST:f.env.ZASP_GHCR_WEB_DIGEST}, /differs from signed candidate for api/],
+    [{ZASP_GHCR_INGEST_DIGEST:'latest'}, /Invalid published GHCR digest for event-ingest/],
+    [{GITHUB_SHA:previous}, /workflow commit/],
+  ]) await assert.rejects(execute(f,{env}),pattern);
+  for (const tag of [null, previous]) {
+    const wrong = await fixture(t, tag);
+    await assert.rejects(execute(wrong), /Unexpected core product container|Signed core image assigned to the wrong component/);
+  }
+});
+
 test('rejects a changed namespace binding, runner, render, dry run, ownership, policy, or Helm revision before writing', async t => {
   const f = await fixture(t);
   for (const [settings, pattern] of [
@@ -189,7 +210,7 @@ test('the executable Helm post-renderer returns the approved input and refuses a
   const approved = render(f.manifest);
   assert.equal(approved.status,0);
   assert.equal(approved.stdout,f.manifest);
-  const changed = render(f.manifest.replace(images.web,images.api));
+  const changed = render(f.manifest.replace(f.renderImages.web,f.renderImages.api));
   assert.equal(changed.status,1);
   assert.equal(changed.stdout,'');
 });

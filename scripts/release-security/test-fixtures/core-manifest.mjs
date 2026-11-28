@@ -1,7 +1,7 @@
 export const coreTestImages = Object.fromEntries(['web','api','event-ingest'].map((part, i) =>
   [part, 'registry.example/' + part + '@sha256:' + String(i + 1).repeat(64)]));
 
-export function coreObjects({ingress = false, images = coreTestImages} = {}) {
+export function coreObjects({ingress = false, images = coreTestImages, releaseCommit} = {}) {
   const docs = [];
   for (const part of ['web', 'api', 'event-ingest']) {
     const name = 'zasp-core-' + part;
@@ -17,7 +17,8 @@ export function coreObjects({ingress = false, images = coreTestImages} = {}) {
       ];
     }
     docs.push({apiVersion:'apps/v1', kind:'Deployment', metadata:meta(), spec:{
-      selector:{matchLabels:{...selector}}, template:{metadata:{labels:{...selector}}, spec:pod},
+      selector:{matchLabels:{...selector}}, template:{metadata:{labels:{...selector},
+        ...(releaseCommit ? {annotations:{'zasp.ai/release-commit':releaseCommit}} : {})}, spec:pod},
     }});
     docs.push({apiVersion:'v1', kind:'Service', metadata:meta(), spec:{type:'ClusterIP', selector:{...selector}}});
     docs.push({apiVersion:'v1', kind:'ServiceAccount', metadata:meta(), automountServiceAccountToken:false});

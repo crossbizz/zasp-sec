@@ -3,8 +3,9 @@ installationID: ""
 publicOrigin: ""
 # Required name of the existing Secret for this installation's administrator console.
 deploymentAdminExistingSecretName: ""
-# Optional pre-provisioned dockerconfigjson Secret in zasp for private registry pulls.
-imagePullSecret: ""
+# Pre-create this dockerconfigjson Secret in zasp for private GHCR images.
+# Sites using a different registry credential can override the name.
+imagePullSecret: ghcr-pull
 ingress:
   enabled: false
   className: ""
