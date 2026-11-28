@@ -62,13 +62,13 @@ export function ConnectorCatalog({ manifests, disabled, focusSearch, onChoose, o
     <div className="table-toolbar">
       <input ref={search} type="search" className="table-filter" aria-label="Filter connectors" placeholder="Search sources" value={query} maxLength={64} onChange={event => setQuery(event.target.value)} />
       <span className="table-count">{shown.length} {shown.length === 1 ? "source" : "sources"}</span>
+      <Button disabled={disabled} onClick={onRefresh}>Refresh sources</Button>
     </div>
     {shown.length === 0 && (manifests.length > 0
       ? <p className="table-empty">No source matches “{query.trim()}”.</p>
       : <div className="table-empty">
         <p>No Nango integrations are available.</p>
         <p>Ask your deployment operator to configure a supported provider in Nango. On Kubernetes, open the private dashboard with <code>./zasp --profile kubernetes nango dashboard</code>. In the linked environment (normally <code>prod</code>), add the provider with its Zasp integration key, such as <code>openai-admin</code> for OpenAI.</p>
-        <Button disabled={disabled} onClick={onRefresh}>Refresh sources</Button>
       </div>)}
     {groups.map(group => <section key={group.id || "other"} aria-label={group.label} className="connector-group">
       <h3 className="connector-group__title">{group.label}</h3>

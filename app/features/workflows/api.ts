@@ -296,12 +296,23 @@ export function isNangoManifest(manifest: ConnectorManifest): boolean {
     || (manifest.key === "slack" && manifest.auth_mode === "managed_oauth");
 }
 
+export function manifestServes(manifest: ConnectorManifest, integration: Integration): boolean {
+  if (manifest.platform === undefined) return manifest.key === integration.connector_key;
+  return integration.connector_key === "saas" && integration.configuration.platform === manifest.platform;
+}
+
 export function createNangoIntegrationsAPI(client: APIClient): IntegrationsAPI {
   const api = createIntegrationsAPI(client);
+  const listCatalog = async (signal?: AbortSignal) => (await api.listCatalog(signal)).filter(isNangoManifest);
   return {
     ...api,
-    async listCatalog(signal) { return (await api.listCatalog(signal)).filter(isNangoManifest); },
+    listCatalog,
     async listIntegrations(signal) { return (await api.listIntegrations(signal)).filter(isNangoIntegration); },
+    async getIntegration(id, signal) {
+      const [detail, catalog] = await Promise.all([api.getIntegration(id, signal), listCatalog(signal)]);
+      if (isNangoIntegration(detail.value) && catalog.some(manifest => manifestServes(manifest, detail.value))) return detail;
+      throw new Error("This source is unavailable in the current integration catalog.");
+    },
   };
 }
 

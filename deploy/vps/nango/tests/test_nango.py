@@ -66,11 +66,36 @@ class DatabaseTransport(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("helm"), "helm is required for render tests")
 class NangoRender(unittest.TestCase):
-    def render(self, chart, values, namespace):
+    def test_core_api_access_changes_only_the_service_ingress(self):
+        peer = {
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "zasp"}},
+            "podSelector": {"matchLabels": {"app.kubernetes.io/instance": "zasp-core",
+                                           "app.kubernetes.io/name": "zasp-core-api"}},
+        }
+        for chart, values, namespace, name, port in [
+            (CHART, SETTINGS, "connectors", "nango", 8443),
+            (CHART.parent / "opensearch", {}, "opensearch", "opensearch", 9200),
+        ]:
+            with self.subTest(chart=name):
+                def documents(settings):
+                    result = self.render(chart, settings, namespace, release=name)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    return {(doc["kind"], doc["metadata"]["name"]): doc
+                            for doc in yaml.safe_load_all(result.stdout) if doc}
+
+                previous = documents(values)
+                enabled = documents(values | {"allowCoreAPI": True})
+                rules = enabled[("NetworkPolicy", name)]["spec"]["ingress"]
+                rule, = [r for r in rules if peer in r["from"]]
+                self.assertEqual(rule["ports"], [{"protocol": "TCP", "port": port}])
+                rule["from"].remove(peer)
+                self.assertEqual(previous, enabled)
+
+    def render(self, chart, values, namespace, *, release="test"):
         with tempfile.NamedTemporaryFile(mode="w") as f:
             json.dump(values, f)
             f.flush()
-            return subprocess.run(["helm", "template", "test", str(chart), "-n", namespace, "-f", f.name],
+            return subprocess.run(["helm", "template", release, str(chart), "-n", namespace, "-f", f.name],
                                   capture_output=True, text=True)
 
     def test_external_service_and_migration(self):

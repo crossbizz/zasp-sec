@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -25,6 +26,7 @@ var (
 )
 
 type productionIngestConfig struct {
+	IngressPeers           []netip.Prefix
 	RuntimeSchema          string
 	DatabaseProfile        string
 	DatabaseURL            string
@@ -50,7 +52,7 @@ func newProductionIngestRouter(repository productionIngestRepository, artifacts 
 	return newVersionedProductionIngestRouter(repository, artifacts, maximumBytes, clock, "")
 }
 
-func newVersionedProductionIngestRouter(repository productionIngestRepository, artifacts runtimeevent.RawArtifactAuthority, maximumBytes int64, clock func() time.Time, schema string) (http.Handler, error) {
+func newVersionedProductionIngestRouter(repository productionIngestRepository, artifacts runtimeevent.RawArtifactAuthority, maximumBytes int64, clock func() time.Time, schema string, peers ...netip.Prefix) (http.Handler, error) {
 	if invalidRuntimeValue(repository) || invalidRuntimeValue(artifacts) {
 		return nil, errRuntimeUnavailable
 	}
@@ -70,7 +72,7 @@ func newVersionedProductionIngestRouter(repository productionIngestRepository, a
 	}
 	mux := http.NewServeMux()
 	mux.Handle(sensor.PrivateHeartbeatPath, heartbeat)
-	mux.Handle("/internal/v1/runtime/events", ingest)
+	mux.Handle("/internal/v1/runtime/events", eventsBehindCoreIngress(ingest, peers))
 	mux.Handle("/", http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
 		response.Header().Set("Cache-Control", "no-store")
 		http.Error(response, "not found", http.StatusNotFound)
@@ -82,11 +84,16 @@ func loadProductionIngestConfig(getenv func(string) string) (productionIngestCon
 	if getenv == nil {
 		return productionIngestConfig{}, errRuntimeUnavailable
 	}
+	peers, err := coreIngressPeers(getenv)
+	if err != nil {
+		return productionIngestConfig{}, err
+	}
 	maximumBytes, maximumBytesErr := strconv.ParseInt(getenv("ZASP_EVENT_INGEST_MAX_BYTES"), 10, 64)
 	operationTimeout, operationTimeoutErr := time.ParseDuration(getenv("ZASP_EVENT_INGEST_OPERATION_TIMEOUT"))
 	shutdownTimeout, shutdownTimeoutErr := time.ParseDuration(getenv("ZASP_EVENT_INGEST_SHUTDOWN_TIMEOUT"))
 	reconciliationInterval, reconciliationIntervalErr := time.ParseDuration(getenv("ZASP_EVENT_INGEST_RECONCILIATION_INTERVAL"))
 	config := productionIngestConfig{
+		IngressPeers:           peers,
 		RuntimeSchema:          getenv("ZASP_RUNTIME_INGEST_SCHEMA"),
 		DatabaseProfile:        getenv("ZASP_RUNTIME_DATABASE_PROFILE"),
 		DatabaseURL:            getenv("ZASP_DATABASE_URL"),

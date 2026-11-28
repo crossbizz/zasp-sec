@@ -1,0 +1,21 @@
+# Site values own the installation identity and public HTTPS origin.
+installationID: ""
+publicOrigin: ""
+# Required name of the existing Secret for this installation's administrator console.
+deploymentAdminExistingSecretName: ""
+# Optional pre-provisioned dockerconfigjson Secret in zasp for private registry pulls.
+imagePullSecret: ""
+ingress:
+  enabled: false
+  className: ""
+  tlsSecretName: ""
+replicas:
+  web: 1
+  api: 1
+  event-ingest: 1
+# The CD image overlay supplies all four values from one verified commit.
+releaseCommit: ""
+images:
+  web: ""
+  api: ""
+  event-ingest: ""

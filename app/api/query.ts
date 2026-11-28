@@ -15,7 +15,7 @@ export type QueryState<T> = {
 
 type StoredQueryState<T> = Omit<QueryState<T>, "retry"> & { epoch: string };
 
-export function useAPIQuery<T>(key: string, query: (signal?: AbortSignal) => Promise<T>, enabled = true): QueryState<T> {
+export function useAPIQuery<T>(key: string, query: (signal?: AbortSignal) => Promise<T>, enabled = true, { clearOnReload = false } = {}): QueryState<T> {
 	const { revisions, queryScopeKey, queryGeneration } = useAPI();
   const revision = revisions.get(key) ?? 0;
   const epoch = JSON.stringify([queryScopeKey, queryGeneration, key]);
@@ -33,6 +33,10 @@ export function useAPIQuery<T>(key: string, query: (signal?: AbortSignal) => Pro
     controller.current?.abort();
     const currentController = new AbortController();
     controller.current = currentController;
+    if (clearOnReload) {
+      data.current = undefined;
+      setState({ epoch, status: "loading" });
+    }
     try {
       const value = await query(currentController.signal);
       if (currentController.signal.aborted || request.current !== current) return;
@@ -49,7 +53,7 @@ export function useAPIQuery<T>(key: string, query: (signal?: AbortSignal) => Pro
         setState({ epoch, status: isForbidden(error) ? "forbidden" : "error", error });
       }
     }
-  }, [epoch, queryEnabled, query]);
+  }, [epoch, queryEnabled, query, clearOnReload]);
   const retry = useCallback(async () => {
     if (!queryEnabled) {
       setState({ epoch, status: "idle" });

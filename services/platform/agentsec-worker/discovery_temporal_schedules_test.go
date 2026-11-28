@@ -47,12 +47,16 @@ func TestProductDiscoveryInstalledScheduleSource(t *testing.T) {
 	if !errors.Is(err, unknown) {
 		t.Fatal("unknown RPC response lost", err)
 	}
-	var released bool
-	if err := peer.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1,0))`, id).Scan(&released); err != nil || !released {
-		t.Fatal("serialization session leaked", released, err)
+	// Close sends Terminate. PostgreSQL releases the session lock when its
+	// backend processes that message, so let the next reconciler wait for it.
+	handoff, cancelHandoff := context.WithTimeout(ctx, source.timeout)
+	defer cancelHandoff()
+	if _, err := peer.Exec(handoff, `SELECT pg_advisory_lock(hashtextextended($1,0))`, id); err != nil {
+		t.Fatalf("schedule lock was not handed off: %v", err)
 	}
-	if _, err := peer.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, id); err != nil {
-		t.Fatal(err)
+	var released bool
+	if err := peer.QueryRow(ctx, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, id).Scan(&released); err != nil || !released {
+		t.Fatal("peer did not release the schedule lock", released, err)
 	}
 	if err = source.ReconcileDiscoveryDue(ctx, ref); err == nil {
 		t.Fatal("unknown RPC admitted or acknowledged desired")

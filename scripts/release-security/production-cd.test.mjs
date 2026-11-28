@@ -170,6 +170,17 @@ test('the first install and each upgrade bind scoped resources, full image diges
   await assert.rejects(run({hook:hook.replace('agentsec-migrate','substituted')}),/differs/);
 });
 
+test('a marked branch commit can run the full historical hosted acceptance', () => {
+  const workflow = name => load(readFileSync(new URL('../../.github/workflows/' + name, import.meta.url), 'utf8'));
+  const preview = workflow('production-acceptance-pr.yml');
+  assert.deepEqual(preview.on, {push: {'branches-ignore': ['main']}});
+  assert.deepEqual(preview.permissions, {contents: 'read'});
+  assert.deepEqual(preview.jobs, {acceptance: {
+    if: "contains(github.event.head_commit.message, '[verify-production-cd]')",
+    uses: './.github/workflows/runnable-ui-acceptance.yml',
+  }});
+});
+
 test('CD requires protected acceptance and promotion, serializes upgrades and limits cluster permissions to named read-only identity checks', () => {
   const file = path => readFileSync(new URL('../../' + path, import.meta.url),'utf8');
   const workflow = load(file('.github/workflows/production-cd.yml'));
@@ -192,13 +203,20 @@ test('CD requires protected acceptance and promotion, serializes upgrades and li
     assert.equal(workflow.jobs[name].if,guard + " && needs.enrollment.outputs.enabled == 'true'");
   }
   assert.deepEqual(workflow.jobs.promotion.needs, ['tested-main','acceptance']);
-  assert.equal(workflow.jobs.promotion.uses,'./.github/workflows/production-promotion.yml');
-  assert.equal(workflow.jobs.acceptance.uses,'./.github/workflows/runnable-ui-acceptance.yml');
+  assert.equal(workflow.jobs.promotion.environment,'production-promotion');
+  assert.deepEqual(workflow.jobs.promotion['runs-on'],['self-hosted','linux','zasp-release']);
+  assert.ok(workflow.jobs.promotion.steps.some(s => s.run === 'node scripts/release-security/verify.mjs --core'));
+  assert.equal(workflow.jobs.acceptance.uses,'./.github/workflows/production-core-acceptance.yml');
+  for (const [key,value] of Object.entries(workflow.jobs.promotion.env)) {
+    assert.equal(workflow.jobs.upgrade.env[key],value);
+  }
+  assert.equal(workflow.jobs.promotion.env.ZASP_RELEASE_EVIDENCE_DIR, '/var/lib/zasp/release-evidence/core/${{ github.sha }}');
+  assert.equal(workflow.jobs.upgrade.env.HELM_DRIVER,'configmap');
   assert.equal(workflow.jobs.upgrade.needs,'promotion');
   assert.equal(workflow.jobs.upgrade.environment,'production');
   assert.equal(workflow.jobs.upgrade['runs-on'].group,'zasp-production');
   assert.equal(workflow.jobs.upgrade.concurrency['cancel-in-progress'],false);
-  assert.ok(workflow.jobs.upgrade.steps.some(s => s.run === 'node scripts/release-security/deploy.mjs upgrade-production'));
+  assert.ok(workflow.jobs.upgrade.steps.some(s => s.run === 'node scripts/release-security/deploy-core.mjs'));
   for (const job of Object.values(workflow.jobs)) assert.ok(!job['continue-on-error']);
   const rbac = loadAll(file('deploy/vps/production/cd-rbac.yaml'));
   for (const object of rbac) {

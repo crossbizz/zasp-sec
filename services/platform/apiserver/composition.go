@@ -4,11 +4,13 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 )
 
 var ErrInvalidComposition = errors.New("invalid API composition")
 
 type Dependencies struct {
+	CoreRelease       bool
 	WorkflowTelemetry WorkflowTelemetry
 	Authorizer        RequestAuthorizer
 	Session           http.Handler
@@ -394,6 +396,7 @@ func newComposition(dependencies Dependencies, exports http.Handler, compliance 
 	// A copy keeps disabled/enabled routers and the original dependencies independent.
 	if session, ok := dependencies.Session.(*sessionHTTPHandler); ok {
 		local := *session
+		local.coreRelease = dependencies.CoreRelease
 		surface, installed := exports.(*auditExportProductionSurface)
 		local.auditExportsInstalled = installed && surface != nil && surface.repository != nil && !nilInterface(surface.Handler)
 		dependencies.Session = &local
@@ -473,6 +476,9 @@ func newComposition(dependencies Dependencies, exports http.Handler, compliance 
 		for _, definition := range securityAgentExportOperations {
 			operations = append(operations, Operation{Method: definition.Method, Pattern: definition.Pattern, OperationID: definition.OperationID, Permission: "view", Security: []CredentialKind{CredentialBrowserSession}, RequireCSRF: definition.Method == http.MethodPost, Handler: agentExportHandler})
 		}
+	}
+	if dependencies.CoreRelease {
+		operations = slices.DeleteFunc(operations, func(op Operation) bool { return !coreReleaseOperation(op.OperationID) })
 	}
 	for index, operation := range operations {
 		operations[index].Handler = withWorkflowTelemetry(operation, dependencies.WorkflowTelemetry)

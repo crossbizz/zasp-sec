@@ -19,6 +19,7 @@ serverTLSSecret: nango-server-tls
 databaseCA: nango-database-ca
 databaseEgressCIDRs: []
 providerEgressCIDRs: []
+allowCoreAPI: false   # Allow the independent zasp-core API to reach port 8443.
 clients:
   - namespace: zasp
     workloads: [agentsec-api, agentsec-discovery-worker]

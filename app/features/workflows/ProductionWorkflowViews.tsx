@@ -14,7 +14,7 @@ import "../policies/policy-forms.css";
 import { PolicyDefinitionFields, defaultPolicyDefinition, validDefinition, type PolicyDefinition } from "../policies/PolicyDefinitionFields";
 import { PolicyExampleSessions, ScopedReplay } from "../policies/ScopedReplay";
 import { IntegrationRemediationRole } from "./IntegrationRemediationRole";
-import { createNangoIntegrationsAPI, createPoliciesAPI, type IntegrationsAPI, IntegrationDiscoveryConflict, IntegrationRevocationPending, ReferenceAuthorizationConflict, type Versioned, type WorkflowReceipt } from "./api";
+import { createNangoIntegrationsAPI, createPoliciesAPI, manifestServes, type IntegrationsAPI, IntegrationDiscoveryConflict, IntegrationRevocationPending, ReferenceAuthorizationConflict, type Versioned, type WorkflowReceipt } from "./api";
 import { useRetainedWorkflowMutation } from "./useRetainedWorkflowMutation";
 import { Time } from "../../components/time";
 import { isSaaSCallback } from "./saasSignIn";
@@ -177,12 +177,12 @@ export function ProductionIntegrationsView(props: IntegrationsProps) {
   const principal = session?.status === "authenticated" ? session.principal.id : null;
   const location = props.location ?? (typeof window === "undefined" ? "" : window.location.pathname + window.location.search + window.location.hash);
   if (isSaaSCallback(location)) return <div className="page"><PageHeader title="Provider sign-in" /><Card><p>Return to the Zasp tab where you started sign-in and select <strong>Finish sign-in</strong>. You can close this tab.</p></Card></div>;
-  return <IntegrationsWorkspace key={JSON.stringify([principal,queryScopeKey,queryGeneration,props.canWrite])} api={api} {...props} location={location} />;
+  return <IntegrationsWorkspace key={JSON.stringify([principal,queryScopeKey,queryGeneration,props.canWrite])} api={api} requireCatalogMatch {...props} location={location} />;
 }
 
 type InPageSignIn = { authorization: IntegrationAuthorization; integrationID: string; version: string; owner: string; epoch: number; sessionGeneration: number; scopeGeneration: number };
 
-export function IntegrationsWorkspace({ api, canWrite, location, navigateAuthorization = defaultNavigateAuthorization, navigate = defaultNavigateProduct }: IntegrationsProps & { api: IntegrationsAPI }) {
+export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWrite, location, navigateAuthorization = defaultNavigateAuthorization, navigate = defaultNavigateProduct }: IntegrationsProps & { api: IntegrationsAPI; requireCatalogMatch?: boolean }) {
   const { invalidate, queryScopeKey, queryGeneration, getSessionInvalidationGeneration, getScopeStaleGeneration } = useAPI();
   const session = useOptionalSession();
   const fresh = session !== null && session.status === "authenticated" && session.isFreshAuthenticated;
@@ -200,12 +200,20 @@ export function IntegrationsWorkspace({ api, canWrite, location, navigateAuthori
   const ownsSignIn = (key: string, sequence: number, expiry: number, stale: number) =>
     activeOwner.current === key && epoch.current === sequence && expiry === getSessionInvalidationGeneration() && stale === getScopeStaleGeneration();
   const mutation = useRetainedWorkflowMutation<IntegrationMutationIntent>("integrations", canWrite);
-  const catalog = useAPIQuery("workflow:integration-catalog", api.listCatalog);
-  const integrations = useAPIQuery("workflow:integrations", api.listIntegrations);
-  const [manifest, setManifest] = useState<ConnectorManifest | null>(null);
+  const catalog = useAPIQuery("workflow:integration-catalog", api.listCatalog, true, { clearOnReload: requireCatalogMatch });
+  const integrations = useAPIQuery("workflow:integrations", api.listIntegrations, true, { clearOnReload: requireCatalogMatch });
+  const [savedManifest, setManifest] = useState<ConnectorManifest | null>(null);
   const [configuration, setConfiguration] = useState<Record<string, string>>({});
   const [name, setName] = useState("");
-  const [selected, setSelected] = useState<Versioned<Integration> | null>(null);
+  const [savedSelection, setSelected] = useState<Versioned<Integration> | null>(null);
+  const catalogReady = catalog.status === "success" || catalog.status === "empty";
+  const manifest = requireCatalogMatch && savedManifest
+    ? (catalogReady && catalog.data?.find(entry => entry.key === savedManifest.key && entry.auth_mode === savedManifest.auth_mode)) || null
+    : savedManifest;
+  const visible = (record: Integration) => !requireCatalogMatch || (catalogReady && catalog.data?.some(manifest => manifestServes(manifest, record)));
+  const selected = savedSelection && visible(savedSelection.value) ? savedSelection : null;
+  const visibleIntegrations = integrations.data?.filter(visible);
+
   useLayoutEffect(() => () => { epoch.current += 1; }, [selected?.value.id, selected?.version]);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
@@ -526,10 +534,17 @@ export function IntegrationsWorkspace({ api, canWrite, location, navigateAuthori
   const retryReferenceConflictRefetch = () => pendingReferenceConflict && void run(() => reconcileReferenceConflict(pendingReferenceConflict.integrationID));
   const retryDiscoveryConflictRefetch = () => pendingDiscoveryConflict && void run(() => reconcileDiscoveryConflict(pendingDiscoveryConflict));
   const closeSelected = () => { epoch.current += 1; setPendingSignIn(null); discoveryGeneration.current += 1; discoveryRefreshGeneration.current += 1; syncDetailGeneration.current += 1; selectedSyncID.current = null; setSelected(null); setFreshness({ status: "idle" }); setSetupStatus({ status: "idle" }); setSchedule({ status: "idle" }); setSyncs({ status: "idle" }); setSyncDetail({ status: "idle" }); };
-  const visibleSelected = selected ?? pendingRevocation?.receipt ?? null;
-  const visibleConfiguration = selected ? configuration : pendingRevocation?.receipt.value.configuration ?? configuration;
-  const revocationPending = visibleSelected?.value.status === "revoking" && mutation.isUnresolved && pendingRevocation !== null;
+  const visibleReceipt = pendingRevocation && visible(pendingRevocation.receipt.value) ? pendingRevocation.receipt : null;
+  const visibleSelected = selected ?? visibleReceipt;
+  const visibleConfiguration = selected ? configuration : visibleReceipt?.value.configuration ?? configuration;
+  const revocationPending = mutation.isUnresolved && pendingRevocation !== null;
   const revocationRetryReady = pendingRevocation === null || revocationClock >= pendingRevocation.retryNotBefore;
+  const revocationNotice = (
+    <p role="status">
+      Provider revocation is pending. The exact DELETE and idempotency key are retained.{" "}
+      {mutation.canRetry && <Button disabled={busy || !revocationRetryReady} onClick={retryMutation}>Retry pending integration deletion</Button>}
+    </p>
+  );
   const referenceAuthorizationCandidate = selected !== null && isReferenceAuthorizationCandidate(selected.value);
   const selectedManifest = selected ? catalog.data?.find((value) => manifestServes(value, selected.value)) : undefined;
   const oauthAuthorizationCandidate = selected !== null && isOAuthAuthorizationCandidate(selected.value, selectedManifest) && session?.status === "authenticated";
@@ -541,8 +556,8 @@ export function IntegrationsWorkspace({ api, canWrite, location, navigateAuthori
         title="Integrations"
         description="Durable connector configuration, provider authorization, and automatic inventory discovery."
       />
-      {!visibleSelected && <FeedbackLine value={feedback} />}
-      {mutation.canRetry && !visibleSelected && (
+      {!visibleSelected && (revocationPending ? revocationNotice : <FeedbackLine value={feedback} />)}
+      {mutation.canRetry && !visibleSelected && !revocationPending && (
         <p role="alert">
           The response was lost. The exact operation and idempotency key are
           retained.{" "}
@@ -561,9 +576,9 @@ export function IntegrationsWorkspace({ api, canWrite, location, navigateAuthori
         disabled={mutation.isUnresolved}
       />
       <Card title="Configured integrations">
-        {integrations.data?.length ? (
+        {visibleIntegrations?.length ? (
           <div className="connection-list">
-            {integrations.data.map((value) => (
+            {visibleIntegrations.map((value) => (
               <button
                 type="button"
                 key={value.id}
@@ -577,7 +592,7 @@ export function IntegrationsWorkspace({ api, canWrite, location, navigateAuthori
               </button>
             ))}
           </div>
-        ) : integrations.status === "empty" ? (
+        ) : (integrations.status === "empty" || integrations.status === "success") && (!requireCatalogMatch || catalogReady) ? (
           <EmptyState
             title="No integrations"
             description={canWrite ? "Choose a provider under Add a source to connect this environment." : "Ask an environment administrator to connect a Nango source for this environment."}
@@ -741,18 +756,7 @@ export function IntegrationsWorkspace({ api, canWrite, location, navigateAuthori
               !mutation.canRetry && <FeedbackLine value={feedback} />
             )}
             {revocationPending ? (
-              <p role="status">
-                Provider revocation is pending. The exact DELETE and idempotency
-                key are retained.{" "}
-                {mutation.canRetry && (
-                  <Button
-                    disabled={busy || !revocationRetryReady}
-                    onClick={retryMutation}
-                  >
-                    Retry pending integration deletion
-                  </Button>
-                )}
-              </p>
+              revocationNotice
             ) : (
               !pendingReferenceConflict &&
               !pendingDiscoveryConflict &&
@@ -1017,11 +1021,6 @@ function manifestConnectorKey(manifest: ConnectorManifest): string {
 function manifestConfiguration(manifest: ConnectorManifest, configuration: Readonly<Record<string, string>>): Record<string, string> {
   const values = withoutEmptyOptionalFields(manifest, configuration);
   return manifest.platform === undefined ? values : { ...values, platform: manifest.platform };
-}
-
-function manifestServes(manifest: ConnectorManifest, integration: Integration): boolean {
-  if (manifest.platform === undefined) return manifest.key === integration.connector_key;
-  return integration.connector_key === SAAS_CONNECTOR_KEY && integration.configuration.platform === manifest.platform;
 }
 
 function integrationConnectorLabel(integration: Integration): string {

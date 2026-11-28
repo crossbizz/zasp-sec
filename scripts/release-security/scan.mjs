@@ -74,14 +74,14 @@ function cleanCommit(repo) {
   return git(["rev-parse","HEAD"]);
 }
 
-export async function runScanner(candidateFile,intakeFile,configFile,output,keys) {
+export async function runScanner(candidateFile,intakeFile,configFile,output,keys,core=false) {
   const c = await verifySigned(candidateFile,keys.build,"zasp.release.candidate.v1");
   const i = await verifySigned(intakeFile,keys.intake,"zasp.release.intake.v1");
   const config = JSON.parse(await readBound(configFile,4<<20));
   const repo = realpathSync(config.repoRoot);
   const lock = await readBound(path.join(repo,"package-lock.json"),4<<20);
   const rendered = await readBound(config.rendered,16<<20);
-  await validateCandidate(c.value,{commit:cleanCommit(repo),lock,rendered,repo});
+  await validateCandidate(c.value,{commit:cleanCommit(repo),lock,rendered,repo,core});
   const dir = path.resolve(output);
   requireThat(realpathSync(path.dirname(dir))===path.dirname(dir) && !existsSync(dir),"output must be a new protected directory");
   mkdirSync(dir,{mode:0o700});
@@ -98,8 +98,11 @@ export async function runScanner(candidateFile,intakeFile,configFile,output,keys
 }
 if (process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   try {
-    requireThat(process.argv.length===6,"usage: scan.mjs CANDIDATE INTAKE CONFIG NEW_OUTPUT_DIRECTORY");
-    const result = await runScanner(...process.argv.slice(2),{build:process.env.ZASP_RELEASE_BUILD_PUBLIC_KEY,intake:process.env.ZASP_RELEASE_INTAKE_PUBLIC_KEY});
+    const args = process.argv.slice(2);
+    const core = args[0] === "--core";
+    if (core) args.shift();
+    requireThat(args.length===4,"usage: scan.mjs [--core] CANDIDATE INTAKE CONFIG NEW_OUTPUT_DIRECTORY");
+    const result = await runScanner(...args,{build:process.env.ZASP_RELEASE_BUILD_PUBLIC_KEY,intake:process.env.ZASP_RELEASE_INTAKE_PUBLIC_KEY},core);
     console.log("Prepared unsigned evidence for " + result.subjects.length + " release subjects.");
   } catch (error) {
     // A subprocess message can hold private module names, paths or read data.

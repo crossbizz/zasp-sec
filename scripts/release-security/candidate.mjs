@@ -4,6 +4,7 @@ import { loadAll, JSON_SCHEMA } from 'js-yaml';
 import { hex, object, requireThat, sha256, unique } from './trust.mjs';
 
 export const imageRoles = ['web','api','worker','redteam-worker','attack-lab-runner','event-ingest','gateway-control','runtime-gateway','sensor-agent'];
+export const coreImageRoles = ['web','api','event-ingest'];
 const native = [
   ['zaspctl','cmd/zaspctl',['linux/amd64','darwin/arm64','windows/amd64']],
   ['zasp-endpoint','services/endpoint-agent',['darwin/arm64']],
@@ -35,9 +36,9 @@ function renderedImages(bytes) {
   requireThat(result.size > 0, 'Empty rendered inventory');
   return result;
 }
-export async function expectedHostedBinaries(repo) {
+export async function expectedHostedBinaries(repo, roles = imageRoles) {
   const result = new Map();
-  for (const role of imageRoles) {
+  for (const role of roles) {
     const dockerfile = await readFile(path.join(repo,'deploy/production',role + '.Dockerfile'),'utf8');
     for (const match of dockerfile.matchAll(/\bgo build\b[^\n]*? -o \/out\/([a-z][a-z0-9-]*)\s/g)) {
       const name = match[1];
@@ -45,17 +46,26 @@ export async function expectedHostedBinaries(repo) {
       result.set(name,root);
     }
   }
-  requireThat(result.has('agentsec-api') && result.has('sensor-agent'), 'Unknown hosted build format');
+  requireThat(result.has('agentsec-api') && roles.every(role => !['sensor-agent', 'event-ingest'].includes(role) || result.has(role)), 'Unknown hosted build format');
   return result;
 }
-export async function validateCandidate(c, {commit, lock, rendered, repo}) {
+export async function validateCandidate(c, {commit, lock, rendered, repo, core = false}) {
   requireThat(c?.format === 'zasp.release.candidate.v1' && /^[a-f0-9]{40}$/.test(commit) && c.commit === commit, 'Candidate commit differs from checkout');
   requireThat(c.lockSha256 === sha256(lock) && c.renderedSha256 === sha256(rendered), 'Candidate lock or rendered digest mismatch');
   const platforms = c.deploymentPlatforms;
   requireThat(Array.isArray(platforms) && platforms.length > 0 && platforms.every(linuxPlatform) && new Set(platforms).size === platforms.length, 'Invalid target platforms');
   requireThat(object(c.productImages), 'Missing product image inventory');
-  sameSet(Object.keys(c.productImages), imageRoles, 'Incomplete product build inventory');
-  requireThat(new Set(Object.values(c.productImages)).size === imageRoles.length, 'Duplicate product image role');
+  const roles = core ? coreImageRoles : imageRoles;
+  if (core) {
+    const target = c.deploymentTarget;
+    requireThat(target?.profile === 'vps-core' && target.namespace === 'zasp' && target.release === 'zasp-core' &&
+      typeof target.context === 'string' && target.context.trim().length > 0 && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(target.clusterUID) &&
+      typeof target.installationID === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(target.installationID) && hex(c.productionValuesSha256), 'Invalid core deployment target or operator values');
+  } else {
+    requireThat(c.deploymentTarget?.profile !== 'vps-core', 'Core candidate requires the core release verifier');
+  }
+  sameSet(Object.keys(c.productImages), roles, 'Incomplete product build inventory');
+  requireThat(new Set(Object.values(c.productImages)).size === roles.length, 'Duplicate product image role');
   unique(c.images, i => [i.ref,i.digest,i.platform].join('#'), 'platform images');
   const platformRefs = new Set(), deploymentRefs = new Map();
   for (const i of c.images) {
@@ -68,6 +78,11 @@ export async function validateCandidate(c, {commit, lock, rendered, repo}) {
     deploymentRefs.get(ref).push(i.platform);
   }
   const actualRendered = renderedImages(rendered);
+  if (core) {
+    const {validateCoreRender} = await import('./core-ownership.mjs');
+    validateCoreRender(rendered.toString('utf8'), c.productImages);
+    sameSet(actualRendered, Object.values(c.productImages), 'Core render differs from its signed image roster');
+  }
   // Some release images (e.g. a per-job runner) are referenced by control
   // plane configuration and start on demand. The signed product build roster
   // covers those artifacts even when there is no steady-state Pod template.
@@ -78,12 +93,13 @@ export async function validateCandidate(c, {commit, lock, rendered, repo}) {
   sameSet(c.npmInstalls.map(p => p.platform), platforms, 'Candidate lacks a platform npm inventory');
   unique(c.binaries, b => [b.name,b.platform].join('@'), 'binaries');
   const required = new Map();
-  for (const [name,root] of await expectedHostedBinaries(repo)) for (const platform of platforms) required.set(name+'@'+platform, root);
-  for (const [name,root,targets] of native) for (const target of targets) required.set(name+'@'+target, root);
+  for (const [name,root] of await expectedHostedBinaries(repo, roles)) for (const platform of platforms) required.set(name+'@'+platform, root);
+  for (const [name,root,targets] of (core ? [] : native)) for (const target of targets) required.set(name+'@'+target, root);
   for (const b of c.binaries) {
     requireThat(typeof b.name === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(b.name) && /^[a-z]+\/(?:amd64|arm64)$/.test(b.platform) && hex(b.sha256), 'Invalid Go binary subject');
     requireThat(typeof b.root === 'string' && /^(?:services|cmd|sdks)\/[a-zA-Z0-9_-]+$/.test(b.root), 'Invalid Go module root');
     const key = b.name+'@'+b.platform;
+    if (core) requireThat(required.has(key), 'Unexpected binary in the core release');
     if (required.has(key)) {
       requireThat(required.get(key) === b.root, 'Binary build root mismatch'); required.delete(key);
     }

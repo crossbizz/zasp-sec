@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "installationID",
+    "publicOrigin",
+    "ingress",
+    "replicas",
+    "releaseCommit",
+    "images",
+    "deploymentAdminExistingSecretName"
+  ],
+  "properties": {
+    "installationID": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]{0,62}$"
+    },
+    "publicOrigin": {
+      "type": "string",
+      "maxLength": 261,
+      "pattern": "^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[1-9][0-9]{0,4})?$"
+    },
+    "releaseCommit": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "replicas": {
+      "additionalProperties": false,
+      "properties": {
+        "web": {
+          "$ref": "#/definitions/count"
+        },
+        "api": {
+          "$ref": "#/definitions/count"
+        },
+        "event-ingest": {
+          "$ref": "#/definitions/count"
+        }
+      },
+      "type": "object",
+      "required": [
+        "web",
+        "api",
+        "event-ingest"
+      ]
+    },
+    "images": {
+      "additionalProperties": false,
+      "properties": {
+        "web": {
+          "$ref": "#/definitions/image"
+        },
+        "api": {
+          "$ref": "#/definitions/image"
+        },
+        "event-ingest": {
+          "$ref": "#/definitions/image"
+        }
+      },
+      "type": "object",
+      "required": [
+        "web",
+        "api",
+        "event-ingest"
+      ]
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "className",
+        "tlsSecretName"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "tlsSecretName": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "className": {
+            "minLength": 1
+          },
+          "tlsSecretName": {
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "imagePullSecret": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+    },
+    "deploymentAdminExistingSecretName": {
+      "description": "Name of an existing administrator console Secret in namespace zasp. Set this in the private site values.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"
+    }
+  },
+  "definitions": {
+    "image": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]+(:[0-9]+)?/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}$"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32
+    }
+  }
+}

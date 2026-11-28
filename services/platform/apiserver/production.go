@@ -343,6 +343,7 @@ func mustDeploymentAuthenticator(authenticate Authenticator, mode string, organi
 }
 
 type sessionHTTPHandler struct {
+	coreRelease           bool
 	repository            sessionRepository
 	provider              CallbackProvider
 	cookie                CookiePolicy
@@ -374,7 +375,7 @@ func (handler *sessionHTTPHandler) ServeHTTP(writer http.ResponseWriter, request
 		}
 		payload, err := handler.repository.Bootstrap(request.Context(), identity)
 		if err == nil {
-			payload, err = postLoginBootstrap(request.Context(), payload, identity, handler.auditExportsInstalled)
+			payload, err = postLoginBootstrap(request.Context(), payload, identity, handler.auditExportsInstalled, handler.coreRelease)
 		}
 		writeProductionResponse(writer, request, http.StatusOK, payload, err)
 	case "/api/v1/session/callback":
@@ -474,10 +475,10 @@ func (handler *sessionHTTPHandler) ServeHTTP(writer http.ResponseWriter, request
 }
 
 func authorizedBootstrap(payload json.RawMessage, identity RequestIdentity) (json.RawMessage, error) {
-	return authorizedBootstrapForInstallation(payload, identity, false)
+	return authorizedBootstrapForInstallation(payload, identity, false, false)
 }
 
-func authorizedBootstrapForInstallation(payload json.RawMessage, identity RequestIdentity, auditExportsInstalled bool) (json.RawMessage, error) {
+func authorizedBootstrapForInstallation(payload json.RawMessage, identity RequestIdentity, auditExportsInstalled, coreRelease bool) (json.RawMessage, error) {
 	var value map[string]json.RawMessage
 	if json.Unmarshal(payload, &value) != nil {
 		return nil, ErrRepositoryUnavailable
@@ -485,6 +486,9 @@ func authorizedBootstrapForInstallation(payload json.RawMessage, identity Reques
 	capabilities := capabilitiesForPermissions(identity.Permissions)
 	if auditExportsInstalled && slices.Contains(identity.Permissions, "view_audit") {
 		capabilities = append(capabilities, "audit.exports")
+	}
+	if coreRelease {
+		capabilities = coreReleaseCapabilities(capabilities)
 	}
 	replacements := map[string]any{
 		"organization_id": identity.Scope.OrganizationID().String(),

@@ -71,7 +71,7 @@ export async function verifyScan({scan, candidate, candidateHash, intakeHash, di
   requireThat(approved.size === used.size, 'An approved exception does not match an active finding');
   return {subjects:scan.subjects.length, artifacts:artifacts.size, reviewedFindings:reviewed, withdrawnFindings:withdrawn, appliedExceptions:used.size};
 }
-export async function verifyPromotion({dir, repo=repoRoot, env=process.env, now=Date.now()}={}) {
+export async function verifyPromotion({dir, repo=repoRoot, env=process.env, now=Date.now(), core=false}={}) {
   requireThat(typeof dir === 'string' && path.isAbsolute(dir), 'Production dependency audit evidence unavailable: configure an absolute signed evidence directory');
   const commit = execFileSync('git',['rev-parse','HEAD'],{cwd:repo,encoding:'utf8'}).trim();
   execFileSync('git',['diff','--quiet','HEAD','--'],{cwd:repo,stdio:'ignore'});
@@ -87,7 +87,8 @@ export async function verifyPromotion({dir, repo=repoRoot, env=process.env, now=
   const build = await signed('candidate'), source = await signed('intake'), scanner = await signed('scan');
   const intake = checkIntake(source.value,now);
   checkRefresh(await readBound(await bundleFile(dir,'refresh.json'),6*1024**2),intake);
-  await validateCandidate(build.value,{commit,lock:await readFile(path.join(repo,'package-lock.json')),rendered:await readBound(await bundleFile(dir,'rendered.yaml'),32*1024**2),repo});
+  await validateCandidate(build.value,{commit,lock:await readFile(path.join(repo,'package-lock.json')),rendered:await readBound(await bundleFile(dir,'rendered.yaml'),32*1024**2),repo,core});
+  if (core) requireThat(build.value.productionValuesSha256 === await fileHash(await bundleFile(dir,'production-values.yaml'),16*1024**2), 'Core operator values differ from signed candidate');
   let exceptions;
   try { await access(path.join(dir,'exceptions.json')); exceptions = (await signed('exceptions')).value; }
   catch (error) { if (error.code !== 'ENOENT') throw error;
@@ -99,6 +100,10 @@ export async function verifyPromotion({dir, repo=repoRoot, env=process.env, now=
   return {format:'zasp.release.promotion.v1',commit,candidateSha256:build.sha256,intakeSha256:source.sha256,scanSha256:scanner.sha256,...summary};
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { console.log(JSON.stringify(await verifyPromotion({dir:process.env.ZASP_RELEASE_EVIDENCE_DIR}))); }
+  try {
+    const core = process.argv.length === 3 && process.argv[2] === '--core';
+    requireThat(process.argv.length === 2 || core, 'Usage: verify.mjs [--core]');
+    console.log(JSON.stringify(await verifyPromotion({dir:process.env.ZASP_RELEASE_EVIDENCE_DIR,core})));
+  }
   catch (err) { console.error(err.message); process.exitCode=1; }
 }
