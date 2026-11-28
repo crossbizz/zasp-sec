@@ -58,7 +58,7 @@ func TestSecurityAgentActivityTargetsRepository(t *testing.T) {
 	identity.CredentialKind = CredentialBrowserSession
 	identity.Permissions = []string{"view", "view_audit", "investigate_sessions"}
 	digest := sha256.Sum256([]byte("owned-forward-session"))
-	envelope := activityTargetEnvelope(t, "update_finding_response", json.RawMessage(`null`), map[string]any{"kind": "finding", "id": activityRelatedTarget, "version": 1})
+	envelope := activityTargetEnvelope(t, "update_finding_response", json.RawMessage(`null`), &SecurityAgentRunTrigger{Kind: "finding", ID: activityRelatedTarget, Version: 1})
 	db := &approvalContextDatabase{securityAgentRepositoryDatabase: &securityAgentRepositoryDatabase{responses: map[string]json.RawMessage{activityTargetsSQL: activityTargetsWire(t, envelope, []string{}, nil)}}, available: true}
 	repo := &PostgresRepository{database: db, securityAgentExecution: true}
 	request := SecurityAgentActivityTargetRequest{RunID: runContextTestRunID, Kind: "finding", Limit: 1}

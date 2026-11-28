@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zasp-ai/zasp-sec/services/platform/migrations"
 	"github.com/zasp-ai/zasp-sec/services/platform/orchestration"
 )
@@ -493,12 +494,16 @@ func TestTemporalDiscoveryPageReceiptsPostgres(t *testing.T) {
 		t.Fatalf("lost prepare response resent: %s", raw)
 	}
 	record := `SELECT zasp_temporal72.record_page($1,$2,$3,$4,$5,$6::jsonb)`
-	recordArgs := []any{replayOrg, replayWorkspace, replayEnvironment, start.Ref.RunID, first.EffectID, `{"outcome":"retryable","retry_after_seconds":1}`}
+	var beforeRecord time.Time
+	if err := f.owner.QueryRow(f.ctx, `SELECT clock_timestamp()`).Scan(&beforeRecord); err != nil {
+		t.Fatal(err)
+	}
+	recordArgs := []any{replayOrg, replayWorkspace, replayEnvironment, start.Ref.RunID, first.EffectID, `{"outcome":"retryable","retry_after_seconds":15}`}
 	if err := worker.QueryRow(f.ctx, record, recordArgs...).Scan(&raw); err != nil {
 		t.Fatal("record safe retry", err)
 	}
 	var retry orchestration.DiscoveryPage
-	if json.Unmarshal(raw, &retry) != nil || retry.Outcome != "retryable" || retry.CheckpointVersion != 1 || len(retry.ReceiptDigest) != 64 {
+	if json.Unmarshal(raw, &retry) != nil || retry.Outcome != "retryable" || retry.RetryAfterSeconds != 15 || retry.CheckpointVersion != 1 || len(retry.ReceiptDigest) != 64 {
 		t.Fatalf("advancing retry receipt: %s", raw)
 	}
 	if err := worker.QueryRow(f.ctx, prepare, args...).Scan(&raw); err != nil {
@@ -507,11 +512,22 @@ func TestTemporalDiscoveryPageReceiptsPostgres(t *testing.T) {
 	if json.Unmarshal(raw, &replay) != nil || replay.Page != retry || replay.Input != nil {
 		t.Fatalf("retry receipt did not replay: %s", raw)
 	}
-	args[7], args[8] = retry.CheckpointVersion, retry.ReceiptDigest
-	if err := worker.QueryRow(f.ctx, prepare, args...).Scan(&raw); err == nil {
-		t.Fatal("retry-not-before bypassed")
+	var notBefore, afterReplay time.Time
+	if err := f.owner.QueryRow(f.ctx, `SELECT retry_not_before, clock_timestamp() FROM zasp_temporal72.runs WHERE job_id=$1`, start.Ref.RunID).Scan(&notBefore, &afterReplay); err != nil {
+		t.Fatal(err)
 	}
-	time.Sleep(1100 * time.Millisecond)
+	delay := time.Duration(retry.RetryAfterSeconds) * time.Second
+	if notBefore.Before(beforeRecord.Add(delay)) || notBefore.After(afterReplay.Add(delay)) || !afterReplay.Before(notBefore) {
+		t.Fatalf("retry window outside recorded bounds: start %s, replay %s, due %s", beforeRecord, afterReplay, notBefore)
+	}
+	args[7], args[8] = retry.CheckpointVersion, retry.ReceiptDigest
+	err = worker.QueryRow(f.ctx, prepare, args...).Scan(&raw)
+	if pgErr, ok := err.(*pgconn.PgError); !ok || pgErr.Code != "42501" {
+		t.Fatalf("early retry: expected permission denied, got %v", err)
+	}
+	if _, err := f.owner.Exec(f.ctx, `SELECT pg_sleep_until($1)`, notBefore); err != nil {
+		t.Fatal(err)
+	}
 	if err := worker.QueryRow(f.ctx, prepare, args...).Scan(&raw); err != nil {
 		t.Fatal("authorized next effect", err)
 	}
@@ -1080,7 +1096,9 @@ func TestTemporalDiscoveryPublicReadbackPostgres(t *testing.T) {
 	}
 	discoveryTypedReadback(t, f, syncID, "queued", 1, true)
 	args[7], args[8] = receipt.CheckpointVersion, receipt.ReceiptDigest
-	// Child API checks take longer than the persisted one-second not-before.
+	if _, err := f.owner.Exec(f.ctx, `SELECT pg_sleep_until(retry_not_before) FROM zasp_temporal72.runs WHERE job_id=$1`, start.Ref.RunID); err != nil {
+		t.Fatal(err)
+	}
 	if err := worker.QueryRow(f.ctx, prepare, args...).Scan(&raw); err != nil {
 		t.Fatal("fresh safe retry", err)
 	}

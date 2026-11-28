@@ -5,6 +5,31 @@ import {closeHeldTool, reopenOfficialHeldTool} from './official-held-tools.mjs';
 import {spawnOwnedCommand} from './owned-command.mjs';
 import {startOwnedMigrationRuntimeServices} from './owned-runtime-services.mjs';
 import {migrationTestCommands} from './migration-test-partition.mjs';
+import {
+  describeOwnedRuntimeStartupFailure,
+  ownedRuntimeStartupFailureAnnotation,
+  recordOwnedRuntimeStartupFailure,
+} from './owned-runtime-startup-diagnostics.mjs';
+
+const migrationFailures = new Set([
+  'unrecognized migration test command',
+  'migration tests require the pinned runtime intake',
+  'migration test run cancelled',
+  'migration runtime stopped during the Go tests',
+  'migration Go tests failed',
+  'migration test process cleanup failed',
+  'migration runtime service cleanup failed',
+  'migration runtime tool cleanup failed',
+]);
+
+class MigrationFailures extends AggregateError {}
+
+export function migrationFailureAnnotation(error) {
+  if (error instanceof MigrationFailures) return [...new Set(error.errors.map(migrationFailureAnnotation))].join('');
+  if (describeOwnedRuntimeStartupFailure(error)) return ownedRuntimeStartupFailureAnnotation(error);
+  const message = migrationFailures.has(error?.message) ? error.message : 'migration test fixture failed';
+  return `::error::${message}\n`;
+}
 
 const defaults = {
   reopen: reopenOfficialHeldTool,
@@ -22,11 +47,26 @@ export async function runOwnedMigrationTests(argv, env, signal, adapters = defau
   const command = Object.values(migrationTestCommands).find(args =>
     argv[0] === '--' && argv.length === args.length + 1 && args.every((arg, i) => arg === argv[i + 1]));
   if (!command) throw new Error('unrecognized migration test command');
-  const {RUNNER_TEMP: rootParent, ZASP_BROWSER_RUNTIME_ARCHIVE_ROOT: archives, ZASP_BROWSER_RUNTIME_RAW_ROOT: raw} = env;
-  if (![rootParent, archives, raw].every(p => typeof p === 'string' && path.isAbsolute(p))) {
+  const {RUNNER_TEMP: runnerTemp, ZASP_BROWSER_RUNTIME_ARCHIVE_ROOT: archives, ZASP_BROWSER_RUNTIME_RAW_ROOT: raw} = env;
+  if (![runnerTemp, archives, raw].every(p => typeof p === 'string' && path.isAbsolute(p))) {
+    throw new Error('migration tests require the pinned runtime intake');
+  }
+  // Intake creates one private child of RUNNER_TEMP for both retained tools.
+  // Runtime services create and remove their own run directory beneath it.
+  const rootParent = path.dirname(archives);
+  if (path.dirname(rootParent) !== runnerTemp || !path.basename(rootParent).startsWith('zasp-browser-runtime-') ||
+      archives !== path.join(rootParent, 'archives') || raw !== path.join(rootParent, 'raw')) {
     throw new Error('migration tests require the pinned runtime intake');
   }
   const tools = {};
+  const failures = [];
+  async function cleanup(close, message) {
+    try {
+      await close();
+    } catch (cause) {
+      failures.push(new Error(message, {cause}));
+    }
+  }
   let services, tests;
   const cancelled = () => { throw new Error('migration test run cancelled'); };
   const abort = () => { void tests?.stop().catch(() => {}); };
@@ -34,7 +74,11 @@ export async function runOwnedMigrationTests(argv, env, signal, adapters = defau
   try {
     for (const name of ['temporal', 'openfga']) {
       if (signal?.aborted) cancelled();
-      tools[name] = await adapters.reopen(name, path.join(archives, name + '.tar.gz'), path.join(raw, name + '-held'));
+      try {
+        tools[name] = await adapters.reopen(name, path.join(archives, name + '.tar.gz'), path.join(raw, name + '-held'));
+      } catch (error) {
+        throw recordOwnedRuntimeStartupFailure(error, `retained-${name}-custody`);
+      }
     }
     if (signal?.aborted) cancelled();
     services = await adapters.start({rootParent, tools, run: randomBytes(8).toString('hex')}, undefined, signal);
@@ -51,20 +95,17 @@ export async function runOwnedMigrationTests(argv, env, signal, adapters = defau
     ]);
     if (signal?.aborted) cancelled();
     if (result.signal || result.status !== 0) throw new Error('migration Go tests failed');
-  } finally {
-    signal?.removeEventListener('abort', abort);
-    try {
-      await tests?.stop();
-    } finally {
-      try {
-        await services?.close();
-      } finally {
-        // Also covers a partial reopen or service startup failure.
-        const closed = await Promise.allSettled(Object.values(tools).map(tool => adapters.closeTool(tool)));
-        if (closed.some(result => result.status === 'rejected')) throw new Error('migration runtime tool cleanup failed');
-      }
-    }
+  } catch (error) {
+    failures.push(error);
   }
+  signal?.removeEventListener('abort', abort);
+  await cleanup(() => tests?.stop(), 'migration test process cleanup failed');
+  await cleanup(() => services?.close(), 'migration runtime service cleanup failed');
+  // Close every acquired tool, including when the second reopen or service startup failed.
+  await Promise.all(Object.values(tools).map(tool => cleanup(() => adapters.closeTool(tool), 'migration runtime tool cleanup failed')));
+
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new MigrationFailures(failures, 'migration run had multiple failures', {cause: failures[0]});
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -75,7 +116,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     await runOwnedMigrationTests(process.argv.slice(2), process.env, controller.signal);
   } catch (error) {
-    console.error(error.message);
+    process.stderr.write(migrationFailureAnnotation(error));
     process.exitCode = 1;
   } finally {
     process.removeListener('SIGINT', cancel);
