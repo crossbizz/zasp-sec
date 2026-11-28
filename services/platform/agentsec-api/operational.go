@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,7 +24,10 @@ import (
 
 var errInvalidOperationalConfig = errors.New("invalid operational configuration")
 
+var ingressHostname = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+
 type edgeSecurityConfig struct {
+	CoreRelease       bool
 	PublicOrigin      string
 	TrustedProxyCIDRs []string
 }
@@ -47,7 +51,7 @@ func newEdgeSecurityMiddleware(config edgeSecurityConfig, next http.Handler) (ht
 		networks = append(networks, network)
 	}
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		client, valid := validatedEdgeClient(request, origin, networks)
+		client, valid := validatedEdgeClient(request, origin, networks, config.CoreRelease)
 		if !valid {
 			writer.Header().Set("Cache-Control", "no-store")
 			writer.Header().Set("Content-Type", "application/json")
@@ -56,11 +60,18 @@ func newEdgeSecurityMiddleware(config edgeSecurityConfig, next http.Handler) (ht
 			_, _ = io.WriteString(writer, "{\"code\":\"request_rejected\",\"message\":\"Request rejected\",\"retryable\":false}\n")
 			return
 		}
-		next.ServeHTTP(writer, request.WithContext(context.WithValue(request.Context(), verifiedClientContextKey{}, client)))
+		ctx := context.WithValue(request.Context(), verifiedClientContextKey{}, client)
+		if request.Header.Get("X-Forwarded-Server") != "" {
+			request = request.Clone(ctx)
+			request.Header.Del("X-Forwarded-Server")
+		} else {
+			request = request.WithContext(ctx)
+		}
+		next.ServeHTTP(writer, request)
 	}), nil
 }
 
-func validatedEdgeClient(request *http.Request, origin *url.URL, networks []*net.IPNet) (string, bool) {
+func validatedEdgeClient(request *http.Request, origin *url.URL, networks []*net.IPNet, core bool) (string, bool) {
 	if request == nil || request.URL == nil || request.Host != origin.Host || request.Header.Get("Forwarded") != "" {
 		return "", false
 	}
@@ -72,7 +83,14 @@ func validatedEdgeClient(request *http.Request, origin *url.URL, networks []*net
 	if err != nil || remoteIP == nil || !containsIP(networks, remoteIP) {
 		return "", false
 	}
-	allowed := map[string]struct{}{"X-Forwarded-For": {}, "X-Forwarded-Host": {}, "X-Forwarded-Port": {}, "X-Forwarded-Proto": {}}
+	// Traefik identifies its own instance here. Only a trusted peer may send
+	// this metadata, and it never supplies the client identity or origin.
+	if values := request.Header.Values("X-Forwarded-Server"); len(values) != 0 {
+		if !core || len(values) != 1 || len(values[0]) > 253 || !ingressHostname.MatchString(values[0]) {
+			return "", false
+		}
+	}
+	allowed := map[string]struct{}{"X-Forwarded-Server": {}, "X-Forwarded-For": {}, "X-Forwarded-Host": {}, "X-Forwarded-Port": {}, "X-Forwarded-Proto": {}}
 	for name := range request.Header {
 		canonical := http.CanonicalHeaderKey(name)
 		if strings.HasPrefix(canonical, "X-Forwarded-") {

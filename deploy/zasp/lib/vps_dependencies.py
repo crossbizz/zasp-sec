@@ -315,12 +315,16 @@ class Installer:
 
     def network(self):
         allowed = {DATA: {db + "-ingress" for db in DBS}, RUNTIME: {"openfga-vps-ingress", "temporal-vps-ingress"}}
+        core_ingress = {p["metadata"]["name"]: p["spec"] for p in
+                        read_yaml(self.root / "deploy/vps/dependencies/core-api-ingress.yaml")}
         for ns, names in allowed.items():
             result = document(self.kubectl("-n", ns, "get", "networkpolicies", "-o", "json"))
             for item in result["items"]:
                 if item.get("spec", {}).get("ingress"):
                     meta = item["metadata"]
-                    check(meta["name"] in names and meta.get("labels", {}).get(LABEL) == self.owner,
+                    name = meta["name"]
+                    approved = name in names or (ns == RUNTIME and item["spec"] == core_ingress.get(name))
+                    check(approved and meta.get("labels", {}).get(LABEL) == self.owner,
                           f"unexpected additive ingress grant in dedicated namespace {ns}")
 
     def status(self):

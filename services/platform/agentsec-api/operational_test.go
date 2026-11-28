@@ -141,6 +141,57 @@ func TestEdgeSecurityAcceptsOnlyExactTrustedTLSForwarding(t *testing.T) {
 	}
 }
 
+func TestCoreEdgeAcceptsTraefikHostnameOnlyFromTrustedIngress(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		core           bool
+		mutate         func(*http.Request)
+		reachesSession bool
+	}{
+		{"trusted ingress", true, nil, true},
+		{"full release", false, nil, false},
+		{"untrusted peer", true, func(r *http.Request) { r.RemoteAddr = "192.0.2.1:1234" }, false},
+		{"multiple servers", true, func(r *http.Request) { r.Header.Add("X-Forwarded-Server", "other") }, false},
+		{"server list", true, func(r *http.Request) { r.Header.Set("X-Forwarded-Server", "proxy,other") }, false},
+		{"invalid hostname", true, func(r *http.Request) { r.Header.Set("X-Forwarded-Server", "node/other") }, false},
+		{"empty hostname", true, func(r *http.Request) { r.Header.Set("X-Forwarded-Server", "") }, false},
+		{"untrusted origin", true, func(r *http.Request) { r.Header.Set("Origin", "https://other.example") }, false},
+		{"untrusted host", true, func(r *http.Request) { r.Header.Set("X-Forwarded-Host", "other.example") }, false},
+		{"invalid client chain", true, func(r *http.Request) { r.Header.Set("X-Forwarded-For", "proxy.invalid") }, false},
+		{"forwarded authorization", true, func(r *http.Request) { r.Header.Set("X-Forwarded-Authorization", "unexpected") }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := edgeSecurityConfig{PublicOrigin: "https://app.zasp.example", TrustedProxyCIDRs: []string{"10.20.0.0/16"}, CoreRelease: tc.core}
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !tc.reachesSession || r.Header.Get("X-Forwarded-Server") != "" || r.Context().Value(verifiedClientContextKey{}) != "192.0.2.20" {
+					t.Fatal("unexpected client identity or forwarding metadata at the session handler")
+				}
+				// A trusted TLS proxy does not grant an administrator session.
+				w.WriteHeader(http.StatusUnauthorized)
+			})
+			handler, err := newEdgeSecurityMiddleware(config, next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := edgeRequest("10.20.4.8:4312")
+			request.URL.Path = "/api/v1/deployment-admin/settings"
+			request.Header.Set("X-Forwarded-Server", "traefik-b8f4d9d7c-ckm9r")
+			if tc.mutate != nil {
+				tc.mutate(request)
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			want := http.StatusBadRequest
+			if tc.reachesSession {
+				want = http.StatusUnauthorized
+			}
+			if response.Code != want {
+				t.Errorf("status %d, want %d", response.Code, want)
+			}
+		})
+	}
+}
+
 func TestOperationalMiddlewareRedactsAndBoundsTraffic(t *testing.T) {
 	var logs bytes.Buffer
 	metrics := newOperationalMetrics()

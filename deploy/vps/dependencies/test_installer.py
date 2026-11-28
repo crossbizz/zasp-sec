@@ -72,6 +72,43 @@ class Contract(unittest.TestCase):
         with self.assertRaises(dep.Rejected):
             dep.resources(ROOT, IMAGE, "retained", "*")
 
+    def test_core_runtime_access_is_independently_applied_and_port_scoped(self):
+        policies = dep.read_yaml(ROOT / "deploy/vps/dependencies/core-api-ingress.yaml")
+        expected_ports = {"temporal": 7233, "openfga": 8080}
+        self.assertCountEqual([p["metadata"]["name"] for p in policies],
+                              [name + "-core-api-ingress" for name in expected_ports])
+        for policy in policies:
+            name = policy["metadata"]["name"].removesuffix("-core-api-ingress")
+            self.assertEqual(policy["metadata"]["namespace"], dep.RUNTIME)
+            self.assertEqual(policy["spec"], {
+                "podSelector": {"matchLabels": dep.workload_labels(name)},
+                "policyTypes": ["Ingress"],
+                "ingress": [{"from": [{"namespaceSelector": dep.namespace_selector("zasp"),
+                                      "podSelector": {"matchLabels": {"app.kubernetes.io/instance": "zasp-core",
+                                                                     "app.kubernetes.io/name": "zasp-core-api"}}}],
+                             "ports": [{"protocol": "TCP", "port": expected_ports[name]}]}],
+            })
+
+    def test_runtime_inventory_accepts_only_exact_core_policies_for_this_installation(self):
+        unit = make_installer()
+        grants = dep.read_yaml(ROOT / "deploy/vps/dependencies/core-api-ingress.yaml")
+        for grant in grants:
+            grant["metadata"]["labels"] = {dep.LABEL: unit.owner}
+
+        def inventory():
+            responses = [json.dumps({"items": []}), json.dumps({"items": grants})]
+            with patch.object(unit, "kubectl", side_effect=responses):
+                unit.network()
+
+        inventory()
+        grants[0]["metadata"]["labels"][dep.LABEL] = "another-site"
+        with self.assertRaisesRegex(dep.Rejected, "additive ingress grant"):
+            inventory()
+        grants[0]["metadata"]["labels"][dep.LABEL] = unit.owner
+        grants[1]["spec"]["ingress"][0]["from"][0].pop("podSelector")
+        with self.assertRaisesRegex(dep.Rejected, "additive ingress grant"):
+            inventory()
+
     def test_reconcile_only_known_previous_runtime_policies_using_resource_version(self):
         unit = make_installer()
         for old, new in zip(dep.runtime_policy("agentsec", include_authorization_projector=False), dep.runtime_policy("zasp"), strict=True):

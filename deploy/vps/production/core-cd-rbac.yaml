@@ -1,0 +1,234 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: zasp-core-cd, namespace: zasp}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: zasp-core-cd, namespace: zasp}
+rules:
+  # The core Helm release stores its revisions in ConfigMaps, with secret references only.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods, services, serviceaccounts, replicationcontrollers]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch]
+  # Kubernetes authorizes CREATE before applying resourceNames restrictions.
+  # The admission policy below checks the name, namespace and ownership on CREATE too.
+  - apiGroups: [""]
+    resources: [services, serviceaccounts]
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [create]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [services, serviceaccounts]
+    resourceNames: [zasp-core-web, zasp-core-api, zasp-core-event-ingest]
+    verbs: [update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [zasp-core-web, zasp-core-api, zasp-core-event-ingest]
+    verbs: [update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    resourceNames: [zasp-core]
+    verbs: [update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: zasp-core-cd, namespace: zasp}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: zasp-core-cd}
+subjects:
+  - {kind: ServiceAccount, name: zasp-core-cd, namespace: zasp}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: zasp-core-cd-inspect}
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    resourceNames: [kube-system, zasp]
+    verbs: [get]
+  # An Ingress can claim a production host in any namespace.
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [list]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies, validatingadmissionpolicybindings]
+    resourceNames: [zasp-core-cd-isolation]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: zasp-core-cd-inspect}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: zasp-core-cd-inspect}
+subjects:
+  - {kind: ServiceAccount, name: zasp-core-cd, namespace: zasp}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: zasp-core-cd-isolation}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: ['*']
+        apiVersions: ['*']
+        operations: [CREATE, UPDATE, DELETE]
+        resources: ['*']
+        scope: Namespaced
+  matchConditions:
+    - name: core-deployer
+      expression: "request.userInfo.username == 'system:serviceaccount:zasp:zasp-core-cd'"
+  variables:
+    - name: deployment
+      expression: "object != null && request.resource.group == 'apps' && request.resource.resource == 'deployments'"
+    - name: service
+      expression: "object != null && request.resource.group == '' && request.resource.resource == 'services'"
+    - name: ingress
+      expression: "object != null && request.resource.group == 'networking.k8s.io' && request.resource.resource == 'ingresses'"
+    # Kubernetes CEL requires all values in a selector literal to be strings.
+    # Both workload labels and object metadata are dynamically typed at compilation.
+    - name: component
+      expression: "string(object.metadata.labels['app.kubernetes.io/component'])"
+    - name: selector
+      expression: "{'app.kubernetes.io/instance': 'zasp-core', 'app.kubernetes.io/component': variables.component}"
+    - name: pod
+      expression: "object.spec.template.spec"
+    - name: containers
+      expression: "variables.pod.containers + (has(variables.pod.initContainers) ? variables.pod.initContainers : [])"
+  validations:
+    - expression: >-
+        object == null || request.resource.resource != 'serviceaccounts' ||
+        (object.automountServiceAccountToken == false && !has(object.secrets) && !has(object.imagePullSecrets) &&
+          object.metadata.annotations.all(k, k in ['meta.helm.sh/release-name','meta.helm.sh/release-namespace']))
+      message: The core ServiceAccount may not publish credentials, role annotations or mounted API tokens.
+    - expression: "request.namespace == 'zasp'"
+      message: The core deployer is confined to the zasp namespace.
+    - expression: >-
+        [object, oldObject].all(o, o == null ||
+          (request.resource.group == '' && request.resource.resource == 'configmaps' ?
+            o.metadata.name.matches('^sh[.]helm[.]release[.]v1[.]zasp-core[.]v[1-9][0-9]*$') &&
+            has(o.metadata.labels) && 'owner' in o.metadata.labels && o.metadata.labels.owner == 'helm' &&
+            'name' in o.metadata.labels && o.metadata.labels.name == 'zasp-core' && has(o.data) && 'release' in o.data :
+            ((request.resource.group == '' && request.resource.resource in ['services', 'serviceaccounts'] ||
+              request.resource.group == 'apps' && request.resource.resource == 'deployments') &&
+              o.metadata.name in ['zasp-core-web', 'zasp-core-api', 'zasp-core-event-ingest'] ||
+              request.resource.group == 'networking.k8s.io' && request.resource.resource == 'ingresses' && o.metadata.name == 'zasp-core') &&
+            has(o.metadata.labels) && 'app.kubernetes.io/instance' in o.metadata.labels &&
+            o.metadata.labels['app.kubernetes.io/instance'] == 'zasp-core' &&
+            'app.kubernetes.io/managed-by' in o.metadata.labels && o.metadata.labels['app.kubernetes.io/managed-by'] == 'Helm' &&
+            has(o.metadata.annotations) && 'meta.helm.sh/release-name' in o.metadata.annotations &&
+            o.metadata.annotations['meta.helm.sh/release-name'] == 'zasp-core' &&
+            'meta.helm.sh/release-namespace' in o.metadata.annotations && o.metadata.annotations['meta.helm.sh/release-namespace'] == 'zasp'))
+      message: Both existing and proposed objects must belong to the dedicated production core release.
+    - expression: >-
+        !(variables.deployment || variables.service) ||
+        (object.metadata.name == 'zasp-core-' + variables.component &&
+          (variables.service ?
+            object.spec.selector == variables.selector && object.spec.type == 'ClusterIP' &&
+            (!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0) &&
+            (!has(object.spec.externalName) || object.spec.externalName == '') &&
+            size(object.spec.ports) == 1 && object.spec.ports[0].protocol == 'TCP' &&
+            object.spec.ports[0].targetPort == 'product' && object.spec.ports[0].port == (variables.component == 'web' ? 3000 : 8080) :
+            object.spec.selector.matchLabels == variables.selector && !has(object.spec.selector.matchExpressions) &&
+            object.spec.template.metadata.labels == {
+              'app.kubernetes.io/instance':'zasp-core','app.kubernetes.io/component':variables.component,
+              'app.kubernetes.io/name':string(object.metadata.name),'app.kubernetes.io/managed-by':'Helm'}))
+      message: Core Services and Deployments must select and label exactly their own component.
+    - expression: >-
+        !variables.deployment ||
+        (variables.pod.serviceAccountName == object.metadata.name && variables.pod.automountServiceAccountToken == false &&
+          (!has(variables.pod.hostNetwork) || !variables.pod.hostNetwork) &&
+          (!has(variables.pod.hostIPC) || !variables.pod.hostIPC) && (!has(variables.pod.hostPID) || !variables.pod.hostPID) &&
+          (!has(variables.pod.securityContext.sysctls) || size(variables.pod.securityContext.sysctls) == 0) &&
+          !has(variables.pod.runtimeClassName) && !has(variables.pod.securityContext.seLinuxOptions) &&
+          !has(variables.pod.securityContext.windowsOptions) && !has(variables.pod.securityContext.appArmorProfile) &&
+          object.spec.template.metadata.annotations.all(k, k in ['zasp.ai/release-commit','kubectl.kubernetes.io/restartedAt']) &&
+          variables.pod.securityContext.runAsNonRoot && variables.pod.securityContext.runAsUser == 65532 &&
+          variables.pod.securityContext.seccompProfile.type == 'RuntimeDefault' &&
+          size(variables.pod.containers) == 1 && variables.pod.containers[0].name == variables.component &&
+          variables.pod.containers[0].env.filter(e, e.name == 'ZASP_RELEASE_SCOPE').size() == 1 &&
+          variables.pod.containers[0].env.exists(e, e.name == 'ZASP_RELEASE_SCOPE' && e.value == 'core' && !has(e.valueFrom)) &&
+          !has(variables.pod.containers[0].command) && !has(variables.pod.containers[0].args) &&
+          (variables.component == 'api' ?
+            size(variables.pod.initContainers) == 2 && variables.pod.initContainers[0].name == 'verify-baseline' &&
+            variables.pod.initContainers[0].command == ['/app/agentsec-migrate'] &&
+            variables.pod.initContainers[0].args == ['verify-baseline'] &&
+            variables.pod.initContainers[1].name == 'materialize-approval-key' &&
+            variables.pod.initContainers[1].command == ['/bin/sh','-ec'] &&
+            variables.pod.initContainers[1].args == ['umask 077; cp -f /key-source/seed /key/delivery.key; chmod 0400 /key/delivery.key'] :
+            !has(variables.pod.initContainers) || size(variables.pod.initContainers) == 0) &&
+          has(namespaceObject.metadata.annotations) && ('zasp.io/core-' + variables.component + '-repository') in namespaceObject.metadata.annotations &&
+          variables.pod.containers[0].image.startsWith(namespaceObject.metadata.annotations['zasp.io/core-' + variables.component + '-repository'] + '@sha256:') &&
+          variables.pod.containers[0].image.matches('^[^@]+@sha256:[0-9a-f]{64}$') &&
+          variables.containers.all(c, c.image == variables.pod.containers[0].image &&
+            !has(c.lifecycle) && (!has(c.startupProbe) || !has(c.startupProbe.exec)) &&
+            (!has(c.livenessProbe) || !has(c.livenessProbe.exec)) && (!has(c.readinessProbe) || !has(c.readinessProbe.exec)) &&
+            !has(c.securityContext.seLinuxOptions) &&
+            !has(c.securityContext.windowsOptions) && !has(c.securityContext.appArmorProfile) &&
+            c.securityContext.runAsNonRoot && c.securityContext.readOnlyRootFilesystem && !c.securityContext.allowPrivilegeEscalation &&
+            (!has(c.securityContext.privileged) || !c.securityContext.privileged) &&
+            c.securityContext.capabilities.drop == ['ALL'] && !has(c.securityContext.capabilities.add) &&
+            (!has(c.securityContext.seccompProfile) || c.securityContext.seccompProfile.type == 'RuntimeDefault') &&
+            (!has(c.securityContext.runAsUser) || c.securityContext.runAsUser == 65532) &&
+            (!has(c.securityContext.procMount) || c.securityContext.procMount == 'Default') &&
+            (!has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))))
+      message: Core Deployments must use their own restricted pod identity and fixed workload entrypoints.
+    - expression: >-
+        !variables.deployment || (variables.containers.all(c,
+          !has(c.envFrom) && (!has(c.env) || c.env.all(e, !has(e.valueFrom) ||
+            c.name == 'event-ingest' && e.name == 'ZASP_EVENT_INGEST_RECONCILER_ID' &&
+            has(e.valueFrom.fieldRef) && e.valueFrom.fieldRef.fieldPath == 'metadata.name' ||
+            (has(e.valueFrom.secretKeyRef) && (c.name == 'verify-baseline' ?
+              e.valueFrom.secretKeyRef.name == 'zasp-core-db-verifier' && e.valueFrom.secretKeyRef.key == 'postgres-dsn' :
+              c.name in ['api','event-ingest'] && e.valueFrom.secretKeyRef.name == object.metadata.name + '-runtime' ||
+              c.name == 'event-ingest' && e.name == 'ZASP_EVENT_INGEST_PROXY_CIDRS' &&
+              e.valueFrom.secretKeyRef.name == 'zasp-core-api-runtime' && e.valueFrom.secretKeyRef.key == 'ZASP_TRUSTED_PROXY_CIDRS'))))) &&
+          (variables.component != 'api' || (has(namespaceObject.metadata.annotations) &&
+            'zasp.io/core-admin-secret' in namespaceObject.metadata.annotations && variables.pod.volumes.exists(v,
+              v.name == 'admin' && has(v.secret) && v.secret.secretName == namespaceObject.metadata.annotations['zasp.io/core-admin-secret']))) &&
+          (!has(variables.pod.volumes) || variables.pod.volumes.all(v,
+            (variables.component in ['api','event-ingest'] &&
+              (v.name == 'db-ca' && has(v.secret) && v.secret.secretName == 'zasp-core-db-ca' ||
+               v.name == 'web-identity' && has(v.projected) && size(v.projected.sources) == 1 &&
+               has(v.projected.sources[0].serviceAccountToken) && v.projected.sources[0].serviceAccountToken.audience == 'sts.amazonaws.com')) ||
+            (variables.component == 'api' && (v.name == 'approval-key' && has(v.emptyDir) && v.emptyDir.medium == 'Memory' ||
+              has(v.secret) && (v.name == 'admin' && v.secret.secretName == namespaceObject.metadata.annotations['zasp.io/core-admin-secret'] ||
+                v.name in ['approval-seed','nango-client','search-client','runtime-services'] && v.secret.secretName ==
+                {'approval-seed':'zasp-core-approval-key','nango-client':'nango-client','search-client':'opensearch-api-client',
+                 'runtime-services':'zasp-core-runtime-services'}[v.name]))))))
+      message: Core workloads may reference only their own role credentials and the namespace-approved administration Secret.
+    - expression: >-
+        !variables.ingress || (has(namespaceObject.metadata.annotations) && 'zasp.io/core-ingress' in namespaceObject.metadata.annotations &&
+          !has(object.spec.defaultBackend) && size(object.spec.rules) == 1 && size(object.spec.tls) == 1 &&
+          object.spec.tls[0].hosts == [object.spec.rules[0].host] &&
+          namespaceObject.metadata.annotations['zasp.io/core-ingress'] == object.spec.rules[0].host + '/' + object.spec.tls[0].secretName &&
+          object.metadata.annotations.all(k, k in ['meta.helm.sh/release-name','meta.helm.sh/release-namespace']) &&
+          size(object.spec.rules[0].http.paths) == 4 && object.spec.rules[0].http.paths.all(p,
+            p.path == '/' && p.pathType == 'Prefix' && p.backend.service.name == 'zasp-core-web' && p.backend.service.port.number == 3000 ||
+            p.path == '/api/v1' && p.pathType == 'Prefix' && p.backend.service.name == 'zasp-core-api' && p.backend.service.port.number == 8080 ||
+            p.path in ['/internal/v1/runtime/events','/internal/v1/sensor/heartbeat'] && p.pathType == 'Exact' &&
+            p.backend.service.name == 'zasp-core-event-ingest' && p.backend.service.port.number == 8080))
+      message: Core Ingress must use the approved namespace host, TLS Secret and core backends.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: zasp-core-cd-isolation}
+spec:
+  policyName: zasp-core-cd-isolation
+  validationActions: [Deny]

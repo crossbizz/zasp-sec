@@ -21,7 +21,9 @@ NAMESPACE = "connectors"
 HOST = "nango.connectors.svc.cluster.local"
 DASH = "https://" + HOST + ":18443"
 ORIGIN = "https://zasp.example.test"
-POSTGRES = "public.ecr.aws/docker/library/postgres:18.3@sha256:7e32e9833a6fb1c92c32552794cb6ed569d51b445a54907d35fc112ef39684db"
+# Both registries publish the same official postgres:18.3 manifest index.
+POSTGRES_DIGEST = "sha256:7e32e9833a6fb1c92c32552794cb6ed569d51b445a54907d35fc112ef39684db"
+POSTGRES_REPOSITORIES = ("public.ecr.aws/docker/library/postgres", "docker.io/library/postgres")
 PROXY = "nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03"
 
 
@@ -53,6 +55,25 @@ def command(*args, data=None, timeout=360):
         # Kubernetes input and app output can contain credentials.
         raise ProbeFailure(f"{Path(args[0]).name} exit {result.returncode}")
     return result.stdout
+
+
+def preload_postgres(cluster):
+    cri = ("docker", "exec", cluster + "-control-plane", "crictl")
+    for attempt in range(2):
+        if attempt:
+            time.sleep(3)
+        for repository in POSTGRES_REPOSITORIES:
+            image = repository + "@" + POSTGRES_DIGEST
+            checking(f"PostgreSQL image pull from {repository.split('/')[0]} (attempt {attempt + 1})")
+            try:
+                command(*cri, "pull", "--pull-timeout=60s", image, timeout=70)
+            except (ProbeFailure, subprocess.TimeoutExpired):
+                continue
+            status = json.loads(command(*cri, "inspecti", "-o", "json", image, timeout=10))
+            if image not in status["status"]["repoDigests"]:
+                raise ProbeFailure("node cache does not contain the requested repository digest")
+            return image
+    raise ProbeFailure("both registries failed to supply the pinned PostgreSQL image after two attempts each")
 
 
 def issue_certificate(folder, name, host):
@@ -177,6 +198,7 @@ def main():
         try:
             checking("creating the disposable Kubernetes cluster")
             command("kind", "create", "cluster", "--name", cluster, "--kubeconfig", config, "--wait", "120s")
+            postgres_image = preload_postgres(cluster)
             checking("provisioning fixture namespace and TLS certificates")
             command(*kube, "create", "namespace", NAMESPACE)
             command("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=smoke",
@@ -198,7 +220,7 @@ def main():
                 "selector": {"app": "postgres"}, "ports": [{"port": 5432}]}})
             apply({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "postgres", "labels": {"app": "postgres"}}, "spec": {
                 "securityContext": {"fsGroup": 999}, "volumes": [{"name": "cert", "secret": {"secretName": "postgres-tls", "defaultMode": 0o440}}],
-                "containers": [{"name": "postgres", "image": POSTGRES, "args": ["postgres", "-c", "ssl=on", "-c",
+                "containers": [{"name": "postgres", "image": postgres_image, "imagePullPolicy": "Never", "args": ["postgres", "-c", "ssl=on", "-c",
                     "ssl_cert_file=/cert/tls.crt", "-c", "ssl_key_file=/cert/tls.key"],
                     "env": [{"name": "POSTGRES_USER", "value": "nango"}, {"name": "POSTGRES_PASSWORD", "valueFrom": {
                         "secretKeyRef": {"name": "db-login", "key": "password"}}}], "volumeMounts": [{"name": "cert", "mountPath": "/cert"}],

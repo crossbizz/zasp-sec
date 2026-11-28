@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: openfga-core-api-ingress, namespace: zasp-runtime}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: openfga, app.kubernetes.io/instance: openfga}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: zasp}}
+          podSelector: {matchLabels: {app.kubernetes.io/instance: zasp-core, app.kubernetes.io/name: zasp-core-api}}
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: temporal-core-api-ingress, namespace: zasp-runtime}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: temporal, app.kubernetes.io/instance: temporal}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: zasp}}
+          podSelector: {matchLabels: {app.kubernetes.io/instance: zasp-core, app.kubernetes.io/name: zasp-core-api}}
+      ports: [{protocol: TCP, port: 7233}]

@@ -3,12 +3,18 @@ package apiserver
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 )
 
-func activityTargetEnvelope(t *testing.T, action string, arguments json.RawMessage, trigger any) json.RawMessage {
+func activityTargetEnvelope(t *testing.T, action string, arguments json.RawMessage, trigger *SecurityAgentRunTrigger) json.RawMessage {
 	t.Helper()
 	actions, detail := actionProjectionFixture(t, action, "", [2]int{}, [2]int{}, func(_, step map[string]any) { step["arguments"] = arguments })
+	if trigger != nil && trigger.Kind == "manual" {
+		detail.Run.ManualTrigger = &SecurityAgentManualTrigger{Kind: "manual", IntentDigest: "sha256:" + trigger.ID, Version: trigger.Version}
+		detail.Run.EvidenceIDs = []string{}
+		detail.EvidenceIDs = []string{}
+	}
 	raw, err := json.Marshal(map[string]any{"detail": detail, "context": map[string]any{"trigger": trigger, "planner_receipt": nil}, "action_details": actions})
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +63,7 @@ func TestSecurityAgentActivityTargetsMaximumPlan(t *testing.T) {
 func TestSecurityAgentActivityTargetsTypedPagination(t *testing.T) {
 	const target = "pid_78000009-0000-4000-8000-000000000009"
 	args := json.RawMessage(`{"target_id":"` + target + `","expected_version":1,"target_status":"under_review"}`)
-	trigger := map[string]any{"kind": "finding", "id": activityRelatedTarget, "version": 1}
+	trigger := &SecurityAgentRunTrigger{Kind: "finding", ID: activityRelatedTarget, Version: 1}
 	raw := activityTargetEnvelope(t, "update_finding_response", args, trigger)
 	page, err := projectSecurityAgentActivityTargets(raw, runContextTestRunID, "finding", "", 1)
 	if err != nil || page.Coverage != "complete" || len(page.Items) != 1 || page.Items[0].ID != activityRelatedTarget || page.Items[0].Kind != "finding" || page.NextID != activityRelatedTarget {
@@ -67,7 +73,7 @@ func TestSecurityAgentActivityTargetsTypedPagination(t *testing.T) {
 	if err != nil || len(next.Items) != 1 || next.Items[0].ID != target || next.NextID != "" {
 		t.Fatalf("next target page=%#v err=%v", next, err)
 	}
-	trigger["id"] = target
+	trigger.ID = target
 	page, err = projectSecurityAgentActivityTargets(activityTargetEnvelope(t, "update_finding_response", args, trigger), runContextTestRunID, "finding", "", 100)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != target || page.NextID != "" {
 		t.Fatalf("target not deduplicated=%#v %v", page, err)
@@ -89,13 +95,19 @@ func TestSecurityAgentActivityTargetsCoverage(t *testing.T) {
 		{"session action", "session", "isolate_session", `{"target_id":"` + activityRelatedTarget + `","session_id":"` + activityRelatedTarget + `","device_id":"pid_78000009-0000-4000-8000-000000000009","scope":"pid_78000003-0000-4000-8000-000000000003","ttl_seconds":60}`, "manual", "complete", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var trigger any
+			var trigger *SecurityAgentRunTrigger
 			if tc.triggerKind != "" {
-				trigger = map[string]any{"kind": tc.triggerKind, "id": activityRelatedTarget, "version": 1}
+				trigger = &SecurityAgentRunTrigger{Kind: tc.triggerKind, ID: activityRelatedTarget, Version: 1}
+				if trigger.Kind == "manual" {
+					trigger.ID = strings.Repeat("c", 64)
+				}
 			}
 			page, err := projectSecurityAgentActivityTargets(activityTargetEnvelope(t, tc.action, json.RawMessage(tc.args), trigger), runContextTestRunID, tc.kind, "", 10)
 			if err != nil || page.Coverage != tc.coverage || len(page.Items) != tc.count || page.Items == nil {
 				t.Fatalf("target coverage=%#v %v", page, err)
+			}
+			if tc.count == 1 && page.Items[0] != (SecurityAgentActivityTarget{Kind: tc.kind, ID: activityRelatedTarget}) {
+				t.Fatalf("unexpected activity target: %#v", page.Items[0])
 			}
 		})
 	}

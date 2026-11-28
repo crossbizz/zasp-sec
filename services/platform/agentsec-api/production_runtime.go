@@ -560,12 +560,13 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 		lifecycleWorkers = append(lifecycleWorkers, approvalNotificationReconciler.Run)
 	}
 	capabilities := apiserver.CombinedConnectorCapabilities{OAuth: connectorRegistry, Reference: referenceRegistry, SaaSSignInEnabled: saasSignIn != nil}
-	if nangoCloser != nil && saasProbe != nil {
+	if nangoCloser != nil {
 		capabilities.ListNangoIntegrations = func(ctx context.Context) (map[string]string, error) {
 			return nangoCloser.connection.ConfiguredIntegrations(ctx, config.NangoBaseURL, config.NangoServiceSecretReference)
 		}
 	}
-	cookie := apiserver.CookiePolicy{Secure: config.CookieSecure, WorkflowSigningKey: []byte(config.WorkflowSigningKey), TokenRevealKey: config.TokenRevealKey, Clock: func() time.Time { return time.Now().UTC().Truncate(time.Second) }, BuildVersion: buildVersion, DeploymentMode: config.DeploymentMode, OrganizationID: config.OrganizationID, DiscoveryParserVersion: config.DiscoveryParserVersion, DiscoveryToolVersion: config.DiscoveryToolVersion, ConnectorCapabilities: capabilities, FindingTickets: ticketService, IntegrationWebhookTests: webhookTestService}
+	catalog := apiserver.NangoCatalogCapabilities{CombinedConnectorCapabilities: capabilities}
+	cookie := apiserver.CookiePolicy{Secure: config.CookieSecure, WorkflowSigningKey: []byte(config.WorkflowSigningKey), TokenRevealKey: config.TokenRevealKey, Clock: func() time.Time { return time.Now().UTC().Truncate(time.Second) }, BuildVersion: buildVersion, DeploymentMode: config.DeploymentMode, OrganizationID: config.OrganizationID, DiscoveryParserVersion: config.DiscoveryParserVersion, DiscoveryToolVersion: config.DiscoveryToolVersion, ConnectorCapabilities: catalog, FindingTickets: ticketService, IntegrationWebhookTests: webhookTestService}
 	if config.DelegationAuthorityFile != "" {
 		authority, loadErr := issuer.Load(config.DelegationAuthorityFile)
 		if loadErr != nil {
@@ -621,12 +622,13 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	if err != nil {
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("policy-surface", errRuntimeUnavailable)
 	}
-	handlers.Workflow, err = apiserver.NewPolicyWorkflowSurface(handlers.Workflow, policyHandler)
+	handlers.Workflow, err = apiserver.NewPolicyWorkflowSurface(catalog.CatalogSurface(handlers.Workflow), policyHandler)
 	if err != nil {
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("policy-surface", errRuntimeUnavailable)
 	}
 	var composition http.Handler
 	handlers.Authorizer = authorizer
+	handlers.CoreRelease = config.ReleaseScope == "core"
 	if agentExports != nil {
 		composition, err = apiserver.NewCompositionWithSecurityAgentExports(handlers, auditExports, compliance, agentExports)
 	} else if compliance != nil {
@@ -682,7 +684,7 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	if err != nil {
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("operational-middleware", errRuntimeUnavailable)
 	}
-	edge, err := newEdgeSecurityMiddleware(edgeSecurityConfig{PublicOrigin: config.PublicOrigin, TrustedProxyCIDRs: config.TrustedProxyCIDRs}, operational)
+	edge, err := newEdgeSecurityMiddleware(edgeSecurityConfig{PublicOrigin: config.PublicOrigin, TrustedProxyCIDRs: config.TrustedProxyCIDRs, CoreRelease: config.ReleaseScope == "core"}, operational)
 	if err != nil {
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("edge-middleware", errRuntimeUnavailable)
 	}

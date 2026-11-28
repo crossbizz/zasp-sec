@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { Cable, RadioTower } from "lucide-react";
 import { requireAPIData } from "../../../apps/web/api/client";
 import { decodeInventoryPage, decodeSensorPage } from "../../../apps/web/api/decoders";
-import { createIntegrationsAPI, isNangoIntegration } from "../workflows/api";
+import { createNangoIntegrationsAPI, manifestServes } from "../workflows/api";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
 import { Button } from "../../components/ui";
@@ -32,14 +32,17 @@ export function GettingStarted({ environmentVisible, integrations, sensors, onNa
   const inventoryEmpty = inventory.status === "success" && inventory.data === false;
 
   const loadIntegration = useCallback(async (signal?: AbortSignal) => {
-    const records = await createIntegrationsAPI(client).listIntegrations(signal);
-    return records.some(isNangoIntegration);
+    const api = createNangoIntegrationsAPI(client);
+    const records = await api.listIntegrations(signal);
+    if (!records.length) return false;
+    const catalog = await api.listCatalog(signal);
+    return records.some(record => catalog.some(manifest => manifestServes(manifest, record)));
   }, [client]);
   const loadSensor = useCallback(async (signal?: AbortSignal) => {
     const result = await client.GET("/api/v1/sensors", { params: { query: { limit: 1 } }, signal });
     return requireAPIData(result, decodeSensorPage).items.length > 0;
   }, [client]);
-  const connections = useAPIQuery("home:integration-present", loadIntegration, integrations.read && inventoryEmpty);
+  const connections = useAPIQuery("home:integration-present", loadIntegration, integrations.read && inventoryEmpty, { clearOnReload: true });
   const enrollments = useAPIQuery("home:sensor-present", loadSensor, sensors.read && inventoryEmpty);
 
   if (!environmentVisible || inventory.status === "forbidden") return <p className="setup-note">No agents are visible in your scope. Ask your administrator to check your environment access and discovery sources.</p>;

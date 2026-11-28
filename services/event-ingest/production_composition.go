@@ -34,7 +34,7 @@ func composeProductionIngestDependencies(ctx context.Context, config productionI
 		return productionIngestDependencies{}, errRuntimeUnavailable
 	}
 	cachedRepository := cachedProductionIngestRepository{productionIngestRepository: repository, ready: readiness.Ready}
-	router, err := newVersionedProductionIngestRouter(cachedRepository, artifacts, config.MaximumBytes, clock, config.RuntimeSchema)
+	router, err := newVersionedProductionIngestRouter(cachedRepository, artifacts, config.MaximumBytes, clock, config.RuntimeSchema, config.IngressPeers...)
 	if err != nil {
 		return productionIngestDependencies{}, errRuntimeUnavailable
 	}

@@ -21,6 +21,11 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
+        {{- if eq .Values.allowCoreAPI true }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: zasp}}
+          podSelector:
+            matchLabels: {app.kubernetes.io/instance: zasp-core, app.kubernetes.io/name: zasp-core-api}
+        {{- end }}
         {{- range .Values.clients }}
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .namespace | quote }} } }
           podSelector:

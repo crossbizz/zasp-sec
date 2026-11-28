@@ -10,6 +10,11 @@ const hidden = { read: false, write: false };
 const id = "pid_20000001-0000-4000-8000-000000000001";
 const now = "2026-08-19T00:00:00Z";
 const integration = { id, connector_key: "slack", name: "Engineering", configuration: { workspace_label: "Engineering" }, status: "active", created_at: now, updated_at: now };
+const slackCatalogEntry = {
+  key: "slack", provider: "Slack", category: "collaboration", auth_mode: "managed_oauth", description: "Authorize a workspace",
+  data_types: ["workspace"], actions: ["read"], access_guidance: "Select your workspace", test_semantics: "Verify access",
+  setup_schema: [{ key: "workspace_label", label: "Workspace", type: "string", required: true, description: "Workspace name" }],
+};
 const sensor = { id, name: "Cluster", kind: "tetragon", mode: "metadata_only", state: "active", version: 1, token_expires_at: "2026-10-19T00:00:00Z", last_heartbeat_at: now, created_at: now, updated_at: now };
 
 function setup({ integrations = admin, sensors = admin, environmentVisible = true, rows = {}, unavailable = "" }: {
@@ -18,6 +23,7 @@ function setup({ integrations = admin, sensors = admin, environmentVisible = tru
   const navigate = vi.fn();
   const GET = vi.fn(async (path: string) => {
     if (path === unavailable) throw new Error("Offline");
+    if (path === "/api/v1/integration-catalog") return { data: { items: rows[path] ?? [] }, response: new Response(null) };
     return { data: { items: rows[path] ?? [], page_info: { has_more: false, next_cursor: null } }, response: new Response(null) };
   });
   render(<APIProvider client={{ GET } as unknown as APIClient}><GettingStarted integrations={integrations} sensors={sensors} environmentVisible={environmentVisible} onNavigate={navigate} /></APIProvider>);
@@ -32,7 +38,7 @@ describe("getting started in the active environment", () => {
     expect(navigate.mock.calls).toEqual([["/connectors#add-source"], ["/integrations/sensors?enroll=1"]]);
   });
   it("continues configured sources without prompting to create duplicates", async () => {
-    const { navigate } = setup({ rows: { "/api/v1/integrations": [integration], "/api/v1/sensors": [sensor] } });
+    const { navigate } = setup({ rows: { "/api/v1/integrations": [integration], "/api/v1/integration-catalog": [slackCatalogEntry], "/api/v1/sensors": [sensor] } });
     fireEvent.click(await screen.findByRole("button", { name: "View integrations" }));
     fireEvent.click(await screen.findByRole("button", { name: "View sensors" }));
     expect(screen.getByRole("heading", { name: "Check your data collection" })).toBeVisible();
@@ -49,6 +55,16 @@ describe("getting started in the active environment", () => {
     setup({ rows: { "/api/v1/integrations": [native] } });
     expect(await screen.findByRole("button", { name: "Connect an integration" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "View integrations" })).not.toBeInTheDocument();
+  });
+  it("treats a saved provider disabled in Nango as unavailable for setup", async () => {
+    setup({ rows: { "/api/v1/integrations": [integration] } });
+    expect(await screen.findByRole("button", { name: "Connect an integration" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "View integrations" })).toBeNull();
+  });
+  it("reports a catalog failure separately from a confirmed empty catalog", async () => {
+    setup({ rows: { "/api/v1/integrations": [integration] }, unavailable: "/api/v1/integration-catalog" });
+    expect(await screen.findByRole("button", { name: "Retry integrations" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Connect an integration" })).toBeNull();
   });
   it("does not infer tenant emptiness from an incomplete inventory read", async () => {
     const { GET } = setup({ unavailable: "/api/v1/tools" });
