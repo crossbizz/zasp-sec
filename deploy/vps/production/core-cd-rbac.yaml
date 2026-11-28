@@ -101,8 +101,10 @@ spec:
       expression: "object != null && request.resource.group == '' && request.resource.resource == 'services'"
     - name: ingress
       expression: "object != null && request.resource.group == 'networking.k8s.io' && request.resource.resource == 'ingresses'"
+    # Kubernetes CEL requires all values in a selector literal to be strings.
+    # Both workload labels and object metadata are dynamically typed at compilation.
     - name: component
-      expression: "object.metadata.labels['app.kubernetes.io/component']"
+      expression: "string(object.metadata.labels['app.kubernetes.io/component'])"
     - name: selector
       expression: "{'app.kubernetes.io/instance': 'zasp-core', 'app.kubernetes.io/component': variables.component}"
     - name: pod
@@ -146,7 +148,7 @@ spec:
             object.spec.selector.matchLabels == variables.selector && !has(object.spec.selector.matchExpressions) &&
             object.spec.template.metadata.labels == {
               'app.kubernetes.io/instance':'zasp-core','app.kubernetes.io/component':variables.component,
-              'app.kubernetes.io/name':object.metadata.name,'app.kubernetes.io/managed-by':'Helm'}))
+              'app.kubernetes.io/name':string(object.metadata.name),'app.kubernetes.io/managed-by':'Helm'}))
       message: Core Services and Deployments must select and label exactly their own component.
     - expression: >-
         !variables.deployment ||

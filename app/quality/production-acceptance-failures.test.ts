@@ -116,8 +116,8 @@ describe("production acceptance failure reporting", () => {
     expect(run("platform-go", "Verify platform packages no other step runs").outcomes.get(feature)).toBe("success");
   });
 
-  it("requires successful main acceptance before the protected production promotion and upgrade", () => {
-    expect(cd.acceptance.uses).toBe("./.github/workflows/runnable-ui-acceptance.yml");
+  it("requires successful core acceptance before the protected production promotion and upgrade", () => {
+    expect(cd.acceptance.uses).toBe("./.github/workflows/production-core-acceptance.yml");
     expect(cd.promotion.needs).toEqual(expect.arrayContaining(["tested-main", "acceptance"]));
     expect(cd.upgrade.needs).toBe("promotion");
     for (const job of [cd.acceptance, cd.promotion, cd.upgrade]) {
