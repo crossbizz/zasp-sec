@@ -7,6 +7,23 @@
 {{- $web := required "images.web is required: the product web image (deploy/production/web.Dockerfile)" $images.web -}}
 {{- $product := .Values.product.enabled -}}
 {{- $external := .Values.database.external.enabled -}}
+{{- $dataNode := include "zasp.searchDataEnabled" . -}}
+{{- if $dataNode -}}
+{{- if or .Release.IsInstall (not .Values.persistence.enabled) (not .Values.networkPolicy.enabled) -}}
+{{- fail "the OpenSearch data node requires upgrading a PVC-backed singleton with NetworkPolicy enabled" -}}
+{{- end -}}
+{{- if gt (len .Release.Name) 45 -}}
+{{- fail "the OpenSearch data node requires a release name of at most 45 characters" -}}
+{{- end -}}
+{{- with .Values.opensearch.dataNode.appArmorProfile -}}
+{{- if not (semverCompare ">=1.30.0-0" $.Capabilities.KubeVersion.Version) -}}
+{{- fail "an explicit OpenSearch data node AppArmor profile requires Kubernetes 1.30 or later" -}}
+{{- end -}}
+{{- if not (or (and (eq .type "RuntimeDefault") (not (hasKey . "localhostProfile"))) (and (eq .type "Localhost") .localhostProfile)) -}}
+{{- fail "opensearch.dataNode.appArmorProfile requires RuntimeDefault or a named Localhost profile" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -45,8 +62,11 @@ spec:
       {{- with $images.pullSecrets }}
       imagePullSecrets: {{ toJson . }}
       {{- end }}
-      {{- with .Values.nodeSelector }}
-      nodeSelector: {{ toJson . }}
+      {{- if $dataNode }}
+      nodeSelector:
+        {{- include "zasp.searchNodeSelector" . | nindent 8 }}
+      {{- else if .Values.nodeSelector }}
+      nodeSelector: {{ toJson .Values.nodeSelector }}
       {{- end }}
       {{- with .Values.tolerations }}
       tolerations: {{ toJson . }}
@@ -270,14 +290,22 @@ spec:
           volumeMounts:
             - { name: run, mountPath: /run/zasp }
             - { name: config, mountPath: /etc/localstack/init/ready.d/provision-cloud.sh, subPath: provision-cloud.sh, readOnly: true }
-        # 8. OpenSearch, a single node without its security plugin: only the
-        # pod's own processes can reach it once the NetworkPolicy applies.
+        # 8. OpenSearch serves the application's local HTTP clients.
         - name: opensearch
           image: {{ $images.opensearch | quote }}
           imagePullPolicy: {{ $images.pullPolicy }}
           restartPolicy: Always
           env:
+            {{- if $dataNode }}
+            - { name: cluster.name, value: docker-cluster }
+            - { name: discovery.seed_hosts, value: {{ printf "%s-opensearch-seed:9300" $name | quote }} }
+            - { name: http.host, value: "127.0.0.1" }
+            - name: transport.host
+              valueFrom: { fieldRef: { apiVersion: v1, fieldPath: status.podIP } }
+            - { name: transport.port, value: "9300" }
+            {{- else }}
             - { name: discovery.type, value: single-node }
+            {{- end }}
             - { name: DISABLE_SECURITY_PLUGIN, value: "true" }
             - { name: DISABLE_INSTALL_DEMO_CONFIG, value: "true" }
             - { name: cluster.routing.allocation.disk.threshold_enabled, value: "false" }

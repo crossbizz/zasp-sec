@@ -14,6 +14,28 @@ app.kubernetes.io/name: zasp
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
+{{/* On --reuse-values, Helm can supply the previous chart's defaults. */}}
+{{- define "zasp.searchDataEnabled" -}}
+{{- $node := (.Values.opensearch | default dict).dataNode | default dict -}}
+{{- if and (hasKey $node "enabled") (not (kindIs "bool" $node.enabled)) -}}
+{{- fail "opensearch.dataNode.enabled must be a boolean" -}}
+{{- end -}}
+{{- if $node.enabled }}true{{ end -}}
+{{- end -}}
+
+{{- define "zasp.searchNodeSelector" -}}
+{{- $host := required "opensearch.dataNode.nodeHostname must identify the primary's node" .Values.opensearch.dataNode.nodeHostname -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]{0,61}[a-z0-9])?$" $host) -}}
+{{- fail "opensearch.dataNode.nodeHostname must be a valid Kubernetes hostname label" -}}
+{{- end -}}
+{{- $selector := deepCopy (.Values.nodeSelector | default dict) -}}
+{{- if and (hasKey $selector "kubernetes.io/hostname") (ne (get $selector "kubernetes.io/hostname") $host) -}}
+{{- fail "opensearch.dataNode.nodeHostname conflicts with the application's nodeSelector" -}}
+{{- end -}}
+{{- $_ := set $selector "kubernetes.io/hostname" $host -}}
+{{- toYaml $selector -}}
+{{- end -}}
+
 {{/* The public origin, validated the way the product validates it. */}}
 {{- define "zasp.origin" -}}
 {{- $origin := required "publicOrigin is required, for example https://zasp.example.test:8443" .Values.publicOrigin -}}

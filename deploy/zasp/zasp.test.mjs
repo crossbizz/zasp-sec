@@ -474,7 +474,7 @@ test("kubernetes commands run helm and kubectl against the release; --dry-run ru
     assert.equal(box.run(["bootstrap-admin", "Example", "example.test", "admin@example.test"]).status, 0);
     assert.equal(box.run(["uninstall"]).status, 1);
     assert.equal(box.run(["uninstall", "--yes"]).status, 0);
-    const calls = box.calls().slice(before).filter(line => !/ version | get storageclass| template /.test(line));
+    const calls = box.calls().slice(before).filter(line => !/ version | get storageclass| get statefulset\/zasp-opensearch-data --ignore-not-found | template /.test(line));
     assert.deepEqual(calls, [
       `helm -n zasp upgrade --install zasp ${chart} --create-namespace -f ${box.values}`,
       "kubectl -n zasp rollout status statefulset/zasp --timeout=30m",
@@ -483,6 +483,26 @@ test("kubernetes commands run helm and kubectl against the release; --dry-run ru
       "helm -n zasp uninstall zasp",
       "kubectl -n zasp delete pvc -l app.kubernetes.io/instance=zasp",
     ]);
+  } finally { box.done(); }
+});
+
+test("regular Kubernetes upgrades and lifecycle preserve the installed search data node", needsOpenssl, () => {
+  const topology = { enabled: true, nodeHostname: "machine", storageSize: "12Gi" };
+  const box = kubeBox({
+    kubectl: kubectlStub + '\ncase "$*" in *"get statefulset/zasp-opensearch-data"*) echo zasp/zasp ;; esac',
+    helm: `case "$*" in *"get values zasp"*) echo '${JSON.stringify({ opensearch: { dataNode: topology } })}' ;; esac`,
+    python3: `exec "${which("python3")}" "$@"`,
+  });
+  try {
+    assert.equal(box.run(["secrets", "init"]).status, 0);
+    for (const args of [["upgrade"], ["stop"], ["start"]]) {
+      const result = box.run(args);
+      assert.equal(result.status, 0, output(result));
+    }
+    const calls = box.calls();
+    assert.ok(calls.some(line => line.includes("--set-json opensearch.dataNode=" + JSON.stringify(topology))));
+    for (const count of [0, 1]) assert.ok(calls.includes(`kubectl -n zasp scale statefulset/zasp-opensearch-data --replicas=${count}`));
+    assert.ok(calls.includes("kubectl -n zasp rollout status statefulset/zasp-opensearch-data --timeout=30m"));
   } finally { box.done(); }
 });
 

@@ -1,4 +1,5 @@
-# Zasp evaluation chart: the whole product in one pod, on any cluster.
+# The default Zasp evaluation stack runs in one pod. A second OpenSearch
+# data node can join on the same host after the first installation.
 #
 #   ./zasp --profile kubernetes secrets init     # writes a private values file with generated keys
 #   helm upgrade --install zasp deploy/kubernetes/zasp --namespace zasp --create-namespace -f zasp-values.yaml
@@ -105,6 +106,19 @@ persistence:
   enabled: true
   size: 20Gi
   storageClassName: ""
+
+opensearch:
+  dataNode:
+    # Enable on upgrade after the existing single node has formed its cluster on the data PVC.
+    enabled: false
+    # Use the kubernetes.io/hostname of the primary's PVC-bound node.
+    nodeHostname: ""
+    storageSize: 10Gi
+    # Match the primary's explicit AppArmor profile, if it has one.
+    appArmorProfile: {}
+    resources:
+      requests: { cpu: 250m, memory: 1Gi }
+      limits: { cpu: "2", memory: 2Gi }
 
 # false stops the product and every dependency except PostgreSQL, and leaves
 # an idle toolbox container. `./zasp restore` uses it.
