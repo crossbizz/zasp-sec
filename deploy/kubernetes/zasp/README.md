@@ -8,6 +8,17 @@ Before upgrading an older installation, check the OpenSearch container's mounts.
 
 Start with a healthy, PVC-backed single-node installation. Record the primary's cluster UUID, node ID, PVC UID and current index contents before the upgrade. The primary remains the only cluster manager. The second pod holds shard copies on its own volume. Losing this pod leaves the primary available. Losing the VPS takes down both nodes.
 
+With Helm 3 and Python 3 with PyYAML installed, select the existing site's Kubernetes context and release in your operator config. Run these commands from the reviewed checkout. The preview connects to the cluster, checks the primary's storage and compares the rendered changes with the installed release. The upgrade repeats those checks and verifies the resulting shard placements.
+
+```sh
+./zasp --profile kubernetes --config /path/to/site.env status opensearch
+./zasp --profile kubernetes --config /path/to/site.env upgrade opensearch --preview
+./zasp --profile kubernetes --config /path/to/site.env upgrade opensearch
+./zasp --profile kubernetes --config /path/to/site.env status opensearch
+```
+
+Set `ZASP_KUBE_CONTEXT` in the config. For a site with chart customizations, point `ZASP_KUBE_OPENSEARCH_CHART` to the installed chart with the reviewed data-node templates. The operator command discovers the primary hostname and AppArmor profile. Every existing `zasp-*` index needs one configured replica for the command to verify the expansion.
+
 Use a cluster with an enforcing NetworkPolicy provider. Set the hostname to the primary node's `kubernetes.io/hostname` label. When the primary has an explicit AppArmor profile, set the same profile on the data node, for example `appArmorProfile: {type: Localhost, localhostProfile: <profile>}` or `appArmorProfile: {type: RuntimeDefault}`. Setting an explicit profile requires Kubernetes 1.30 or later. When the primary has no explicit profile, leave `appArmorProfile` empty so the container runtime applies its usual default.
 
 ```yaml

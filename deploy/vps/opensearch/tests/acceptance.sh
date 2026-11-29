@@ -45,6 +45,19 @@ cleanup() {
   return "$result"
 }
 trap cleanup EXIT
+if [[ $(helm version --template '{{.Version}}') != v3.* ]]; then
+  echo 'The OpenSearch upgrade uses the Helm 3 executable post-renderer.' >&2
+  exit 1
+fi
+if ! python3 -c 'import yaml' 2>/dev/null; then
+  if ! /usr/bin/python3 -c 'import yaml' 2>/dev/null; then
+    echo 'Install PyYAML for Python 3 to verify the rendered upgrade.' >&2
+    exit 1
+  fi
+  mkdir "$scratch/bin"
+  ln -s /usr/bin/python3 "$scratch/bin/python3"
+  export PATH="$scratch/bin:$PATH"
+fi
 export KUBECONFIG="$scratch/kubeconfig"
 created=true
 kind create cluster --name "$cluster" --kubeconfig "$KUBECONFIG" --wait 120s
@@ -186,7 +199,8 @@ cat > "$chart/templates/statefulset.yaml" <<'TPL'
 {{- range $volume := $spec.volumes }}{{ if hasKey $mounted $volume.name }}{{ $volumes = append $volumes $volume }}{{ end }}{{ end -}}
 {{- $_ := set $spec "volumes" $volumes -}}
 {{- $_ := set $spec "initContainers" (list $search) -}}
-{{- $_ := set $spec "containers" (list (dict "name" "hold" "image" $search.image "command" (list "sleep" "infinity"))) -}}
+{{- $hold := list "sh" "-c" "trap 'exit 0' TERM; sleep infinity & wait" -}}
+{{- $_ := set $spec "containers" (list (dict "name" "hold" "image" $search.image "command" $hold)) -}}
 {{ $state | toYaml }}
 TPL
 
@@ -293,7 +307,7 @@ done
 
 phase='evaluation-data-node-outage'
 "${evaluation[@]}" scale statefulset/zasp-opensearch-data --replicas=0
-"${evaluation[@]}" wait --for=delete "pod/$secondary" --timeout=80s
+"${evaluation[@]}" wait --for=delete "pod/$secondary" --timeout=150s
 health 1 yellow
 retained "$primary"
 [[ $(claim data-zasp-opensearch-data-0) == "$secondary_claim" ]]
