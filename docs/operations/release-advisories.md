@@ -67,9 +67,9 @@ Produce `rendered.yaml` with `helm --kube-context CONTEXT -n NAMESPACE template 
 
 ## Continuous deployment to private k3s
 
-Every push to `main` publishes three core images to GHCR using the workflow's `GITHUB_TOKEN`. The web image is `ghcr.io/crossbizz/zasp-sec`. The API and event-ingest images use `ghcr.io/crossbizz/zasp-sec-api` and `ghcr.io/crossbizz/zasp-sec-event-ingest`. Each carries the full commit SHA as its tag. The publish job records all three digests in its summary. [Production CD workflow](../../.github/workflows/production-cd.yml)
+A push to `main` or a manual dispatch waits for the current commit to pass CI and core acceptance. The publish job then pushes `ghcr.io/crossbizz/zasp-sec` (web) and `ghcr.io/crossbizz/zasp-sec-api` using `GITHUB_TOKEN`. Its summary records the full commit tag and both manifest digests. [Production CD workflow](../../.github/workflows/production-cd.yml)
 
-The public `handoff` job starts on GitHub-hosted Ubuntu once the images are published and the same commit passes CI and core acceptance. It dispatches `deploy.yml` on the protected `main` branch of `crossbizz/zasp-deploy`, supplying the public source SHA, three image digests and a handoff ID made from the public run ID and attempt. GitHub returns the private run ID. The public job waits for that exact run and checks that both `promotion` and `upgrade` succeeded. [Private deployment workflow](https://github.com/crossbizz/zasp-deploy/blob/main/.github/workflows/deploy.yml)
+The public `handoff` job sends the source SHA, both digests, and the public run ID and attempt to `deploy.yml` on the protected `main` of `crossbizz/zasp-deploy`. It waits for the exact private run returned by GitHub. After promotion and upgrade, the private controller verifies the live web and API digests and the installed worker pin. [Private deployment workflow](https://github.com/crossbizz/zasp-deploy/blob/main/.github/workflows/deploy.yml)
 
 ### Start or retry a deployment
 
@@ -98,16 +98,13 @@ cd_sha=$(gh api "repos/$app_repo/git/ref/heads/main" --jq '.object.sha') &&
 
 ### Verify the rollout on the VPS
 
-Follow the private run linked by the public `handoff` job. Check that both `promotion` and `upgrade` succeeded. Confirm the release and images from an administrator shell on the K3s host.
+Open the private run linked by the public `handoff` job. The final step of `upgrade` checks the StatefulSet revision, its running Pod, the published web and API images, and the worker digest retained from the installation. On the K3s host, inspect the resources the verifier checks.
 
 ```sh
-sudo env KUBECONFIG=/etc/rancher/k3s/k3s.yaml HELM_DRIVER=configmap \
-  helm -n zasp list --all --filter '^zasp-core$'
-sudo k3s kubectl -n zasp get deployment zasp-core-web zasp-core-api zasp-core-event-ingest \
-  -o custom-columns='NAME:.metadata.name,READY:.status.readyReplicas,DESIRED:.spec.replicas,IMAGE:.spec.template.spec.containers[0].image'
+sudo k3s kubectl -n zasp rollout status statefulset/zasp
+sudo k3s kubectl -n zasp get pod zasp-0 \
+  -o jsonpath='{range .spec.initContainers[*]}{.name}{"\t"}{.image}{"\n"}{end}{range .spec.containers[*]}{.name}{"\t"}{.image}{"\n"}{end}'
 ```
-
-Look for the `zasp-core` release with status `deployed`, matching ready and desired replica counts, and a commit tag and digest for each image matching the public publish summary. The evaluation release has the separate name `zasp`.
 
 ### Connect the two repositories
 
@@ -115,11 +112,13 @@ In `crossbizz/zasp-sec`, restrict the `production-handoff` environment to the `m
 
 Protect `main` in both repositories and review changes to the private workflow and the public deployment scripts it runs. In `crossbizz/zasp-deploy`, limit write access to trusted release operators. Restrict its `production-promotion` and `production` environments to `main`. For a private repository owned by a personal account, GitHub Pro supports environment secrets and deployment branch restrictions. [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 
-Register two Linux runners with the **private repository**. Give them separate OS service accounts. The `zasp-release` runner checks the public source commit and verifies its independent signatures. Provide both runners with the signed bundle at `/var/lib/zasp/release-evidence/core/<commit>/` and the offline npm cache for the workflow's pinned tools. Set `ZASP_RELEASE_BUILD_PUBLIC_KEY`, `ZASP_RELEASE_INTAKE_PUBLIC_KEY` and `ZASP_RELEASE_SCANNER_PUBLIC_KEY` as variables in both private environments. An approved exception also requires `ZASP_RELEASE_APPSEC_PUBLIC_KEY`. The signing authorities keep their private keys.
+Register separate Linux runners with the private repository. The `zasp-release` runner verifies the public commit and originating run. The `zasp-production-deploy` runner verifies the cluster through `/var/run/zasp-production-cd/kubeconfig` as `system:serviceaccount:zasp:zasp-core-cd`. The site installer authenticates its deployment request and upgrades Helm release `zasp` in namespace `zasp`. [Private deployment controller](https://github.com/crossbizz/zasp-deploy)
 
-The `zasp-production-deploy` runner alone reads `/var/run/zasp-production-cd/kubeconfig` as `system:serviceaccount:zasp:zasp-core-cd`. Supply the verified `ZASP_VPS_KUBE_CONTEXT`, `ZASP_VPS_CLUSTER_UID` and `ZASP_VPS_INSTALLATION_ID` as private `production` environment secrets. The upgrade compares the dispatched digests with the signed inventory, renders each Pod image as `repository:commit@sha256:digest`, and uses Helm ConfigMap storage to install or upgrade `zasp-core` in `zasp`. [Core Helm deployment](../../scripts/release-security/deploy-core.mjs)
+After successful live verification, the public workflow keeps the five newest versions of the web and API packages, including tagged versions. Cleanup defers if a newer commit reached `main` or pruning would remove a deployed digest. The public repository needs package admin access. A backlog exceeding 100 deletions per package takes multiple successful runs. [Package cleanup action](https://github.com/actions/delete-package-versions/tree/v5)
 
-### Prepare the cluster
+### Separate three-component zasp-core installations
+
+Sites operating the `zasp-core` chart manage its web, API and event-ingest release through the signed core installer. That installer expects the signed bundle at `/var/lib/zasp/release-evidence/core/<commit>/`, the independent build, intake and scanner public keys, and the AppSec public key for approved exceptions. Its protected target bindings are `ZASP_VPS_KUBE_CONTEXT`, `ZASP_VPS_CLUSTER_UID` and `ZASP_VPS_INSTALLATION_ID`. It stores Helm revisions in ConfigMaps. [Core Helm deployment](../../scripts/release-security/deploy-core.mjs)
 
 The signed bundle's `production-values.yaml` supplies the site's `publicOrigin` and `deploymentAdminExistingSecretName`. Provision the referenced runtime Secrets and database baseline on the target cluster before the first rollout. [Core chart](../../deploy/kubernetes/zasp-core/templates/workloads.yaml)
 
@@ -140,8 +139,6 @@ sudo k3s kubectl -n zasp create secret docker-registry ghcr-pull \
   --docker-server=ghcr.io --docker-username='<GITHUB_USERNAME>' \
   --docker-password="$(systemd-ask-password 'GHCR read:packages PAT')"
 ```
-
-After the public handoff confirms the private Helm run succeeded, cleanup keeps the five newest versions of each package, including tagged versions. If dispatch fails, the wait times out, or either private job fails or skips, the public workflow leaves the packages intact. Cleanup also defers if a newer commit reached `main` or if pruning would remove a deployed digest. The public repository needs package admin access for the cleanup action. GitHub limits a single invocation to 100 deletions per package, so a larger backlog takes more than one successful run to clear. [GitHub Container registry permissions](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Package cleanup action](https://github.com/actions/delete-package-versions/tree/v5)
 
 ## Previous agentsec VPS deployment
 

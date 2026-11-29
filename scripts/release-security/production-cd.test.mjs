@@ -215,10 +215,12 @@ test('the public deployment workflow waits for tested main and acceptance before
   }
   assert.equal(workflow.jobs.enrollment['runs-on'],'ubuntu-24.04');
   assert.ok(workflow.jobs.enrollment.steps[0].run.includes('GITHUB_STEP_SUMMARY'));
-  for (const name of ['tested-main','acceptance','publish']) {
+  for (const name of ['tested-main','acceptance']) {
     assert.equal(workflow.jobs[name].needs,'enrollment');
     assert.equal(workflow.jobs[name].if,guard + " && needs.enrollment.outputs.enabled == 'true'");
   }
+  assert.deepEqual(workflow.jobs.publish.needs, ['tested-main','acceptance']);
+  assert.equal(workflow.jobs.publish.if, guard + " && needs.tested-main.outputs.current == 'true'");
   assert.equal(workflow.jobs.acceptance.uses,'./.github/workflows/production-core-acceptance.yml');
   assert.deepEqual(handoff.needs, ['tested-main','acceptance','publish']);
   assert.equal(handoff.environment,'production-handoff');
@@ -263,14 +265,15 @@ test('GHCR pruning waits for private deployment and checks the same digests sent
   assert.deepEqual(cleanup.needs,['handoff','publish']);
   const retention = cleanup.steps.find(step => step.id === 'retention');
   assert.equal(retention.run,'bash scripts/release-security/check-core-retention.sh');
-  for (const role of ['web','api','ingest']) {
+  assert.deepEqual(Object.keys(publish.outputs).sort(), ['api','web']);
+  for (const role of ['web','api']) {
     const env = 'ZASP_GHCR_' + role.toUpperCase() + '_DIGEST';
     assert.equal(publish.outputs[role],'${{ steps.images.outputs.' + role + ' }}');
     assert.equal(dispatch.env[env],'${{ needs.publish.outputs.' + role + ' }}');
     assert.equal(retention.env[env],dispatch.env[env]);
   }
   const prune = cleanup.steps.slice(cleanup.steps.indexOf(retention)+1);
-  assert.deepEqual(prune.map(step => step.with['package-name']),['', '-api','-event-ingest'].map(suffix => '${{ github.event.repository.name }}' + suffix));
+  assert.deepEqual(prune.map(step => step.with['package-name']),['', '-api'].map(suffix => '${{ github.event.repository.name }}' + suffix));
   for (const step of prune) {
     assert.equal(step.uses,'actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55');
     assert.equal(step.if,"steps.retention.outputs.eligible == 'true'");

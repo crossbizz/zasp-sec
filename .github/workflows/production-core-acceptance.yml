@@ -34,6 +34,11 @@ jobs:
             --build-arg "VERSION=$CORE_COMMIT" \
             --file "deploy/production/$COMPONENT.Dockerfile" --tag "$image" --load .
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
+      - name: Load a page from the packaged web server
+        if: matrix.component == 'web'
+        run: |
+          docker run --rm -i --network none "zasp-core-web:$CORE_COMMIT" \
+            node --input-type=module < scripts/release-security/smoke-packaged-web.mjs
 
   console:
     name: Core console and onboarding

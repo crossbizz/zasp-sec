@@ -12,7 +12,7 @@ mkdir -m 700 "$DOCKER_CONFIG"
 printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
 source_url="https://github.com/$GITHUB_REPOSITORY"
-for role in web api event-ingest; do
+for role in web api; do
   image="ghcr.io/$GITHUB_REPOSITORY"
   if [[ "$role" != web ]]; then image+="-$role"; fi
   tag="$image:$GITHUB_SHA"
@@ -46,8 +46,6 @@ for role in web api event-ingest; do
       (.os + "/" + .architecture) == $platform and
       .config.Labels["org.opencontainers.image.source"] == $source and
       .config.Labels["org.opencontainers.image.revision"] == $sha' >/dev/null
-  output=$role
-  if [[ "$role" == event-ingest ]]; then output=ingest; fi
-  printf '%s=%s\n' "$output" "$digest" >> "$GITHUB_OUTPUT"
+  printf '%s=%s\n' "$role" "$digest" >> "$GITHUB_OUTPUT"
   printf 'Published or reused %s@%s.\n' "$tag" "$digest" >> "$GITHUB_STEP_SUMMARY"
 done
