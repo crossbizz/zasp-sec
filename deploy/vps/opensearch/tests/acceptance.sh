@@ -25,6 +25,10 @@ cleanup() {
         detail=$("${kube[@]}" -n opensearch get pods -o jsonpath='{.items[*].status.containerStatuses[*].state.waiting.reason}' || true)
       fi
     fi
+    if [[ $phase == evaluation-* ]]; then
+      "${kube[@]}" -n evaluation get pod,pvc >&2 || true
+      "${kube[@]}" -n evaluation logs zasp-0 -c opensearch --tail=25 >&2 || true
+    fi
     if [[ -n ${GITHUB_OUTPUT:-} ]]; then printf 'failure=%s %s\n' "$phase" "$detail" >> "$GITHUB_OUTPUT"; fi
     printf '::error title=OpenSearch acceptance::%s %s\n' "$phase" "$detail" >&2
   fi
@@ -149,3 +153,40 @@ open_tunnel
 request 200 api GET 'zasp-runtime-events-v1/_doc/second'
 grep -q '"fixture":"bulk"' "$scratch/response"
 request 403 api PUT 'zasp-runtime-events-v1/_doc/forbidden' -d '{}'
+
+# Exercise the evaluation release's own OpenSearch sidecar and claim in the same
+# disposable cluster. Keep the rendered pod security context and volume mounts;
+# an idle application container replaces the unrelated Zasp services.
+phase=evaluation-install
+detail=''
+"${kube[@]}" create namespace evaluation
+evaluation=("${kube[@]}" -n evaluation)
+image=$("${kube[@]}" -n opensearch get statefulset opensearch -o jsonpath='{.spec.template.spec.containers[0].image}')
+helm template zasp "$root/deploy/kubernetes/zasp" --namespace evaluation --show-only templates/statefulset.yaml \
+  --set-string publicOrigin=https://zasp.example.test,secrets.existingSecret=unused,images.api=unused,images.worker=unused,images.web=unused \
+  --set-string images.opensearch="$image" |
+  "${evaluation[@]}" create --dry-run=client -f - -o json |
+  jq '.spec.template.spec |= (
+    .initContainers |= map(select(.name == "opensearch")) |
+    .containers = [{name:"hold", image:.initContainers[0].image, command:["sleep","infinity"]}] |
+    .volumes |= map(select(.name == "data"))
+  )' |
+  "${evaluation[@]}" create -f -
+"${evaluation[@]}" rollout status statefulset/zasp --timeout=3m
+eval_pod_uid=$("${evaluation[@]}" get pod zasp-0 -o jsonpath='{.metadata.uid}')
+eval_claim_uid=$("${evaluation[@]}" get pvc data-zasp-0 -o jsonpath='{.metadata.uid}')
+[[ -n $eval_pod_uid && -n $eval_claim_uid ]]
+phase=evaluation-index-document
+search_curl=("${evaluation[@]}" exec zasp-0 -c opensearch -- curl -fsS --max-time 30)
+document=http://127.0.0.1:9200/storage-drill/_doc/sentinel
+"${search_curl[@]}" -X PUT -H 'Content-Type: application/json' --data '{"retained":true}' "$document?refresh=true" |
+  jq -e '.result == "created"' >/dev/null
+phase=evaluation-replace-pod
+"${evaluation[@]}" rollout restart statefulset/zasp
+"${evaluation[@]}" rollout status statefulset/zasp --timeout=3m
+phase=evaluation-read-document
+[[ $eval_pod_uid != "$("${evaluation[@]}" get pod zasp-0 -o jsonpath='{.metadata.uid}')" ]]
+[[ $eval_claim_uid == "$("${evaluation[@]}" get pvc data-zasp-0 -o jsonpath='{.metadata.uid}')" ]]
+"${search_curl[@]}" 'http://127.0.0.1:9200/_cluster/health/storage-drill?wait_for_status=yellow&timeout=25s' |
+  jq -e '.timed_out == false' >/dev/null
+"${search_curl[@]}" "$document" | jq -e '.found == true and ._source.retained == true' >/dev/null
