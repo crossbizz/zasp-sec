@@ -7,6 +7,38 @@ const api = 'https://api.github.com/repos/' + target;
 const workflow = '.github/workflows/deploy.yml';
 const commit = /^[0-9a-f]{40}$/;
 const digest = /^sha256:[0-9a-f]{64}$/;
+const handoffTitle = /^Deploy [0-9a-f]{40} \(\d+-\d+\)$/;
+const activeStatuses = new Set(['requested','queued','pending','waiting','in_progress']);
+
+function pendingRunFields(run, id, workflowId, title, verifiedSha) {
+  if (run?.id !== id) throw new Error('Private deployment run id differs from the dispatch response.');
+  const fields = [
+    ['workflow_id',run.workflow_id,workflowId],
+    ['run_attempt',run.run_attempt,1],
+    ['path',run.path,workflow],
+    ['event',run.event,'workflow_dispatch'],
+    ['head_branch',run.head_branch,'main'],
+    ['head_sha',run.head_sha,verifiedSha ?? commit],
+    ['repository.full_name',run.repository?.full_name,target],
+    ['repository.private',run.repository?.private,true],
+    ['head_repository.full_name',run.head_repository?.full_name,target],
+    ['display_title',run.display_title,title],
+  ];
+  const pending = [];
+  for (const [name,value,expected] of fields) {
+    const matches = expected instanceof RegExp
+      ? typeof value === 'string' && expected.test(value)
+      : value === expected;
+    if (value === null || value === undefined || value === '') {
+      pending.push(name + ' missing');
+    } else if (name === 'display_title' && typeof value === 'string' && !handoffTitle.test(value)) {
+      pending.push(name + ' provisional');
+    } else if (!matches) {
+      throw new Error('Private deployment run identity mismatch in ' + name + '.');
+    }
+  }
+  return pending;
+}
 
 export async function deployPrivate({
   env = process.env, request = fetch, now = Date.now, sleep = delay,
@@ -64,14 +96,21 @@ export async function deployPrivate({
   }
   log('Waiting for the private deployment at ' + url);
   const title = 'Deploy ' + inputs.source_sha + ' (' + inputs.handoff_id + ')';
+  const settleBy = Math.min(deadline,now() + 60_000);
+  let verifiedSha;
   for (;;) {
     const run = await github(runPath);
-    if (run.id !== id || run.workflow_id !== definition.id || run.run_attempt !== 1 || run.path !== workflow ||
-        run.event !== 'workflow_dispatch' || run.head_branch !== 'main' || !commit.test(run.head_sha) ||
-        run.repository?.full_name !== target || run.repository.private !== true ||
-        run.head_repository?.full_name !== target || run.display_title !== title) {
-      throw new Error('The private deployment run does not match this handoff.');
+    const pending = pendingRunFields(run,id,definition.id,title,verifiedSha);
+    if (pending.length) {
+      // GitHub can return the run before populating its custom name and repository metadata.
+      // Only its initial, active snapshot can settle; the terminal receipt must match in full.
+      if (verifiedSha || !activeStatuses.has(run.status) || run.conclusion != null || now() >= settleBy) {
+        throw new Error('Incomplete private deployment run identity: ' + pending.join(', ') + '.');
+      }
+      await sleep(Math.min(pollMs,5_000,Math.max(0,settleBy - now())));
+      continue;
     }
+    verifiedSha = run.head_sha;
     if (run.status === 'completed') {
       if (run.conclusion !== 'success') throw new Error('Private deployment concluded ' + run.conclusion + '.');
       break;
@@ -82,7 +121,7 @@ export async function deployPrivate({
   const {jobs, total_count:count} = await github(runPath + '/attempts/1/jobs?per_page=100');
   if (!Array.isArray(jobs) || count !== jobs.length || !['promotion','upgrade'].every(name => {
     const matches = jobs.filter(job => job.name === name);
-    return matches.length === 1 && matches[0].run_id === id && (matches[0].run_attempt ?? 1) === 1 &&
+    return matches.length === 1 && matches[0].run_id === id && matches[0].run_attempt === 1 &&
       matches[0].status === 'completed' && matches[0].conclusion === 'success';
   })) {
     throw new Error('The private run did not complete both signed promotion and Helm upgrade successfully.');

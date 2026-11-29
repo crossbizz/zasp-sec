@@ -71,17 +71,57 @@ Every push to `main` publishes three core images to GHCR using the workflow's `G
 
 The public `handoff` job starts on GitHub-hosted Ubuntu once the images are published and the same commit passes CI and core acceptance. It dispatches `deploy.yml` on the protected `main` branch of `crossbizz/zasp-deploy`, supplying the public source SHA, three image digests and a handoff ID made from the public run ID and attempt. GitHub returns the private run ID. The public job waits for that exact run and checks that both `promotion` and `upgrade` succeeded. [Private deployment workflow](https://github.com/crossbizz/zasp-deploy/blob/main/.github/workflows/deploy.yml)
 
+### Start or retry a deployment
+
+In `crossbizz/zasp-sec`, open **Actions → Deploy tested main to production → Run workflow**. Choose **main**, then click **Run workflow**. The public workflow takes no inputs. It uses the latest commit, waits for that commit's push checks, and supplies the inputs for the private deployment. [Open the public workflow](https://github.com/crossbizz/zasp-sec/actions/workflows/production-cd.yml)
+
+From a terminal, sign in to `gh` with an account that has write access to the public repository. This starts a fresh run and watches the exact run ID returned by GitHub. [Workflow dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
+
+```sh
+app_repo=crossbizz/zasp-sec
+cd_run=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+  "repos/$app_repo/actions/workflows/production-cd.yml/dispatches" \
+  -f ref=main --jq '.workflow_run_id') &&
+  gh run watch "$cd_run" -R "$app_repo" --exit-status
+```
+
+After fixing a failure, open the failed public run for the current `main` commit and choose **Re-run jobs → Re-run failed jobs**. These commands find the latest CD run for that SHA and retry its failed jobs if it ended in failure.
+
+```sh
+app_repo=crossbizz/zasp-sec
+cd_sha=$(gh api "repos/$app_repo/git/ref/heads/main" --jq '.object.sha') &&
+  failed_run=$(gh run list -R "$app_repo" --workflow production-cd.yml --branch main \
+    --commit "$cd_sha" --limit 1 --json databaseId,conclusion \
+    --jq '.[] | select(.conclusion == "failure") | .databaseId') &&
+  test -n "$failed_run" && gh run rerun "$failed_run" -R "$app_repo" --failed
+```
+
+### Verify the rollout on the VPS
+
+Follow the private run linked by the public `handoff` job. Check that both `promotion` and `upgrade` succeeded. Confirm the release and images from an administrator shell on the K3s host.
+
+```sh
+sudo env KUBECONFIG=/etc/rancher/k3s/k3s.yaml HELM_DRIVER=configmap \
+  helm -n zasp list --all --filter '^zasp-core$'
+sudo k3s kubectl -n zasp get deployment zasp-core-web zasp-core-api zasp-core-event-ingest \
+  -o custom-columns='NAME:.metadata.name,READY:.status.readyReplicas,DESIRED:.spec.replicas,IMAGE:.spec.template.spec.containers[0].image'
+```
+
+Look for the `zasp-core` release with status `deployed`, matching ready and desired replica counts, and a commit tag and digest for each image matching the public publish summary. The evaluation release has the separate name `zasp`.
+
 ### Connect the two repositories
 
 In `crossbizz/zasp-sec`, restrict the `production-handoff` environment to the `main` branch. Add the environment secret `ZASP_DEPLOY_DISPATCH_TOKEN`. Use a fine-grained PAT that grants **Actions: Read and write** on the single private repository `crossbizz/zasp-deploy`. GitHub also grants read-only metadata access. The public repository's own `GITHUB_TOKEN` publishes the images and prunes old versions. [GitHub workflow dispatch permissions](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
 
 Protect `main` in both repositories and review changes to the private workflow and the public deployment scripts it runs. In `crossbizz/zasp-deploy`, limit write access to trusted release operators. Restrict its `production-promotion` and `production` environments to `main`. For a private repository owned by a personal account, GitHub Pro supports environment secrets and deployment branch restrictions. [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 
-Register two Linux runners with the **private repository**. Give them separate OS service accounts. The `zasp-release` runner checks the public source commit and verifies its independent signatures. Provide both runners with the signed bundle at `/var/lib/zasp/release-evidence/core/<commit>/` and the offline npm cache for that checkout. Set `ZASP_RELEASE_BUILD_PUBLIC_KEY`, `ZASP_RELEASE_INTAKE_PUBLIC_KEY`, `ZASP_RELEASE_SCANNER_PUBLIC_KEY` and `ZASP_RELEASE_APPSEC_PUBLIC_KEY` as variables in both private environments. The signing authorities keep their private keys.
+Register two Linux runners with the **private repository**. Give them separate OS service accounts. The `zasp-release` runner checks the public source commit and verifies its independent signatures. Provide both runners with the signed bundle at `/var/lib/zasp/release-evidence/core/<commit>/` and the offline npm cache for the workflow's pinned tools. Set `ZASP_RELEASE_BUILD_PUBLIC_KEY`, `ZASP_RELEASE_INTAKE_PUBLIC_KEY` and `ZASP_RELEASE_SCANNER_PUBLIC_KEY` as variables in both private environments. An approved exception also requires `ZASP_RELEASE_APPSEC_PUBLIC_KEY`. The signing authorities keep their private keys.
 
 The `zasp-production-deploy` runner alone reads `/var/run/zasp-production-cd/kubeconfig` as `system:serviceaccount:zasp:zasp-core-cd`. Supply the verified `ZASP_VPS_KUBE_CONTEXT`, `ZASP_VPS_CLUSTER_UID` and `ZASP_VPS_INSTALLATION_ID` as private `production` environment secrets. The upgrade compares the dispatched digests with the signed inventory, renders each Pod image as `repository:commit@sha256:digest`, and uses Helm ConfigMap storage to install or upgrade `zasp-core` in `zasp`. [Core Helm deployment](../../scripts/release-security/deploy-core.mjs)
 
 ### Prepare the cluster
+
+The signed bundle's `production-values.yaml` supplies the site's `publicOrigin` and `deploymentAdminExistingSecretName`. Provision the referenced runtime Secrets and database baseline on the target cluster before the first rollout. [Core chart](../../deploy/kubernetes/zasp-core/templates/workloads.yaml)
 
 Before the first GHCR rollout, use the installation's administrator credentials to apply the core admission policy and bind the approved repositories. For an existing core installation moving from another registry, previous Helm revisions reference the old repositories. Reapplying one of those revisions requires the installer to approve those repositories again. [Core RBAC and admission policy](../../deploy/vps/production/core-cd-rbac.yaml)
 
@@ -93,7 +133,7 @@ sudo k3s kubectl annotate namespace zasp --overwrite \
   zasp.io/core-event-ingest-repository=ghcr.io/crossbizz/zasp-sec-event-ingest
 ```
 
-The chart defaults to the `ghcr-pull` Secret. Create it once with a GitHub username that can read all three packages and a classic PAT with `read:packages`. The command prompts for the token on the VPS.
+The chart defaults to the `ghcr-pull` Secret. Create it once with a GitHub username that can read all three packages and a classic PAT with `read:packages`. The command prompts for the token on the VPS. K3s reuses the Secret on subsequent rollouts. Update its credentials when the PAT rotates or expires.
 
 ```sh
 sudo k3s kubectl -n zasp create secret docker-registry ghcr-pull \
