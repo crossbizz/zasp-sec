@@ -39,6 +39,9 @@ spec:
     metadata:
       labels: {{- include "zasp.labels" . | nindent 8 }}
       annotations:
+        {{- if and $dedicated $product }}
+        zasp.io/search-client-checksum: {{ include "zasp.searchProxyChecksum" (dict "root" . "key" "client.cfg") }}
+        {{- end }}
         # A changed setting, script or secret restarts the pod.
         zasp.io/config-checksum: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
         {{- if and $product .Values.deploymentAdmin.enabled (not .Values.deploymentAdmin.existingSecret) }}

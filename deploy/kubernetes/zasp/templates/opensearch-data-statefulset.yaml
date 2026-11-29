@@ -22,6 +22,10 @@ spec:
   template:
     metadata:
       labels: {{- toYaml $selector | nindent 8 }}
+      {{- if $standalone }}
+      annotations:
+        zasp.io/search-tls-checksum: {{ include "zasp.searchProxyChecksum" (dict "root" . "key" "server.cfg") }}
+      {{- end }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 120

@@ -1,3 +1,9 @@
+{{/* Hash only this relay's configuration, independently of application image and chart labels. */}}
+{{- define "zasp.searchProxyChecksum" -}}
+{{- $config := include (print .root.Template.BasePath "/opensearch-proxy.yaml") .root | fromYaml -}}
+{{- index $config.data .key | sha256sum -}}
+{{- end -}}
+
 {{- define "zasp.searchProxyVolumes" -}}
 - name: search-proxy
   configMap:
