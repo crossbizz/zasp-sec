@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Zasp OpenSearch certificate expiry daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

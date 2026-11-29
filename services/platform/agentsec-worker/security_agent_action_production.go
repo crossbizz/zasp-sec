@@ -29,7 +29,7 @@ func composeSecurityAgentActionWorkerRuntime(config workerRuntimeConfig, databas
 	// its own cloud identity for them.
 	var remediation providerRemediationExecutor
 	closeRemediation := func() error { return nil }
-	if config.RemediationRoleARN != "" {
+	if !siteWorkerBuild && config.RemediationRoleARN != "" {
 		factory, factoryErr := newProductionRemediationClientFactory(config)
 		if factoryErr != nil {
 			return workerRuntimeDependencies{}, errRuntimeUnavailable

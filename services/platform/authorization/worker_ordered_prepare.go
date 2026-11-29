@@ -7,6 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/internal/siteworker"
 )
 
 type orderedPreparationDB interface {
@@ -28,6 +30,9 @@ func orderedPreparationStatement(operation WorkerOperation) (string, bool) {
 // decision against the projected scope and use the fixed consuming entry.
 // Captured compensation can never establish new forward scope through here.
 func (e *WorkerExecutor) PrepareOrdered68Operation(ctx context.Context, operation WorkerOperation, request json.RawMessage) error {
+	if siteworker.Enabled {
+		return ErrInvalid
+	}
 	if e == nil {
 		return ErrInvalid
 	}

@@ -53,10 +53,11 @@ export async function deployPrivate({
   if (!env.ZASP_DEPLOY_DISPATCH_TOKEN) throw new Error('Configure ZASP_DEPLOY_DISPATCH_TOKEN in production-handoff.');
   const inputs = {
     source_sha:env.GITHUB_SHA, web_digest:env.ZASP_GHCR_WEB_DIGEST, api_digest:env.ZASP_GHCR_API_DIGEST,
-    handoff_id:env.GITHUB_RUN_ID + '-' + env.GITHUB_RUN_ATTEMPT,
+    worker_digest:env.ZASP_GHCR_WORKER_DIGEST, handoff_id:env.GITHUB_RUN_ID + '-' + env.GITHUB_RUN_ATTEMPT,
   };
-  if (![inputs.web_digest,inputs.api_digest].every(value => digest.test(value))) {
-    throw new Error('Private deployment requires the published web and API manifest digests.');
+  const imageDigests = [inputs.web_digest, inputs.api_digest, inputs.worker_digest];
+  if (!imageDigests.every(value => digest.test(value)) || new Set(imageDigests).size !== imageDigests.length) {
+    throw new Error('Private deployment requires distinct published web, API and worker manifest digests.');
   }
   const deadline = now() + timeoutMs;
   const headers = {
@@ -127,7 +128,7 @@ export async function deployPrivate({
     throw new Error('The private run did not complete both signed promotion and Helm upgrade successfully.');
   }
   const upgrade = jobs.find(job => job.name === 'upgrade');
-  const verification = upgrade.steps?.filter(step => step.name === 'Verify the live rollout and all three image pins');
+  const verification = upgrade.steps?.filter(step => step.name === 'Verify the live rollout against all three published image digests');
   if (verification?.length !== 1 || verification[0].status !== 'completed' || verification[0].conclusion !== 'success') {
     throw new Error('The private upgrade did not verify the live web, API and worker images.');
   }

@@ -3,6 +3,8 @@ package authorization
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/internal/siteworker"
 )
 
 // The admitted finding/attack-path planner has exactly five native resources,
@@ -17,6 +19,9 @@ func checkOrderedPlanningRevisionSet(ctx context.Context, reader RevisionReader,
 // Preparation derives an immutable delegation from an actual admitted native
 // start. It does not load a planner body or grant authority from caller targets.
 func (e *WorkerExecutor) PrepareOrdered68(ctx context.Context, request json.RawMessage) error {
+	if siteworker.Enabled {
+		return ErrInvalid
+	}
 	if e == nil || e.key == nil || e.pool == nil || e.adapter || e.discovery || ctx == nil || e.key.purpose != WorkerForward || len(request) > 4096 || !json.Valid(request) {
 		return ErrInvalid
 	}

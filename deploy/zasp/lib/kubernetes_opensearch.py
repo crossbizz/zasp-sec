@@ -250,9 +250,27 @@ def main():
     parser.add_argument("--release", required=True)
     parser.add_argument("--chart", type=Path)
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--dedicated", action="store_true", help="move embedded search to its dedicated StatefulSet")
     args = parser.parse_args()
     require(args.context and not args.context.startswith("-"), "an explicit Kubernetes context is required")
     site = Site(args)
+    if args.dedicated:
+        require(args.action == "upgrade", "--dedicated applies only to upgrade")
+        from kubernetes_dedicated_search import migrate
+        migrate(site, args.context, args.preview)
+        return
+    data_set = site.obj("statefulset", site.data_set, optional=True)
+    if data_set:
+        slots = data_set["spec"]["template"]["spec"]["containers"]
+        if any(c["name"] == "search-tls" for c in slots):
+            from kubernetes_dedicated_search import prepared_status, steady_status
+            application = site.obj("statefulset", site.release)["spec"]["template"]["spec"]["initContainers"]
+            if any(c["name"] == "search-client" for c in application):
+                steady_status(site)
+            else:
+                prepared_status(site)
+                require(args.action == "status", "resume with zasp upgrade opensearch --dedicated")
+            return
     primary, two = site.inspect(require_replica=args.action == "upgrade")
     if args.action == "upgrade" and not two:
         require(args.chart and args.chart.is_dir(), "provide the installed site's reviewed chart with the data-node changes")
@@ -260,6 +278,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # The imported checks must share the same typed refusal as the CLI.
+    sys.modules.setdefault("kubernetes_opensearch", sys.modules[__name__])
     try:
         main()
     except ImportError:

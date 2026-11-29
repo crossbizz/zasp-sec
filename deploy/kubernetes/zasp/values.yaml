@@ -108,6 +108,9 @@ persistence:
   storageClassName: ""
 
 opensearch:
+  # The site operator advances embedded -> prepare -> dedicated after shard verification.
+  # Existing releases without this key keep their original embedded node.
+  mode: embedded
   dataNode:
     # Enable on upgrade after the existing single node has formed its cluster on the data PVC.
     enabled: false

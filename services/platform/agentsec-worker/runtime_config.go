@@ -434,6 +434,28 @@ func validModeDependencies(config workerRuntimeConfig) bool {
 		return false
 	}
 	switch config.Mode {
+	case workerModeOutbox:
+		return validOutboxAWSAuthority(config)
+	case workerModeDiscovery:
+		return validDiscoveryRuntimeAuthority(config)
+	case workerModeProjectionSearch:
+		return validProjectionAWSAuthority(config) && validOpenSearchEndpoint(config.OpenSearchURL, config.AWSRegion, config.OpenSearchAuthMode) && config.OpenSearchIndex == "zasp-inventory-v1"
+	case workerModeProjectionGraph:
+		parsed, err := url.Parse(config.Neo4jURI)
+		return validProjectionAWSAuthority(config) && validProjectionSecretPrefix(config.ProjectionSecretPrefix) && err == nil && parsed.Scheme == "neo4j+s" && parsed.Hostname() != "" && parsed.Port() == "7687" && parsed.User == nil && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" && validNeo4jReference(config.Neo4jCredential) && projectionPrincipalPattern.MatchString(config.Neo4jExpectedPrincipal) && projectionPrincipalPattern.MatchString(config.Neo4jExpectedRole)
+	case workerModeScheduler:
+		return workerVersionPattern.MatchString(config.ParserVersion) && workerVersionPattern.MatchString(config.ToolVersion)
+	case workerModeProjectionRisk:
+		return true
+	case workerModeSecurityAgentAction:
+		return config.LeaseDuration >= 30*time.Second && config.LeaseDuration <= 5*time.Minute && config.BatchSize <= 25 && regexp.MustCompile(`^[a-z][a-z0-9_-]{7,63}$`).MatchString(config.GatewaySigningKeyID) && config.GatewaySigningPrivateFile == runtimepath.Fixed("/var/run/secrets/zasp-security-agent-action/gateway-signing-private-key") && config.DiscoveryQueueURL == "" && config.RuntimeQueueURL == "" && config.OutboxRoleARN == "" && config.DiscoveryRoleARN == "" && config.ProjectionRoleARN == "" && config.RuntimeRoleARN == "" && config.RuntimeStageRoleARN == "" && validRemediationWorkerConfig(config)
+	default:
+		return !siteWorkerBuild && validAdditionalModeDependencies(config)
+	}
+}
+
+func validAdditionalModeDependencies(config workerRuntimeConfig) bool {
+	switch config.Mode {
 	case workerModeComplianceExport, workerModeComplianceCleanup:
 		return validComplianceExportConfiguration(config)
 	case workerModeTestReconciler:
@@ -442,7 +464,7 @@ func validModeDependencies(config workerRuntimeConfig) bool {
 		return validAttackLabReconcilerAuthority(config)
 	case workerModeAuditExport, workerModeAuditExportOutbox:
 		return validAuditExportWorkerConfiguration(config)
-	case workerModeOutbox, workerModeRuntimeOutbox, workerModeRedTeamOutbox, workerModeAttackLabOutbox, workerModeRecoveryOutbox:
+	case workerModeRuntimeOutbox, workerModeRedTeamOutbox, workerModeAttackLabOutbox, workerModeRecoveryOutbox:
 		return validOutboxAWSAuthority(config)
 	case workerModeRecovery:
 		return validRecoveryRuntimeAuthority(config)
@@ -462,21 +484,8 @@ func validModeDependencies(config workerRuntimeConfig) bool {
 		return validRuntimeProjectionAWSAuthority(config)
 	case workerModeRuntimeComplete:
 		return validRuntimeCompleteAWSAuthority(config)
-	case workerModeDiscovery:
-		return validDiscoveryRuntimeAuthority(config)
-	case workerModeProjectionSearch:
-		return validProjectionAWSAuthority(config) && validOpenSearchEndpoint(config.OpenSearchURL, config.AWSRegion, config.OpenSearchAuthMode) && config.OpenSearchIndex == "zasp-inventory-v1"
-	case workerModeProjectionGraph:
-		parsed, err := url.Parse(config.Neo4jURI)
-		return validProjectionAWSAuthority(config) && validProjectionSecretPrefix(config.ProjectionSecretPrefix) && err == nil && parsed.Scheme == "neo4j+s" && parsed.Hostname() != "" && parsed.Port() == "7687" && parsed.User == nil && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" && validNeo4jReference(config.Neo4jCredential) && projectionPrincipalPattern.MatchString(config.Neo4jExpectedPrincipal) && projectionPrincipalPattern.MatchString(config.Neo4jExpectedRole)
-	case workerModeScheduler:
-		return workerVersionPattern.MatchString(config.ParserVersion) && workerVersionPattern.MatchString(config.ToolVersion)
-	case workerModeProjectionRisk:
-		return true
 	case workerModeSecurityAgent:
 		return config.LeaseDuration >= 30*time.Second && config.LeaseDuration <= 5*time.Minute && config.BatchSize <= 25 && config.SecurityAgentPlannerEndpoint == "https://openrouter.ai/api/v1/chat/completions" && config.SecurityAgentPlannerModel == "openai/gpt-5-mini" && config.SecurityAgentPlannerToken == runtimepath.Fixed("/var/run/secrets/zasp-security-agent/openrouter-api-token") && config.SecurityAgentPlannerTimeout >= time.Second && config.SecurityAgentPlannerTimeout <= 30*time.Second && config.SecurityAgentPlannerTokens >= 1 && config.SecurityAgentPlannerTokens <= 4096 && config.SecurityAgentPlannerPolicy == "security-agent-planner-v1" && config.DiscoveryQueueURL == "" && config.RuntimeQueueURL == "" && config.OutboxRoleARN == "" && config.DiscoveryRoleARN == "" && config.ProjectionRoleARN == "" && config.RuntimeRoleARN == "" && config.RuntimeStageRoleARN == ""
-	case workerModeSecurityAgentAction:
-		return config.LeaseDuration >= 30*time.Second && config.LeaseDuration <= 5*time.Minute && config.BatchSize <= 25 && regexp.MustCompile(`^[a-z][a-z0-9_-]{7,63}$`).MatchString(config.GatewaySigningKeyID) && config.GatewaySigningPrivateFile == runtimepath.Fixed("/var/run/secrets/zasp-security-agent-action/gateway-signing-private-key") && config.DiscoveryQueueURL == "" && config.RuntimeQueueURL == "" && config.OutboxRoleARN == "" && config.DiscoveryRoleARN == "" && config.ProjectionRoleARN == "" && config.RuntimeRoleARN == "" && config.RuntimeStageRoleARN == "" && validRemediationWorkerConfig(config)
 	case workerModePolicyDeployment:
 		return config.LeaseDuration >= 30*time.Second && config.LeaseDuration <= 5*time.Minute && config.BatchSize <= 25 && regexp.MustCompile(`^[a-z][a-z0-9_-]{7,63}$`).MatchString(config.GatewaySigningKeyID) && config.GatewaySigningPrivateFile == "/var/run/secrets/zasp-policy-deployment/gateway-signing-private-key" && config.DiscoveryQueueURL == "" && config.RuntimeQueueURL == "" && config.OutboxRoleARN == "" && config.DiscoveryRoleARN == "" && config.ProjectionRoleARN == "" && config.RuntimeRoleARN == "" && config.RuntimeStageRoleARN == ""
 	default:
