@@ -80,7 +80,7 @@
     "db:tenant-rls:run": "node --env-file=.env proofs/neon-pooled/run-tenant-rls.mjs",
     "dependencies:check": "node scripts/validate-dependencies.mjs && node --test scripts/dependency-parser-regression.test.mjs scripts/dependency-esbuild-regression.test.mjs",
     "dev": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext dev",
-    "build": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build",
+    "build": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build && node scripts/package-standalone-web.mjs",
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
     "proof:neon:run": "cd proofs/neon-pooled && go run .",
     "proof:neon:test": "cd proofs/neon-pooled && go test -race ./...",
