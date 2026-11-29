@@ -1,4 +1,5 @@
 {{- if include "zasp.searchDataEnabled" . -}}
+{{- $standalone := ne (include "zasp.searchMode" .) "embedded" -}}
 {{- $node := .Values.opensearch.dataNode -}}
 {{- $name := printf "%s-opensearch-data" .Release.Name -}}
 {{- $selector := dict "app.kubernetes.io/name" "zasp-opensearch-data" "app.kubernetes.io/instance" .Release.Name -}}
@@ -15,7 +16,7 @@ metadata:
     helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 spec:
   serviceName: {{ $name }}
-  replicas: {{ ternary 1 0 .Values.product.enabled }}
+  replicas: {{ ternary (ternary 2 1 $standalone) 0 .Values.product.enabled }}
   selector:
     matchLabels: {{- toYaml $selector | nindent 6 }}
   template:
@@ -35,12 +36,14 @@ spec:
         appArmorProfile: {{- toYaml . | nindent 10 }}
         {{- end }}
       nodeSelector: {{- include "zasp.searchNodeSelector" . | nindent 8 }}
+      {{- if not $standalone }}
       affinity:
         podAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - topologyKey: kubernetes.io/hostname
               labelSelector:
                 matchLabels: {{- include "zasp.selector" . | nindent 18 }}
+      {{- end }}
       {{- with .Values.tolerations }}
       tolerations: {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -60,8 +63,17 @@ spec:
             - {name: cluster.name, value: docker-cluster}
             - name: node.name
               valueFrom: {fieldRef: {apiVersion: v1, fieldPath: metadata.name}}
+            {{- if $standalone }}
+            # Use the roles of the original cluster manager, including ingest.
+            - {name: cluster.routing.allocation.disk.threshold_enabled, value: "false"}
+            {{- else }}
             - {name: node.roles, value: data}
+            {{- end }}
+            {{- if $standalone }}
+            - {name: discovery.seed_hosts, value: {{ printf "%s-opensearch-seed:9300,%s-opensearch-data:9300" .Release.Name .Release.Name | quote }}}
+            {{- else }}
             - {name: discovery.seed_hosts, value: {{ printf "%s-opensearch-seed:9300" .Release.Name | quote }}}
+            {{- end }}
             - {name: http.host, value: "127.0.0.1"}
             - {name: http.port, value: "9200"}
             - {name: transport.port, value: "9300"}
@@ -74,18 +86,33 @@ spec:
             - {name: OPENSEARCH_JAVA_OPTS, value: "-Xms512m -Xmx512m"}
           startupProbe:
             exec:
+              {{- if $standalone }}
+              command: [curl, -sS, --max-time, "3", -o, /dev/null, "http://127.0.0.1:9200/"]
+              {{- else }}
               command: [curl, -fsS, --max-time, "3", "http://127.0.0.1:9200/_cluster/health?local=true"]
+              {{- end }}
             timeoutSeconds: 5
             periodSeconds: 5
             failureThreshold: 60
           readinessProbe:
             exec:
+              {{- if $standalone }}
+              # OrderedReady must start both voters after a cold restart. Client traffic
+              # has an independent health gate on the authenticated path.
+              command: [curl, -sS, --max-time, "3", -o, /dev/null, "http://127.0.0.1:9200/"]
+              {{- else }}
               command: [curl, -fsS, --max-time, "4", "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=2s"]
+              {{- end }}
             timeoutSeconds: 5
             periodSeconds: 10
           resources: {{- toYaml $resources | nindent 12 }}
           volumeMounts:
             - {name: data, mountPath: /usr/share/opensearch/data}
+        {{- if $standalone }}
+        {{- include "zasp.searchProxy" (dict "root" . "client" false) | nindent 8 }}
+      volumes:
+        {{- include "zasp.searchProxyVolumes" (dict "root" . "client" false) | nindent 8 }}
+        {{- end }}
   volumeClaimTemplates:
     - apiVersion: v1
       kind: PersistentVolumeClaim

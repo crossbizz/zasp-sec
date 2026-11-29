@@ -7,6 +7,7 @@
 {{- $web := required "images.web is required: the product web image (deploy/production/web.Dockerfile)" $images.web -}}
 {{- $product := .Values.product.enabled -}}
 {{- $external := .Values.database.external.enabled -}}
+{{- $dedicated := eq (include "zasp.searchMode" .) "dedicated" -}}
 {{- $dataNode := include "zasp.searchDataEnabled" . -}}
 {{- if $dataNode -}}
 {{- if or .Release.IsInstall (not .Values.persistence.enabled) (not .Values.networkPolicy.enabled) -}}
@@ -82,9 +83,9 @@ spec:
           command: ["/bin/sh", "-ec"]
           args:
             - |
-              mkdir -p /data/postgres /data/temporal /data/state /data/opensearch
+              mkdir -p /data/postgres /data/temporal /data/state{{ if not $dedicated }} /data/opensearch{{ end }}
               chown {{ .Values.securityContext.postgresUser }}:{{ .Values.securityContext.postgresUser }} /data/postgres
-              chown 1000:1000 /data/temporal /data/opensearch
+              chown 1000:1000 /data/temporal{{ if not $dedicated }} /data/opensearch{{ end }}
               chown 65532:65532 /data/state
           securityContext: { runAsUser: 0 }
           volumeMounts:
@@ -290,6 +291,9 @@ spec:
           volumeMounts:
             - { name: run, mountPath: /run/zasp }
             - { name: config, mountPath: /etc/localstack/init/ready.d/provision-cloud.sh, subPath: provision-cloud.sh, readOnly: true }
+        {{- if $dedicated }}
+        {{- include "zasp.searchProxy" (dict "root" . "client" true) | nindent 8 }}
+        {{- else }}
         # 8. OpenSearch serves the application's local HTTP clients.
         - name: opensearch
           image: {{ $images.opensearch | quote }}
@@ -319,6 +323,7 @@ spec:
           {{- end }}
           volumeMounts:
             - { name: data, mountPath: /usr/share/opensearch/data, subPath: opensearch }
+        {{- end }}
         # 9. Neo4j Community, Bolt over TLS only.
         - name: neo4j
           image: {{ $images.neo4j | quote }}
@@ -440,6 +445,9 @@ spec:
         # ./zasp bootstrap-admin, status and backup run here.
         {{- include "zasp.process" (dict "root" $root "name" "toolbox" "image" $api "args" (list "toolbox")) | nindent 8 }}
       volumes:
+        {{- if $dedicated }}
+        {{- include "zasp.searchProxyVolumes" (dict "root" . "client" true) | nindent 8 }}
+        {{- end }}
         {{- if and $product .Values.deploymentAdmin.enabled }}
         - name: deployment-admin
           secret:

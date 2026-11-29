@@ -23,6 +23,18 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if $node.enabled }}true{{ end -}}
 {{- end -}}
 
+{{- define "zasp.searchMode" -}}
+{{- $search := .Values.opensearch | default dict -}}
+{{- $mode := $search.mode | default "embedded" -}}
+{{- if not (has $mode (list "embedded" "prepare" "dedicated")) -}}
+{{- fail "opensearch.mode must be embedded, prepare or dedicated" -}}
+{{- end -}}
+{{- if and (ne $mode "embedded") (not (include "zasp.searchDataEnabled" .)) -}}
+{{- fail "dedicated OpenSearch requires opensearch.dataNode.enabled and its existing PVC-backed peer" -}}
+{{- end -}}
+{{- $mode -}}
+{{- end -}}
+
 {{- define "zasp.searchNodeSelector" -}}
 {{- $host := required "opensearch.dataNode.nodeHostname must identify the primary's node" .Values.opensearch.dataNode.nodeHostname -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]{0,61}[a-z0-9])?$" $host) -}}
