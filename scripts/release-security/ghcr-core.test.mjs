@@ -17,7 +17,7 @@ function fixture(t) {
     GITHUB_ACTOR:'fixture', GITHUB_REPOSITORY:'crossbizz/zasp-sec', GITHUB_REPOSITORY_OWNER:'crossbizz',
     GITHUB_REF:'refs/heads/main', GITHUB_SHA:sha, GITHUB_OUTPUT:join(dir,'outputs'),
     GITHUB_STEP_SUMMARY:join(dir,'summary'), TARGET_PLATFORM:'linux/amd64',
-    ZASP_GHCR_WEB_DIGEST:digest, ZASP_GHCR_API_DIGEST:digest, ZASP_GHCR_INGEST_DIGEST:digest,
+    ZASP_GHCR_WEB_DIGEST:digest, ZASP_GHCR_API_DIGEST:digest,
   };
   return {
     env,
@@ -78,8 +78,8 @@ test('core image publication builds only missing commit tags and rejects substit
   const first = publish();
   assert.equal(first.status,0,first.stderr);
   const builds = f.read('builds').trim().split('\n');
-  assert.equal(builds.length,3);
-  for (const [i,role] of ['web','api','event-ingest'].entries()) {
+  assert.equal(builds.length,2);
+  for (const [i,role] of ['web','api'].entries()) {
     const repo = 'ghcr.io/crossbizz/zasp-sec' + (role === 'web' ? '' : '-' + role);
     for (const arg of ['--platform linux/amd64','--provenance=false','--sbom=false','VERSION=' + sha,
       '--file deploy/production/' + role + '.Dockerfile','--tag ' + repo + ':' + sha + ' --push']) {
@@ -88,7 +88,7 @@ test('core image publication builds only missing commit tags and rejects substit
   }
   const retry = publish();
   assert.equal(retry.status,0,retry.stderr);
-  assert.equal(f.read('outputs'),['web','api','ingest'].map(role => role+'='+digest+'\n').join(''));
+  assert.equal(f.read('outputs'),['web','api'].map(role => role+'='+digest+'\n').join(''));
   config.config.Labels['org.opencontainers.image.revision'] = 'c'.repeat(40);
   f.write('config',JSON.stringify(config));
   assert.notEqual(publish().status,0);
@@ -99,7 +99,7 @@ test('core image publication builds only missing commit tags and rejects substit
   assert.deepEqual(f.read('builds').trim().split('\n'),builds);
 });
 
-test('retention permits only the current deployment with all three commit-tagged digests in the newest five', t => {
+test('retention permits only the current deployment with both commit-tagged digests in the newest five', t => {
   const f = fixture(t);
   f.stub('gh',[
     'case "$*" in',
@@ -116,16 +116,16 @@ test('retention permits only the current deployment with all three commit-tagged
   function pages(pkg,entries) {
     f.write(pkg,JSON.stringify([entries.slice(0,2),entries.slice(2)]));
   }
-  for (const name of ['zasp-sec','zasp-sec-api','zasp-sec-event-ingest']) pages(name,versions);
+  for (const name of ['zasp-sec','zasp-sec-api']) pages(name,versions);
   function eligibility(expected) {
     const run = f.run('./check-core-retention.sh');
     assert.equal(run.status,0,run.stderr);
     assert.equal(f.read('outputs'),'eligible='+expected+'\n');
   }
   eligibility(true);
-  pages('zasp-sec-event-ingest',[...versions,{...versions[5],id:6}]);
+  pages('zasp-sec-api',[...versions,{...versions[5],id:6}]);
   eligibility(false);
-  pages('zasp-sec-event-ingest',[]);
+  pages('zasp-sec-api',[]);
   assert.notEqual(f.run('./check-core-retention.sh').status,0);
   f.env.MAIN_SHA = 'f'.repeat(40);
   eligibility(false);

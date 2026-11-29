@@ -13,13 +13,13 @@ const jobsURL = runURL + '/attempts/1/jobs?per_page=100';
 const workflowURL = actions + '/workflows/deploy.yml';
 const dispatchURL = workflowURL + '/dispatches';
 const sha = 'a'.repeat(40);
-const digests = ['b','c','d'].map(value => 'sha256:' + value.repeat(64));
+const digests = ['b','c'].map(value => 'sha256:' + value.repeat(64));
 const env = {
   GITHUB_EVENT_NAME:'push', GITHUB_REPOSITORY:source, GITHUB_REF:'refs/heads/main',
   GITHUB_WORKFLOW_REF:source + '/.github/workflows/production-cd.yml@refs/heads/main',
   GITHUB_SHA:sha, GITHUB_RUN_ID:'174', GITHUB_RUN_ATTEMPT:'2',
   ZASP_DEPLOY_DISPATCH_TOKEN:'fixture-token',
-  ZASP_GHCR_WEB_DIGEST:digests[0], ZASP_GHCR_API_DIGEST:digests[1], ZASP_GHCR_INGEST_DIGEST:digests[2],
+  ZASP_GHCR_WEB_DIGEST:digests[0], ZASP_GHCR_API_DIGEST:digests[1],
 };
 const workflow = {id:workflowID, path, state:'active'};
 const dispatch = {workflow_run_id:runID, run_url:runURL, html_url:'https://github.com/' + target + '/actions/runs/' + runID};
@@ -31,6 +31,7 @@ const run = {
 };
 const jobs = ['promotion','upgrade'].map((name, index) => ({
   name, id:index + 1, run_id:runID, run_attempt:1, status:'completed', conclusion:'success',
+  steps:name === 'upgrade' ? [{name:'Verify the live rollout and all three image pins',status:'completed',conclusion:'success'}] : [],
 }));
 
 function harness(options = {}) {
@@ -72,7 +73,7 @@ test('dispatches one private run with the exact published images and waits for i
   assert.equal(post.method,'POST');
   assert.deepEqual(JSON.parse(post.init.body),{
     ref:'main', inputs:{
-      source_sha:sha, web_digest:digests[0], api_digest:digests[1], ingest_digest:digests[2], handoff_id:'174-2',
+      source_sha:sha, web_digest:digests[0], api_digest:digests[1], handoff_id:'174-2',
     },
   });
   for (const {init} of h.requests) {
@@ -87,7 +88,7 @@ test('incomplete manifests or an untrusted public caller cannot dispatch', async
     {GITHUB_EVENT_NAME:'pull_request'}, {GITHUB_REPOSITORY:'other/zasp-sec'},
     {GITHUB_REF:'refs/heads/topic'}, {GITHUB_WORKFLOW_REF:source + '/.github/workflows/other.yml@refs/heads/main'},
     {GITHUB_SHA:'main'}, {GITHUB_RUN_ATTEMPT:'0'}, {ZASP_GHCR_API_DIGEST:'latest'},
-    {ZASP_GHCR_INGEST_DIGEST:''}, {ZASP_DEPLOY_DISPATCH_TOKEN:''},
+    {ZASP_GHCR_WEB_DIGEST:''}, {ZASP_DEPLOY_DISPATCH_TOKEN:''},
   ]) {
     const h = harness({env:change});
     await assert.rejects(h.deploy());
@@ -188,6 +189,15 @@ test('an overall success still requires a completed promotion and Helm upgrade f
   const incompletePage = harness({totalCount:jobs.length+1});
   await assert.rejects(incompletePage.deploy());
   assert.equal(incompletePage.requests.at(-1).url,jobsURL);
+});
+
+test('retention requires successful live image verification in the exact private upgrade job', async () => {
+  const [check] = jobs[1].steps;
+  for (const steps of [undefined, [], [check,check], [{...check,conclusion:'skipped'}],
+    [{...check,conclusion:'failure'}], [{...check,status:'in_progress'}], [{...check,name:'Check runner access'}]]) {
+    const h = harness({jobs:[jobs[0],{...jobs[1],steps}]});
+    await assert.rejects(h.deploy(), /did not verify the live/);
+  }
 });
 
 test('times out while a private job is waiting and never reports the Helm jobs as successful', async () => {

@@ -1,11 +1,27 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
-import { helm, rendered, release, clientURL } from "./testing/kubernetes-nango.mjs";
+import { helm, rendered, release, clientURL, preloadChartPostgres } from "./testing/kubernetes-nango.mjs";
 import { nangoImage } from "../production/nango-image-proof.mjs";
 
 const byName = (values, name) => values.find(value => value.name === name);
 const podOf = docs => docs.find(doc => doc.kind === "StatefulSet").spec.template.spec;
+
+test("the kind smoke uses the verified PostgreSQL digest for both database containers", () => {
+  const pod = podOf(rendered({ enabled: true, existingSecret: "provider-service-credentials" }));
+  const original = byName(pod.initContainers, "postgres").image;
+  const nango = byName(pod.initContainers, "nango");
+  const mirror = "docker.io/library/postgres@" + original.split("@")[1];
+  preloadChartPostgres(pod, chartImage => {
+    assert.equal(chartImage, original);
+    return mirror;
+  });
+  for (const name of ["postgres", "database-init"]) {
+    assert.equal(byName(pod.initContainers, name).image, mirror);
+    assert.equal(byName(pod.initContainers, name).imagePullPolicy, "Never");
+  }
+  assert.equal(nango.image, nangoImage);
+});
 
 test("Kubernetes installs the Nango database, migration and server, and binds the product clients to its private service", () => {
   const nango = { enabled: true, existingSecret: "provider-service-credentials" };

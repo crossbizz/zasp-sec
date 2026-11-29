@@ -40,6 +40,17 @@ class PostgresImageAcquisition(unittest.TestCase):
         self.assertEqual((container["image"], container["imagePullPolicy"]), (mirror, "Never"))
         self.assertEqual(container["readinessProbe"]["exec"]["command"], ["pg_isready", "-U", "nango"])
 
+    def test_chart_preload_requests_the_chart_digest_and_requires_an_official_pin(self):
+        digest = "sha256:" + "a" * 64
+        repository = smoke.POSTGRES_REPOSITORIES[0]
+        with patch.object(smoke, "preload_postgres", return_value=repository + "@" + digest) as preload:
+            result = smoke.preload_chart_postgres("test", repository + ":18.3@" + digest)
+            self.assertEqual(result, repository + "@" + digest)
+            for invalid in (repository + ":18.3", repository + "@sha256:bad", "other/postgres@" + digest):
+                with self.subTest(image=invalid), self.assertRaisesRegex(smoke.ProbeFailure, "pinned official"):
+                    smoke.preload_chart_postgres("test", invalid)
+            preload.assert_called_once_with("test", digest)
+
     def test_refuses_wrong_digest_or_repository(self):
         first, second = smoke.POSTGRES_REPOSITORIES
         for wrong in (first + "@sha256:" + "0" * 64, second + "@" + smoke.POSTGRES_DIGEST):

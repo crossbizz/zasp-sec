@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
-import { rendered, release, namespace, origin } from "./kubernetes-nango.mjs";
+import { fileURLToPath } from "node:url";
+import { rendered, release, namespace, origin, preloadChartPostgres } from "./kubernetes-nango.mjs";
 
 // Fail before allocating the private kubeconfig when local tools are missing.
 for (const [tool, args] of [["kind", ["version"]], ["kubectl", ["version", "--client"]], ["helm", ["version", "--short"]]]) {
@@ -19,6 +20,7 @@ const kubeconfig = join(temp, "kubeconfig");
 const kubeArgs = ["--kubeconfig", kubeconfig, "--context", "kind-" + cluster, "-n", namespace];
 const kubectl = (args, opts = {}) => execFileSync("kubectl", [...kubeArgs, ...args], { encoding: "utf8", timeout: 360_000, ...opts });
 const dashboard = "http://127.0.0.1:3003";
+const preloadTool = fileURLToPath(new URL("../../vps/nango/tests/dashboard_smoke.py", import.meta.url));
 
 function workload() {
   const secrets = {
@@ -39,6 +41,11 @@ function workload() {
     env: api.env, volumeMounts: api.volumeMounts.filter(mount => mount.name === "nango-client"),
   };
   pod.initContainers = pod.initContainers.filter(container => ["postgres", "database-init", "nango-migrate", "nango"].includes(container.name));
+  phase = "preload the chart's pinned PostgreSQL image";
+  preloadChartPostgres(pod, chartImage => execFileSync("python3", [preloadTool, "--preload-postgres", cluster, chartImage], {
+    stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", timeout: 330_000,
+  }).trim());
+  phase = "apply chart resources";
   pod.containers = [client];
   const mounts = new Set([...pod.initContainers, client].flatMap(c => (c.volumeMounts || []).map(mount => mount.name)));
   pod.volumes = pod.volumes.filter(volume => mounts.has(volume.name));

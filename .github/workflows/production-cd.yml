@@ -20,7 +20,7 @@ jobs:
           ZASP_PRODUCTION_CD_ENABLED: 'true'
         run: |
           printf 'enabled=%s\n' "$ZASP_PRODUCTION_CD_ENABLED" >> "$GITHUB_OUTPUT"
-          printf 'This workflow sets production CD to `%s` for commit `%s`. The signed application release targets `zasp-core` in namespace `zasp`.\n' "$ZASP_PRODUCTION_CD_ENABLED" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Production CD is %s for commit %s. The private installer updates web and API in Helm release zasp, namespace zasp.\n' "$ZASP_PRODUCTION_CD_ENABLED" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
   tested-main:
     needs: enrollment
@@ -47,8 +47,8 @@ jobs:
         run: node scripts/release-security/production-cd.mjs
 
   publish:
-    needs: enrollment
-    if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main' && needs.enrollment.outputs.enabled == 'true'
+    needs: [tested-main, acceptance]
+    if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main' && needs.tested-main.outputs.current == 'true'
     runs-on: ${{ vars.ZASP_CORE_PLATFORM == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     permissions: {contents: read, packages: write}
     timeout-minutes: 90
@@ -58,13 +58,12 @@ jobs:
     outputs:
       web: ${{ steps.images.outputs.web }}
       api: ${{ steps.images.outputs.api }}
-      ingest: ${{ steps.images.outputs.ingest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Publish core images or reuse their immutable commit tags
+      - name: Publish web and API images or reuse their commit tags
         id: images
         env:
           GH_TOKEN: ${{ github.token }}
@@ -94,7 +93,6 @@ jobs:
           ZASP_DEPLOY_DISPATCH_TOKEN: ${{ secrets.ZASP_DEPLOY_DISPATCH_TOKEN }}
           ZASP_GHCR_WEB_DIGEST: ${{ needs.publish.outputs.web }}
           ZASP_GHCR_API_DIGEST: ${{ needs.publish.outputs.api }}
-          ZASP_GHCR_INGEST_DIGEST: ${{ needs.publish.outputs.ingest }}
         run: node scripts/release-security/private-deploy.mjs
 
   cleanup:
@@ -117,7 +115,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ZASP_GHCR_WEB_DIGEST: ${{ needs.publish.outputs.web }}
           ZASP_GHCR_API_DIGEST: ${{ needs.publish.outputs.api }}
-          ZASP_GHCR_INGEST_DIGEST: ${{ needs.publish.outputs.ingest }}
         run: bash scripts/release-security/check-core-retention.sh
       - name: Keep the latest five web versions
         if: steps.retention.outputs.eligible == 'true'
@@ -132,14 +129,6 @@ jobs:
         uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5
         with:
           package-name: ${{ github.event.repository.name }}-api
-          package-type: container
-          min-versions-to-keep: 5
-          delete-only-untagged-versions: false
-      - name: Keep the latest five event-ingest versions
-        if: steps.retention.outputs.eligible == 'true'
-        uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5
-        with:
-          package-name: ${{ github.event.repository.name }}-event-ingest
           package-type: container
           min-versions-to-keep: 5
           delete-only-untagged-versions: false
