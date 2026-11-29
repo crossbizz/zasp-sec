@@ -17,6 +17,9 @@ export async function inspectLayout(page, routes) {
     }
     const fills = ['--action-bg', '--action-hover'].map(token => normalizedColor(colors.getPropertyValue(token)));
     const foreground = normalizedColor(colors.getPropertyValue('--action-fg'));
+    if (fills[0] !== '#0064ed' || fills[1] !== '#0056d8' || foreground !== '#ffffff') {
+      problems.push('Action palette must match the original Search button in both themes');
+    }
     const actions = document.querySelectorAll('.button, .icon-button, .global-search-submit, .avatar, .auth-page > a, .auth-page > button, .quick-prompts button, .notification-panel > div button, input[type=file]');
     for (const action of actions) {
       if (!visuallyPresent(action) || action.matches(':disabled')) continue;
