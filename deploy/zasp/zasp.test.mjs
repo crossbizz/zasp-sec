@@ -519,6 +519,44 @@ function render(box, extra = []) {
 }
 const pod = documents => documents.find(document => document.kind === "StatefulSet").spec.template.spec;
 
+test("OpenSearch mounts its data from the existing claim on installation and upgrade", needsHelm, () => {
+  const box = kubeBox();
+  try {
+    assert.equal(box.run(["secrets", "init"]).status, 0);
+    for (const [label, args] of [
+      ["install", []],
+      ["upgrade", ["--is-upgrade", "--set", "volumePermissions.enabled=true"]],
+      ["ephemeral", ["--set", "persistence.enabled=false"]],
+    ]) {
+      const rendered = render(box, args);
+      assert.equal(rendered.status, 0, rendered.stderr);
+      const workload = rendered.documents.find(document => document.kind === "StatefulSet" && document.metadata.name === "zasp");
+      assert.ok(workload, label);
+      const spec = workload.spec.template.spec;
+      const search = spec.initContainers.find(container => container.name === "opensearch");
+      const mount = search.volumeMounts?.find(volume => volume.mountPath === "/usr/share/opensearch/data");
+      assert.ok(mount, label);
+      assert.equal(mount.name, "data", label);
+      assert.equal(mount.subPath, "opensearch", label);
+      assert.equal(mount.readOnly ?? false, false, label);
+
+      const podVolume = spec.volumes.find(volume => volume.name === mount.name);
+      if (label === "ephemeral") {
+        assert.equal(workload.spec.volumeClaimTemplates, undefined);
+        assert.deepEqual(podVolume.emptyDir, {});
+      } else {
+        assert.deepEqual(workload.spec.volumeClaimTemplates.map(claim => claim.metadata.name), ["data"], label);
+        assert.equal(podVolume, undefined, label);
+      }
+      if (label === "upgrade") {
+        const permissions = spec.initContainers.find(container => container.name === "volume-permissions");
+        assert.match(permissions.args[0], /mkdir -p [^\n]*\/data\/opensearch\b/);
+        assert.match(permissions.args[0], /chown 1000:1000 [^\n]*\/data\/opensearch\b/);
+      }
+    }
+  } finally { box.done(); }
+});
+
 test("the evaluation chart injects the opt-in PostHog project key only into the API", needsHelm, () => {
   const box = kubeBox();
   try {
