@@ -1,7 +1,7 @@
 // Operator-only read probe. Read the optional mTLS identity from the exec input pipe.
-const { readFileSync } = require("node:fs");
-const https = require("node:https");
-const http = require("node:http");
+import { readFileSync } from "node:fs";
+import https from "node:https";
+import http from "node:http";
 
 const options = JSON.parse(readFileSync(0, "utf8"));
 const tls = Boolean(options.host);

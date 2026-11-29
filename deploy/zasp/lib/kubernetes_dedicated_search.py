@@ -175,9 +175,9 @@ def app_search(site, uuid, indices, *, tls):
         options.update(host=f"{site.release}-opensearch-client.{site.namespace}.svc",
                        ca=base64.b64decode(secret["data"]["ca.crt"], validate=True).decode(),
                        pem=base64.b64decode(secret["data"]["tls.pem"], validate=True).decode())
-    code = (LIB / "kubernetes_search_probe.cjs").read_text()
+    code = (LIB / "kubernetes_search_probe.mjs").read_text()
     args = site.kube + ["exec", "-i", site.primary, "-c", roles[0], "--", "env", "-i",
-                        "/usr/local/bin/node", "-e", code]
+                        "/usr/local/bin/node", "--input-type=module", "-e", code]
     require(command(args, data=json.dumps(options).encode(), timeout=max(40, 15 * len(product))).strip() == b"ok",
             "application search failed against the dedicated nodes")
 
