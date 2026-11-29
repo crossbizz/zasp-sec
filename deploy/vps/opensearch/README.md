@@ -8,8 +8,10 @@ Choose the target that contains the data you want to inspect.
 
 | Target | Kubernetes endpoint | REST API |
 | --- | --- | --- |
-| Evaluation release `zasp` | Pod `zasp-0` in namespace `zasp` | HTTP inside the all-in-one pod. Its search container runs with the Security plugin disabled. |
+| Release `zasp` | Pod `zasp-0` in namespace `zasp` | HTTP on loopback. In embedded mode OpenSearch listens here. In dedicated mode the local relay connects to `zasp-opensearch-client:9443` with mutual TLS. |
 | Independent release `opensearch` | Service `opensearch` in namespace `opensearch` | HTTPS with mandatory mutual TLS. The hosted production application uses this service. |
+
+The dedicated Pods in namespace `zasp` belong to the existing `zasp` release. For that site's topology and upgrades, use the [Zasp chart migration guide](../../kubernetes/zasp/README.md#move-opensearch-out-of-the-application-pod).
 
 Both endpoints serve the OpenSearch JSON REST API. Neither chart installs the OpenSearch Dashboards web application. The Nango dashboard has its own private access path. [Nango operator access](../../../docs/operations/independent-nango.md)
 

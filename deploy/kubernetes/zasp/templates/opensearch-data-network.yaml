@@ -1,5 +1,6 @@
 {{- $dataNode := (.Values.opensearch | default dict).dataNode | default dict -}}
 {{- if $dataNode.enabled -}}
+{{- $mode := include "zasp.searchMode" . -}}
 {{- $name := include "zasp.name" . -}}
 {{- $seed := printf "%s-opensearch-seed" $name -}}
 {{- $data := printf "%s-opensearch-data" $name -}}
@@ -7,7 +8,11 @@
 {{- $primary := include "zasp.selector" . | fromYaml -}}
 {{- $_ := set $primary "statefulset.kubernetes.io/pod-name" (printf "%s-0" $name) -}}
 {{- $replica := dict "app.kubernetes.io/name" "zasp-opensearch-data" "app.kubernetes.io/instance" .Release.Name "statefulset.kubernetes.io/pod-name" $dataPod -}}
-{{- range $service := list (dict "name" $seed "selector" $primary) (dict "name" $data "selector" $replica) }}
+{{- if ne $mode "embedded" -}}
+{{- $_ := unset $replica "statefulset.kubernetes.io/pod-name" -}}
+{{- end -}}
+{{- $seedSelector := ternary $replica $primary (eq $mode "dedicated") -}}
+{{- range $service := list (dict "name" $seed "selector" $seedSelector) (dict "name" $data "selector" $replica) }}
 ---
 apiVersion: v1
 kind: Service
@@ -32,11 +37,13 @@ spec:
   podSelector:
     matchLabels: {{- toYaml $primary | nindent 6 }}
   policyTypes: [Ingress]
+  {{- if ne $mode "dedicated" }}
   ingress:
     - from:
         - podSelector:
             matchLabels: {{- toYaml $replica | nindent 14 }}
       ports: [{ protocol: TCP, port: 9300 }]
+  {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -49,13 +56,31 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
+        {{- if ne $mode "dedicated" }}
         - podSelector:
             matchLabels: {{- toYaml $primary | nindent 14 }}
+        {{- end }}
+        {{- if ne $mode "embedded" }}
+        - podSelector:
+            matchLabels: {{- toYaml $replica | nindent 14 }}
+        {{- end }}
       ports: [{ protocol: TCP, port: 9300 }]
+    {{- if ne $mode "embedded" }}
+    - from:
+        - podSelector:
+            matchLabels: {{- toYaml $primary | nindent 14 }}
+      ports: [{ protocol: TCP, port: 9443 }]
+    {{- end }}
   egress:
     - to:
+        {{- if ne $mode "dedicated" }}
         - podSelector:
             matchLabels: {{- toYaml $primary | nindent 14 }}
+        {{- end }}
+        {{- if ne $mode "embedded" }}
+        - podSelector:
+            matchLabels: {{- toYaml $replica | nindent 14 }}
+        {{- end }}
       ports: [{ protocol: TCP, port: 9300 }]
     - to:
         - namespaceSelector:
@@ -63,4 +88,16 @@ spec:
           podSelector:
             matchLabels: { k8s-app: kube-dns }
       ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+{{- if ne $mode "embedded" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-opensearch-client
+  labels: {{- include "zasp.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- toYaml $replica | nindent 4 }}
+  ports: [{name: search-tls, protocol: TCP, port: 9443, targetPort: search-tls}]
+{{- end }}
 {{- end }}
