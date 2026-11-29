@@ -39,6 +39,14 @@ function api() {
   };
 }
 describe("private add-on review", () => {
+  it("offers local scanning instructions before the first version has been submitted", async () => {
+    const user = userEvent.setup();
+    render(<APIProvider><AddonReviews api={{ ...api(), list: async () => ({ items: [], next_cursor: null }) }} canReview={false} /></APIProvider>);
+    expect(await screen.findByRole("heading", { name: "Scan your first add-on" })).toBeVisible();
+    await user.click(screen.getByText("Scan this device"));
+    expect(screen.getByText(/Preview the fields/)).toBeVisible();
+  });
+
   it("shows what a reported version proves and requires an explicit review confirmation", async () => {
     const user = userEvent.setup(),
       registry = api();

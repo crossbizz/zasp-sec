@@ -34,10 +34,10 @@
   --purple: #5d69a3;
   --purple-bg: #f2f3fc;
   --primary-fg: #ffffff;
-  --action-secondary-fg: #184f93;
-  --action-secondary-bg: #e4eeff;
-  --action-secondary-hover: #d4e5ff;
-  --action-secondary-border: #6389bd;
+  --action-fg: #ffffff;
+  --action-bg: #17458a;
+  --action-hover: #10366f;
+  --action-border: var(--action-bg);
   --sidebar-width: 276px;
   --sidebar-collapsed-width: 68px;
   --header-height: 64px;
@@ -79,10 +79,7 @@
   --purple: #adb7e5;
   --purple-bg: #2d3042;
   --primary-fg: #07172e;
-  --action-secondary-fg: #bcd3ff;
-  --action-secondary-bg: #233b5a;
-  --action-secondary-hover: #2b496d;
-  --action-secondary-border: #7095bf;
+  --action-border: #779cda;
 }
 
 /* Compatibility names keep existing feature components on the shared system. */

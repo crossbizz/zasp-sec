@@ -11,13 +11,15 @@ afterEach(() => {
 });
 
 it.each([
-  ["Connect an integration", "/connectors#add-source"],
-  ["Enroll a sensor", "/integrations/sensors?enroll=1"],
-])("opens the authorized setup destination through %s", async (action, destination) => {
+  ["/", "Connect an integration", "/connectors#add-source"],
+  ["/", "Enroll a sensor", "/integrations/sensors?enroll=1"],
+  ["/inventory/runtimes", "Open runtime sensors", "/integrations/sensors"],
+  ["/identities", "Open integrations", "/connectors"],
+])("opens the authorized setup destination from %s through %s", async (from, action, destination) => {
   const reads: string[] = [];
   const empty = { items: [], page_info: { next_cursor: null, has_more: false } };
   const inventory = new Set(["tools", "identities", "runtimes", "integrations", "sensors"]);
-  window.history.replaceState({}, "", "/");
+  window.history.replaceState({}, "", from);
   vi.stubGlobal("fetch", async (request: Request) => {
     const url = new URL(request.url);
     const endpoint = url.pathname.replace("/api/v1/", "");
@@ -48,14 +50,16 @@ it.each([
   render(<ZaspProductionApp />);
   await userEvent.click(await screen.findByRole("button", { name: action }, { timeout: 5000 }));
   await waitFor(() => expect(window.location.pathname + window.location.search + window.location.hash).toBe(destination));
-  expect(reads).toEqual(expect.arrayContaining(["session/bootstrap", "home/summary", ...inventory]));
+  if (from === "/") expect(reads).toEqual(expect.arrayContaining(["session/bootstrap", "home/summary", ...inventory]));
   if (action === "Enroll a sensor") {
     const enrollment = await screen.findByRole("dialog", { name: "Enroll runtime sensor" });
     expect(enrollment).toBeVisible();
-  } else {
+  } else if (destination === "/connectors#add-source") {
     expect(await screen.findByRole("heading", { level: 1, name: "Integrations" })).toBeVisible();
     const search = await screen.findByRole("searchbox", { name: "Filter connectors" });
     expect(search.closest("#add-source")).toBeInTheDocument();
     await waitFor(() => expect(search).toHaveFocus());
+  } else {
+    expect(await screen.findByRole("heading", { level: 1, name: destination === "/connectors" ? "Integrations" : "Runtime sensors" })).toBeVisible();
   }
 });

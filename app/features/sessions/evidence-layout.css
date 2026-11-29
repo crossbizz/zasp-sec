@@ -46,18 +46,7 @@
   border-radius: 9px;
   background: var(--surface2);
 }
-.compliance-views .button {
-  gap: 6px;
-  color: var(--muted);
-  border-color: transparent;
-  background: transparent;
-}
-.compliance-views .button:hover { color: var(--blue-text); background: var(--blue-soft); }
-.compliance-views .button[aria-pressed="true"] {
-  color: var(--primary-fg);
-  border-color: var(--blue);
-  background: var(--blue);
-}
+.compliance-views .button { gap: 6px; }
 .compliance-evidence-panel,
 .compliance-export-panel {
   min-width: 0;

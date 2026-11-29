@@ -268,8 +268,13 @@ export function GatewayServersPanel({ api, canWrite, origin }: { api: GatewayAPI
     catch (failure) { if (failure instanceof GatewayConflict) await reload(); setError("The server was not removed."); }
     finally { setBusy(false); }
   };
-  return <Card title="MCP servers behind the hosted gateway" action={canWrite && form === null ? <Button variant="primary" disabled={busy} onClick={() => { setForm(emptyForm); setError(""); setNotice(""); }}>Register a server</Button> : undefined}>
-    <p>An agent that reaches an MCP server through the gateway has its tool list filtered, its tool calls and their results inspected by the guardrail rules, and every call recorded. Nothing is installed: the agent&apos;s configuration names the gateway address shown here instead of the server&apos;s own.</p>
+  const firstServer = servers?.length === 0 && !failed && form === null;
+  return <Card title="MCP servers behind the hosted gateway" action={canWrite && servers !== null && !failed && form === null ? <Button variant="primary" disabled={busy} onClick={() => { setForm(emptyForm); setError(""); setNotice(""); }}>Register a server</Button> : undefined}>
+    {firstServer ? <>
+      <h3>Connect your first gateway server</h3>
+      <p>{canWrite ? "Register the HTTPS address of an MCP server your agent uses." : "Ask an administrator to register the HTTPS address of an MCP server your agent uses."}</p>
+      {enabled && <p>Use the returned gateway address in the agent’s MCP configuration. After the agent requests tools, check Last activity here to confirm traffic reached the gateway.</p>}
+    </> : <p>The hosted gateway records MCP traffic and applies your tool and guardrail rules to requests.</p>}
     {!enabled && <p role="note"><strong>This deployment does not host the gateway&apos;s traffic routes yet.</strong> Servers can be registered now; the gateway addresses answer once an operator turns the gateway on.</p>}
     {error && <p role="alert" className="form-error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
@@ -286,7 +291,7 @@ export function GatewayServersPanel({ api, canWrite, origin }: { api: GatewayAPI
     </div>}
     {failed && <p role="alert">The gateway&apos;s servers are unavailable. <Button onClick={() => void reload()}>Retry</Button></p>}
     {!failed && servers === null && <p role="status">Loading gateway servers…</p>}
-    {servers !== null && (servers.length === 0 ? <p>No MCP server is registered behind the gateway.</p> :
+    {servers !== null && servers.length > 0 &&
       <div className="table-scroll"><table className="data-table" aria-label="Gateway MCP servers"><thead><tr><th scope="col">Server</th><th scope="col">Gateway address for the agent</th><th scope="col">Registry</th><th scope="col">State</th><th scope="col">Tools seen through the gateway</th><th scope="col">Allow and deny lists</th><th scope="col">Last activity</th>{canWrite && <th scope="col">Change</th>}</tr></thead><tbody>
         {servers.map((server) => <tr key={server.id}>
           <td><strong>{server.name}</strong><br /><code>{server.upstream_url}</code></td>
@@ -301,6 +306,6 @@ export function GatewayServersPanel({ api, canWrite, origin }: { api: GatewayAPI
             <Button disabled={busy} variant="danger" aria-label={`Remove ${server.name}`} onClick={() => void remove(server)}>Remove</Button>
           </div></td>}
         </tr>)}
-      </tbody></table></div>)}
+      </tbody></table></div>}
   </Card>;
 }

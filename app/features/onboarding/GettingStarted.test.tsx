@@ -72,7 +72,7 @@ describe("getting started in the active environment", () => {
     expect(screen.queryByRole("heading", { name: /Get started/ })).not.toBeInTheDocument();
     expect(GET.mock.calls.map(([path]) => path)).not.toContain("/api/v1/integrations");
   });
-  it("keeps the setup guide closed when discovery has already found an identity", async () => {
+  it("opens the first captured inventory without asking to connect a duplicate source", async () => {
     const identity = {
       id, kind: "identity", name: "Deployment role", owner: "security", team: "platform", tags: [],
       evidence_id: id, confidence_basis_points: 9500, first_seen: now, last_seen: now, observed_at: now,
@@ -80,12 +80,14 @@ describe("getting started in the active environment", () => {
       source_kind: "aws_role", discovery: { method: "provider_api", platform: "aws_role", signals: [] },
       management_state: "not_applicable", last_activity_at: null, activity_state: "not_applicable",
     };
-    const { GET } = setup({ rows: { "/api/v1/identities": [identity] } });
+    const { GET, navigate } = setup({ rows: { "/api/v1/identities": [identity] } });
     await waitFor(() => expect(GET).toHaveBeenCalledTimes(3));
     await act(async () => { await Promise.all(GET.mock.results.map(result => result.value)); });
     expect(GET.mock.calls.map(([path]) => path)).toEqual(["/api/v1/tools", "/api/v1/identities", "/api/v1/runtimes"]);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Discovery has started" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "View identity" }));
+    expect(navigate).toHaveBeenCalledWith(`/identities?inventory=${id}`);
+    expect(screen.queryByRole("button", { name: "Connect an integration" })).not.toBeInTheDocument();
   });
   it("keeps an unavailable source distinct from a first-time enrollment", async () => {
     setup({ unavailable: "/api/v1/integrations" });

@@ -9,6 +9,12 @@
 .setup-options article + article { border-inline-start: 1px solid var(--line); }
 .setup-options article > svg { color: var(--blue-text); }
 .setup-options button { margin-top: 4px; }
+.capture-guide header { display: flex; align-items: center; gap: 12px; }
+.capture-guide header > svg { flex: none; color: var(--blue-text); }
+.capture-guide-body { display: grid; gap: 12px; padding: 20px 24px 24px; }
+.capture-guide-body > p { max-inline-size: 76ch; }
+.capture-guide-body > p:first-child { color: var(--text); }
+.capture-guide-body .page-actions { flex-wrap: wrap; justify-content: flex-start; margin-top: 4px; }
 .sensor-setup-body { display: grid; gap: 16px; justify-items: start; padding: 24px; }
 .sensor-setup-body ol { list-style: decimal; padding-inline-start: 1.4rem; line-height: 1.6; }
 .sensor-setup-body li + li { margin-top: 6px; }

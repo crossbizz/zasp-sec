@@ -110,6 +110,14 @@ describe("Hosted gateway policy", () => {
 });
 
 describe("MCP servers behind the hosted gateway", () => {
+  it("explains how to get a server registered to a reader when traffic routes are disabled", async () => {
+    render(<GatewayServersPanel api={fixtureAPI({ listServers: async () => ({ items: [], gateway_enabled: false }) })} canWrite={false} />);
+    expect(await screen.findByText(/Ask an administrator to register/)).toBeVisible();
+    expect(screen.getByRole("note")).toHaveTextContent("once an operator turns the gateway on");
+    expect(screen.queryByText(/After the agent requests tools/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Register a server" })).not.toBeInTheDocument();
+  });
+
   it("lists a server with the address for the agent, its registry decision and the tools seen", async () => {
     render(<GatewayServersPanel api={fixtureAPI()} canWrite origin="https://zasp.example" />);
     const table = await screen.findByRole("table", { name: "Gateway MCP servers" });
@@ -126,7 +134,7 @@ describe("MCP servers behind the hosted gateway", () => {
     const user = userEvent.setup();
     const saveServer = vi.fn(fixtureAPI().saveServer);
     render(<GatewayServersPanel api={fixtureAPI({ listServers: async () => ({ items: [], gateway_enabled: true }), saveServer })} canWrite origin="https://zasp.example" />);
-    expect(await screen.findByText("No MCP server is registered behind the gateway.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Connect your first gateway server" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Register a server" }));
     const form = screen.getByRole("group", { name: "Register an MCP server" });
     expect(within(form).queryByLabelText(/token|secret|password|credential/i)).not.toBeInTheDocument();

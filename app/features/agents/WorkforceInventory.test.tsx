@@ -17,8 +17,17 @@ it("exposes locked native purposes and paginates through actual registration rec
  expect(screen.getByText("propose policy")).toBeVisible();
  await user.click(screen.getByRole("button",{name:"Next agents"}));
  expect(await screen.findByText(/No registered security agents/)).toBeVisible();
+ expect(screen.queryByRole("heading", {name: "Build your security workforce"})).toBeNull();
  await user.click(screen.getByRole("button",{name:"Previous agents"}));
  expect(await screen.findByText(row.name)).toBeVisible();
+});
+it("shows setup on the first empty page and opens the authorized security agents view", async () => {
+ const open = vi.fn();
+ const list = vi.fn(async () => ({ items: [], next_cursor: null }));
+ render(<APIProvider><WorkforceInventory list={list} onViewSecurityAgents={open} /></APIProvider>);
+ expect(await screen.findByRole("heading", {name: "Build your security workforce"})).toBeVisible();
+ await userEvent.click(screen.getByRole("button", {name: "View security agents"}));
+ expect(open).toHaveBeenCalledOnce();
 });
 it("rejects repeated or unbound cursor pages",()=>{
  expect(()=>decodeWorkforcePage({items:[row,row],next_cursor:null})).toThrow();

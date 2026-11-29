@@ -120,6 +120,7 @@ function Registry({
     [api, cursor],
   );
   const query = useAPIQuery(`addon-versions:${cursor ?? ""}`, load, !id && !initialScan);
+  const firstVersion = !cursor && query.status === "empty" && !query.data?.next_cursor;
   if (initialScan) return <Card title="Add-on scan"><AddonScanReceipt api={api} initial={initialScan} environment={environment} /></Card>;
   if (id)
     return (
@@ -169,7 +170,7 @@ function Registry({
             </tbody>
           </table>
         ) : (
-          <p>No submitted add-on versions in this Environment.</p>
+          cursor && <p>No add-on versions on this page.</p>
         ))}
       {cursor && (
         <Button onClick={() => setPages((previous) => previous.slice(0, -1))}>
@@ -186,6 +187,10 @@ function Registry({
           Next page
         </Button>
       )}
+      {firstVersion && <>
+        <h3>Scan your first add-on</h3>
+        <p>Scan a project or skill directory on your device, preview the report, and submit it to this environment. Open the submitted version here to review its findings.</p>
+      </>}
       <LocalScanHelp />
     </Card>
   );

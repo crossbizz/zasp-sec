@@ -7,6 +7,24 @@ export async function inspectLayout(page, routes) {
     const problems = [];
     const visuallyPresent = e => e.checkVisibility({visibilityProperty:true}) && e.getClientRects().length > 0;
     const name = e => (e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.innerText || e.getAttribute('type') || e.tagName).trim().slice(0,90);
+    // Compare computed colors on every captured page, including standalone auth
+    // and dialog portals. Native file inputs paint their own button.
+    const colors = getComputedStyle(document.documentElement);
+    const ink = document.createElement('canvas').getContext('2d');
+    function normalizedColor(value) {
+      ink.fillStyle = value.trim();
+      return ink.fillStyle;
+    }
+    const fills = ['--action-bg', '--action-hover'].map(token => normalizedColor(colors.getPropertyValue(token)));
+    const foreground = normalizedColor(colors.getPropertyValue('--action-fg'));
+    const actions = document.querySelectorAll('.button, .icon-button, .global-search-submit, .avatar, .auth-page > a, .auth-page > button, .quick-prompts button, .notification-panel > div button, input[type=file]');
+    for (const action of actions) {
+      if (!visuallyPresent(action) || action.matches(':disabled')) continue;
+      const style = getComputedStyle(action, action.matches('input[type=file]') ? '::file-selector-button' : null);
+      if (!fills.includes(normalizedColor(style.backgroundColor)) || normalizedColor(style.color) !== foreground) {
+        problems.push('Inconsistent action color: ' + name(action));
+      }
+    }
     const receivesPointer = e => {
       const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
       return !!hit && e.contains(hit);

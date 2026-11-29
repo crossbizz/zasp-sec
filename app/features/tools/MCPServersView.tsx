@@ -9,6 +9,7 @@ import { decodeAgentAccess, decodeMCPRegistryEntry, decodeMCPRegistryPage, decod
 import { loadAllCursorPages } from "../../../apps/web/api/pagination";
 import { useAPIQuery } from "../../api/query";
 import { Badge, Button, Card } from "../../components/ui";
+import { CaptureGettingStarted } from "../onboarding/CaptureGettingStarted";
 
 export type MCPDecision = "approved" | "blocked" | "unapproved";
 
@@ -56,7 +57,7 @@ function endpoint(server: MCPServer): string {
 // them and the registry's decision. A person with write access approves or
 // blocks a server by its identity; the decision applies to every server with
 // that identity and refreshes the findings.
-export function MCPServersPanel({ api, canWrite }: { api: MCPInventoryAPI; canWrite: boolean }) {
+export function MCPServersPanel({ api, canWrite, onNavigate }: { api: MCPInventoryAPI; canWrite: boolean; onNavigate?(path: string): void }) {
   const load = useCallback(async (signal?: AbortSignal) => {
     const [servers, registry] = await Promise.all([api.listMCPServers(signal), api.listMCPRegistry(signal)]);
     return { servers, registry };
@@ -84,13 +85,13 @@ export function MCPServersPanel({ api, canWrite }: { api: MCPInventoryAPI; canWr
   };
   if (query.status === "loading" || query.status === "idle") return <Card title="MCP servers"><p role="status">Loading MCP servers…</p></Card>;
   if (query.status === "forbidden") return <Card title="MCP servers"><p role="alert">MCP servers are not authorized in this scope.</p></Card>;
-  if (query.status === "error" || !query.data) return <Card title="MCP servers"><p role="alert">MCP servers are unavailable.</p><Button onClick={() => void query.retry()}>Retry</Button></Card>;
+  if (query.status === "error" || !query.data || (query.status === "stale" && query.data.servers.length === 0)) return <Card title="MCP servers"><p role="alert">MCP servers are unavailable.</p><Button onClick={() => void query.retry()}>Retry</Button></Card>;
+  if (query.data.servers.length === 0) return <CaptureGettingStarted kind="mcp" onNavigate={onNavigate} />;
   const servers = query.data.servers.map((server) => decided[server.identity] ? { ...server, approval: decided[server.identity].status } : server);
   const unapproved = servers.filter((server) => server.approval === "unapproved" && server.agent_count > 0).length;
-  return <Card title="MCP servers" action={servers.length > 0 ? <span>{servers.length} found · {unapproved} unapproved in use</span> : undefined}>
+  return <Card title="MCP servers" action={<span>{servers.length} found · {unapproved} unapproved in use</span>}>
     {error && <p role="alert" className="form-error">{error}</p>}
-    {servers.length === 0 ? <p>No MCP server found in this scope. Servers are read from AgentCore gateways, repository MCP configuration, Kubernetes workloads, network logs and connected SaaS platforms.</p> :
-      <div className="table-scroll"><table className="data-table" aria-label="MCP servers"><thead><tr><th>Server</th><th>Found by</th><th>Endpoint or command</th><th>Authentication</th><th>Tools</th><th>Used by</th><th>Registry</th>{canWrite && <th>Decision</th>}</tr></thead><tbody>
+    <div className="table-scroll"><table className="data-table" aria-label="MCP servers"><thead><tr><th>Server</th><th>Found by</th><th>Endpoint or command</th><th>Authentication</th><th>Tools</th><th>Used by</th><th>Registry</th>{canWrite && <th>Decision</th>}</tr></thead><tbody>
         {servers.map((server) => <tr key={server.id}>
           <td><strong>{server.name}</strong><br /><code>{server.identity}</code></td>
           <td>{sourceLabels[server.source]}</td>
@@ -105,7 +106,7 @@ export function MCPServersPanel({ api, canWrite }: { api: MCPInventoryAPI; canWr
             {server.approval !== "unapproved" && <Button disabled={saving !== ""} aria-label={`Clear the decision for ${server.name}`} onClick={() => void decide(server, "unapproved")}>Clear</Button>}
           </div></td>}
         </tr>)}
-      </tbody></table></div>}
+      </tbody></table></div>
   </Card>;
 }
 

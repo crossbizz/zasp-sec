@@ -42,6 +42,33 @@ function fixtureAPI(overrides: Partial<ProductionRiskAPI> = {}): ProductionRiskA
 
 describe("production risk views", () => {
   it.each([
+    ["/violations", "Start collecting finding evidence", "Filter findings"],
+    ["/exposure/attack-paths", "Map relationships for attack paths", "Filter attack paths"],
+  ] as const)("shows guidance only for a fresh empty list at %s", async (route, heading, filter) => {
+    const empty = deferred<[]>();
+    const surface = (api: ProductionRiskAPI) => <APIProvider><QueryScope><ProductionRiskView path={route} canWrite={false} api={api} /></QueryScope></APIProvider>;
+    const emptyRead = () => empty.promise;
+    const view = render(surface(fixtureAPI({ listFindings: emptyRead, listAttackPaths: emptyRead })));
+    expect(screen.queryByRole("heading", { name: heading })).toBeNull();
+    await act(async () => empty.resolve([]));
+    expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
+
+    const unavailable = async () => { throw new Error("Unavailable"); };
+    view.rerender(surface(fixtureAPI({ listFindings: unavailable, listAttackPaths: unavailable })));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/stale/i);
+    expect(screen.queryByRole("heading", { name: heading })).toBeNull();
+
+    const rows = Array.from({ length: 9 }, (_, index) => String(index + 1));
+    view.rerender(surface(fixtureAPI({
+      listFindings: async () => rows.map(suffix => ({ ...finding, id: finding.id.slice(0, -1) + suffix })),
+      listAttackPaths: async () => rows.map(suffix => ({ ...path, id: path.id.slice(0, -1) + suffix })),
+    })));
+    await userEvent.type(await screen.findByRole("searchbox", { name: filter }), "unmatched");
+    expect(screen.getByText(/Nothing matches/)).toBeVisible();
+    expect(screen.queryByRole("heading", { name: heading })).toBeNull();
+  });
+
+  it.each([
     { kind: "finding", direct: true }, { kind: "attack_path", direct: true },
     { kind: "finding", direct: false }, { kind: "attack_path", direct: false },
   ] as const)("loads $kind reverse authority (direct=$direct) and removes it after permission loss", async ({ kind, direct }) => {
@@ -107,7 +134,7 @@ describe("production risk views", () => {
     expect(await screen.findByRole("dialog", { name: finding.title })).toHaveTextContent(finding.evidence_ids[0]);
     expect(get).toHaveBeenCalledWith(finding.id, expect.any(AbortSignal));
     expect(list).not.toHaveBeenCalled();
-    expect(screen.queryByText("No findings in this scope.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Start collecting finding evidence" })).not.toBeInTheDocument();
   });
 
   it("opens a linked attack path directly and binds break options to its fetched authority", async () => {
@@ -120,7 +147,7 @@ describe("production risk views", () => {
     expect(within(dialog).getAllByRole("button", { pressed: true })).toHaveLength(1);
     expect(options).toHaveBeenCalledWith(path, expect.any(AbortSignal));
     expect(list).not.toHaveBeenCalled();
-    expect(screen.queryByText("No attack paths in this scope.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Map relationships for attack paths" })).not.toBeInTheDocument();
   });
 
   it("renders API findings, details, evidence, and capability-gated retained mutations", async () => {

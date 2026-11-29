@@ -44,6 +44,19 @@ function fixtureAPI(overrides: Partial<MCPInventoryAPI> = {}): MCPInventoryAPI {
 }
 
 describe("MCP servers", () => {
+  it("guides discovery only after an empty authorized response and hides the guide if a refresh fails", async () => {
+    const empty = fixtureAPI({ listMCPServers: async () => [] });
+    const failing = fixtureAPI({ listMCPServers: async () => { throw new Error("Offline"); } });
+    const panel = (api: MCPInventoryAPI) => <APIProvider><MCPServersPanel api={api} canWrite={false} /></APIProvider>;
+    const view = render(panel(empty));
+    const guide = { name: "Discover your first MCP server" };
+    expect(screen.queryByRole("heading", guide)).toBeNull();
+    expect(await screen.findByRole("heading", guide)).toBeVisible();
+    view.rerender(panel(failing));
+    expect(await screen.findByRole("alert")).toHaveTextContent("MCP servers are unavailable");
+    expect(screen.queryByRole("heading", guide)).toBeNull();
+  });
+
   it("lists each server with how it was found, its tools, its users and the registry's decision", async () => {
     render(<APIProvider><MCPServersPanel api={fixtureAPI()} canWrite={false} /></APIProvider>);
     const table = await screen.findByRole("table", { name: "MCP servers" });
