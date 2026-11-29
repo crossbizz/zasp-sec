@@ -6,6 +6,8 @@ import (
 	"regexp"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/securityagent"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/internal/siteworker"
 )
 
 // The action worker's side of a provider remediation (completion.sql,
@@ -157,11 +159,11 @@ func validProviderRemediationOutcome(outcome ProviderRemediationOutcome) bool {
 // ProviderRemediationsAvailable reports whether this repository serves the
 // current catalog, the only one that holds the remediation functions.
 func (repository *SecurityAgentActionRepository) ProviderRemediationsAvailable() bool {
-	return repository != nil && repository.current
+	return !siteworker.Enabled && repository != nil && repository.current
 }
 
 func (repository *SecurityAgentActionRepository) ClaimProviderRemediations(ctx context.Context, workerID, leaseToken string, leaseSeconds, limit int) ([]ProviderRemediationClaim, error) {
-	if repository == nil || ctx == nil || ctx.Err() != nil || !validSecurityAgentWorkerLease(workerID, leaseToken, leaseSeconds) || limit < 1 || limit > 25 {
+	if siteworker.Enabled || repository == nil || ctx == nil || ctx.Err() != nil || !validSecurityAgentWorkerLease(workerID, leaseToken, leaseSeconds) || limit < 1 || limit > 25 {
 		return nil, ErrRepositoryOperation
 	}
 	if !repository.ProviderRemediationsAvailable() {
@@ -196,7 +198,7 @@ func (repository *SecurityAgentActionRepository) ClaimProviderRemediations(ctx c
 }
 
 func (repository *SecurityAgentActionRepository) FinishProviderRemediation(ctx context.Context, claim ProviderRemediationClaim, workerID, leaseToken string, outcome ProviderRemediationOutcome) (ProviderRemediationResult, error) {
-	if repository == nil || !repository.ProviderRemediationsAvailable() || ctx == nil || ctx.Err() != nil || !ValidProviderRemediationClaim(claim) || !validSecurityAgentWorkerLease(workerID, leaseToken, 30) || !validProviderRemediationOutcome(outcome) {
+	if siteworker.Enabled || repository == nil || !repository.ProviderRemediationsAvailable() || ctx == nil || ctx.Err() != nil || !ValidProviderRemediationClaim(claim) || !validSecurityAgentWorkerLease(workerID, leaseToken, 30) || !validProviderRemediationOutcome(outcome) {
 		return ProviderRemediationResult{}, ErrRepositoryOperation
 	}
 	var failure, prior, observed any

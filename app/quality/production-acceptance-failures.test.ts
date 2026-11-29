@@ -118,12 +118,12 @@ describe("production acceptance failure reporting", () => {
 
   it("requires core acceptance before private deployment and a successful handoff before GHCR cleanup", () => {
     expect(cd.acceptance.uses).toBe("./.github/workflows/production-core-acceptance.yml");
-    expect(cd.handoff.needs).toEqual(expect.arrayContaining(["tested-main", "acceptance", "publish"]));
+    expect(cd.handoff.needs).toEqual(expect.arrayContaining(["tested-main", "acceptance", "publish", "worker-receipt"]));
     expect(cd.cleanup.needs).toEqual(expect.arrayContaining(["handoff", "publish"]));
-    for (const job of [cd.acceptance, cd.handoff, cd.cleanup]) {
+    for (const job of [cd.acceptance, cd["worker-receipt"], cd.handoff, cd.cleanup]) {
       expect(job["continue-on-error"]).toBeUndefined();
       // With no status-function override, GitHub applies its implicit success() to needs.
-      expect(job.if).not.toMatch(/\b(always|cancelled|failure|success)\s*\(/i);
+      expect(job.if ?? "").not.toMatch(/\b(always|cancelled|failure|success)\s*\(/i);
     }
   });
 });

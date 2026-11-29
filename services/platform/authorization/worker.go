@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/internal/siteworker"
 )
 
 var ErrDenied = errors.New("authorization denied")
@@ -168,6 +170,9 @@ func (e *WorkerExecutor) ReadyFor(ctx context.Context, operation WorkerOperation
 }
 
 func (e *WorkerExecutor) PrepareFinding(ctx context.Context, request json.RawMessage) error {
+	if siteworker.Enabled {
+		return ErrInvalid
+	}
 	if e == nil || e.key == nil || e.pool == nil || e.adapter || e.discovery || ctx == nil || e.key.purpose != WorkerForward || !json.Valid(request) {
 		return ErrInvalid
 	}
@@ -176,7 +181,7 @@ func (e *WorkerExecutor) PrepareFinding(ctx context.Context, request json.RawMes
 }
 
 func (e *WorkerExecutor) PrepareTest74(ctx context.Context, request json.RawMessage) error {
-	if e == nil || e.key == nil || e.pool == nil || e.adapter || e.discovery || ctx == nil || e.key.purpose != WorkerForward || len(request) > 4096 || !json.Valid(request) {
+	if siteworker.Enabled || e == nil || e.key == nil || e.pool == nil || e.adapter || e.discovery || ctx == nil || e.key.purpose != WorkerForward || len(request) > 4096 || !json.Valid(request) {
 		return ErrInvalid
 	}
 	_, err := e.pool.Exec(ctx, `SELECT zasp_authorization80_worker.prepare_test74($1::jsonb)`, request)

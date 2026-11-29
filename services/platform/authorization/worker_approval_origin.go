@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/internal/siteworker"
 )
 
 // ExecuteWithApprovalOrigin consumes an ORIGINAL opaque native planning
@@ -14,6 +16,9 @@ import (
 // An inactive/unregistered supplementary module refuses; this method does not
 // create an API grant, issue a new worker proof or enable a runtime profile.
 func (e *WorkerExecutor) ExecuteWithApprovalOrigin(ctx context.Context, d WorkerDecision) (json.RawMessage, error) {
+	if siteworker.Enabled {
+		return nil, ErrInvalid
+	}
 	statement, ok := approvalOriginStatement(d.operation)
 	spec, supported := workerOperation(d.operation)
 	if e == nil || e.approvalOriginProfile == "" || e.key == nil || e.pool == nil || ctx == nil || ctx.Err() != nil || !ok || !supported || e.adapter || e.discovery || e.key.purpose != WorkerForward || spec.purpose != WorkerForward || len(d.envelope) == 0 || len(d.request) > spec.limit || !json.Valid(d.request) {

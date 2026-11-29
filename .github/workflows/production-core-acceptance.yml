@@ -40,6 +40,36 @@ jobs:
           docker run --rm -i --network none "zasp-core-web:$CORE_COMMIT" \
             node --input-type=module < scripts/release-security/smoke-packaged-web.mjs
 
+  site-worker-image:
+    name: Build scoped site-worker image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CORE_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: 1.26.8
+          cache: false
+      - name: Build the dedicated site runtime and check its profile offline
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          image="zasp-site-worker:$CORE_COMMIT"
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+            --file deploy/production/site-worker.Dockerfile --target runtime \
+            --build-arg "VERSION=$CORE_COMMIT" --tag "$image" --load .
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          bash scripts/release-security/verify-stopped-site-worker.sh "$image_id" "$CORE_COMMIT"
+          timeout 60s docker run --rm --pull never --network none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges --user 65532:65532 --pids-limit 64 --no-healthcheck \
+            --entrypoint /app/agentsec-worker "$image_id" --site-worker-profile > "$RUNNER_TEMP/site-worker-profile"
+          printf '%s\n' zasp-site-worker-v1 | cmp - "$RUNNER_TEMP/site-worker-profile"
+
   console:
     name: Core console and onboarding
     runs-on: ubuntu-24.04
@@ -81,6 +111,10 @@ jobs:
         with:
           go-version: 1.26.8
           cache-dependency-path: services/platform/go.sum
+      - name: Verify the dedicated site-worker mode and queue restrictions offline
+        env:
+          GOTOOLCHAIN: local
+        run: bash deploy/production/test-site-worker.sh
       - name: Install PostgreSQL 18
         run: |
           curl --fail --location --retry 3 --max-time 60 --output "$RUNNER_TEMP/pgdg.asc" https://www.postgresql.org/media/keys/ACCC4CF8.asc
@@ -136,7 +170,9 @@ jobs:
             deploy.vps.nango.tests.test_nango.NangoRender.test_core_api_access_changes_only_the_service_ingress \
             deploy.vps.dependencies.test_installer.Contract.test_core_runtime_access_is_independently_applied_and_port_scoped \
             deploy.vps.dependencies.test_installer.Contract.test_runtime_inventory_accepts_only_exact_core_policies_for_this_installation
-          node --test scripts/release-security/{core-ownership,deploy-core,ghcr-core,private-deploy,production-cd,promotion}.test.mjs
+          python3 -m unittest discover -s deploy/production -p test_verify_site_worker_image.py -v
+          node --test deploy/production/site-worker.test.mjs
+          node --test scripts/release-security/{core-ownership,deploy-core,ghcr-core,private-deploy,production-cd,promotion,site-worker-receipt,site-worker-stage}.test.mjs
       - name: Exercise the core deployment identity in a disposable Kubernetes cluster
         id: core_admission
         timeout-minutes: 12

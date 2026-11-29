@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 
 const sha = 'a'.repeat(40);
 const digest = 'sha256:' + 'b'.repeat(64);
+const workerDigest = 'sha256:' + 'c'.repeat(64);
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(),'zasp-ghcr-test-'));
@@ -17,7 +18,7 @@ function fixture(t) {
     GITHUB_ACTOR:'fixture', GITHUB_REPOSITORY:'crossbizz/zasp-sec', GITHUB_REPOSITORY_OWNER:'crossbizz',
     GITHUB_REF:'refs/heads/main', GITHUB_SHA:sha, GITHUB_OUTPUT:join(dir,'outputs'),
     GITHUB_STEP_SUMMARY:join(dir,'summary'), TARGET_PLATFORM:'linux/amd64',
-    ZASP_GHCR_WEB_DIGEST:digest, ZASP_GHCR_API_DIGEST:digest,
+    ZASP_GHCR_WEB_DIGEST:digest, ZASP_GHCR_API_DIGEST:digest, ZASP_GHCR_WORKER_DIGEST:workerDigest,
   };
   return {
     env,
@@ -35,12 +36,20 @@ function fixture(t) {
 
 test('core image publication builds only missing commit tags and rejects substituted labels or image indexes', t => {
   const f = fixture(t);
+  f.write('builder-events','');
   f.stub('docker',[
     'if [[ $1 == login ]]; then cat >/dev/null; exit 0; fi',
-    '[[ $1 == buildx && $2 == build ]]',
-    'echo "$*" >> "$RUNNER_TEMP/builds"',
-    'while [[ $1 != --tag ]]; do shift; done',
-    'touch "$RUNNER_TEMP/${2##*/}"',
+    '[[ $1 == buildx ]]',
+    'case "$2" in',
+    '  create) [[ "$*" == "buildx create --driver docker-container" ]]',
+    '    builder=private-$RANDOM; echo "$builder"; echo "create $builder" >> "$RUNNER_TEMP/builder-events" ;;',
+    '  rm) [[ $# == 3 ]]; echo "rm $3" >> "$RUNNER_TEMP/builder-events"; [[ ${FAIL_CLEANUP:-0} == 0 ]] ;;',
+    '  build) [[ $3 == --builder ]]; echo "build $4" >> "$RUNNER_TEMP/builder-events"',
+    '    [[ ${FAIL_BUILD:-0} == 0 ]] || exit 37; echo "$*" >> "$RUNNER_TEMP/builds"',
+    '    while [[ $1 != --tag ]]; do shift; done',
+    '    touch "$RUNNER_TEMP/${2##*/}" ;;',
+    '  *) exit 1 ;;',
+    'esac',
   ].join('\n'));
   f.stub('skopeo',[
     'if [[ $1 == manifest-digest ]]; then echo "$ZASP_GHCR_WEB_DIGEST"; exit 0; fi',
@@ -75,8 +84,33 @@ test('core image publication builds only missing commit tags and rejects substit
   f.env.WEB_INSPECT_ERROR = 'connection refused';
   assert.notEqual(publish().status,0);
   f.env.WEB_INSPECT_ERROR = 'unauthorized: denied';
+  assert.equal(f.read('builder-events'),'');
+  function verifyBuilders(count) {
+    const events = f.read('builder-events').trim().split('\n');
+    assert.equal(events.length,3*count);
+    for (let i=0; i<events.length; i+=3) {
+      const id = /^create (private-\d+)$/.exec(events[i])?.[1];
+      assert.ok(id,events[i]);
+      assert.deepEqual(events.slice(i+1,i+3),['build '+id,'rm '+id]);
+    }
+    f.write('builder-events','');
+  }
+  f.env.FAIL_BUILD = '1';
+  assert.equal(publish().status,37);
+  verifyBuilders(1);
+  delete f.env.FAIL_BUILD;
+  f.env.FAIL_CLEANUP = '1';
+  assert.notEqual(publish().status,0);
+  verifyBuilders(1);
+  assert.equal(f.read('outputs'),'');
+  delete f.env.FAIL_CLEANUP;
+  // The failing cleanup happened after a registry push. Reset the simulated
+  // registry so the next case exercises both missing tags independently.
+  rmSync(join(f.env.RUNNER_TEMP,'zasp-sec:' + sha));
+  f.write('builds','');
   const first = publish();
   assert.equal(first.status,0,first.stderr);
+  verifyBuilders(2);
   const builds = f.read('builds').trim().split('\n');
   assert.equal(builds.length,2);
   for (const [i,role] of ['web','api'].entries()) {
@@ -88,6 +122,7 @@ test('core image publication builds only missing commit tags and rejects substit
   }
   const retry = publish();
   assert.equal(retry.status,0,retry.stderr);
+  assert.equal(f.read('builder-events'),'');
   assert.equal(f.read('outputs'),['web','api'].map(role => role+'='+digest+'\n').join(''));
   config.config.Labels['org.opencontainers.image.revision'] = 'c'.repeat(40);
   f.write('config',JSON.stringify(config));
@@ -99,7 +134,7 @@ test('core image publication builds only missing commit tags and rejects substit
   assert.deepEqual(f.read('builds').trim().split('\n'),builds);
 });
 
-test('retention permits only the current deployment with both commit-tagged digests in the newest five', t => {
+function retentionFixture(t) {
   const f = fixture(t);
   f.stub('gh',[
     'case "$*" in',
@@ -117,11 +152,18 @@ test('retention permits only the current deployment with both commit-tagged dige
     f.write(pkg,JSON.stringify([entries.slice(0,2),entries.slice(2)]));
   }
   for (const name of ['zasp-sec','zasp-sec-api']) pages(name,versions);
+  const workerVersions = versions.map(v => v.name === digest ? {...v,name:workerDigest} : v);
+  pages('zasp-sec-site-worker',workerVersions);
   function eligibility(expected) {
     const run = f.run('./check-core-retention.sh');
     assert.equal(run.status,0,run.stderr);
     assert.equal(f.read('outputs'),'eligible='+expected+'\n');
   }
+  return {f,versions,workerVersions,pages,eligibility};
+}
+
+test('retention permits only the current deployment with commit-tagged digests in the newest five', t => {
+  const {f,versions,pages,eligibility} = retentionFixture(t);
   eligibility(true);
   pages('zasp-sec-api',[...versions,{...versions[5],id:6}]);
   eligibility(false);
@@ -131,5 +173,23 @@ test('retention permits only the current deployment with both commit-tagged dige
   eligibility(false);
   f.env.MAIN_SHA = '';
   assert.notEqual(f.run('./check-core-retention.sh').status,0);
+  assert.equal(f.read('outputs'),'');
+});
+
+test('cleanup defers all three packages when the deployed site worker is sixth newest', t => {
+  const {f,workerVersions,pages,eligibility} = retentionFixture(t);
+  eligibility(true);
+  pages('zasp-sec-site-worker',[...workerVersions,{...workerVersions[5],id:6}]);
+  eligibility(false);
+  assert.match(f.read('summary'),/zasp-sec-site-worker digest falls outside its newest five/);
+});
+
+test('cleanup fails closed when the deployed worker digest lacks the commit tag', t => {
+  const {f,workerVersions,pages} = retentionFixture(t);
+  pages('zasp-sec-site-worker',workerVersions.map(v =>
+    v.name === workerDigest ? {...v,metadata:{container:{tags:['another-commit']}}} : v));
+  const run = f.run('./check-core-retention.sh');
+  assert.notEqual(run.status,0);
+  assert.match(run.stderr,/Could not verify deployed package version/);
   assert.equal(f.read('outputs'),'');
 });

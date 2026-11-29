@@ -16,7 +16,6 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/healthserver"
 	"github.com/zasp-ai/zasp-sec/services/platform/orchestration"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimeevent"
-	"github.com/zasp-ai/zasp-sec/services/platform/runtimepostgres"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimeservices"
 )
 
@@ -27,10 +26,6 @@ type workerRuntimeDependencies struct {
 	Ready     func(context.Context) error
 	Close     func() error
 	Metrics   func() string
-}
-
-func buildWorkerRuntime(ctx context.Context, config workerRuntimeConfig) (workerRuntimeDependencies, error) {
-	return buildWorkerRuntimeWithIO(ctx, config, productionWorkerIO())
 }
 
 // Only external provider/storage transports vary. Database authority, runtime
@@ -61,30 +56,9 @@ func buildWorkerRuntimeWithIO(ctx context.Context, config workerRuntimeConfig, e
 	}
 	connectCtx, cancel := context.WithTimeout(ctx, minDuration(config.LeaseDuration/2, 5*time.Second))
 	defer cancel()
-	enterStartupStage("database-connect")
-	poolConfig, err := runtimepostgres.ParsePoolConfig(config.PostgresDSN)
+	database, err := openWorkerRuntimeDatabase(connectCtx, config)
 	if err != nil {
-		return workerRuntimeDependencies{}, errRuntimeUnavailable
-	}
-	poolConfig.MaxConns, poolConfig.MinConns = int32(config.BatchSize+2), 1
-	poolConfig.HealthCheckPeriod = config.PollInterval
-	pool, err := pgxpool.NewWithConfig(connectCtx, poolConfig)
-	if err != nil {
-		return workerRuntimeDependencies{}, errRuntimeUnavailable
-	}
-	if err := pool.Ping(connectCtx); err != nil {
-		pool.Close()
-		return workerRuntimeDependencies{}, errRuntimeUnavailable
-	}
-	enterStartupStage("database-startup-profile")
-	if workerStartupGate(connectCtx, pool, config) != nil {
-		pool.Close()
-		return workerRuntimeDependencies{}, errRuntimeUnavailable
-	}
-	database, err := apiserver.NewPostgresJSONDatabase(&workerPostgresDriver{pool: pool})
-	if err != nil {
-		pool.Close()
-		return workerRuntimeDependencies{}, errRuntimeUnavailable
+		return workerRuntimeDependencies{}, err
 	}
 	if config.Mode == workerModeSecurityAgent {
 		enterStartupStage("security-agent-selector-requires-runtime-services")
@@ -301,7 +275,7 @@ func composeWorkerRuntimeWithIO(ctx context.Context, config workerRuntimeConfig,
 			return workerRuntimeDependencies{}, errRuntimeUnavailable
 		}
 		return dependencies, nil
-	case workerModeOutbox, workerModeRuntimeOutbox, workerModeRedTeamOutbox, workerModeAttackLabOutbox, workerModeRecoveryOutbox:
+	case workerModeRuntimeOutbox, workerModeRedTeamOutbox, workerModeAttackLabOutbox, workerModeRecoveryOutbox:
 		publisher, err := newProductionOutboxPublisherWithIO(ctx, config, external.outbox)
 		if err != nil {
 			return workerRuntimeDependencies{}, errRuntimeUnavailable
@@ -368,16 +342,6 @@ func composeWorkerRuntimeWithIO(ctx context.Context, config workerRuntimeConfig,
 			return workerRuntimeDependencies{}, errRuntimeUnavailable
 		}
 		return dependencies, nil
-	case workerModeScheduler:
-		repository, err := apiserver.NewDiscoveryExecutionRepository(database, apiserver.DiscoveryExecutionAuthorityScheduler)
-		if err != nil {
-			return workerRuntimeDependencies{}, errRuntimeUnavailable
-		}
-		processor, err := newSchedulerProcessor(schedulerProcessorConfig{Authority: repository, WorkerID: config.WorkerID, LeaseSeconds: int(config.LeaseDuration / time.Second), BatchSize: config.BatchSize, ParserVersion: config.ParserVersion, ToolVersion: config.ToolVersion, Now: func() time.Time { return time.Now().UTC() }, NewLeaseToken: newWorkerLeaseToken})
-		if err != nil {
-			return workerRuntimeDependencies{}, errRuntimeUnavailable
-		}
-		return workerRuntimeDependencies{Processor: readinessGatedWorkerProcessor{delegate: processor, ready: repository.Ready}, Ready: repository.Ready, Close: func() error { return nil }}, nil
 	case workerModeSecurityAgent:
 		basePlanner, err := external.planner(config)
 		if err != nil {
@@ -409,29 +373,12 @@ func composeWorkerRuntimeWithIO(ctx context.Context, config workerRuntimeConfig,
 			return workerRuntimeDependencies{}, errRuntimeUnavailable
 		}
 		return dependencies, nil
-	case workerModeSecurityAgentAction:
-		privateKey, err := loadSecurityAgentActionPrivateKey(config.GatewaySigningPrivateFile)
-		if err != nil {
-			return workerRuntimeDependencies{}, errRuntimeUnavailable
-		}
-		return composeSecurityAgentActionWorkerRuntime(config, database, privateKey)
 	case workerModePolicyDeployment:
 		privateKey, err := loadSecurityAgentActionPrivateKey(config.GatewaySigningPrivateFile)
 		if err != nil {
 			return workerRuntimeDependencies{}, errRuntimeUnavailable
 		}
 		return composePolicyDeploymentWorkerRuntime(config, database, privateKey)
-	case workerModeDiscovery:
-		discovery, err := newProductionDiscoveryDependenciesWithIO(productionDiscoveryDependenciesConfig(config), external.discovery)
-		if err != nil {
-			return workerRuntimeDependencies{}, errRuntimeUnavailable
-		}
-		dependencies, err := composeDiscoveryWorkerRuntime(config, database, discovery)
-		if err != nil {
-			_ = discovery.Close()
-			return workerRuntimeDependencies{}, errRuntimeUnavailable
-		}
-		return dependencies, nil
 	case workerModeRuntimeCoordinator:
 		runtimeQueue, err := newProductionRuntimeQueue(ctx, config)
 		if err != nil {
@@ -466,34 +413,8 @@ func composeWorkerRuntimeWithIO(ctx context.Context, config workerRuntimeConfig,
 			return workerRuntimeDependencies{}, errRuntimeUnavailable
 		}
 		return dependencies, nil
-	case workerModeProjectionRisk:
-		enterStartupStage("projection-risk-authority")
-		repository, err := apiserver.NewDiscoveryExecutionRepository(database, apiserver.DiscoveryExecutionAuthorityProjectionRisk)
-		if err != nil {
-			return workerRuntimeDependencies{}, errRuntimeUnavailable
-		}
-		projector, err := newProductionRiskProjection(repository)
-		if err != nil {
-			return workerRuntimeDependencies{}, errRuntimeUnavailable
-		}
-		return composeProjectionWorkerRuntime(config, database, projector)
-	case workerModeProjectionSearch:
-		projector, err := newProductionSearchProjection(ctx, config)
-		if err != nil {
-			return workerRuntimeDependencies{}, errRuntimeUnavailable
-		}
-		return composeProjectionWorkerRuntime(config, database, projector)
-	case workerModeProjectionGraph:
-		projector, err := newProductionGraphProjection(ctx, config)
-		if err != nil {
-			return workerRuntimeDependencies{}, errRuntimeUnavailable
-		}
-		return composeProjectionWorkerRuntime(config, database, projector)
 	default:
-		// Modes with an external provider or projection side effect are composed
-		// only when their exact production driver is supplied. Returning unavailable
-		// keeps the workload and public capability honest.
-		return workerRuntimeDependencies{}, errRuntimeUnavailable
+		return composeInstalledWorkerRuntime(ctx, config, database, external)
 	}
 }
 
@@ -664,9 +585,9 @@ func runtimeStageBinding(mode workerMode) (runtimeevent.RuntimeStage, runtimeeve
 func productionDiscoveryDependenciesConfig(config workerRuntimeConfig) productionDiscoveryDependencyConfig {
 	return productionDiscoveryDependencyConfig{
 		ConnectorSecrets: config.ConnectorSecrets,
-		Cloud:       productionDiscoveryCloudConfig{Region: config.AWSRegion, RoleARN: config.DiscoveryRoleARN, TokenFile: config.DiscoveryTokenFile, SecretRoot: config.DiscoverySecretPrefix, Timeout: config.ProviderTimeout, Clock: func() time.Time { return time.Now().UTC() }},
-		Artifacts:   productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, KMSKeyARN: config.EvidenceKMSKeyARN, Encryption: config.EvidenceEncryption, OperationTimeout: minDuration(config.LeaseDuration/3, 30*time.Second), MaximumBytes: 64 << 20},
-		GitHubAppID: config.GitHubAppID, GitHubPrivateKeyReference: config.GitHubPrivateKeyReference, OktaClientID: config.OktaClientID, OktaClientSecretReference: config.OktaClientSecretReference,
+		Cloud:            productionDiscoveryCloudConfig{Region: config.AWSRegion, RoleARN: config.DiscoveryRoleARN, TokenFile: config.DiscoveryTokenFile, SecretRoot: config.DiscoverySecretPrefix, Timeout: config.ProviderTimeout, Clock: func() time.Time { return time.Now().UTC() }},
+		Artifacts:        productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, KMSKeyARN: config.EvidenceKMSKeyARN, Encryption: config.EvidenceEncryption, OperationTimeout: minDuration(config.LeaseDuration/3, 30*time.Second), MaximumBytes: 64 << 20},
+		GitHubAppID:      config.GitHubAppID, GitHubPrivateKeyReference: config.GitHubPrivateKeyReference, OktaClientID: config.OktaClientID, OktaClientSecretReference: config.OktaClientSecretReference,
 		AWSCollectorVersion: config.AWSCollectorVersion, KubernetesCollectorVersion: config.KubernetesCollectorVersion, GitHubCollectorVersion: config.GitHubCollectorVersion, OktaCollectorVersion: config.OktaCollectorVersion,
 		MicrosoftCollectorVersion: config.MicrosoftCollectorVersion, SalesforceCollectorVersion: config.SalesforceCollectorVersion, MicrosoftAzure: config.MicrosoftAzure,
 		GCPCollectorVersion:  config.GCPCollectorVersion,
@@ -705,13 +626,13 @@ func composeDiscoveryWorkerRuntime(config workerRuntimeConfig, database apiserve
 }
 
 func composeOutboxWorkerRuntime(config workerRuntimeConfig, database apiserver.JSONDatabase, publisher outboxPublisher, publisherReady func(context.Context) error) (workerRuntimeDependencies, error) {
-	if !validWorkerRuntimeConfig(config) || config.Mode != workerModeOutbox && config.Mode != workerModeRuntimeOutbox || database == nil || publisher == nil || publisherReady == nil {
+	if !validWorkerRuntimeConfig(config) || config.Mode != workerModeOutbox && (siteWorkerBuild || config.Mode != workerModeRuntimeOutbox) || database == nil || publisher == nil || publisherReady == nil {
 		return workerRuntimeDependencies{}, errRuntimeUnavailable
 	}
 	var repository productionOutboxAuthority
 	var err error
 	topic := discoveryOutboxTopic
-	if config.Mode == workerModeRuntimeOutbox {
+	if !siteWorkerBuild && config.Mode == workerModeRuntimeOutbox {
 		if workerUsesCurrentRuntimeProfile(config) {
 			repository, err = apiserver.NewCurrentRuntimeOutboxRepository(database)
 		} else if config.RuntimeDeliverySchema == "runtime-event-v2" {
@@ -721,7 +642,7 @@ func composeOutboxWorkerRuntime(config workerRuntimeConfig, database apiserver.J
 		}
 		topic = runtimeOutboxTopic
 	} else {
-		repository, err = apiserver.NewDiscoveryExecutionOutboxRepository(database)
+		repository, err = newWorkerDiscoveryOutboxAuthority(database)
 	}
 	if err != nil {
 		return workerRuntimeDependencies{}, errRuntimeUnavailable

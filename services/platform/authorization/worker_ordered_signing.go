@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zasp-ai/zasp-sec/services/platform/policy"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/internal/siteworker"
 )
 
 // OrderedPolicySigner is a local, bounded key-load/sign operation. The native
@@ -31,6 +33,9 @@ type orderedPolicyTransaction interface {
 // are fixed, retain one transaction's locks, and consume the original opaque
 // decision and request unchanged. No FGA or provider call occurs here.
 func (e *WorkerExecutor) SignOrderedPolicy(ctx context.Context, decision WorkerDecision, keyID string, keys policy.GatewayPolicyKeys, sign OrderedPolicySigner) (json.RawMessage, error) {
+	if siteworker.Enabled {
+		return nil, ErrInvalid
+	}
 	purpose, ok := orderedSigningPurpose(decision.operation)
 	if e == nil || e.pool == nil || e.key == nil || e.adapter || e.discovery || !ok || e.key.purpose != purpose || ctx == nil || ctx.Err() != nil || sign == nil || !keys.HasKeyID(keyID) || len(decision.envelope) == 0 || len(decision.envelope) > 65536 || len(decision.request) > 32768 || !json.Valid(decision.request) {
 		return nil, ErrInvalid

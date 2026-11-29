@@ -28,11 +28,17 @@ for role in web api; do
         exit 1
       fi
     fi
-    docker buildx build --platform "$TARGET_PLATFORM" \
-      --provenance=false --sbom=false --build-arg "VERSION=$GITHUB_SHA" \
-      --label "org.opencontainers.image.source=$source_url" \
-      --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-      --file "deploy/production/$role.Dockerfile" --tag "$tag" --push .
+    # Give each build its own cache so the next image has the runner's disk available.
+    (
+      builder=$(docker buildx create --driver docker-container)
+      [[ -n "$builder" ]]
+      trap 'docker buildx rm "$builder" >/dev/null || exit 1' EXIT
+      docker buildx build --builder "$builder" --platform "$TARGET_PLATFORM" \
+        --provenance=false --sbom=false --build-arg "VERSION=$GITHUB_SHA" \
+        --label "org.opencontainers.image.source=$source_url" \
+        --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+        --file "deploy/production/$role.Dockerfile" --tag "$tag" --push .
+    )
     skopeo inspect "${auth[@]}" --raw "docker://$tag" >"$scratch/manifest"
   fi
 

@@ -101,9 +101,29 @@ func (a *discoveryTemporalActivities) ReconcileDiscoveryOutcome(ctx context.Cont
 	return
 }
 
+type discoveryHandlerRegistry interface {
+	RegisterWorkflow(any)
+	RegisterActivityWithOptions(any, activity.RegisterOptions)
+}
+
+func registerDiscoveryHandlers(registry discoveryHandlerRegistry, activities *discoveryTemporalActivities) {
+	registry.RegisterWorkflow(orchestration.DiscoveryWorkflow)
+	registry.RegisterWorkflow(orchestration.DiscoveryScheduledWorkflow)
+	registry.RegisterActivityWithOptions(activities.AdmitDiscoveryScheduled, activity.RegisterOptions{Name: "AdmitDiscoveryScheduled"})
+	registry.RegisterActivityWithOptions(activities.CollectDiscoveryPage, activity.RegisterOptions{Name: "CollectDiscoveryPage"})
+	registry.RegisterActivityWithOptions(activities.ApplyDiscoverySnapshot, activity.RegisterOptions{Name: "ApplyDiscoverySnapshot"})
+	registry.RegisterActivityWithOptions(activities.FinishDiscovery, activity.RegisterOptions{Name: "FinishDiscovery"})
+	registry.RegisterActivityWithOptions(activities.ReconcileDiscoveryOutcome, activity.RegisterOptions{Name: "ReconcileDiscoveryOutcome"})
+}
+
+type discoveryRuntimeDatabase interface {
+	apiserver.JSONDatabase
+	Close() error
+}
+
 // This is the installed72 branch of the shipped runtime constructor. It owns
 // the supplied database even on failure; no old due-work scheduler runs here.
-func buildTemporalDiscoveryRuntime(ctx context.Context, cfg workerRuntimeConfig, db *apiserver.PostgresJSONDatabase, external workerExternalIO) (workerRuntimeDependencies, error) {
+func buildTemporalDiscoveryRuntime(ctx context.Context, cfg workerRuntimeConfig, db discoveryRuntimeDatabase, external workerExternalIO) (workerRuntimeDependencies, error) {
 	fail := func() (workerRuntimeDependencies, error) {
 		db.Close()
 		return workerRuntimeDependencies{}, errRuntimeUnavailable
@@ -212,11 +232,7 @@ func buildTemporalDiscoveryRuntime(ctx context.Context, cfg workerRuntimeConfig,
 		processor = consumer
 		activities := &discoveryTemporalActivities{product: product, borrowers: borrowers}
 		sdkWorker = worker.New(services.Temporal, cfg.RuntimeServices.DiscoveryTaskQueue, worker.Options{WorkerStopTimeout: cfg.ShutdownTimeout, MaxConcurrentActivityExecutionSize: cfg.BatchSize, MaxConcurrentWorkflowTaskExecutionSize: cfg.BatchSize})
-		sdkWorker.RegisterWorkflow(orchestration.DiscoveryWorkflow)
-		sdkWorker.RegisterWorkflow(orchestration.DiscoveryScheduledWorkflow)
-		for name, handler := range map[string]any{"AdmitDiscoveryScheduled": activities.AdmitDiscoveryScheduled, "CollectDiscoveryPage": activities.CollectDiscoveryPage, "ApplyDiscoverySnapshot": activities.ApplyDiscoverySnapshot, "FinishDiscovery": activities.FinishDiscovery, "ReconcileDiscoveryOutcome": activities.ReconcileDiscoveryOutcome} {
-			sdkWorker.RegisterActivityWithOptions(handler, activity.RegisterOptions{Name: name})
-		}
+		registerDiscoveryHandlers(sdkWorker, activities)
 		enterStartupStage("temporal-worker-start")
 		if sdkWorker.Start() != nil {
 			return failed()

@@ -1,3 +1,5 @@
+//go:build !siteworker
+
 package probes
 
 import (
