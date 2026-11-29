@@ -22,8 +22,15 @@ GENERATION = "zasp.dev/search-tls-generation"
 CA_LIFETIME = 3650
 LEAF_LIFETIME = 365
 RENEW_BEFORE = 30 * 86400
-CERT = re.compile(rb"-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*")
-KEY = re.compile(rb"-----BEGIN PRIVATE KEY-----\s+[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----\s*")
+
+
+def pem_block(label):
+    boundary = re.escape(label) + b"-----"
+    return re.compile(b"-----BEGIN " + boundary + rb"\s+[A-Za-z0-9+/=\s]+-----END " + boundary + rb"\s*")
+
+
+CERT = pem_block(b"CERTIFICATE")
+KEY = pem_block(b"PRIVATE KEY")
 
 
 def require(condition, reason):
