@@ -598,7 +598,7 @@ button.metric:hover { background: var(--hover); }
 @media (max-width: 760px) {
   :root { --header-height: 116px; }
   .topbar { padding: 8px 12px; gap: 8px; flex-wrap: wrap; align-content: space-between; }
-  .mobile-menu { display: inline-grid !important; color: var(--icon) !important; }
+  .mobile-menu { display: inline-grid !important; }
   .brand { min-width: auto; }
   .workspace-switcher { display: none; }
   .topbar .global-search { order: 10; flex: 1 0 100%; max-width: none; margin: 0; }
