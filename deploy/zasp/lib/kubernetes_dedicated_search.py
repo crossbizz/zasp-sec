@@ -38,7 +38,11 @@ def member_request(site, pod):
         if body is not None:
             args.extend(["-H", "Content-Type: application/json", "--data-binary", "@-"])
             data = json.dumps(body).encode()
-        return json.loads(command(args + ["http://127.0.0.1:9200/" + path], data=data, timeout=75))
+        raw = command(args + ["http://127.0.0.1:9200/" + path], data=data, timeout=75)
+        if not raw.strip() and method in ("POST", "DELETE") and path.startswith("_cluster/voting_config_exclusions?"):
+            # The voting endpoint can return HTTP 200 with an empty response body.
+            return {}
+        return json.loads(raw)
     return request
 
 

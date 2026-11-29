@@ -213,5 +213,15 @@ class OperatorGates(unittest.TestCase):
         self.assertFalse(self.site.mutations)
 
 
+class MemberRequests(unittest.TestCase):
+    def test_empty_voting_response_requires_a_successful_voting_request(self):
+        call = migration.member_request(OperatorFixture, FIRST)
+        with patch.object(migration, "command", return_value=b""):
+            self.assertEqual(call("POST", "_cluster/voting_config_exclusions?node_ids=old"), {})
+            self.assertEqual(call("DELETE", "_cluster/voting_config_exclusions?wait_for_removal=true"), {})
+            with self.assertRaises(json.JSONDecodeError):
+                call("GET", "_cluster/health")
+
+
 if __name__ == "__main__":
     unittest.main()
