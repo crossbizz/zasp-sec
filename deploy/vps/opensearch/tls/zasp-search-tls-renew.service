@@ -1,0 +1,28 @@
+[Unit]
+Description=Renew the two Zasp OpenSearch certificates and verify application search
+After=k3s.service network-online.target
+ConditionPathExists=/var/lib/zasp-opensearch-tls/issuer.json
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+Environment=KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+Environment=HOME=/run/zasp-search-tls-renew
+RuntimeDirectory=zasp-search-tls-renew
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/python3 -IB /usr/local/libexec/zasp-opensearch-tls/kubernetes_search_tls.py renew-if-due --context default --namespace zasp --release zasp --state-dir /var/lib/zasp-opensearch-tls
+ExecStart=/usr/bin/python3 -IB /usr/local/libexec/zasp-opensearch-tls/kubernetes_search_tls_reload.py --context default --namespace zasp --release zasp --state-dir /var/lib/zasp-opensearch-tls
+TimeoutStartSec=18min
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/zasp-opensearch-tls
