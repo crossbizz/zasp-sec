@@ -277,7 +277,23 @@ kubernetes_up() {
   kube_wait || die "the pod did not become ready; see ./zasp status and ./zasp logs <container>"
 }
 
-kubernetes_upgrade() { kubernetes_up "$@"; }
+# The optional data node changes only embedded search in the installed release.
+kube_opensearch() {
+  local action="$1"
+  shift
+  [ -n "${ZASP_KUBE_CONTEXT:-}" ] || die "set ZASP_KUBE_CONTEXT to the target installation"
+  run python3 "$ZASP_LIB/kubernetes_opensearch.py" "$action" --context "$ZASP_KUBE_CONTEXT" \
+    --namespace "$KUBE_NAMESPACE" --release "$KUBE_RELEASE" --chart "${ZASP_KUBE_OPENSEARCH_CHART:-$KUBE_CHART}" "$@"
+}
+kubernetes_upgrade() {
+  if [ "${1:-}" = opensearch ]; then
+    shift
+    case "$#:${1:-}" in 0:|1:--preview) ;; *) die "usage: zasp upgrade opensearch [--preview]" ;; esac
+    kube_opensearch upgrade "$@"
+  else
+    kubernetes_up "$@"
+  fi
+}
 
 kubernetes_bootstrap_admin() {
   [ "$#" -eq 3 ] || die "usage: zasp bootstrap-admin <organization name> <email domain> <administrator email>"
@@ -303,7 +319,8 @@ kubernetes_stop() {
 }
 
 kubernetes_status() {
-  [ "$#" -eq 0 ] || die "usage: zasp status"
+  if [ "$#" -eq 1 ] && [ "$1" = opensearch ]; then kube_opensearch status; return; fi
+  [ "$#" -eq 0 ] || die "usage: zasp status [opensearch]"
   kube_kubectl get statefulset,pod,pvc,service -l "app.kubernetes.io/instance=$KUBE_RELEASE" || die "the cluster does not answer"
   if kube_kubectl get pod "$KUBE_POD" >/dev/null 2>&1; then
     say ""
