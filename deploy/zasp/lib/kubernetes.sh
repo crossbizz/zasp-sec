@@ -6,7 +6,7 @@
 KUBE_NAMESPACE="${ZASP_KUBE_NAMESPACE:-zasp}"
 KUBE_RELEASE="${ZASP_KUBE_RELEASE:-zasp}"
 KUBE_VALUES="${ZASP_KUBE_VALUES:-$ZASP_ROOT/zasp-values.yaml}"
-KUBE_CHART="$ZASP_ROOT/deploy/kubernetes/zasp"
+KUBE_CHART="${ZASP_KUBE_OPENSEARCH_CHART:-$ZASP_ROOT/deploy/kubernetes/zasp}"
 KUBE_POD="$KUBE_RELEASE-0"
 KUBE_ORIGIN="${ZASP_ORIGIN:-}"
 
@@ -28,7 +28,12 @@ kube_value_set() {
 
 kubernetes_doctor() {
   doctor_begin
-  local rendered minor key
+  local rendered minor="" key kube_version=1.29.0
+  if command -v kubectl >/dev/null 2>&1; then
+    minor=$(kube_kubectl version -o json 2>/dev/null |
+      sed -nE '/"serverVersion"/,/}/s/.*"minor": *"([0-9]+).*/\1/p' | head -n 1) || minor=""
+    if [ -n "$minor" ]; then kube_version="1.$minor.0"; fi
+  fi
   doctor_tool helm "installs the chart" "install Helm 3.16 or later: https://helm.sh/docs/intro/install/"
   doctor_tool kubectl "talks to the cluster" "install kubectl: https://kubernetes.io/docs/tasks/tools/"
   doctor_tool openssl "generates keys and certificates" "install openssl with your package manager"
@@ -43,7 +48,7 @@ kubernetes_doctor() {
     done
     kube_value_set organizationName || doctor_warn "bootstrap.organizationName is empty" "the API waits for a first organization; set bootstrap.* or run ./zasp bootstrap-admin after installing"
     if command -v helm >/dev/null 2>&1; then
-      if rendered="$(helm template "$KUBE_RELEASE" "$KUBE_CHART" --is-upgrade --kube-version 1.29.0 -f "$KUBE_VALUES" 2>&1 >/dev/null)"; then
+      if rendered="$(helm template "$KUBE_RELEASE" "$KUBE_CHART" --is-upgrade --kube-version "$kube_version" -f "$KUBE_VALUES" 2>&1 >/dev/null)"; then
         doctor_ok "the chart renders with these values"
       else
         doctor_missing "the chart does not render with these values" "$(printf '%s' "$rendered" | tail -n 1)"
@@ -53,7 +58,7 @@ kubernetes_doctor() {
     doctor_missing "no values file at $KUBE_VALUES" "run: ./zasp --profile kubernetes secrets init"
   fi
   if command -v kubectl >/dev/null 2>&1; then
-    if minor="$(kube_kubectl version -o json 2>/dev/null | sed -nE '/"serverVersion"/,/}/s/.*"minor": *"([0-9]+).*/\1/p' | head -n 1)" && [ -n "$minor" ]; then
+    if [ -n "$minor" ]; then
       if [ "$minor" -ge 29 ]; then
         doctor_ok "the cluster answers (Kubernetes 1.$minor)"
       else
@@ -261,26 +266,63 @@ kube_search_data_set() {
   [ "$owner" = "$KUBE_NAMESPACE/$KUBE_RELEASE" ] || { note "the search StatefulSet belongs to another Helm release"; return 1; }
   printf '%s\n' "statefulset/$KUBE_RELEASE-opensearch-data"
 }
+kube_search_values() {
+  "${HELM[@]}" get values "$KUBE_RELEASE" -o json |
+    python3 "$ZASP_LIB/kubernetes_search_lifecycle.py" values "$1"
+}
 kube_apply() {
-  local search_set installed
+  local search_set listed installed mode guard="$ZASP_LIB/kubernetes_search_lifecycle.py"
   search_set=$(kube_search_data_set) || die "cannot verify the optional search workload"
-  if [ -n "$search_set" ]; then
-    # Enabling the data node does not rewrite the operator's original private values file.
-    installed=$("${HELM[@]}" get values "$KUBE_RELEASE" -o json | python3 -c '
-import json, sys
-node = json.load(sys.stdin)["opensearch"]["dataNode"]
-if node.get("enabled") is not True or not node.get("nodeHostname"):
-    sys.exit("stored search topology is missing")
-print(json.dumps(node, separators=(",", ":")))') || die "cannot preserve the installed OpenSearch topology"
-    set -- "$@" --set-json "opensearch.dataNode=$installed"
+  if [ "${ZASP_DRY_RUN:-0}" = 0 ]; then
+    listed=$("${HELM[@]}" list --all --short --filter "^$KUBE_RELEASE$") || die "cannot read the installed Helm release"
+    if [ -n "$listed" ]; then
+      [ "$listed" = "$KUBE_RELEASE" ] || die "unexpected Helm release"
+      if [ -n "$search_set" ]; then
+        installed=$(kube_search_values present) || die "cannot preserve the installed OpenSearch topology"
+      else
+        installed=$(kube_search_values absent) || die "the installed search workload is missing"
+      fi
+      mode=$(printf '%s\n' "$installed" | python3 "$guard" mode) || die "cannot read the installed OpenSearch mode"
+      if [ "$mode" != embedded ]; then
+        set -- "$@" --post-renderer "$guard" --post-renderer-args guard --post-renderer-args "$KUBE_RELEASE" \
+          --post-renderer-args "$KUBE_NAMESPACE" --post-renderer-args "$mode"
+      fi
+      # Keep the installed topology, even if the operator's original values file predates it.
+      printf '%s\n' "$installed" | run "${HELM[@]}" upgrade "$KUBE_RELEASE" "$KUBE_CHART" \
+        -f "$KUBE_VALUES" -f - "$@"
+      return
+    fi
+    [ -z "$search_set" ] || die "the search workload has no installed Helm release"
   fi
   run "${HELM[@]}" upgrade --install "$KUBE_RELEASE" "$KUBE_CHART" --create-namespace -f "$KUBE_VALUES" "$@"
 }
 kube_wait() {
-  local search_set
+  local search_set mode context report deadline
   run "${KUBECTL[@]}" rollout status "statefulset/$KUBE_RELEASE" --timeout=30m || return 1
-  if [ "$#" -eq 1 ]; then search_set="$1"; else search_set=$(kube_search_data_set) || return 1; fi
-  if [ -n "$search_set" ]; then run "${KUBECTL[@]}" rollout status "$search_set" --timeout=30m; fi
+  if [ "$#" -eq 1 ] && [ "$1" != --maintenance ]; then
+    search_set="$1"
+  else
+    search_set=$(kube_search_data_set) || return 1
+  fi
+  [ -n "$search_set" ] || return 0
+  run "${KUBECTL[@]}" rollout status "$search_set" --timeout=30m || return 1
+  [ "${1:-}" != --maintenance ] || return 0
+  mode=$(kube_search_values present | python3 "$ZASP_LIB/kubernetes_search_lifecycle.py" mode) || return 1
+  [ "$mode" = dedicated ] || return 0
+  context="${ZASP_KUBE_CONTEXT:-}"
+  if [ -z "$context" ]; then context=$(kubectl config current-context) || return 1; fi
+  # OrderedReady must be able to start both voters after a full stop; Pod readiness
+  # alone does not prove manager election, primary/replica allocation or product search.
+  deadline=$((SECONDS + 600))
+  while :; do
+    if report=$(python3 "$ZASP_LIB/kubernetes_opensearch.py" status --context "$context" \
+      --namespace "$KUBE_NAMESPACE" --release "$KUBE_RELEASE" 2>&1); then
+      say "$report"
+      return 0
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then printf '%s\n' "$report" >&2; return 1; fi
+    sleep 5
+  done
 }
 
 kubernetes_install() {
@@ -302,18 +344,21 @@ kubernetes_up() {
   kube_wait || die "the pod did not become ready; see ./zasp status and ./zasp logs <container>"
 }
 
-# The optional data node changes only embedded search in the installed release.
+# Search-only upgrades use the selected installation and the same site chart as application upgrades.
 kube_opensearch() {
   local action="$1"
   shift
   [ -n "${ZASP_KUBE_CONTEXT:-}" ] || die "set ZASP_KUBE_CONTEXT to the target installation"
   run python3 "$ZASP_LIB/kubernetes_opensearch.py" "$action" --context "$ZASP_KUBE_CONTEXT" \
-    --namespace "$KUBE_NAMESPACE" --release "$KUBE_RELEASE" --chart "${ZASP_KUBE_OPENSEARCH_CHART:-$KUBE_CHART}" "$@"
+    --namespace "$KUBE_NAMESPACE" --release "$KUBE_RELEASE" --chart "$KUBE_CHART" "$@"
 }
 kubernetes_upgrade() {
   if [ "${1:-}" = opensearch ]; then
     shift
-    case "$#:${1:-}" in 0:|1:--preview) ;; *) die "usage: zasp upgrade opensearch [--preview]" ;; esac
+    case "$*" in
+      ""|--preview|--dedicated|"--dedicated --preview"|"--preview --dedicated") ;;
+      *) die "usage: zasp upgrade opensearch [--dedicated] [--preview]" ;;
+    esac
     kube_opensearch upgrade "$@"
   else
     kubernetes_up "$@"
@@ -334,10 +379,14 @@ kubernetes_demo() {
 
 kubernetes_start() {
   [ "$#" -eq 0 ] || die "usage: zasp start"
-  local search_set
+  local search_set replicas
   search_set=$(kube_search_data_set) || die "cannot verify the optional search workload"
+  if [ -n "$search_set" ]; then
+    replicas=$(kube_search_values present | python3 "$ZASP_LIB/kubernetes_search_lifecycle.py" replicas) ||
+      die "cannot determine the installed search replica count"
+    run "${KUBECTL[@]}" scale "$search_set" --replicas="$replicas"
+  fi
   run "${KUBECTL[@]}" scale "statefulset/$KUBE_RELEASE" --replicas=1
-  if [ -n "$search_set" ]; then run "${KUBECTL[@]}" scale "$search_set" --replicas=1; fi
   kube_wait "$search_set"
 }
 
@@ -345,8 +394,8 @@ kubernetes_stop() {
   [ "$#" -eq 0 ] || die "usage: zasp stop"
   local search_set
   search_set=$(kube_search_data_set) || die "cannot verify the optional search workload"
-  if [ -n "$search_set" ]; then run "${KUBECTL[@]}" scale "$search_set" --replicas=0; fi
   run "${KUBECTL[@]}" scale "statefulset/$KUBE_RELEASE" --replicas=0
+  if [ -n "$search_set" ]; then run "${KUBECTL[@]}" scale "$search_set" --replicas=0; fi
 }
 
 kubernetes_status() {
@@ -361,7 +410,7 @@ kubernetes_status() {
 }
 
 kubernetes_logs() {
-  local name="" follow=0 argument
+  local name="" follow=0 argument pod="$KUBE_POD" embedded
   for argument in "$@"; do
     case "$argument" in
       --follow|-f) follow=1 ;;
@@ -374,10 +423,21 @@ kubernetes_logs() {
     kube_kubectl get pod "$KUBE_POD" -o jsonpath='{range .spec.initContainers[*]}{"  "}{.name}{"\n"}{end}{range .spec.containers[*]}{"  "}{.name}{"\n"}{end}'
     return 0
   fi
+  case "$name" in
+    opensearch)
+      embedded=$(kube_kubectl get pod "$KUBE_POD" --ignore-not-found -o 'jsonpath={.spec.initContainers[?(@.name=="opensearch")].name}') ||
+        die "cannot locate the OpenSearch container"
+      [ "$embedded" = opensearch ] || pod="$KUBE_RELEASE-opensearch-data-0"
+      ;;
+    opensearch-0|opensearch-1)
+      pod="$KUBE_RELEASE-opensearch-data-${name##*-}"
+      name=opensearch
+      ;;
+  esac
   if [ "$follow" -eq 1 ]; then
-    kube_kubectl logs "$KUBE_POD" -c "$name" --tail 100 -f
+    kube_kubectl logs "$pod" -c "$name" --tail 100 -f
   else
-    kube_kubectl logs "$KUBE_POD" -c "$name" --tail 100
+    kube_kubectl logs "$pod" -c "$name" --tail 100
   fi
 }
 
@@ -429,7 +489,7 @@ kubernetes_restore() {
   # Maintenance mode: only PostgreSQL and the toolbox run, so nothing holds
   # the databases open.
   kube_apply --set product.enabled=false || { rm -rf "$staging"; die "maintenance mode was not applied"; }
-  kube_wait || { rm -rf "$staging"; die "the pod did not reach maintenance mode"; }
+  kube_wait --maintenance || { rm -rf "$staging"; die "the pod did not reach maintenance mode"; }
   if [ "${ZASP_DRY_RUN:-0}" = "1" ]; then
     say "would run: kubectl exec -i $KUBE_POD -c postgres -- psql ... < postgres.sql; kubectl exec -i $KUBE_POD -c toolbox -- tar -xf - < state.tar"
   else

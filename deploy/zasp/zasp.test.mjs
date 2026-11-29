@@ -474,7 +474,7 @@ test("kubernetes commands run helm and kubectl against the release; --dry-run ru
     assert.equal(box.run(["bootstrap-admin", "Example", "example.test", "admin@example.test"]).status, 0);
     assert.equal(box.run(["uninstall"]).status, 1);
     assert.equal(box.run(["uninstall", "--yes"]).status, 0);
-    const calls = box.calls().slice(before).filter(line => !/ version | get storageclass| get statefulset\/zasp-opensearch-data --ignore-not-found | template /.test(line));
+    const calls = box.calls().slice(before).filter(line => !/ version | list --all --short | get storageclass| get statefulset\/zasp-opensearch-data --ignore-not-found | template /.test(line));
     assert.deepEqual(calls, [
       `helm -n zasp upgrade --install zasp ${chart} --create-namespace -f ${box.values}`,
       "kubectl -n zasp rollout status statefulset/zasp --timeout=30m",
@@ -486,23 +486,64 @@ test("kubernetes commands run helm and kubectl against the release; --dry-run ru
   } finally { box.done(); }
 });
 
-test("regular Kubernetes upgrades and lifecycle preserve the installed search data node", needsOpenssl, () => {
-  const topology = { enabled: true, nodeHostname: "machine", storageSize: "12Gi" };
+for (const mode of ["embedded", "prepare", "dedicated"]) {
+  test(`regular Kubernetes upgrades and lifecycle preserve ${mode} search`, needsOpenssl, () => {
+    const dataNode = { enabled: true, nodeHostname: "machine", storageSize: "12Gi" };
+    // A pre-migration release has no explicit mode.
+    const topology = mode === "embedded" ? { dataNode } : { mode, dataNode };
+    const box = kubeBox({
+      kubectl: kubectlStub + '\ncase "$*" in *"get statefulset/zasp-opensearch-data"*) echo zasp/zasp ;; "config current-context") echo fixture ;; esac',
+      helm: `case "$*" in
+        *"list --all --short"*) echo zasp ;;
+        *"get values zasp"*) echo '${JSON.stringify({ opensearch: topology, secrets: { private: "never-echo-secret" } })}' ;;
+        *"upgrade zasp"*) cat > "$HOME/search-values.json" ;;
+      esac`,
+      python3: `case "$1" in *kubernetes_opensearch.py) echo "OpenSearch green" ;; *) exec "${which("python3")}" "$@" ;; esac`,
+    });
+    try {
+      assert.equal(box.run(["secrets", "init"]).status, 0);
+      for (const args of [["upgrade"], ["stop"], ["start"]]) {
+        const result = box.run(args, { ZASP_KUBE_OPENSEARCH_CHART: "/site/chart" });
+        assert.equal(result.status, 0, output(result));
+        assert.doesNotMatch(output(result), /never-echo-secret/);
+      }
+      const calls = box.calls();
+      assert.deepEqual(JSON.parse(readFileSync(join(box.base, "search-values.json"), "utf8")),
+        { opensearch: { ...topology, mode } });
+      const upgrade = calls.find(line => line.startsWith("helm -n zasp upgrade "));
+      assert.match(upgrade, /upgrade zasp \/site\/chart -f/);
+      assert.ok(calls.some(line => line.includes("template zasp /site/chart --is-upgrade --kube-version 1.31.0")));
+      assert.equal(upgrade.includes("--post-renderer-args " + mode), mode !== "embedded");
+      const replicas = mode === "embedded" ? 1 : 2;
+      assert.ok(calls.includes("kubectl -n zasp scale statefulset/zasp-opensearch-data --replicas=0"));
+      assert.ok(calls.includes(`kubectl -n zasp scale statefulset/zasp-opensearch-data --replicas=${replicas}`));
+      assert.ok(calls.includes("kubectl -n zasp rollout status statefulset/zasp-opensearch-data --timeout=30m"));
+      assert.equal(calls.filter(c => c.includes("kubernetes_opensearch.py status --context fixture")).length, mode === "dedicated" ? 2 : 0);
+      assert.doesNotMatch(calls.join("\n"), /never-echo-secret/);
+    } finally { box.done(); }
+  });
+}
+
+test("dedicated search flags use the installation context and a missing search workload blocks app upgrades", needsOpenssl, () => {
   const box = kubeBox({
-    kubectl: kubectlStub + '\ncase "$*" in *"get statefulset/zasp-opensearch-data"*) echo zasp/zasp ;; esac',
-    helm: `case "$*" in *"get values zasp"*) echo '${JSON.stringify({ opensearch: { dataNode: topology } })}' ;; esac`,
-    python3: `exec "${which("python3")}" "$@"`,
+    kubectl: kubectlStub,
+    helm: `case "$*" in *"list --all --short"*) echo zasp ;;
+      *"get values zasp"*) echo '{"opensearch":{"mode":"dedicated","dataNode":{"enabled":true,"nodeHostname":"machine"}}}' ;;
+      esac`,
+    python3: `case "$1" in *kubernetes_opensearch.py) exit 0 ;; *) exec "${which("python3")}" "$@" ;; esac`,
   });
   try {
+    const config = { ZASP_KUBE_CONTEXT: "site", ZASP_KUBE_OPENSEARCH_CHART: "/site/chart" };
     assert.equal(box.run(["secrets", "init"]).status, 0);
-    for (const args of [["upgrade"], ["stop"], ["start"]]) {
-      const result = box.run(args);
-      assert.equal(result.status, 0, output(result));
-    }
-    const calls = box.calls();
-    assert.ok(calls.some(line => line.includes("--set-json opensearch.dataNode=" + JSON.stringify(topology))));
-    for (const count of [0, 1]) assert.ok(calls.includes(`kubectl -n zasp scale statefulset/zasp-opensearch-data --replicas=${count}`));
-    assert.ok(calls.includes("kubectl -n zasp rollout status statefulset/zasp-opensearch-data --timeout=30m"));
+    assert.equal(box.run(["upgrade", "opensearch", "--dedicated", "--preview"], config).status, 0);
+    assert.equal(box.run(["status", "opensearch"], config).status, 0);
+    assert.ok(box.calls().some(c => c.endsWith("kubernetes_opensearch.py upgrade --context site --namespace zasp --release zasp --chart /site/chart --dedicated --preview")));
+    const result = box.run(["upgrade"], config);
+    assert.notEqual(result.status, 0);
+    assert.match(output(result), /installed search workload is missing/);
+    assert.equal(box.calls().some(c => c.startsWith("helm --kube-context site -n zasp upgrade ")), false);
+    assert.equal(box.run(["logs", "opensearch-1", "-f"], config).status, 0);
+    assert.ok(box.calls().includes("kubectl --context site -n zasp logs zasp-opensearch-data-1 -c opensearch --tail 100 -f"));
   } finally { box.done(); }
 });
 
