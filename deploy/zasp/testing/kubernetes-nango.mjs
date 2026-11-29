@@ -32,3 +32,14 @@ export function rendered(nango, options) {
   assert.equal(result.status, 0, result.stderr);
   return loadAll(result.stdout).filter(Boolean);
 }
+
+export function preloadChartPostgres(pod, preload) {
+  const postgres = pod.initContainers.find(container => container.name === "postgres");
+  const databaseInit = pod.initContainers.find(container => container.name === "database-init");
+  assert.equal(postgres.image, databaseInit.image, "both database containers must use the same chart image");
+  const image = preload(postgres.image);
+  for (const container of [postgres, databaseInit]) {
+    container.image = image;
+    container.imagePullPolicy = "Never";
+  }
+}

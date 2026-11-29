@@ -1,4 +1,5 @@
 """Install the independent Helm release in a disposable kind cluster and exercise private TLS."""
+import argparse
 import base64
 import contextlib
 import http.client
@@ -11,6 +12,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import time
 from uuid import uuid4
@@ -57,13 +59,13 @@ def command(*args, data=None, timeout=360):
     return result.stdout
 
 
-def preload_postgres(cluster):
+def preload_postgres(cluster, digest=POSTGRES_DIGEST):
     cri = ("docker", "exec", cluster + "-control-plane", "crictl")
     for attempt in range(2):
         if attempt:
             time.sleep(3)
         for repository in POSTGRES_REPOSITORIES:
-            image = repository + "@" + POSTGRES_DIGEST
+            image = repository + "@" + digest
             checking(f"PostgreSQL image pull from {repository.split('/')[0]} (attempt {attempt + 1})")
             try:
                 command(*cri, "pull", "--pull-timeout=60s", image, timeout=70)
@@ -271,5 +273,20 @@ def main():
             command("kind", "delete", "cluster", "--name", cluster, "--kubeconfig", config, timeout=90)
 
 
+def preload_chart_postgres(cluster, reference):
+    versioned, _, digest = reference.partition("@")
+    if versioned.split(":", 1)[0] not in POSTGRES_REPOSITORIES or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ProbeFailure("expected a pinned official PostgreSQL chart image")
+    return preload_postgres(cluster, digest)
+
+
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--preload-postgres", nargs=2, metavar=("CLUSTER", "CHART_IMAGE"))
+    args = parser.parse_args()
+    if args.preload_postgres:
+        with contextlib.redirect_stdout(sys.stderr):
+            image = preload_chart_postgres(*args.preload_postgres)
+        print(image)
+    else:
+        main()
