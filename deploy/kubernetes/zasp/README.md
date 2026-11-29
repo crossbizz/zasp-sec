@@ -8,7 +8,7 @@ Before upgrading an older installation, check the OpenSearch container's mounts.
 
 Start with a healthy, PVC-backed single-node installation. Record the primary's cluster UUID, node ID, PVC UID and current index contents before the upgrade. The primary remains the only cluster manager. The second pod holds shard copies on its own volume. Losing this pod leaves the primary available. Losing the VPS takes down both nodes.
 
-On Kubernetes 1.30 or later with an enforcing NetworkPolicy provider, add these values to the existing release configuration. Set the hostname to the primary node's `kubernetes.io/hostname` label. If the site uses a local AppArmor profile, select the same installed profile with `appArmorProfile: {type: Localhost, localhostProfile: <profile>}`. The default is `RuntimeDefault`.
+Use a cluster with an enforcing NetworkPolicy provider. Set the hostname to the primary node's `kubernetes.io/hostname` label. When the primary has an explicit AppArmor profile, set the same profile on the data node, for example `appArmorProfile: {type: Localhost, localhostProfile: <profile>}` or `appArmorProfile: {type: RuntimeDefault}`. Setting an explicit profile requires Kubernetes 1.30 or later. When the primary has no explicit profile, leave `appArmorProfile` empty so the container runtime applies its usual default.
 
 ```yaml
 opensearch:
@@ -18,7 +18,7 @@ opensearch:
     storageSize: 10Gi
 ```
 
-The upgrade restarts the application pod. It reuses the original OpenSearch data directory and changes discovery to accept another node. The replica uses the same OpenSearch image reference and receives its data through normal shard replication. A fresh release must form its persistent singleton before enabling this option. Use `helm template --is-upgrade` to preview the enabled configuration.
+The upgrade restarts the application pod. It reuses the original OpenSearch data directory and changes discovery to accept another node. The replica uses the same OpenSearch image reference and receives its data through normal shard replication. A fresh release must form its persistent singleton before enabling this option. Use `helm template --is-upgrade` to preview the enabled configuration, and keep the topology values in the site's private values file for subsequent Helm upgrades.
 
 For release `zasp`, the second workload is `zasp-opensearch-data` and its claim is `data-zasp-opensearch-data-0`. Both pods serve HTTP only on loopback. Two headless Services and matching NetworkPolicies permit TCP 9300 transport between the specific pods in the release namespace. The replica can also resolve cluster DNS. This same-node evaluation setup uses plaintext transport, so restrict who can create or relabel pods in that namespace. It does not open a Hostinger firewall port or a public Service.
 

@@ -114,7 +114,8 @@ opensearch:
     # Use the kubernetes.io/hostname of the primary's PVC-bound node.
     nodeHostname: ""
     storageSize: 10Gi
-    appArmorProfile: { type: RuntimeDefault }
+    # Match the primary's explicit AppArmor profile, if it has one.
+    appArmorProfile: {}
     resources:
       requests: { cpu: 250m, memory: 1Gi }
       limits: { cpu: "2", memory: 2Gi }

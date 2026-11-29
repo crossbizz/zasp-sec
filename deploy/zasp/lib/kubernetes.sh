@@ -43,7 +43,7 @@ kubernetes_doctor() {
     done
     kube_value_set organizationName || doctor_warn "bootstrap.organizationName is empty" "the API waits for a first organization; set bootstrap.* or run ./zasp bootstrap-admin after installing"
     if command -v helm >/dev/null 2>&1; then
-      if rendered="$(helm template "$KUBE_RELEASE" "$KUBE_CHART" --kube-version 1.29.0 -f "$KUBE_VALUES" 2>&1 >/dev/null)"; then
+      if rendered="$(helm template "$KUBE_RELEASE" "$KUBE_CHART" --is-upgrade --kube-version 1.29.0 -f "$KUBE_VALUES" 2>&1 >/dev/null)"; then
         doctor_ok "the chart renders with these values"
       else
         doctor_missing "the chart does not render with these values" "$(printf '%s' "$rendered" | tail -n 1)"
@@ -251,11 +251,36 @@ kube_build_images() {
   done
 }
 
+# A search expansion stores its site-specific values in this Helm release.
+kube_search_data_set() {
+  [ "${ZASP_DRY_RUN:-0}" = 0 ] || return 0
+  local owner
+  owner=$(kube_kubectl get "statefulset/$KUBE_RELEASE-opensearch-data" --ignore-not-found \
+    -o 'go-template={{index .metadata.annotations "meta.helm.sh/release-namespace"}}/{{index .metadata.annotations "meta.helm.sh/release-name"}}') || return 1
+  [ -z "$owner" ] && return 0
+  [ "$owner" = "$KUBE_NAMESPACE/$KUBE_RELEASE" ] || { note "the search StatefulSet belongs to another Helm release"; return 1; }
+  printf '%s\n' "statefulset/$KUBE_RELEASE-opensearch-data"
+}
 kube_apply() {
+  local search_set installed
+  search_set=$(kube_search_data_set) || die "cannot verify the optional search workload"
+  if [ -n "$search_set" ]; then
+    # Enabling the data node does not rewrite the operator's original private values file.
+    installed=$("${HELM[@]}" get values "$KUBE_RELEASE" -o json | python3 -c '
+import json, sys
+node = json.load(sys.stdin)["opensearch"]["dataNode"]
+if node.get("enabled") is not True or not node.get("nodeHostname"):
+    sys.exit("stored search topology is missing")
+print(json.dumps(node, separators=(",", ":")))') || die "cannot preserve the installed OpenSearch topology"
+    set -- "$@" --set-json "opensearch.dataNode=$installed"
+  fi
   run "${HELM[@]}" upgrade --install "$KUBE_RELEASE" "$KUBE_CHART" --create-namespace -f "$KUBE_VALUES" "$@"
 }
 kube_wait() {
-  run "${KUBECTL[@]}" rollout status "statefulset/$KUBE_RELEASE" --timeout=30m
+  local search_set
+  run "${KUBECTL[@]}" rollout status "statefulset/$KUBE_RELEASE" --timeout=30m || return 1
+  if [ "$#" -eq 1 ]; then search_set="$1"; else search_set=$(kube_search_data_set) || return 1; fi
+  if [ -n "$search_set" ]; then run "${KUBECTL[@]}" rollout status "$search_set" --timeout=30m; fi
 }
 
 kubernetes_install() {
@@ -309,12 +334,18 @@ kubernetes_demo() {
 
 kubernetes_start() {
   [ "$#" -eq 0 ] || die "usage: zasp start"
+  local search_set
+  search_set=$(kube_search_data_set) || die "cannot verify the optional search workload"
   run "${KUBECTL[@]}" scale "statefulset/$KUBE_RELEASE" --replicas=1
-  kube_wait
+  if [ -n "$search_set" ]; then run "${KUBECTL[@]}" scale "$search_set" --replicas=1; fi
+  kube_wait "$search_set"
 }
 
 kubernetes_stop() {
   [ "$#" -eq 0 ] || die "usage: zasp stop"
+  local search_set
+  search_set=$(kube_search_data_set) || die "cannot verify the optional search workload"
+  if [ -n "$search_set" ]; then run "${KUBECTL[@]}" scale "$search_set" --replicas=0; fi
   run "${KUBECTL[@]}" scale "statefulset/$KUBE_RELEASE" --replicas=0
 }
 

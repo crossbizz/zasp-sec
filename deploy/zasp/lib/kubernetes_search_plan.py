@@ -9,6 +9,8 @@ import sys
 
 import yaml
 
+from kubernetes_opensearch import security_profile
+
 
 def require(condition):
     if not condition:
@@ -100,7 +102,8 @@ def check_transport(resources, seed, data, primary_labels, data_labels, namespac
         require(obj["apiVersion"] == "networking.k8s.io/v1" and encode(obj["spec"]) == encode(policy))
 
 
-def check_data_node(obj, primary, original_search, data, seed, labels, primary_labels, storage_class):
+def check_data_node(obj, primary_template, original_search, data, seed, labels, primary_labels, storage_class):
+    primary = primary_template["spec"]
     spec = obj["spec"]
     require(obj["apiVersion"] == "apps/v1" and spec["replicas"] == 1 and spec["serviceName"] == data)
     require(set(spec) == {"replicas", "serviceName", "selector", "template", "volumeClaimTemplates"})
@@ -116,10 +119,10 @@ def check_data_node(obj, primary, original_search, data, seed, labels, primary_l
     security = pod["securityContext"]
     expected_security = {"runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000, "fsGroup": 1000,
                          "fsGroupChangePolicy": "OnRootMismatch", "seccompProfile": {"type": "RuntimeDefault"}}
-    profile = security.get("appArmorProfile")
-    installed_profiles = [c.get("securityContext", {}).get("appArmorProfile") for c in (primary, original_search)]
-    require(profile == {"type": "RuntimeDefault"} or (profile is not None and profile in installed_profiles))
-    require(encode(security) == encode(dict(expected_security, appArmorProfile=profile)))
+    profile = security_profile(primary_template, original_search)
+    if profile is not None:
+        expected_security["appArmorProfile"] = profile
+    require(encode(security) == encode(expected_security))
     container, = pod["containers"]
     require(set(container) == {"name", "image", "imagePullPolicy", "securityContext", "ports", "env",
                               "startupProbe", "readinessProbe", "resources", "volumeMounts"})
@@ -190,7 +193,8 @@ def verify_plan(current_manifest, candidate_manifest, *, release, namespace, hos
                                                   "helm.sh/chart": primary["metadata"]["labels"]["helm.sh/chart"]})
         claim, = (claim for claim in primary["spec"]["volumeClaimTemplates"] if claim["metadata"]["name"] == "data")
         data_set = candidate["StatefulSet", namespace, data]
-        check_data_node(data_set, pod, search, data, seed, labels, base, claim["spec"].get("storageClassName"))
+        check_data_node(data_set, primary["spec"]["template"], search, data, seed, labels, base,
+                        claim["spec"].get("storageClassName"))
         peer = "statefulset.kubernetes.io/pod-name"
         check_transport(candidate, seed, data, {**base, peer: release + "-0"}, {**labels, peer: data + "-0"}, namespace)
     except (KeyError, ValueError, TypeError, AttributeError, RecursionError):

@@ -45,6 +45,42 @@ class OpenSearchPlanTests(unittest.TestCase):
         self.verify(reversed_stream)
         self.assertEqual(canonical_digest(self.candidate), canonical_digest(reversed_stream))
 
+    def test_peer_inherits_effective_primary_apparmor_confinement(self):
+        local = {"type": "Localhost", "localhostProfile": "site-search"}
+        default = {"type": "RuntimeDefault"}
+        for pod_profile, legacy, container_profile, peer_profile, allowed in [
+            (None, None, None, None, True), (None, None, None, default, False),
+            (default, None, None, default, True), (local, None, None, None, False),
+            (local, None, None, default, False), (default, None, local, local, True),
+            (default, "localhost/site-search", None, local, True),
+            (default, "localhost/site-search", None, default, False),
+            (None, "runtime/default", local, local, False),
+            (None, None, {"type": "Unconfined"}, {"type": "Unconfined"}, False),
+        ]:
+            with self.subTest(pod=pod_profile, legacy=legacy, container=container_profile, peer=peer_profile):
+                current, candidate = documents(self.current, NAMESPACE), copy.deepcopy(self.resources)
+                for objects in (current, candidate):
+                    template = objects["StatefulSet", NAMESPACE, RELEASE]["spec"]["template"]
+                    pod = template["spec"]
+                    search = next(c for c in pod["initContainers"] if c["name"] == "opensearch")
+                    if pod_profile:
+                        pod["securityContext"]["appArmorProfile"] = pod_profile
+                    if container_profile:
+                        search.setdefault("securityContext", {})["appArmorProfile"] = container_profile
+                    if legacy:
+                        key = "container.apparmor.security.beta.kubernetes.io/opensearch"
+                        template["metadata"].setdefault("annotations", {})[key] = legacy
+                peer = candidate["StatefulSet", NAMESPACE, DATA]["spec"]["template"]["spec"]["securityContext"]
+                peer.pop("appArmorProfile", None)
+                if peer_profile:
+                    peer["appArmorProfile"] = peer_profile
+                args = [stream(objects.values()) for objects in (current, candidate)]
+                if allowed:
+                    verify_plan(*args, release=RELEASE, namespace=NAMESPACE, hostname=HOST)
+                else:
+                    with self.assertRaises(ValueError):
+                        verify_plan(*args, release=RELEASE, namespace=NAMESPACE, hostname=HOST)
+
     def test_refuses_drift_without_printing_private_values(self):
         def set_field(obj, path, value):
             for step in path[:-1]:

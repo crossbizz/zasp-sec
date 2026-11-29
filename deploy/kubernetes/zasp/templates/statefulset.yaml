@@ -15,12 +15,13 @@
 {{- if gt (len .Release.Name) 45 -}}
 {{- fail "the OpenSearch data node requires a release name of at most 45 characters" -}}
 {{- end -}}
-{{- if not (semverCompare ">=1.30.0-0" .Capabilities.KubeVersion.Version) -}}
-{{- fail "the OpenSearch data node requires Kubernetes 1.30 or later for its AppArmor profile" -}}
+{{- with .Values.opensearch.dataNode.appArmorProfile -}}
+{{- if not (semverCompare ">=1.30.0-0" $.Capabilities.KubeVersion.Version) -}}
+{{- fail "an explicit OpenSearch data node AppArmor profile requires Kubernetes 1.30 or later" -}}
 {{- end -}}
-{{- $apparmor := .Values.opensearch.dataNode.appArmorProfile | default (dict "type" "RuntimeDefault") -}}
-{{- if not (or (eq $apparmor.type "RuntimeDefault") (and (eq $apparmor.type "Localhost") $apparmor.localhostProfile)) -}}
+{{- if not (or (and (eq .type "RuntimeDefault") (not (hasKey . "localhostProfile"))) (and (eq .type "Localhost") .localhostProfile)) -}}
 {{- fail "opensearch.dataNode.appArmorProfile requires RuntimeDefault or a named Localhost profile" -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 apiVersion: apps/v1

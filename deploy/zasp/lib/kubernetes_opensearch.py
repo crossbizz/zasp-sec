@@ -45,6 +45,28 @@ def cluster_id(info):
     return identifier
 
 
+def security_profile(pod, container):
+    annotations = pod["metadata"].get("annotations", {})
+    legacy = annotations.get("container.apparmor.security.beta.kubernetes.io/" + SEARCH)
+    if legacy is not None:
+        if legacy == "runtime/default":
+            legacy = {"type": "RuntimeDefault"}
+        elif legacy.startswith("localhost/") and len(legacy) > len("localhost/"):
+            legacy = {"type": "Localhost", "localhostProfile": legacy.split("/", 1)[1]}
+        else:
+            raise Refused("unrecognized or unconfined OpenSearch AppArmor profile")
+    structured = container.get("securityContext", {}).get("appArmorProfile")
+    require(not structured or not legacy or structured == legacy, "conflicting OpenSearch AppArmor profiles")
+    effective = structured or legacy or pod["spec"].get("securityContext", {}).get("appArmorProfile")
+    if effective is not None:
+        require(effective == {"type": "RuntimeDefault"} or
+                (isinstance(effective, dict) and set(effective) == {"type", "localhostProfile"} and
+                 effective["type"] == "Localhost" and isinstance(effective["localhostProfile"], str) and
+                 effective["localhostProfile"]),
+                "unrecognized or unconfined OpenSearch AppArmor profile")
+    return effective
+
+
 def address(value, port):
     host, separator, number = value.rpartition(":")
     require(separator and number == str(port), "unexpected OpenSearch listener port")
@@ -119,13 +141,12 @@ class Site:
         require(info.get("name") == pod_name, f"{pod_name} is reporting another node's identity")
         return dict(uuid=cluster_id(info), claim=(pvc["metadata"]["uid"], pvc["spec"]["volumeName"]),
                     host=spec["nodeName"], ip=pod["status"]["podIP"], image=status["imageID"],
-                    profile=container.get("securityContext", {}).get("appArmorProfile") or
-                            spec.get("securityContext", {}).get("appArmorProfile"))
+                    profile=security_profile(pod, container))
 
     def inspect(self, *, require_two=False, original=None, require_replica=False):
         primary = self.node(self.primary, True)
         if original:
-            for key in ("uuid", "claim", "host", "image"):
+            for key in ("uuid", "claim", "host", "image", "profile"):
                 require(primary[key] == original[key], f"primary OpenSearch {key} changed across the rollout")
         two = self.obj("statefulset", self.data_set, optional=True) is not None
         require(not require_two or two, "missing second OpenSearch StatefulSet")
@@ -134,6 +155,8 @@ class Site:
             replica = self.node(self.data, False)
             for key in ("uuid", "host", "image"):
                 require(replica[key] == primary[key], f"OpenSearch node {key} differs from the primary")
+            require(not primary["profile"] or replica["profile"] == primary["profile"],
+                    "second OpenSearch node did not inherit the installed AppArmor profile")
             require(all(a != b for a, b in zip(primary["claim"], replica["claim"])),
                     "the two data nodes are sharing a claim or volume")
         views = []
@@ -180,6 +203,8 @@ def expand(site, original, preview):
                 record.get("info", {}).get("status") == "deployed", "expected a deployed Helm release")
         return record["version"]
 
+    require(site.obj("pvc", "data-" + site.data, optional=True) is None,
+            "a retained data-node claim already exists; inspect its ownership and stored cluster UUID before reuse")
     before = revision()
     node = site.obj("node", original["host"])
     hostname = node["metadata"]["labels"]["kubernetes.io/hostname"]

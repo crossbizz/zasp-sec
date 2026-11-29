@@ -31,7 +31,7 @@ cleanup() {
     fi
     if [[ $phase == evaluation-* ]]; then
       "${kube[@]}" -n evaluation get pod,pvc >&2 || true
-      "${kube[@]}" -n evaluation get events --field-selector type=Warning >&2 || true
+      "${kube[@]}" -n evaluation get events --field-selector type=Warning --sort-by=.lastTimestamp | tail -12 >&2 || true
       for pod in zasp-0 zasp-opensearch-data-0; do
         "${kube[@]}" -n evaluation logs "$pod" -c opensearch --tail=25 >&2 || true
       done
@@ -166,7 +166,7 @@ fi
 
 # Install the evaluation chart through Helm and keep its OpenSearch manifests.
 # In the primary Pod, run only the chart's search sidecar and an idle container.
-phase=evaluation-install
+phase='evaluation-install'
 chart="$scratch/evaluation-chart"
 cp -R "$root/deploy/kubernetes/zasp" "$chart"
 {
@@ -193,13 +193,19 @@ TPL
 "${kube[@]}" create namespace evaluation
 evaluation=("${kube[@]}" -n evaluation)
 node=$("${kube[@]}" get node -o json | jq -er 'select(.items | length == 1) | .items[0].metadata.labels["kubernetes.io/hostname"]')
-values=(--set-string publicOrigin=https://zasp.example.test,secrets.existingSecret=unused,images.api=unused,images.worker=unused,images.web=unused
-        --set persistence.enabled=true,networkPolicy.enabled=true --set-string persistence.size=2Gi)
+values=(--set-string 'publicOrigin=https://zasp.example.test,secrets.existingSecret=unused,images.api=unused,images.worker=unused,images.web=unused'
+        --set 'persistence.enabled=true,networkPolicy.enabled=true' --set-string persistence.size=2Gi)
+if [[ ${1:-} != --evaluation-only ]]; then
+  # In the combined drill, reuse the exact 3.8.0 image already on the kind node.
+  image=$("${kube[@]}" -n opensearch get statefulset opensearch -o jsonpath='{.spec.template.spec.containers[0].image}')
+  values+=(--set-string "images.opensearch=$image")
+fi
 expanded=(--set opensearch.dataNode.enabled=true --set-string "opensearch.dataNode.nodeHostname=$node")
-if helm template zasp "$chart" -n evaluation "${values[@]}" "${expanded[@]}" > /dev/null 2>&1; then
+if helm template zasp "$chart" -n evaluation "${values[@]}" "${expanded[@]}" > /dev/null 2> "$scratch/fresh-refusal"; then
   echo 'A fresh cluster must bootstrap its persistent singleton first.' >&2
   exit 1
 fi
+grep -Fq "upgrading a PVC-backed singleton" "$scratch/fresh-refusal"
 release=(helm --kube-context "$ctx" -n evaluation)
 "${release[@]}" install zasp "$chart" "${values[@]}" --wait --timeout 4m
 primary=zasp-0
@@ -225,7 +231,7 @@ health() {
 }
 retained() { search "$1" "$index/_doc/sentinel" | jq -e '.found and ._source.retained == true' >/dev/null; }
 
-phase=evaluation-seed-singleton
+phase='evaluation-seed-singleton'
 old_claim=$(claim data-zasp-0)
 old_pod=$(uid "$primary")
 old_node=$(node_id "$primary")
@@ -236,8 +242,11 @@ search "$primary" "$index/_doc/sentinel?refresh=true" -X PUT -H 'Content-Type: a
   -d '{"retained":true}' | jq -e '.result == "created"' >/dev/null
 health 1 yellow
 
-phase=evaluation-adopt-singleton
-"${release[@]}" upgrade zasp "$chart" "${values[@]}" "${expanded[@]}" --wait --timeout 4m
+phase='evaluation-adopt-singleton'
+operator=(python3 "$root/deploy/zasp/lib/kubernetes_opensearch.py")
+site=(--context "$ctx" --namespace evaluation --release zasp)
+"${operator[@]}" upgrade --preview "${site[@]}" --chart "$chart"
+"${operator[@]}" upgrade "${site[@]}" --chart "$chart"
 health 2 green
 [[ $(uid "$primary") != "$old_pod" && $(claim data-zasp-0) == "$old_claim" && $(node_id "$primary") == "$old_node" ]]
 secondary_claim=$(claim data-zasp-opensearch-data-0)
@@ -255,7 +264,7 @@ search "$secondary" '_nodes/_local' | jq -e '.nodes[].roles == ["data"]' >/dev/n
 search "$primary" "_cat/shards/$index?format=json&h=state,prirep,node" | jq -e '
   length == 2 and all(.[]; .state == "STARTED") and (map(.prirep) | sort == ["p","r"]) and (map(.node) | unique | length == 2)' >/dev/null
 
-phase=evaluation-transport-policy
+phase='evaluation-transport-policy'
 peer_ips=()
 for pod in "$primary" "$secondary"; do peer_ips+=("$("${evaluation[@]}" get pod "$pod" -o jsonpath='{.status.podIP}')"); done
 image=$("${evaluation[@]}" get pod "$primary" -o jsonpath='{.spec.initContainers[?(@.name=="opensearch")].image}')
@@ -263,18 +272,26 @@ image=$("${evaluation[@]}" get pod "$primary" -o jsonpath='{.spec.initContainers
   --overrides='{"spec":{"automountServiceAccountToken":false,"securityContext":{"runAsNonRoot":true,"runAsUser":1000}}}' \
   --command -- sleep 160
 "${evaluation[@]}" wait pod/search-policy-check --for=condition=Ready --timeout=60s
-connect='true > "/dev/tcp/$1/9300"'
+tcp_check() {
+  local pod=$1 container=$2 peer_ip=$3 expected=$4
+  "${evaluation[@]}" exec -i "$pod" -c "$container" -- bash -s -- "$peer_ip" "$expected" <<'CHECK'
+timeout 3 bash -c 'true > "/dev/tcp/$1/9300"' _ "$1"
+result=$?
+if [[ $2 == allowed ]]; then
+  [[ $result == 0 ]]
+else
+  [[ $result == 124 || $result == 1 ]]
+fi
+CHECK
+}
 for ip in "${peer_ips[@]}"; do
   trusted="$primary"
   [[ $ip != "${peer_ips[0]}" ]] || trusted="$secondary"
-  "${evaluation[@]}" exec "$trusted" -c opensearch -- timeout 4 bash -c "$connect" _ "$ip"
-  "${evaluation[@]}" exec search-policy-check -- bash -c '
-    timeout 3 bash -c "$2" _ "$1"
-    result=$?
-    [[ $result == 124 || $result == 1 ]]' _ "$ip" "$connect"
+  tcp_check "$trusted" opensearch "$ip" allowed
+  tcp_check search-policy-check search-policy-check "$ip" denied
 done
 
-phase=evaluation-data-node-outage
+phase='evaluation-data-node-outage'
 "${evaluation[@]}" scale statefulset/zasp-opensearch-data --replicas=0
 "${evaluation[@]}" wait --for=delete "pod/$secondary" --timeout=80s
 health 1 yellow
@@ -286,4 +303,4 @@ health 2 green
 [[ $(uid "$secondary") != "$secondary_uid" && $(node_id "$secondary") == "$secondary_id" ]]
 [[ $(claim data-zasp-opensearch-data-0) == "$secondary_claim" && $(claim data-zasp-0) == "$old_claim" ]]
 retained "$secondary"
-python3 "$root/deploy/zasp/lib/kubernetes_opensearch.py" status --context "$ctx" --namespace evaluation --release zasp
+"${operator[@]}" status "${site[@]}"

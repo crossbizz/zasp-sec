@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kubernetes_opensearch import Refused, Site, cluster_id, product_shards
+from kubernetes_opensearch import Refused, Site, cluster_id, product_shards, security_profile
 
 PRIMARY = "zasp-0"
 DATA = "zasp-opensearch-data-0"
@@ -105,3 +105,12 @@ class PrimaryStorage(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "persistent search data mount"):
             site.node(PRIMARY, True)
         site.api.assert_not_called()
+
+
+class AppArmor(unittest.TestCase):
+    def test_keeps_operator_localhost_profile_with_legacy_annotation(self):
+        key = "container.apparmor.security.beta.kubernetes.io/opensearch"
+        pod = {"metadata": {"annotations": {key: "localhost/site"}}, "spec": {"securityContext": {}}}
+        self.assertEqual(security_profile(pod, {}), {"type": "Localhost", "localhostProfile": "site"})
+        with self.assertRaisesRegex(Refused, "conflicting"):
+            security_profile(pod, {"securityContext": {"appArmorProfile": {"type": "RuntimeDefault"}}})
