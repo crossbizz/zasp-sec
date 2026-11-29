@@ -206,7 +206,9 @@ test('the public deployment workflow waits for tested main and acceptance before
   assert.equal(workflow.jobs.cleanup.if, guard);
   assert.doesNotMatch(JSON.stringify(workflow.jobs), /self-hosted|KUBECONFIG|HELM_DRIVER|ZASP_VPS_|ZASP_RELEASE_EVIDENCE_DIR/);
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    if (['publish','cleanup'].includes(name)) {
+    if (name === 'publish') {
+      assert.deepEqual(job.permissions, {contents:'read', packages:'write', attestations:'write', 'id-token':'write'});
+    } else if (name === 'cleanup') {
       assert.deepEqual(job.permissions, {contents:'read', packages:'write'});
     } else {
       assert.ok(Object.values(job.permissions ?? {}).every(level => level === 'read'));
@@ -222,7 +224,12 @@ test('the public deployment workflow waits for tested main and acceptance before
   assert.deepEqual(workflow.jobs.publish.needs, ['tested-main','acceptance']);
   assert.equal(workflow.jobs.publish.if, guard + " && needs.tested-main.outputs.current == 'true'");
   assert.equal(workflow.jobs.acceptance.uses,'./.github/workflows/production-core-acceptance.yml');
-  assert.deepEqual(handoff.needs, ['tested-main','acceptance','publish']);
+  const receipt = workflow.jobs['worker-receipt'];
+  assert.deepEqual([].concat(receipt.needs), ['publish']);
+  assert.deepEqual(receipt.permissions,{contents:'read', packages:'read', attestations:'read'});
+  assert.equal(receipt.name,'Site worker publication ${{ needs.publish.outputs.worker }}');
+  assert.doesNotMatch(receipt.if ?? '', /\b(always|cancelled|failure|success)\s*\(/i);
+  assert.deepEqual(handoff.needs, ['tested-main','acceptance','publish','worker-receipt']);
   assert.equal(handoff.environment,'production-handoff');
   assert.equal(handoff['runs-on'],'ubuntu-24.04');
   assert.deepEqual(handoff.permissions,{contents:'read'});
@@ -253,6 +260,80 @@ test('the scoped cluster identity can read only the named namespaces at cluster 
   assert.deepEqual(rbac.find(r => r.kind === 'RoleBinding').subjects, rbac.find(r => r.kind === 'ClusterRoleBinding').subjects);
 });
 
+test('PR and publication use pinned Go before inspecting the site-worker image', () => {
+  const jobs = name => load(readFileSync(new URL('../../.github/workflows/' + name + '.yml',import.meta.url),'utf8')).jobs;
+  const pr = jobs('production-core-acceptance')['site-worker-image'];
+  const publish = jobs('production-cd').publish;
+  const prCheck = pr.steps.find(step => step.run?.includes('docker buildx build'));
+  const stage = publish.steps.find(step => step.id === 'worker');
+  for (const [job, check] of [[pr,prCheck],[publish,stage]]) {
+    const go = job.steps.find(step => step.uses?.startsWith('actions/setup-go@'));
+    assert.equal(go.uses,'actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16');
+    assert.equal(go.with['go-version'],'1.26.8');
+    assert.equal(check.env.GOTOOLCHAIN,'local');
+    assert.ok(job.steps.indexOf(go) < job.steps.indexOf(check));
+    assert.equal(go.if,undefined);
+    assert.ok(!check['continue-on-error']);
+  }
+
+  // Both the stopped-image verifier and the subsequent marker must inspect the very same image.
+  const order = [
+    'docker buildx build',
+    `image_id=$(docker image inspect --format '{{.Id}}' "$image")`,
+    'bash scripts/release-security/verify-stopped-site-worker.sh "$image_id" "$CORE_COMMIT"',
+    'docker run --rm --pull never --network none',
+    '--entrypoint /app/agentsec-worker "$image_id" --site-worker-profile',
+    'cmp - "$RUNNER_TEMP/site-worker-profile"',
+  ];
+  let previous = -1;
+  for (const command of order) {
+    const position = prCheck.run.indexOf(command);
+    assert.ok(position > previous, 'Expected PR verification order at ' + command);
+    previous = position;
+  }
+  assert.match(prCheck.run,/set -euo pipefail/);
+  assert.equal(prCheck.if,undefined);
+});
+
+test('only a fresh staged site-worker is signed and pushed before its publication receipt is verified', () => {
+  const {jobs} = load(readFileSync(new URL('../../.github/workflows/production-cd.yml',import.meta.url),'utf8'));
+  const steps = jobs.publish.steps;
+  const stage = steps.find(step => step.id === 'worker');
+  const attestations = steps.filter(step => step.uses?.startsWith('actions/attest@'));
+  assert.equal(attestations.length,1);
+  const [attestation] = attestations;
+  const push = steps.find(step => step.run?.includes('skopeo copy'));
+  assert.equal(stage.run,'bash scripts/release-security/stage-site-worker.sh');
+  assert.ok(steps.indexOf(stage) < steps.indexOf(attestation));
+  assert.ok(steps.indexOf(attestation) < steps.indexOf(push));
+  for (const step of [attestation,push]) {
+    assert.equal(step.if,"steps.worker.outputs.built == 'true'");
+    assert.ok(!step['continue-on-error']);
+  }
+
+  const digest = '${{ steps.worker.outputs.worker }}';
+  const image = 'ghcr.io/crossbizz/zasp-sec-site-worker';
+  assert.equal(attestation.uses,'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6');
+  assert.equal(attestation.with['subject-name'],image);
+  assert.equal(attestation.with['subject-digest'],digest);
+  assert.equal(attestation.with['predicate-type'],'https://github.com/crossbizz/zasp-sec/attestations/site-worker/v1');
+  assert.deepEqual(JSON.parse(attestation.with.predicate),{
+    profile:'zasp-site-worker-v1', dockerfile:'deploy/production/site-worker.Dockerfile', target:'runtime',
+    recipe_sha256:'${{ steps.worker.outputs.recipe }}', source_sha:'${{ github.sha }}', platform:stage.env.TARGET_PLATFORM,
+  });
+  assert.equal(attestation.with['push-to-registry'],false);
+  assert.equal(push.env.EXPECTED_DIGEST,digest);
+  assert.match(push.run,/skopeo copy --preserve-digests/);
+  assert.ok(push.run.includes('docker://' + image + ':$GITHUB_SHA'));
+
+  const verify = jobs['worker-receipt'].steps.find(step => step.run === 'bash scripts/release-security/verify-site-worker-receipt.sh');
+  assert.equal(verify.if,undefined);
+  assert.ok(!verify['continue-on-error']);
+  assert.equal(verify.name,'Verify the published worker digest and its signed site profile');
+  assert.equal(verify.env.ZASP_GHCR_WORKER_DIGEST,'${{ needs.publish.outputs.worker }}');
+  assert.equal(verify.env.TARGET_PLATFORM,stage.env.TARGET_PLATFORM);
+});
+
 test('GHCR pruning waits for private deployment and checks the same digests sent in the handoff', () => {
   const {jobs} = load(readFileSync(new URL('../../.github/workflows/production-cd.yml',import.meta.url),'utf8'));
   const {publish, handoff, cleanup} = jobs;
@@ -265,15 +346,17 @@ test('GHCR pruning waits for private deployment and checks the same digests sent
   assert.deepEqual(cleanup.needs,['handoff','publish']);
   const retention = cleanup.steps.find(step => step.id === 'retention');
   assert.equal(retention.run,'bash scripts/release-security/check-core-retention.sh');
-  assert.deepEqual(Object.keys(publish.outputs).sort(), ['api','web']);
-  for (const role of ['web','api']) {
+  assert.deepEqual(Object.keys(publish.outputs).sort(), ['api','web','worker']);
+  assert.equal(publish.outputs.web,'${{ steps.images.outputs.web }}');
+  assert.equal(publish.outputs.api,'${{ steps.images.outputs.api }}');
+  assert.equal(publish.outputs.worker,'${{ steps.worker.outputs.worker }}');
+  for (const role of ['web','api','worker']) {
     const env = 'ZASP_GHCR_' + role.toUpperCase() + '_DIGEST';
-    assert.equal(publish.outputs[role],'${{ steps.images.outputs.' + role + ' }}');
     assert.equal(dispatch.env[env],'${{ needs.publish.outputs.' + role + ' }}');
     assert.equal(retention.env[env],dispatch.env[env]);
   }
   const prune = cleanup.steps.slice(cleanup.steps.indexOf(retention)+1);
-  assert.deepEqual(prune.map(step => step.with['package-name']),['', '-api'].map(suffix => '${{ github.event.repository.name }}' + suffix));
+  assert.deepEqual(prune.map(step => step.with['package-name']),['', '-api', '-site-worker'].map(suffix => '${{ github.event.repository.name }}' + suffix));
   for (const step of prune) {
     assert.equal(step.uses,'actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55');
     assert.equal(step.if,"steps.retention.outputs.eligible == 'true'");

@@ -99,7 +99,10 @@ func (processor *securityAgentActionProcessor) RunOnce(ctx context.Context) erro
 			return errWorkerExecution
 		}
 	}
-	remediationErr := processor.processProviderRemediations(ctx)
+	var remediationErr error
+	if !siteWorkerBuild {
+		remediationErr = processor.processProviderRemediations(ctx)
+	}
 	processor.mu.RUnlock()
 	if reconciliationErr != nil || remediationErr != nil {
 		return errWorkerExecution

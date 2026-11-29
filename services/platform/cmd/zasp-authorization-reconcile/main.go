@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+	"github.com/zasp-ai/zasp-sec/services/platform/internal/siteworker"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimepostgres"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimeservices"
 	"os"
@@ -32,6 +33,9 @@ func run() error {
 	limit := flag.Int("limit", 20, "maximum pending organizations in this pass (1..100)")
 	timeout := flag.Duration("timeout", 2*time.Minute, "total pass deadline (1s..10m)")
 	flag.Parse()
+	if siteworker.Enabled && (*mode != "reconcile" || *org != "" || *repair) {
+		return authorization.ErrInvalid
+	}
 	if flag.NArg() != 0 || (*mode != "configure" && *mode != "reconcile") || *limit < 1 || *limit > 100 || *timeout < time.Second || *timeout > 10*time.Minute || (*repair && *mode != "configure") {
 		return authorization.ErrInvalid
 	}
@@ -65,7 +69,7 @@ func run() error {
 		return authorization.ErrUnavailable
 	}
 	defer pool.Close()
-	if *mode == "configure" {
+	if !siteworker.Enabled && *mode == "configure" {
 		var data json.RawMessage
 		if err := pool.QueryRow(ctx, `SELECT zasp_authorization79.configure($1,$2,$3,$4)`, *org, config.StoreID, config.ModelID, *repair).Scan(&data); err != nil {
 			return authorization.ErrUnavailable

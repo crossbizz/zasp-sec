@@ -19,7 +19,7 @@ func validAttackLabReconcilerAuthority(c workerRuntimeConfig) bool {
 func loadAttackLabReconcilerIdentity(getenv func(string) string, c *workerRuntimeConfig) error {
 	c.AttackLabReconcilerRoleARN = getenv("ZASP_ATTACK_LAB_RECONCILER_ROLE_ARN")
 	c.AttackLabReconcilerTokenFile = getenv("ZASP_ATTACK_LAB_RECONCILER_WEB_IDENTITY_TOKEN_FILE")
-	if c.Mode != workerModeAttackLabReconciler {
+	if siteWorkerBuild || c.Mode != workerModeAttackLabReconciler {
 		if c.AttackLabReconcilerRoleARN != "" || c.AttackLabReconcilerTokenFile != "" {
 			return errWorkerConfiguration
 		}

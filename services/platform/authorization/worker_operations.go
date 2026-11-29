@@ -1,5 +1,7 @@
 package authorization
 
+import "github.com/zasp-ai/zasp-sec/services/platform/internal/siteworker"
+
 // Every operation selects a fixed native entry and a fixed purpose. Caller
 // supplied SQL, family names and nested operations cannot select another path.
 type workerOperationSpec struct {
@@ -19,6 +21,9 @@ type workerOperationSpec struct {
 }
 
 func workerOperation(operation WorkerOperation) (workerOperationSpec, bool) {
+	if siteworker.Enabled {
+		return discoveryWorkerOperation(operation)
+	}
 	s := workerOperationSpec{purpose: WorkerForward, source: `SELECT zasp_authorization80_worker.finding_source($1,$2::jsonb)`, phase: string(operation), bindRequest: true, limit: 8192}
 	switch operation {
 	case FindingApply:

@@ -51,6 +51,20 @@ var (
 )
 
 func main() {
+	mode := workerMode(os.Getenv("ZASP_WORKER_MODE"))
+	if siteWorkerBuild {
+		if len(os.Args) == 2 && os.Args[1] == "--site-worker-profile" {
+			_, err := io.WriteString(os.Stdout, "zasp-site-worker-v1\n")
+			if err != nil {
+				os.Exit(1)
+			}
+			return
+		}
+		if len(os.Args) != 1 || !siteWorkerModeAllowed(mode) {
+			_, _ = io.WriteString(os.Stderr, "agentsec-worker startup refused: stage=site-mode\n")
+			os.Exit(1)
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if localcloud.Require() != nil {
@@ -61,8 +75,7 @@ func main() {
 		_, _ = io.WriteString(os.Stderr, "agentsec-worker startup refused: "+err.Error()+"\n")
 		os.Exit(1)
 	}
-	mode := workerMode(os.Getenv("ZASP_WORKER_MODE"))
-	if recoveryJobModeEnabled(mode) {
+	if !siteWorkerBuild && recoveryJobModeEnabled(mode) {
 		if runProductionRecoveryJob(ctx, os.Getenv, "/dev/termination-log") != nil {
 			os.Exit(1)
 		}

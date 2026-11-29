@@ -245,8 +245,8 @@ func (s *temporalDiscoveryScheduleSource) maintainGateway(ctx context.Context, r
 
 // This scans desired changes, never due work. One startup pass also repairs
 // deleted or missing Temporal Schedules through the same reconciliation path.
-// On a timer it also releases abandoned discovery runs, queues the due red
-// team re-tests and looks after the hosted gateway's records.
+// Timed maintenance releases abandoned discovery runs and maintains gateway
+// records. The site worker schedules inventory only.
 type temporalDiscoveryScheduleProcessor struct {
 	mu         sync.Mutex
 	source     *temporalDiscoveryScheduleSource
@@ -348,6 +348,15 @@ func (p *temporalDiscoveryScheduleProcessor) releaseDue(ctx context.Context) err
 	return nil
 }
 
+func (p *temporalDiscoveryScheduleProcessor) runScheduledMaintenance(ctx context.Context) error {
+	releaseErr := p.releaseDue(ctx)
+	var retestErr error
+	if !siteWorkerBuild {
+		retestErr = p.retestDue(ctx)
+	}
+	return errors.Join(releaseErr, retestErr, p.maintainDue(ctx))
+}
+
 func (p *temporalDiscoveryScheduleProcessor) RunOnce(ctx context.Context) error {
 	if p == nil || p.source == nil || p.reconciler == nil || p.limit < 1 || p.limit > 100 {
 		return errWorkerExecution
@@ -360,7 +369,7 @@ func (p *temporalDiscoveryScheduleProcessor) RunOnce(ctx context.Context) error 
 	if err != nil {
 		return errors.Join(analysis, err)
 	}
-	result := errors.Join(analysis, p.releaseDue(ctx), p.retestDue(ctx), p.maintainDue(ctx))
+	result := errors.Join(analysis, p.runScheduledMaintenance(ctx))
 	for _, ref := range refs {
 		result = errors.Join(result, p.reconciler.Reconcile(ctx, ref))
 		p.after = strings.Join([]string{ref.OrganizationID, ref.WorkspaceID, ref.EnvironmentID, ref.ScheduleID, ref.IntegrationID}, "/")
