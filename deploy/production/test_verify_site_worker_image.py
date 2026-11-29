@@ -103,7 +103,7 @@ def tar_bytes(entries, extras=()):
 
 
 class WorkerImageTest(unittest.TestCase):
-    def verify(self, config=None, entries=None, extras=(), *, success=False, export=None):
+    def verify(self, config=None, entries=None, extras=(), *, success=False, export=None, error=None):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "image.json"
             path.write_text(json.dumps(docker_config() if config is None else config))
@@ -117,6 +117,8 @@ class WorkerImageTest(unittest.TestCase):
         else:
             self.assertNotEqual(result.returncode, 0, "verifier accepted a modified image")
             self.assertIn(b"Worker image verification failed", result.stderr)
+            if error:
+                self.assertIn(error.encode(), result.stderr)
 
     def test_docker_and_skopeo_native_configuration(self):
         self.verify(success=True)
@@ -226,7 +228,27 @@ class WorkerImageTest(unittest.TestCase):
                 self.verify(extras=[member(name, ELF, mode=0o755)])
         extended = member("usr/local/example", b"fixture")
         extended[0].pax_headers = {"comment": "x" * (1024 * 1024)}
-        self.verify(extras=[extended])
+        self.verify(extras=[extended], error="Oversized worker export metadata")
+        longname = member("././@LongLink", b"usr/local/example\0", kind=tarfile.GNUTYPE_LONGNAME)
+        self.verify(extras=[longname, extended], error="Oversized worker export metadata")
+        alias = member("short", b"fixture")
+        alias[0].pax_headers = {"path": "app/zasp-healthcheck"}
+        self.verify(extras=[alias], error="Duplicate member")
+
+    def test_tar_links_use_preceding_unprotected_regular_files(self):
+        source = member("usr/local/example", b"fixture")
+        link = member("usr/local/alias", kind=tarfile.LNKTYPE, target="usr/local/example")
+        self.verify(extras=[source, link], success=True)
+        self.verify(extras=[link, source], error="Unexpected hard-link target")
+        for target in ("usr/local", "missing", "app/agentsec-worker", "usr/local/bin/python"):
+            with self.subTest(target=target):
+                self.verify(extras=[member("alias", kind=tarfile.LNKTYPE, target=target)],
+                            error="Unexpected hard-link target")
+        self.verify(extras=[source, member("alias", b"data", kind=tarfile.LNKTYPE, target=source[0].name)],
+                    error="Unexpected data")
+        long_path = "usr/local/" + "x" * 120
+        self.verify(extras=[member(long_path), member("long-link", kind=tarfile.SYMTYPE, target=long_path)],
+                    success=True)
 
     def test_refuses_bad_headers_and_incomplete_or_appended_exports(self):
         valid = tar_bytes(rootfs())
@@ -238,6 +260,7 @@ class WorkerImageTest(unittest.TestCase):
             ("single zero block", valid[:end + 512]),
             ("invalid member header", valid[:end] + b"?" * 512 + bytes(1024)),
             ("second archive", valid + valid),
+            ("partial padding", valid + bytes(511)),
         ):
             with self.subTest(name=name):
                 self.verify(export=export)

@@ -89,21 +89,26 @@ class ExportInfo(tarfile.TarInfo):
     _proc_gnusparse_00 = _proc_gnusparse_01 = _proc_gnusparse_10
 
     @classmethod
-    def frombuf(cls, buf, encoding, errors):
-        # tarfile normally ignores a malformed header after the first member.
-        # It also buffers PAX and GNU metadata before yielding a member.
+    def fromtarfile(cls, archive):
+        # TarFile.next() otherwise treats an invalid header after a valid member as EOF.
         try:
-            item = super().frombuf(buf, encoding, errors)
+            return super().fromtarfile(archive)
         except tarfile.EOFHeaderError:
             raise
         except tarfile.HeaderError as err:
             raise ValueError("Malformed worker export header") from err
-        if item.type in (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+
+    def _proc_member(self, archive):
+        # This dispatch sees each physical header, including nested PAX/GNU metadata,
+        # before tarfile allocates its body. Some Python versions bypass frombuf().
+        if self.type in (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
                          tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK):
-            require(0 <= item.size <= 64 * 1024, "Oversized worker export metadata")
-        require(item.type not in (tarfile.GNUTYPE_SPARSE, tarfile.XGLTYPE) and 0 <= item.size <= 1024 * MIB,
+            require(0 <= self.size <= 64 * 1024, "Oversized worker export metadata")
+        require(self.type not in (tarfile.GNUTYPE_SPARSE, tarfile.XGLTYPE) and 0 <= self.size <= 1024 * MIB,
                 "Unsupported or oversized worker export member")
-        return item
+        if self.islnk() or self.issym() or self.isdir():
+            require(self.size == 0, "Unexpected data in worker export link or directory")
+        return super()._proc_member(archive)
 
 
 class BoundedStream:
@@ -262,7 +267,9 @@ def verify_member(archive, item, name, machine):
 
 def verify_export(source, machine):
     stream = BoundedStream(source)
-    seen, path_bytes = set(), 0
+    # Docker emits hard links to preceding regular files. Keep a flag for paths
+    # that can be a hard-link target without exposing a protected worker file.
+    seen, path_bytes = {}, 0
     parents, dirs = set(), set()
     with tarfile.open(fileobj=stream, mode="r|", bufsize=256 * 1024, tarinfo=ExportInfo) as archive:
         while True:
@@ -273,9 +280,11 @@ def verify_export(source, machine):
             path_bytes += len(name.encode("utf-8", "surrogateescape"))
             require(name not in seen and len(seen) < 500_000 and path_bytes <= 96 * MIB,
                     "Duplicate member or oversized worker file inventory")
-            seen.add(name)
+            if item.islnk() or item.issym() or item.isdir():
+                require(item.size == 0, "Unexpected data in worker export link or directory")
             if item.islnk():
-                safe_name(item.linkname)
+                target = safe_name(item.linkname)
+                require(seen.get(target), "Unexpected hard-link target in worker export")
             elif item.issym():
                 check_symlink(name, item.linkname)
             if name == ".":
@@ -285,6 +294,8 @@ def verify_export(source, machine):
             if item.isdir() and (name == SECURITY or name.startswith(SECURITY + "/")):
                 dirs.add(name)
             verify_member(archive, item, name, machine)
+            seen[name] = (item.type in (tarfile.REGTYPE, tarfile.AREGTYPE) or item.islnk()) and (
+                name not in FILES and not name.startswith(("app/", SECURITY + "/")))
             archive.members.clear()
         # A docker export is one uncompressed tar. Do not accept a second archive
         # or a truncated stream after the last inspected member.
@@ -294,7 +305,8 @@ def verify_export(source, machine):
             if not padding:
                 break
             require(not any(padding), "Unexpected trailing worker export data")
-    missing = (FILES | DIRECTORIES) - seen
+        require(archive.fileobj.tell() % tarfile.BLOCKSIZE == 0, "Partial trailing worker export block")
+    missing = (FILES | DIRECTORIES) - seen.keys()
     require(not missing, "Missing worker export paths: " + ", ".join(sorted(missing)))
     require(parents <= dirs, "Inventory content lacks a real containing directory")
 
