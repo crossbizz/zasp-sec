@@ -7,6 +7,7 @@ from urllib.parse import quote
 from kubernetes_opensearch import cluster_id, require
 
 
+SAP_LOG_TYPES = ".opensearch-sap-log-types-config"
 NODE_LIST = "_nodes?filter_path=nodes.*.name,nodes.*.roles"
 COORDINATION = ("_cluster/state/cluster_manager_node,metadata?local=true&filter_path="
                 "cluster_uuid,cluster_manager_node,metadata.cluster_coordination")
@@ -78,7 +79,17 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
-def fingerprints(request, index, node_id):
+def field_mapping_digest(source):
+    # Security Analytics 3.8 FieldMappingDoc emits its Set<String> directly as an array.
+    # Only genuine, distinct strings in this root field may be reordered.
+    types = source.get("log_types")
+    if (isinstance(source.get("raw_field"), str) and isinstance(types, list) and len(types) > 1 and
+            all(isinstance(value, str) for value in types) and len(set(types)) == len(types)):
+        return digest({**source, "log_types": sorted(types)})
+    return None
+
+
+def fingerprints(request, index, node_id, field_mappings=None):
     """Search this node's own copies and retain hashes only. Each scroll has a consistent view."""
     path = (quote(index, safe="") + "/_search?scroll=1m&size=256&track_total_hits=true&sort=_doc&"
             "allow_partial_search_results=false&stored_fields=_routing&_source=true&preference=" +
@@ -104,6 +115,10 @@ def fingerprints(request, index, node_id):
                 identity = digest([index, hit["_id"], routing[0] if routing else hit.get("_routing")])
                 require(identity not in hashes, "a document appeared twice in the same scroll")
                 hashes[identity] = digest(hit["_source"])
+                if field_mappings is not None and index == SAP_LOG_TYPES:
+                    alternate = field_mapping_digest(hit["_source"])
+                    if alternate is not None:
+                        field_mappings[identity] = alternate
             if len(hashes) == total["value"]:
                 break
             require(hits and len(hashes) < total["value"], "incomplete document search")
@@ -122,10 +137,12 @@ def capture_baseline(request, old_name, expected_primaries=None):
     indices = index_inventory(request, members, members)
     count = sum(index["shards"] for index in indices.values())
     require(expected_primaries is None or count == expected_primaries, "unexpected number of primary shards")
-    documents = {name: fingerprints(request, name, members[old_name]) for name in indices}
+    field_mappings = {}
+    documents = {name: fingerprints(request, name, members[old_name], field_mappings) for name in indices}
     require(read_membership(request) == view and index_inventory(request, members, members) == indices,
             "cluster membership or index inventory changed while recording the baseline")
-    return {"uuid": view["uuid"], "old_name": old_name, "members": members, "indices": indices, "documents": documents}
+    return {"uuid": view["uuid"], "old_name": old_name, "members": members, "indices": indices,
+            "documents": documents, "sap_field_mapping_sha256": field_mappings}
 
 
 def verify_evacuation(request, baseline, dedicated_names, *, old_present):
@@ -148,9 +165,22 @@ def verify_evacuation(request, baseline, dedicated_names, *, old_present):
     indices = index_inventory(request, members, dedicated)
     require(all(indices.get(name) == index for name, index in baseline["indices"].items())
             and baseline["indices"].keys() == baseline["documents"].keys(), "a saved index or its original settings changed")
+    # Receipts produced before this field existed continue to require every original exact hash.
+    saved_mappings = baseline.get("sap_field_mapping_sha256", {})
+    require(isinstance(saved_mappings, dict) and saved_mappings.keys() <= baseline["documents"].get(SAP_LOG_TYPES, {}).keys()
+            and all(isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value) for value in saved_mappings.values()),
+            "invalid SAP field-mapping fingerprints")
     for name, saved in baseline["documents"].items():
-        current = fingerprints(request, name, view["members"][view["local"]]["id"])
-        require(saved.items() <= current.items(), "a previously recorded document is missing or has changed")
+        current_mappings = {}
+        current = fingerprints(request, name, view["members"][view["local"]]["id"], current_mappings)
+        for identity, exact_hash in saved.items():
+            require(isinstance(exact_hash, str) and re.fullmatch("[a-f0-9]{64}", exact_hash),
+                    "invalid stored document fingerprint")
+            if identity in current and current[identity] == exact_hash:
+                continue
+            require(name == SAP_LOG_TYPES and identity in saved_mappings and
+                    saved_mappings[identity] == current_mappings.get(identity),
+                    "a previously recorded document is missing or has changed")
     require(read_membership(request) == view and index_inventory(request, members, dedicated) == indices,
             "cluster membership or allocation changed while reading saved records")
     return {"uuid": view["uuid"], "manager": view["manager"], "accepted": view["accepted"], "committed": votes,

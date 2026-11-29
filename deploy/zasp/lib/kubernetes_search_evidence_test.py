@@ -3,7 +3,7 @@ import json
 import unittest
 
 from kubernetes_opensearch import Refused
-from kubernetes_search_evidence import (COORDINATION, INDEX_SETTINGS, NODE_LIST, SHARDS, capture_baseline,
+from kubernetes_search_evidence import (COORDINATION, INDEX_SETTINGS, NODE_LIST, SAP_LOG_TYPES, SHARDS, capture_baseline,
                                        verify_evacuation)
 
 
@@ -101,6 +101,67 @@ class EvacuationChecks(unittest.TestCase):
         self.cluster.excluded = []
         self.verify()
         self.assertFalse(self.cluster.cursors)
+
+    def field_mapping(self, source=None, index=SAP_LOG_TYPES):
+        cluster = Cluster()
+        cluster.names[0] = index
+        cluster.uuids[index] = cluster.uuids.pop(".system-0")
+        cluster.values[index] = [source or {"raw_field": "sample", "schema_field": "timestamp",
+                                             "log_types": ["windows", "linux", "network"],
+                                             "extra": {"ordered": ["one", "two"]}}]
+        self.cluster = cluster
+        self.baseline = capture_baseline(cluster.request, OLD, expected_primaries=7)
+        cluster.relocate()
+        return cluster.values[index][0]
+
+    def test_field_mapping_accepts_only_the_plugin_set_order_and_preserves_exact_hashes(self):
+        row = self.field_mapping()
+        exact = self.baseline["documents"][SAP_LOG_TYPES]
+        self.assertEqual(set(self.baseline["sap_field_mapping_sha256"]), set(exact))
+        row["log_types"].reverse()
+        self.verify()
+        for field, value in [("log_types", ["windows", "linux"]), ("log_types", ["windows", "linux", "linux"]),
+                             ("log_types", ["windows", "linux", "mac"]), ("raw_field", "different"),
+                             ("schema_field", "other"), ("extra", {"ordered": ["two", "one"]})]:
+            with self.subTest(field=field, value=value):
+                row = self.field_mapping()
+                row["log_types"].reverse()
+                row[field] = value
+                with self.assertRaises(Refused):
+                    self.verify()
+
+    def test_wrong_index_malformed_set_and_legacy_receipt_keep_exact_comparison(self):
+        for index, source in [(SAP_LOG_TYPES + "-other", {"raw_field": "sample", "log_types": ["a", "b"]}),
+                              (SAP_LOG_TYPES, {"log_types": ["a", "b"]}),
+                              (SAP_LOG_TYPES, {"raw_field": "sample", "log_types": ["a", "a", "b"]}),
+                              (SAP_LOG_TYPES, {"raw_field": "sample", "log_types": ["a", None]})]:
+            with self.subTest(index=index, source=source):
+                row = self.field_mapping(source, index)
+                self.assertEqual({}, self.baseline["sap_field_mapping_sha256"])
+                self.verify()
+                row["log_types"].reverse()
+                with self.assertRaises(Refused):
+                    self.verify()
+        row = self.field_mapping()
+        del self.baseline["sap_field_mapping_sha256"]
+        self.verify()
+        row["log_types"].reverse()
+        with self.assertRaises(Refused):
+            self.verify()
+
+    def test_permutation_still_requires_original_document_id_and_routing(self):
+        for change in ({"_id": "another"}, {"fields": {"_routing": ["another"]}}):
+            with self.subTest(change=change):
+                self.field_mapping()["log_types"].reverse()
+                page = self.cluster.page
+                def changed(index, start):
+                    result = page(index, start)
+                    if index == SAP_LOG_TYPES:
+                        result["hits"]["hits"][0].update(change)
+                    return result
+                self.cluster.page = changed
+                with self.assertRaises(Refused):
+                    self.verify()
 
     def test_refuses_degraded_shards_lost_data_divergent_votes_and_replaced_nodes(self):
         original = self.cluster
