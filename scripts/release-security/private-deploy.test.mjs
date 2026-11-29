@@ -59,7 +59,7 @@ function harness(options = {}) {
     requests,
     deploy:() => deployPrivate({
       env:{...env,...options.env}, request, now:() => now, sleep:async ms => { now += ms; },
-      timeoutMs:25, pollMs:5, log:() => {},
+      timeoutMs:options.timeoutMs ?? 25, pollMs:options.pollMs ?? 5, log:() => {},
     }),
   };
 }
@@ -123,6 +123,53 @@ test('rejects a different repository, workflow, attempt, branch, or candidate fo
   }
 });
 
+test('waits on the dispatched ID when the first running receipt has provisional metadata', async () => {
+  const h = harness({pollRun:read => {
+    if (read === 1) return {status:'queued', conclusion:null, display_title:'deploy.yml', head_repository:null};
+    if (read === 2) return {status:'in_progress', conclusion:null, head_sha:'', display_title:undefined};
+    return {};
+  }});
+  assert.equal(await h.deploy(),runID);
+  assert.deepEqual(h.requests.map(({url}) => url),[workflowURL,dispatchURL,runURL,runURL,runURL,jobsURL]);
+});
+
+test('only incomplete initial metadata can settle; explicit identity conflicts fail immediately', async () => {
+  for (const [field, change] of [
+    ['id',{id:runID+1}], ['workflow_id',{workflow_id:workflowID+1}],
+    ['run_attempt',{run_attempt:2}], ['event',{event:'push'}], ['path',{path:'other.yml'}],
+    ['head_branch',{head_branch:'topic'}], ['head_sha',{head_sha:'bad'}],
+    ['repository.private',{repository:{full_name:target,private:false}}],
+    ['head_repository.full_name',{head_repository:{full_name:'other/repo'}}],
+    ['display_title',{display_title:'Deploy ' + sha + ' (175-1)'}],
+  ]) {
+    const h = harness({run:{status:'queued',conclusion:null,display_title:'deploy.yml',...change}});
+    await assert.rejects(h.deploy(), error => error.message.includes(field));
+    assert.deepEqual(h.requests.map(({url}) => url),[workflowURL,dispatchURL,runURL]);
+  }
+});
+
+test('rejects an incomplete completed receipt and bounds the time for a queued receipt to settle', async () => {
+  for (const status of ['completed','queued']) {
+    const h = harness({run:{status, conclusion:status==='queued' ? null : 'success', head_repository:null},
+      timeoutMs:100_000,pollMs:30_000});
+    await assert.rejects(h.deploy(), /head_repository\.full_name.*missing/);
+    const polls = h.requests.filter(r => r.url === runURL).length;
+    assert.ok(status === 'completed' ? polls === 1 : polls > 1 && polls <= 20);
+    assert.equal(h.requests.filter(r => r.url === jobsURL).length,0);
+  }
+});
+
+test('rejects identity changes after a matching live receipt', async () => {
+  for (const [field, change] of [
+    ['head_sha',{head_sha:'f'.repeat(40)}],
+    ['display_title',{display_title:'deploy.yml', status:'queued',conclusion:null}],
+  ]) {
+    const h = harness({pollRun:read => read === 1 ? {status:'in_progress',conclusion:null} : change});
+    await assert.rejects(h.deploy(), error => error.message.includes(field));
+    assert.deepEqual(h.requests.map(({url}) => url),[workflowURL,dispatchURL,runURL,runURL]);
+  }
+});
+
 test('an overall success still requires a completed promotion and Helm upgrade for the dispatch attempt', async () => {
   for (const current of [
     jobs.slice(0,1), jobs.slice(1), [...jobs,jobs[1]],
@@ -132,6 +179,7 @@ test('an overall success still requires a completed promotion and Helm upgrade f
     [jobs[0],{...jobs[1],status:'in_progress',conclusion:null}],
     [jobs[0],{...jobs[1],run_id:runID+1}],
     [jobs[0],{...jobs[1],run_attempt:2}],
+    [jobs[0],{...jobs[1],run_attempt:null}],
   ]) {
     const h = harness({jobs:current});
     await assert.rejects(h.deploy());
