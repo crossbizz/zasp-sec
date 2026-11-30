@@ -123,16 +123,16 @@ var reportHTML string
 //go:embed report/local.css
 var reportCSS string
 
-// The offline image is a 192×84 raster of public/brand/zasp-wordmark-light.svg.
+// Keep the bundled artwork in sync with public/brand/zasp-horizontal.svg.
 //
-//go:embed report/wordmark.png
+//go:embed report/wordmark.svg
 var reportWordmark []byte
 
 var htmlTemplate = func() *template.Template {
 	// Only bundled assets enter trusted template contexts. All scan data passes
 	// through html/template's contextual escaping.
 	digest := sha256.Sum256([]byte(reportCSS))
-	logo := template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(reportWordmark))
+	logo := template.URL("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(reportWordmark))
 	return template.Must(template.New("local").Funcs(template.FuncMap{
 		"stylesheet":    func() template.CSS { return template.CSS(reportCSS) },
 		"styleHash":     func() string { return base64.StdEncoding.EncodeToString(digest[:]) },

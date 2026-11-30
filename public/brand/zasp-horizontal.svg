@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 32" width="108" height="32" role="img" aria-labelledby="title" color="#0254EC">
+  <title id="title">ZASP</title>
+  <svg width="29" height="32" viewBox="88 12 224 244">
+    <!-- Neural Mesh Shield Icon -->
+    <g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Outer Shield Perimeter -->
+      <polygon points="200,26 156,44 114,62 116,134 134,184 164,218 200,242 236,218 266,184 284,134 286,62 244,44" />
+
+      <!-- Center Hollow "Z" -->
+      <path d="M164 92 H236 V108 L190 158 H236 V176 H164 V160 L210 110 H164 Z" stroke-width="3.6" />
+
+      <!-- Neural Mesh Connections -->
+      <!-- Top -->
+      <line x1="200" y1="26" x2="164" y2="92" />
+      <line x1="200" y1="26" x2="236" y2="92" />
+      <line x1="200" y1="26" x2="200" y2="62" />
+
+      <!-- Left -->
+      <line x1="114" y1="62" x2="136" y2="78" />
+      <line x1="156" y1="44" x2="136" y2="78" />
+      <line x1="136" y1="78" x2="164" y2="92" />
+      <line x1="136" y1="78" x2="116" y2="134" />
+      <line x1="116" y1="134" x2="138" y2="120" />
+      <line x1="116" y1="134" x2="164" y2="176" />
+      <line x1="134" y1="184" x2="164" y2="176" />
+
+      <!-- Right -->
+      <line x1="286" y1="62" x2="236" y2="92" />
+      <line x1="286" y1="62" x2="262" y2="118" />
+      <line x1="236" y1="92" x2="262" y2="118" />
+      <line x1="262" y1="118" x2="284" y2="134" />
+      <line x1="284" y1="134" x2="236" y2="176" />
+      <line x1="266" y1="184" x2="236" y2="176" />
+
+      <!-- Bottom -->
+      <line x1="164" y1="176" x2="164" y2="218" />
+      <line x1="164" y1="176" x2="200" y2="242" />
+      <line x1="236" y1="176" x2="200" y2="242" />
+      <line x1="236" y1="176" x2="236" y2="218" />
+      <line x1="164" y1="218" x2="200" y2="206" />
+    </g>
+
+    <!-- Network Nodes -->
+    <g fill="currentColor">
+      <!-- Perimeter Nodes -->
+      <circle cx="200" cy="26" r="6" />
+      <circle cx="156" cy="44" r="5" />
+      <circle cx="114" cy="62" r="6" />
+      <circle cx="116" cy="134" r="5.5" />
+      <circle cx="134" cy="184" r="5" />
+      <circle cx="164" cy="218" r="5.5" />
+      <circle cx="200" cy="242" r="6.5" />
+      <circle cx="236" cy="218" r="5.5" />
+      <circle cx="266" cy="184" r="5" />
+      <circle cx="284" cy="134" r="5.5" />
+      <circle cx="286" cy="62" r="6" />
+      <circle cx="244" cy="44" r="5" />
+
+      <!-- Inner & "Z" Anchor Nodes -->
+      <circle cx="200" cy="62" r="5" />
+      <circle cx="136" cy="78" r="5" />
+      <circle cx="138" cy="120" r="5" />
+      <circle cx="262" cy="118" r="5" />
+      <circle cx="200" cy="206" r="5" />
+      <circle cx="164" cy="92" r="5" />
+      <circle cx="236" cy="92" r="5" />
+      <circle cx="164" cy="110" r="5" />
+      <circle cx="236" cy="158" r="5" />
+      <circle cx="164" cy="176" r="5.5" />
+      <circle cx="236" cy="176" r="5.5" />
+    </g>
+  </svg>
+  <svg x="39" width="69" height="32" viewBox="72 276 256 58">
+    <!-- "ZASP" Wordmark (Pure Vector Paths - Extended Geometric Sans) -->
+    <g fill="currentColor" fill-rule="evenodd">
+      <!-- Z -->
+      <path d="M76 280 H130 V290 L95 319 H130 V330 H76 V320 L111 291 H76 Z" />
+      <!-- A -->
+      <path d="M160 280 H174 L196 330 H182 L176.5 317 H157.5 L152 330 H138 Z M167 293 L160.5 308 H173.5 Z" />
+      <!-- S -->
+      <path d="M256 280 H218 C208 280 204 285 204 294 V296 C204 305 208 310 218 310 H242 C246 310 247 311 247 315 C247 319 246 320 242 320 H204 V330 H244 C254 330 258 325 258 316 V314 C258 305 254 300 244 300 H220 C216 300 215 299 215 295 C215 291 216 290 220 290 H256 Z" />
+      <!-- P -->
+      <path d="M268 280 H310 C320 280 324 285 324 295 V298 C324 308 320 313 310 313 H280 V330 H268 Z M280 290 V303 H308 C311 303 312 301.5 312 298 V295 C312 291.5 311 290 308 290 Z" />
+    </g>
+  </svg>
+</svg>

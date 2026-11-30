@@ -9,7 +9,7 @@ This redesign applies the supplied Aegis demo specifications to Zasp. The kit is
 - `ThemeControl` uses `zasp.theme` in local storage, initializes before paint, follows the system preference until a choice is saved, and synchronizes other tabs. Storage failures still permit a change in the current tab.
 - `ZaspProductionApp` preserves the 24 capability-filtered destinations. It adds icons, a skip link and a mobile navigation drawer using the existing focus trapping, Escape and restoration behavior.
 - `ProviderLogo` uses fixed 24px slots with a separate shrinking text column. Supplied or maintained SVG marks preserve vendor colors; monochrome dark assets are explicit SVG variants. Unknown providers use a resource glyph, not an imitation logo.
-- `BrandLogo` uses the supplied blue (`4.png`) and white (`3.png`) wordmarks from `Zasp Logo Design.zip`. SVG viewports frame the unmodified source PNGs and preserve their proportions; source SHA-256 digests are recorded in `public/brand/SOURCES.json`. The active app theme selects the same artwork in headers, session states and sign-in screens.
+- `BrandLogo` uses the neural mesh shield and vector ZASP wordmark. Headers use the horizontal SVG. Sign-in and session screens use the stacked SVG with the “AI AGENT SECURITY” tagline. Both appear in blue (`#0254EC`) in the light theme and white in the dark theme. The favicon uses the shield alone.
 - Shared tabs support arrow, Home and End keys. Direct table children of a `Card` receive an internal scrolling container. Session and audit filters use a shared responsive grid.
 
 ## Browser review

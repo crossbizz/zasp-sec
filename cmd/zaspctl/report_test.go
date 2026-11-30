@@ -29,7 +29,7 @@ func TestOfflineHTMLUsesOnlyBundledPresentation(t *testing.T) {
 		t.Fatal("report must allow only its exact embedded stylesheet and embedded image")
 	}
 	urls := regexp.MustCompile(`(?:src|href)="([^"]*)"`).FindAllStringSubmatch(page, -1)
-	if len(urls) != 1 || !strings.HasPrefix(urls[0][1], "data:image/png;base64,") || strings.Contains(page, "<script") || strings.Contains(style[1], "url(") {
+	if len(urls) != 1 || !strings.HasPrefix(html.UnescapeString(urls[0][1]), "data:image/svg+xml;base64,") || strings.Contains(page, "<script") || strings.Contains(style[1], "url(") {
 		t.Fatal("unexpected active content or external resource in offline report")
 	}
 }
