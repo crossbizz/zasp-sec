@@ -141,12 +141,32 @@ func TestSecurityAgentOrderedHTTPActivation(t *testing.T) {
 	id := public62FreshIdentity()
 	audit, _ := CanonicalDiscoveryID(id.Scope, "public62_mutation_audit", id.PrincipalID.String()+"\x1factivate_resource\x1fordered-http-key-01")
 	receipt, _ := CanonicalDiscoveryID(id.Scope, "public62_mutation_receipt", id.PrincipalID.String()+"\x1factivate_resource\x1fordered-http-key-01")
-	a, _ := orderedHTTPAuthority(t, "ordered_release61", map[string]any{"contract_version": 62, "id": public62Definition, "activation": "supervised", "enabled": true, "version": 2, "audit_id": audit, "correlation_id": audit, "receipt_id": receipt, "replayed": false}, nil)
+	a, db := orderedHTTPAuthority(t, "ordered_release61", map[string]any{"contract_version": 62, "id": public62Definition, "activation": "supervised", "enabled": true, "version": 2, "audit_id": audit, "correlation_id": audit, "receipt_id": receipt, "replayed": false}, nil)
+	publicQuery := db.query
+	definitionReads := 0
+	db.query = func(ctx context.Context, statement string, args ...any) (json.RawMessage, error) {
+		switch statement {
+		case postgresSecurityAgentDefinitionValueSQL:
+			want := []any{id.Scope.OrganizationID().String(), id.Scope.WorkspaceID().String(), id.Scope.EnvironmentID().String(), public62Definition}
+			if !reflect.DeepEqual(args, want) {
+				t.Fatalf("definition lookup arguments = %v, want %v", args, want)
+			}
+			definitionReads++
+			return json.RawMessage(`{"body":{"id":"` + public62Definition + `","enabled":false},"version":1,"secret_generation":0}`), nil
+		case securityAgentPublicSQL:
+			return publicQuery(ctx, statement, args...)
+		default:
+			return nil, fmt.Errorf("unexpected fixture query: %s", statement)
+		}
+	}
 	h := orderedHTTPHandler(t, a, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("ordered delegated") }))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, orderedHTTPRequest(id, "activateSecurityAgent", "POST", public62Definition, `{"activation":"supervised"}`))
 	if w.Code != 200 || w.Header().Get("ETag") != `"2"` || w.Header().Get("X-Audit-ID") != audit || w.Header().Get("X-Mutation-Receipt-ID") != receipt || w.Body.String() != `{"id":"`+public62Definition+`","activation":"supervised","enabled":true,"version":2}`+"\n" {
 		t.Fatal(w.Code, w.Header(), w.Body.String())
+	}
+	if definitionReads != 1 {
+		t.Fatalf("definition reads = %d, want 1", definitionReads)
 	}
 }
 
