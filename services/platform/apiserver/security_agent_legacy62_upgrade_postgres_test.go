@@ -26,18 +26,19 @@ func TestSecurityAgentLegacy62ReadUpgradePostgres(t *testing.T) {
 		// A stored, unexecuted finding-response step exercises the public action
 		// projection and its redaction of private fields.
 		const step = "pid_62000006-0000-4000-8000-000000000006"
+		const redactionMarker = "hidden-" + step
 		if _, err := owner.Exec(ctx, `INSERT INTO zasp_security_agent_plans
 			(organization_id,workspace_id,environment_id,run_id,definition_id,definition_version,trigger_digest,catalog_version,plan,plan_hash,expires_at)
 			SELECT organization_id,workspace_id,environment_id,run_id,definition_id,definition_version,decode(repeat('c',64),'hex'),
 				'security-agent-actions-v1',plan,digest(convert_to(plan::text,'UTF8'),'sha256'),clock_timestamp()+interval '1 hour'
 			FROM zasp_security_agent_runs CROSS JOIN LATERAL (SELECT jsonb_build_object('steps',jsonb_build_array(
 				jsonb_build_object('index',0,'step_id',$2::text,'action','update_finding_response','target_id',trigger_id,
-				'expected_version',1,'target_status','under_review','credential','private-legacy62-fixture'))) AS plan) p WHERE run_id=$1;
+				'expected_version',1,'target_status','under_review','credential',$3::text))) AS plan) p WHERE run_id=$1;
 			UPDATE zasp_security_agent_runs r SET plan_hash=p.plan_hash FROM zasp_security_agent_plans p
 			WHERE (r.organization_id,r.workspace_id,r.environment_id,r.run_id)=(p.organization_id,p.workspace_id,p.environment_id,p.run_id) AND r.run_id=$1;
 			INSERT INTO zasp_security_agent_steps(organization_id,workspace_id,environment_id,run_id,step_id,step_index,action_key,input_digest,authorization_result,state)
 			SELECT organization_id,workspace_id,environment_id,run_id,$2,0,'update_finding_response',plan_hash,'allow','queued'
-			FROM zasp_security_agent_plans WHERE run_id=$1`, pgx.QueryExecModeSimpleProtocol, run, step); err != nil {
+			FROM zasp_security_agent_plans WHERE run_id=$1`, pgx.QueryExecModeSimpleProtocol, run, step, redactionMarker); err != nil {
 			t.Fatal(err)
 		}
 
@@ -76,7 +77,7 @@ func TestSecurityAgentLegacy62ReadUpgradePostgres(t *testing.T) {
 			t.Fatalf("legacy reference detail unavailable: %v", err)
 		}
 		want, err := json.Marshal(expected)
-		if err != nil || bytes.Contains(want, []byte("private-legacy62-fixture")) {
+		if err != nil || bytes.Contains(want, []byte(redactionMarker)) {
 			t.Fatalf("invalid redacted reference: %v", err)
 		}
 		handler := func(c *pgx.Conn, enabled bool) http.Handler {

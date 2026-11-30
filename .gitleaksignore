@@ -1937,3 +1937,6 @@ b6616aa3dbd4125cbb9ce368e29a93bf918af769:deploy/vps/nango/tests/test_nango.py:ge
 
 # Historical idempotency key for a budget activation retry in a PostgreSQL fixture.
 3bfbff5d7f216ecff900f529ffadf4b173bc4171:services/platform/apiserver/security_agent_cost_postgres_test.go:generic-api-key:320
+
+# Synthetic canary for testing redaction from historical run details.
+f3b7ecac6368e64de784b96b239107ff2b50f24b:services/platform/apiserver/security_agent_legacy62_upgrade_postgres_test.go:generic-api-key:35
