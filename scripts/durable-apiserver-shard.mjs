@@ -21,6 +21,16 @@ export function durableApiserverShard(inventory, shard) {
   // Adjacent tests often build the same expensive PostgreSQL fixture. Spread
   // each family across the runners while keeping each test's subtests together.
   lines.sort();
+  const planning = lines.indexOf("TestSecurityAgentMultistepPlanningWorkerProcessPostgres");
+  const finish = lines.indexOf("TestSecurityAgentWorker63FinishMatrixPostgres");
+  if (planning >= 0 && finish >= 0 && planning % shardCount === finish % shardCount) {
+    // These matrices set up 29 and 10 independent databases. Their shared
+    // shard reached the package deadline. Exchange the smaller matrix with
+    // one nearby test halfway around the rotation, preserving all shard sizes.
+    const half = shardCount / 2;
+    const peer = finish + half < lines.length ? finish + half : finish - half;
+    [lines[finish], lines[peer]] = [lines[peer], lines[finish]];
+  }
   const selected = lines.filter((_, index) => index % shardCount === shard);
   return { total: lines.length, selected, pattern: `^(${selected.join("|")})$` };
 }

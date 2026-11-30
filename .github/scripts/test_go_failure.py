@@ -46,13 +46,41 @@ class GoFailureTest(unittest.TestCase):
             self.assertEqual(write_artifact(report, [Path(root) / "absent"]), "setup-or-unnamed-failure")
             self.assertEqual(report.read_text(), "setup-or-unnamed-failure\n")
 
-    def artifact(self, events):
+    def artifact(self, events, tracked_tests=()):
         with TemporaryDirectory() as root:
             log = Path(root) / "events.jsonl"
             report = Path(root) / "report"
             log.write_text("\n".join(map(json.dumps, events)))
-            label = write_artifact(report, [log])
+            label = write_artifact(report, [log], tracked_tests)
             return report.read_text(), label
+
+    def test_tracked_assertion_survives_noisy_logs_and_is_first_in_the_label(self):
+        with TemporaryDirectory() as root:
+            source = Path(root) / "widget_test.go"
+            source.write_text('t.Errorf("private assertion")\n' + 't.Logf("private log")\n' * 8)
+            events = [{"Test": "TestWidget", "Action": "output", "Output": f"  widget_test.go:{line}: private"}
+                      for line in range(1, 10)]
+            events.append({"Test": "TestWidget", "Action": "fail"})
+            report, label = self.artifact(events, [source])
+            self.assertEqual(label, "TestWidget-widget_test-go-1")
+            self.assertEqual(report.split(), ["TestWidget", "widget_test.go:1",
+                                               *[f"widget_test.go:{line}" for line in range(5, 10)]])
+
+    def test_ambiguous_source_keeps_the_observed_order(self):
+        with TemporaryDirectory() as root:
+            paths = []
+            for directory, call in [("first", "Fatal"), ("second", "Log")]:
+                folder = Path(root) / directory
+                folder.mkdir()
+                source = folder / "shared_test.go"
+                source.write_text(f't.{call}("private")\n')
+                paths.append(source)
+            events = [{"Test": "TestWidget", "Action": "output", "Output": f"  {file}:1: private"}
+                      for file in ["helper.go", "shared_test.go"]]
+            events.append({"Test": "TestWidget", "Action": "fail"})
+            report, label = self.artifact(events, paths)
+            self.assertEqual(report, "TestWidget helper.go:1 shared_test.go:1\n")
+            self.assertEqual(label, "TestWidget-helper-go-1-shared_test-go-1")
 
     def test_failed_subtest_location_precedes_parent_setup_and_teardown(self):
         parent = "TestSecurityAgentTriggerKeyPostgres"

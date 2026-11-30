@@ -27,6 +27,32 @@ test("eight exact-name selections cover every listed test once, independently of
   }
 });
 
+test("separates colliding PostgreSQL matrices with one exchange and preserves exact coverage", () => {
+  const planning = "TestSecurityAgentMultistepPlanningWorkerProcessPostgres";
+  const finish = "TestSecurityAgentWorker63FinishMatrixPostgres";
+  const between = Array.from({ length: 7 }, (_, i) => `TestSecurityAgentRun${i}`);
+  const after = Array.from({ length: 5 }, (_, i) => `TestSensor${i}`);
+  for (const [inventory, peer] of [
+    [[planning, ...between, finish, ...after], after[3]],
+    [[planning, ...between, finish], between[3]],
+    [[planning, ...between.slice(1), finish, ...after], undefined],
+    [[...between, finish, ...after], undefined],
+    [[planning, ...between, ...after], undefined],
+  ]) {
+    const assignments = inventory.map((_, index) => index % 8);
+    if (peer) {
+      const matrix = inventory.indexOf(finish);
+      const other = inventory.indexOf(peer);
+      [assignments[matrix], assignments[other]] = [assignments[other], assignments[matrix]];
+    }
+    const input = list([...inventory].reverse());
+    for (let shard = 0; shard < 8; shard++) {
+      const expected = inventory.filter((_, index) => assignments[index] === shard);
+      assert.deepEqual(durableApiserverShard(input, shard).selected, expected);
+    }
+  }
+});
+
 test("rejects incomplete, duplicate and malformed listings and out-of-range shards", () => {
   for (const invalid of [
     list(names.slice(0, 7)), list([...names, names[0]]), list([...names, "TestSensor.*"]),

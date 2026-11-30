@@ -3,8 +3,9 @@
 import argparse
 import json
 import re
+import subprocess
 import sys
-from collections import deque
+from functools import lru_cache
 from itertools import chain, islice, zip_longest
 from pathlib import Path
 
@@ -16,6 +17,30 @@ MAX_REPORTED_TESTS = 3
 LOCATION = re.compile(r"^\s*(?:[.\w/-]+/)?([A-Za-z0-9_]{1,252}\.go):([0-9]{1,8})(?::|\s)")
 TIMEOUT_PANIC = re.compile(r"panic: test timed out after (?:[0-9]+(?:\.[0-9]+)?(?:ns|µs|ms|s|m|h))+\r?\n?")
 GOROUTINE_HEADER = re.compile(r"goroutine [0-9]+ \[[^\r\n\]]+\]:\r?\n?")
+TEST_CALL = re.compile(rb"\s*t\.(Fatalf?|Errorf?|Logf?)\(")
+
+
+def source_ranking(tracked_tests):
+    # Go output often contains only a basename. Leave ambiguous filenames unranked.
+    files = {}
+    for path in tracked_tests:
+        files[path.name] = None if path.name in files else path
+
+    @lru_cache(maxsize=512)
+    def rank(filename, number):
+        path = files.get(filename)
+        if not path or number < 1 or path.is_symlink():
+            return 0
+        try:
+            with path.open("rb") as source:
+                call = TEST_CALL.match(next(islice(source, number - 1, number), b""))
+        except OSError:
+            return 0
+        if not call:
+            return 0
+        return -1 if call[1].startswith(b"Log") else 1
+
+    return rank
 
 
 def summarize(lines):
@@ -103,8 +128,8 @@ def artifact_label(failures, build_location, diagnostics):
     for name in chain(active, failures):
         if add(name):
             locations = failures.get(name, {})
-            deepest = max(locations.values(), default=0)
-            location_groups.append([site for site, depth in locations.items() if depth == deepest])
+            best = max(locations.values(), default=None)
+            location_groups.append([site for site, rank in locations.items() if rank == best])
             if len(location_groups) == MAX_REPORTED_TESTS:
                 break
     if build_location and len(location_groups) < MAX_REPORTED_TESTS:
@@ -118,12 +143,13 @@ def artifact_label(failures, build_location, diagnostics):
     return "-".join(parts) or ("build" if build_location else "setup-or-unnamed-failure")
 
 
-def write_artifact(destination, inputs):
+def write_artifact(destination, inputs, tracked_tests=()):
     # Only Go identifiers and basenames with line numbers enter the artifact.
     # Subtest parameters and assertion text can contain request data.
     failures = {}
     diagnostics = {}
     build_location = None
+    site_rank = source_ranking(tracked_tests)
 
     def record(diagnostic):
         if diagnostic and len(diagnostics) < MAX_PACKAGE_DIAGNOSTICS:
@@ -168,21 +194,24 @@ def write_artifact(destination, inputs):
                 if location:
                     value = f"{location[1]}:{location[2]}"
                     if name:
-                        recent = active_locations.setdefault(key, deque(maxlen=MAX_LOCATIONS))
+                        recent = active_locations.setdefault(key, {})
                         if value not in recent:
-                            recent.append(value)
+                            recent[value] = site_rank(location[1], int(location[2]))
+                            if len(recent) > MAX_LOCATIONS:
+                                del recent[min(recent, key=recent.get)]
                     elif build_location is None:
                         build_location = value
                 if name and action in ("pass", "skip", "fail"):
-                    recent = active_locations.pop(key, ())
+                    recent = active_locations.pop(key, {})
                     if action == "fail":
                         # Parent tests also fail when a child fails. Their output often
                         # includes unrelated fixture setup and teardown locations.
                         ranked = failures.setdefault(name, {})
                         depth = test.count("/")
-                        for value in recent:
-                            ranked[value] = max(depth, ranked.get(value, 0))
-                        failures[name] = dict(sorted(ranked.items(), key=lambda item: -item[1])[:MAX_LOCATIONS])
+                        for value, priority in recent.items():
+                            rank = (priority, depth)
+                            ranked[value] = max(rank, ranked.get(value, rank))
+                        failures[name] = dict(sorted(ranked.items(), key=lambda item: item[1], reverse=True)[:MAX_LOCATIONS])
         for run in packages.values():
             record(run.diagnostic(incomplete=True))
     records = []
@@ -203,4 +232,10 @@ if __name__ == "__main__":
     if args.artifact is None:
         print("failure=" + summarize(sys.stdin))
     else:
-        print("label=" + write_artifact(args.artifact, args.inputs))
+        root = Path(__file__).resolve().parents[2]
+        try:
+            entries = subprocess.check_output(["git", "ls-files", "-z", "--", "*_test.go"], cwd=root, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.CalledProcessError):
+            entries = b""
+        tracked = (root / name for name in entries.decode(errors="surrogateescape").split("\0") if name)
+        print("label=" + write_artifact(args.artifact, args.inputs, tracked))
