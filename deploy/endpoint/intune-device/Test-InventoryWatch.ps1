@@ -12,11 +12,18 @@ $observed = Join-Path $fixture 'observed'
 $watch = Join-Path $PSScriptRoot 'Watch-Inventory.ps1'
 $job = $null
 
+function Read-ObservationLog([string]$Path) {
+ # The watcher appends from a separate process while this test polls the log.
+ $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+ $reader = [IO.StreamReader]::new($stream)
+ try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+}
+
 function Wait-Observation([string]$Expected) {
  $deadline = [DateTime]::UtcNow.AddSeconds(15)
  while ([DateTime]::UtcNow -lt $deadline) {
   if ($job.State -ne 'Running') { Receive-Job $job; throw 'Inventory watcher stopped unexpectedly.' }
-  if ([IO.File]::Exists($observed) -and [IO.File]::ReadAllText($observed).Contains("$Expected;")) { return }
+  if ([IO.File]::Exists($observed) -and (Read-ObservationLog $observed).Contains("$Expected;")) { return }
   Start-Sleep -Milliseconds 80
  }
  throw "Missing inventory notification for $Expected"
@@ -41,7 +48,7 @@ try {
  Wait-Observation 'absent'
  [IO.File]::WriteAllText((Join-Path $project 'unrelated.txt'), 'ignore')
  Start-Sleep -Milliseconds 1200
- if ([IO.File]::ReadAllText($observed) -ne 'absent;') { throw 'An unrelated file or an idle interval caused a scan.' }
+ if ((Read-ObservationLog $observed) -ne 'absent;') { throw 'An unrelated file or an idle interval caused a scan.' }
  [IO.Directory]::CreateDirectory($bundle) | Out-Null
  [IO.File]::WriteAllText($manifest, 'added')
  Wait-Observation 'added'
