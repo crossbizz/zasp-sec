@@ -23,16 +23,6 @@
   max-width: 100%;
   min-width: 0;
 }
-.framework-import__file input::file-selector-button {
-  margin-right: 10px;
-  padding: 6px 10px;
-  background: var(--action-secondary-bg);
-  border: 1px solid var(--action-secondary-border);
-  border-radius: var(--radius-control);
-  color: var(--action-secondary-fg);
-  cursor: pointer;
-  font: inherit;
-}
 .framework-import__fields {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

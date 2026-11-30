@@ -12,6 +12,11 @@ import { addSourceLocation, enrollSensorLocation } from "../../domain/activity-l
 import "./getting-started.css";
 
 type SourceAccess = { read: boolean; write: boolean };
+const inventorySections = [
+  { endpoint: "/api/v1/tools", label: "View tool", route: "/inventory/tools" },
+  { endpoint: "/api/v1/identities", label: "View identity", route: "/identities" },
+  { endpoint: "/api/v1/runtimes", label: "View runtime", route: "/inventory/runtimes" },
+] as const;
 type Props = {
   environmentVisible: boolean;
   integrations: SourceAccess;
@@ -23,13 +28,14 @@ export function GettingStarted({ environmentVisible, integrations, sensors, onNa
   const { client } = useAPI();
   const loadInventory = useCallback(async (signal?: AbortSignal) => {
     const options = { params: { query: { limit: 1 } }, signal };
-    const pages = await Promise.all([
-      client.GET("/api/v1/tools", options), client.GET("/api/v1/identities", options), client.GET("/api/v1/runtimes", options),
-    ]);
-    return pages.some(page => requireAPIData(page, decodeInventoryPage).items.length > 0);
+    const pages = await Promise.all(inventorySections.map(section => client.GET(section.endpoint, options)));
+    return inventorySections.flatMap((section, index) => {
+      const record = requireAPIData(pages[index], decodeInventoryPage).items[0];
+      return record ? [{ label: section.label, route: `${section.route}?inventory=${record.id}` }] : [];
+    });
   }, [client]);
   const inventory = useAPIQuery("home:other-inventory", loadInventory, environmentVisible);
-  const inventoryEmpty = inventory.status === "success" && inventory.data === false;
+  const inventoryEmpty = inventory.status === "empty";
 
   const loadIntegration = useCallback(async (signal?: AbortSignal) => {
     const api = createNangoIntegrationsAPI(client);
@@ -47,13 +53,20 @@ export function GettingStarted({ environmentVisible, integrations, sensors, onNa
 
   if (!environmentVisible || inventory.status === "forbidden") return <p className="setup-note">No agents are visible in your scope. Ask your administrator to check your environment access and discovery sources.</p>;
   if (inventory.status === "error" || inventory.status === "stale") return <p role="status">Inventory setup status is unavailable. <Button onClick={() => void inventory.retry()}>Retry setup status</Button></p>;
+  if (inventory.status === "success" && inventory.data?.length) return <section className="setup-guide" aria-labelledby="discovery-results-title">
+    <header><h2 id="discovery-results-title">Discovery has started</h2>
+      <p>Your first inventory records are ready. Open a record to check its source and when it was last seen.</p></header>
+    <div className="capture-guide-body"><div className="page-actions">
+      {inventory.data.map(section => <Button key={section.route} onClick={() => onNavigate(section.route)}>{section.label}</Button>)}
+    </div></div>
+  </section>;
   if (!inventoryEmpty) return null;
 
   const hasSources = connections.data === true || enrollments.data === true;
   return <section className="setup-guide" aria-labelledby="setup-title">
     <header>
       <h2 id="setup-title">{hasSources ? "Check your data collection" : "Get started with discovery"}</h2>
-      <p>{hasSources ? "This environment has a source configured. Check its connection and first results." : "Bring agents into this environment by connecting a source where they run."}</p>
+      <p>{hasSources ? "Open your source to check the last discovery sync or sensor heartbeat." : "Start with a source that can see your workloads. A discovery sync brings in inventory, and a sensor reports runtime activity."}</p>
     </header>
     <div className="setup-options">
       <article>

@@ -36,6 +36,22 @@ function QueryScope({ children }: { children: ReactNode }) {
 }
 
 describe("production Attack Lab view", () => {
+  it("shows the evidence guide in an empty environment without starting a run", async () => {
+    const createAttackLabRun = vi.fn(api().createAttackLabRun);
+    view(api({ listRuns: async () => [], listAttackLabRuns: async () => [], createAttackLabRun }));
+    expect(await screen.findByRole("heading", { name: "Review evidence for Attack Lab" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Run Attack Lab" })).toBeNull();
+    expect(createAttackLabRun).not.toHaveBeenCalled();
+    expect(screen.queryByText(/This environment has test history/)).toBeNull();
+  });
+
+  it("distinguishes prior results without eligible evidence from a first run", async () => {
+    view(api({ listRuns: async () => [{ ...sourceRun, verdict: "pass" }], listAttackLabRuns: async () => [] }));
+    expect(await screen.findByText(/This environment has test history/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Review evidence for Attack Lab" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Run Attack Lab" })).toBeNull();
+  });
+
   it("loads a linked execution from the authorized read even outside the current list", async () => {
     const value = api({ listAttackLabRuns: async () => [], getAttackLabRun: async id => { if (id !== complete.id) throw new Error("wrong identity"); return complete; } });
     render(<APIProvider><QueryScope><ProductionAttackLabView api={value} canWrite={false} selectedID={complete.id} /></QueryScope></APIProvider>);

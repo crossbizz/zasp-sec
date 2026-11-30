@@ -44,8 +44,7 @@ html:has(body > [data-dialog-layer]) { overflow: hidden; }
 .global-search { max-width: 640px; min-width: 0; flex: 1; margin: 0 auto; position: relative; }
 .global-search .search-box { min-width: 190px; height: var(--control-height); display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface); color: var(--icon); }
 .production-global-search .search-box { padding-right: 74px; }
-.global-search-submit { position: absolute; z-index: 1; top: 3px; right: 3px; height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-control); color: var(--primary-fg); background: var(--blue); font-size: 13px; font-weight: 500; }
-.global-search-submit:hover:not(:disabled) { background: var(--blue-hover); }
+.global-search-submit { position: absolute; z-index: 1; top: 3px; right: 3px; height: 30px; padding: 0 12px; border-radius: var(--radius-control); font-size: 13px; font-weight: 500; }
 .global-results { position: absolute; top: 46px; left: 0; right: 0; padding: 8px; background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 18px 45px rgba(17, 20, 30, .16); }
 .global-results > span { display: block; padding: 7px 9px; color: var(--muted-2); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; font-weight: 500; }
 .global-results button { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 9px; border-radius: 7px; text-align: left; }
@@ -53,12 +52,12 @@ html:has(body > [data-dialog-layer]) { overflow: hidden; }
 .global-results button span { display: flex; flex-direction: column; }
 .global-results button small { color: var(--muted); }
 .topbar-actions { display: flex; align-items: center; gap: 7px; }
-.topbar-icon { color: var(--icon); position: relative; }
+.topbar-icon { position: relative; }
 .topbar-icon i { position: absolute; top: -1px; right: -1px; min-width: 16px; height: 16px; display: grid; place-items: center; padding: 0 4px; border-radius: 10px; font-style: normal; font-size: 9px; font-weight: 500; color: white; background: var(--critical); border: 2px solid var(--border-strong); }
-.avatar { width: 35px; height: 35px; border: 0; border-radius: 50%; color: var(--muted); background: var(--border); font-weight: 500; }
+.avatar { width: 35px; height: 35px; border-radius: 50%; font-weight: 500; }
 .notification-panel { position: absolute; top: 57px; right: 64px; width: 390px; background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 18px 54px rgba(22, 20, 36, .18); overflow: hidden; }
 .notification-panel > div { padding: 14px 16px; display: flex; justify-content: space-between; border-bottom: 1px solid var(--border); }
-.notification-panel > div button { border: 0; background: transparent; color: var(--brand); font-size: 13px; }
+.notification-panel > div button { padding: 4px 8px; border-radius: var(--radius-control); font-size: 13px; }
 .notification-panel > button { width: 100%; border: 0; border-bottom: 1px solid var(--border); background: var(--surface); display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 13px 15px; }
 .notification-panel > button:hover { background: var(--surface-2); }
 .notification-panel > button > span:last-child { display: flex; flex-direction: column; gap: 3px; }
@@ -96,23 +95,8 @@ html:has(body > [data-dialog-layer]) { overflow: hidden; }
 .page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .button { min-height: var(--control-height); display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: var(--radius-control); padding: 6px 12px; font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; }
 .page-actions[aria-label="Agent filter"] .button { min-height: var(--filter-height); border-radius: 999px; }
-.button--secondary, .icon-button.theme-control, .auth-page > button + button {
-  color: var(--action-secondary-fg);
-  background: var(--action-secondary-bg);
-  border: 1px solid var(--action-secondary-border);
-}
-.button--secondary:hover:where(:not(:disabled)), .icon-button.theme-control:hover:where(:not(:disabled)), .auth-page > button + button:hover:not(:disabled) {
-  background: var(--action-secondary-hover);
-  border-color: var(--action-secondary-fg);
-}
-.button--primary, .button[aria-pressed="true"] { color: var(--primary-fg); background: var(--blue); border-color: var(--blue); }
-.button--primary:hover:where(:not(:disabled)), .button[aria-pressed="true"]:hover:where(:not(:disabled)) { background: var(--blue-hover); border-color: var(--blue-hover); }
-.button--ghost { color: var(--blue-text); background: transparent; }
-.button--ghost:hover { background: var(--brand-50); }
-.button--danger { color: var(--critical); background: var(--critical-bg); border-color: var(--critical); }
-.button--danger:hover:where(:not(:disabled)) { box-shadow: inset 0 0 0 1px var(--critical); }
-.icon-button { width: 32px; height: 32px; flex: 0 0 32px; display: inline-grid; place-items: center; border: 0; border-radius: var(--radius-control); padding: 0; color: var(--icon); background: transparent; }
-.icon-button:hover { background: var(--hover); }
+.button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; font-weight: 700; }
+.icon-button { width: 32px; height: 32px; flex: 0 0 32px; display: inline-grid; place-items: center; border-radius: var(--radius-control); padding: 0; }
 .icon-button svg { width: 18px; }
 .card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
 .card__header { min-height: 56px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
@@ -184,9 +168,9 @@ button.metric:hover { background: var(--hover); }
 .toast { position: fixed; z-index: 110; right: 22px; bottom: 22px; display: flex; align-items: center; gap: 9px; min-width: 260px; max-width: 420px; padding: 12px 14px; border-radius: 9px; color: white; box-shadow: 0 12px 35px rgba(25, 28, 36, .22); }
 .toast--success { background: var(--green-bg); color: var(--green); border: 1px solid var(--green); }
 .toast--danger { background: var(--critical-bg); color: var(--critical); border: 1px solid var(--critical); }
-.toast button { margin-left: auto; border: 0; color: inherit; background: transparent; }
+.toast button { margin-left: auto; }
 .empty-state, .loading-state, .feature-placeholder { min-height: 260px; padding: 40px 20px; display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; color: var(--muted); }
-.empty-state svg { width: 34px; height: 34px; margin-bottom: 12px; color: var(--muted); }
+.empty-state > svg { width: 34px; height: 34px; margin-bottom: 12px; color: var(--muted); }
 .empty-state strong, .feature-placeholder strong { color: var(--ink); font-size: 16px; }
 .empty-state p, .feature-placeholder p { max-width: 460px; margin: 7px 0 14px; line-height: 1.5; }
 .loading-state { gap: 10px; min-height: 180px; }
@@ -361,7 +345,6 @@ button.metric:hover { background: var(--hover); }
 .form-stack { max-width: 780px; display: flex; flex-direction: column; gap: 18px; }
 .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; }
 .session-types { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
-.session-types [aria-pressed="true"] { color: var(--blue-text); background: var(--blue-soft); border-color: var(--blue); }
 .production-app .card > form > p { margin: 16px 0; color: var(--muted); font-size: 13px; line-height: 20px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .control-option { max-width: 780px; display: flex; gap: 12px; align-items: flex-start; padding: 15px 0; border-bottom: 1px solid var(--border); }
@@ -382,7 +365,7 @@ button.metric:hover { background: var(--hover); }
 .assistant-empty svg { color: var(--muted); }
 .quick-prompts { display: flex; flex-direction: column; gap: 7px; }
 .quick-prompts > span { color: var(--muted-2); font-size: 13px; }
-.quick-prompts button { padding: 8px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); text-align: left; color: var(--muted); font-size: 13px; }
+.quick-prompts button { padding: 8px 9px; border-radius: var(--radius-control); text-align: left; font-size: 13px; }
 
 /* Runtime protection */
 .metric--warning strong { color: var(--medium); }
@@ -615,7 +598,7 @@ button.metric:hover { background: var(--hover); }
 @media (max-width: 760px) {
   :root { --header-height: 116px; }
   .topbar { padding: 8px 12px; gap: 8px; flex-wrap: wrap; align-content: space-between; }
-  .mobile-menu { display: inline-grid !important; color: var(--icon) !important; }
+  .mobile-menu { display: inline-grid !important; }
   .brand { min-width: auto; }
   .workspace-switcher { display: none; }
   .topbar .global-search { order: 10; flex: 1 0 100%; max-width: none; margin: 0; }
@@ -652,8 +635,7 @@ button.metric:hover { background: var(--hover); }
 .auth-page p[role="alert"] { color: var(--critical); }
 .auth-page code { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 13px; color: var(--ink); }
 .auth-page select { width: 100%; min-height: 38px; margin-top: 16px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); }
-.auth-page > a, .auth-page > button { width: 100%; min-height: 42px; margin-top: 20px; display: flex; align-items: center; justify-content: center; padding: 8px 13px; border: 1px solid var(--brand); border-radius: 7px; color: var(--primary-fg); background: var(--brand); font-weight: 500; text-decoration: none;  }
-.auth-page > a:hover, .auth-page > button:hover:not(:disabled) { background: var(--blue-hover); }
+.auth-page > a, .auth-page > button { width: 100%; min-height: 42px; margin-top: 20px; display: flex; align-items: center; justify-content: center; padding: 8px 13px; border-radius: var(--radius-control); font-weight: 500; text-decoration: none; }
 .auth-page > button + button { margin-top: 10px; }
 
 /* Committed-operation recovery is rendered before the application shell. */
@@ -786,7 +768,36 @@ button.metric:hover { background: var(--hover); }
 .label { color: var(--muted); font-size: 13px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; margin-right: 4px; }
 .path-ids { margin-top: 0; margin-bottom: 10px; color: var(--muted); font-family: var(--font-geist-mono); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
 /* A control that cannot be used looks like it. */
-.icon-button:disabled, .button:disabled, .global-search-submit:disabled, .auth-page > button:disabled { opacity: 1; color: var(--muted); background: var(--surface2); border-color: var(--border-control); cursor: not-allowed; }
+/* Filled actions share a palette in both themes. Tabs, menu items and record rows
+   retain their navigation and selection styling. */
+:is(
+  .button,
+  .icon-button,
+  .global-search-submit,
+  .avatar,
+  .auth-page > :is(a, button),
+  .quick-prompts button,
+  .notification-panel > div button
+) {
+  color: var(--action-fg);
+  background: var(--action-bg);
+  border: 1px solid var(--action-border);
+
+  &:hover:where(:not(:disabled)) { background: var(--action-hover); }
+  &:disabled { color: var(--muted); background: var(--surface2); border-color: var(--border-control); cursor: not-allowed; box-shadow: none; }
+}
+input::file-selector-button {
+  margin-inline-end: 10px;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--action-fg);
+  background: var(--action-bg);
+  border: 1px solid var(--action-border);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+input:enabled::file-selector-button:hover { background: var(--action-hover); }
+input:disabled::file-selector-button { color: var(--muted); background: var(--surface2); border-color: var(--border-control); cursor: not-allowed; }
 /* A button that follows a form keeps its distance from the last field. */
 .production-app .card > :is(.form-grid, .field, p, div, ul, table, .table-scroll) + .button, .drawer__body :is(.form-grid, .field) + .button { margin-top: 14px; }
 .production-app .card > .button:last-child { margin-bottom: 16px; }

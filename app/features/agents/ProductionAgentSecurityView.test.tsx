@@ -19,6 +19,30 @@ function summary(id: string, name: string) {
 }
 
 describe("production typed inventory API", () => {
+  it.each([
+    ["/discovery/assets", "Discover your first agent"],
+    ["/identities", "Discover identities"],
+    ["/inventory/runtimes", "Discover runtimes"],
+    ["/inventory/tools", "Discover your first tool"],
+  ])("shows the relevant setup only after %s returns an empty inventory", async (path, heading) => {
+    const empty = vi.fn(async () => []);
+    const api = { ...createProductionAgentSecurityAPI(), listWorkforce: undefined, listAgents: empty, listIdentities: empty, listRuntimes: empty, listTools: empty };
+    render(<APIProvider><ProductionAgentSecurityView path={path} api={api} onNavigate={vi.fn()} /></APIProvider>);
+    expect(screen.queryByRole("heading", { name: heading })).toBeNull();
+    expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
+    expect(empty).toHaveBeenCalledOnce();
+  });
+
+  it("withdraws onboarding when an empty inventory becomes stale", async () => {
+    const api = { ...createProductionAgentSecurityAPI(), listAgents: async () => [], listWorkforce: undefined };
+    const view = (source: ProductionAgentSecurityAPI) => <APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={source} onNavigate={vi.fn()} /></APIProvider>;
+    const { rerender } = render(view(api));
+    expect(await screen.findByRole("heading", { name: "Discover your first agent" })).toBeVisible();
+    rerender(view({ ...api, listAgents: async () => { throw new Error("disconnected"); } }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Showing stale data");
+    expect(screen.queryByRole("heading", { name: "Discover your first agent" })).toBeNull();
+  });
+
   it("renders the tenant-scoped Security Agent attention queue and routes every operational card", async () => {
     const user = userEvent.setup();
     const onNavigate = vi.fn();
@@ -301,6 +325,7 @@ describe("production typed inventory API", () => {
     // The only agent is dismissed: the agent list is empty and says why.
     expect(await screen.findByRole("button", { name: "All agents (0)" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("Every agent found in this scope was dismissed.")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Discover your first agent" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Dismissed (1)" }));
     await user.click(screen.getByRole("button", { name: "Open Shadow" }));
     expect(await screen.findByRole("checkbox", { name: "Not an agent" })).toBeChecked();

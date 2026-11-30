@@ -125,7 +125,7 @@ function useAccessibleDialog(open: boolean, closeDisabled: boolean, onClose: () 
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger"; icon?: ReactNode }>(function Button({ variant = "secondary", icon, children, className = "", ...props }, ref) {
-  return <button ref={ref} className={`button button--${variant} ${className}`} {...props}>{icon}{children}</button>;
+  return <button ref={ref} className={`button button--${variant} ${className}`} {...props}>{icon ?? (variant === "danger" && <AlertTriangle aria-hidden="true" />)}{children}</button>;
 });
 
 export function Card({ children, className = "", id, title, action }: { children: ReactNode; className?: string; id?: string; title?: ReactNode; action?: ReactNode }) {
@@ -198,7 +198,7 @@ export function Modal({ open, title, children, onClose, closeDisabled = false, f
 
 export function Toast({ message, tone = "success", onClose }: { message: string; tone?: "success" | "danger"; onClose: () => void }) {
   useEffect(() => { const timeout = window.setTimeout(onClose, 3600); return () => window.clearTimeout(timeout); }, [onClose]);
-  return <div className={`toast toast--${tone}`} role="status">{tone === "success" ? <Check size={17} /> : <AlertTriangle size={17} />}<span>{message}</span><button aria-label="Dismiss" onClick={onClose}><X size={15} /></button></div>;
+  return <div className={`toast toast--${tone}`} role="status">{tone === "success" ? <Check size={17} /> : <AlertTriangle size={17} />}<span>{message}</span><button className="icon-button" aria-label="Dismiss" onClick={onClose}><X size={15} /></button></div>;
 }
 
 export function EmptyState({ title = "No results", description = "Try a different search or reset your filters.", action }: { title?: string; description?: string; action?: ReactNode }) {

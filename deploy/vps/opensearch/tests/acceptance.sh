@@ -329,7 +329,7 @@ retained "$secondary"
 phase='evaluation-seed-seven-shards'
 fixtures="$root/deploy/vps/opensearch/tests"
 check=(python3 "$fixtures/dedicated_fixture.py")
-identity=(--context "$ctx" --uuid "$cluster_uuid")
+identity=(--context "$ctx" --uuid="$cluster_uuid")
 "${check[@]}" seed "${identity[@]}"
 
 # Use the public operator entry point with a fresh, disposable site identity.
@@ -363,7 +363,7 @@ if "upgrade" not in args or any(arg.startswith("--dry-run") for arg in args):
 payload = sys.stdin.buffer.read()
 if json.loads(payload)["opensearch"]["mode"] == "dedicated":
     subprocess.run([sys.executable, os.environ["DRILL_VERIFIER"], "drained", "--context",
-                    os.environ["DRILL_CONTEXT"], "--uuid", os.environ["DRILL_UUID"]], check=True)
+                    os.environ["DRILL_CONTEXT"], "--uuid=" + os.environ["DRILL_UUID"]], check=True)
     Path(os.environ["DRILL_CHECK"]).touch(exist_ok=False)
 sys.exit(subprocess.run([helm, *args], input=payload).returncode)
 PY

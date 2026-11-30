@@ -377,6 +377,25 @@ describe("production scoped activity navigation", () => {
     view.unmount();
   });
 
+  it("opens defensive findings from an empty Attack Lab with read-only access", async () => {
+    window.history.replaceState({}, "", "/test/attack-lab");
+    const methods: string[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      methods.push(request.method);
+      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["red-team.read", "findings.read"] });
+      if (["/api/v1/workflow-mutation-receipts", "/api/v1/test-runs", "/api/v1/attack-lab/runs"].includes(path)) return json({ items: [] });
+      if (path === "/api/v1/findings" || path === "/api/v1/agents") return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      throw new Error(`Unexpected request ${path}`);
+    });
+    render(<ZaspProductionApp />);
+    const guide = await screen.findByRole("region", { name: "Review evidence for Attack Lab" });
+    await userEvent.click(within(guide).getByRole("button", { name: "Review findings" }));
+    expect(await screen.findByRole("heading", { name: "Start collecting finding evidence" })).toBeVisible();
+    expect(window.location.pathname).toBe("/violations");
+    expect(new Set(methods)).toEqual(new Set(["GET"]));
+  });
+
   it("loads exact records through the real client and preserves scope when following a finding's path", async () => {
     window.history.replaceState({}, "", `/violations?entity_id=${findingID}&${scopeQuery}`);
     const requested: string[] = [];
@@ -405,7 +424,7 @@ describe("production scoped activity navigation", () => {
     expect(requested).not.toContain("/api/v1/findings");
     expect(requested).not.toContain("/api/v1/attack-paths");
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(await screen.findByText("No attack paths in this scope.")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Map relationships for attack paths" })).toBeVisible();
     expect(window.location.search).toBe("");
     window.history.replaceState({}, "", `/violations?entity_id=${findingID}&${scopeQuery}`);
     await act(async () => window.dispatchEvent(new PopStateEvent("popstate")));
