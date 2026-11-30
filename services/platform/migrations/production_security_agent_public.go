@@ -71,14 +71,12 @@ func (r *Runner) securityAgentPublic(ctx context.Context, up, upgradeExisting bo
 		if present != registered {
 			return ErrInvalidState
 		}
-		var readerPresent, successor bool
-		if !up || upgradeExisting {
-			if err := scanRow(ctx, tx, `SELECT to_regnamespace('zasp_legacy62') IS NOT NULL,
-to_regnamespace('zasp_ordered_worker63') IS NOT NULL OR to_regnamespace('zasp_temporal66') IS NOT NULL`, nil, &readerPresent, &successor); err != nil {
-				return fixedDatabaseError(ctx, err)
-			}
+		var readerPresent, receiptPresent, successor bool
+		if err := scanRow(ctx, tx, `SELECT to_regnamespace('zasp_legacy62') IS NOT NULL,
+to_regnamespace('zasp_receipt62') IS NOT NULL, to_regnamespace('zasp_ordered_worker63') IS NOT NULL OR to_regnamespace('zasp_temporal66') IS NOT NULL`, nil, &readerPresent, &receiptPresent, &successor); err != nil {
+			return fixedDatabaseError(ctx, err)
 		}
-		if !present && (readerPresent || upgradeExisting) || upgradeExisting && successor {
+		if !present && (readerPresent || receiptPresent || upgradeExisting) || upgradeExisting && successor {
 			return ErrInvalidState
 		}
 		m := ProductionSecurityAgentPublic()
@@ -101,6 +99,14 @@ to_regnamespace('zasp_ordered_worker63') IS NOT NULL OR to_regnamespace('zasp_te
 			}
 		}
 		if !up && present {
+			if receiptPresent {
+				if err := verifyActivationReceipt62(ctx, tx); err != nil {
+					return err
+				}
+				if err := tx.Exec(ctx, activationReceipt62DownSQL); err != nil {
+					return fixedDatabaseError(ctx, err)
+				}
+			}
 			if readerPresent {
 				if err := verifyLegacy62Reader(ctx, tx); err != nil {
 					return err
@@ -119,6 +125,20 @@ to_regnamespace('zasp_ordered_worker63') IS NOT NULL OR to_regnamespace('zasp_te
 		if up {
 			if err := requireMigrationReadiness(ctx, tx, public62ReadinessSQL, m.Checksum(), SecurityAgentPublicFingerprint()); err != nil {
 				return err
+			}
+			// The current installer supplies the passive receipt reader on new
+			// installations. Retrofitting an existing 62 requires the operator
+			// upgrade. A successor keeps the adjunct dormant until rollback.
+			if !receiptPresent && (!present || upgradeExisting) {
+				if err := tx.Exec(ctx, activationReceipt62UpSQL()); err != nil {
+					return fixedDatabaseError(ctx, err)
+				}
+				receiptPresent = true
+			}
+			if receiptPresent && !successor {
+				if err := verifyActivationReceipt62(ctx, tx); err != nil {
+					return err
+				}
 			}
 			if upgradeExisting {
 				if !readerPresent {

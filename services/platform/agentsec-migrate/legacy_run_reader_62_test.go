@@ -69,13 +69,14 @@ func TestLegacyRunReader62Command(t *testing.T) {
 		})
 	}
 
-	wantPins := []any{registration.migration, migrations.ProductionSecurityAgentPublic().Checksum(), migrations.SecurityAgentPublicFingerprint(), migrations.SecurityAgentLegacy62ReaderChecksum(), migrations.SecurityAgentLegacy62ReaderFingerprint()}
+	wantPins := []any{registration.migration, migrations.ProductionSecurityAgentPublic().Checksum(), migrations.SecurityAgentPublicFingerprint(), migrations.SecurityAgentLegacy62ReaderChecksum(), migrations.SecurityAgentLegacy62ReaderFingerprint(),
+		migrations.SecurityAgentActivationReceipt62Checksum(), migrations.SecurityAgentActivationReceipt62Fingerprint()}
 	for _, check := range []*releaseReadinessQueryer{{}, {failAt: 1}, {failAt: 1, queryError: true}} {
 		err := registerForwardRelease(ctx, check, registration, args)
 		if (check.failAt == 0 && err != nil) || (check.failAt != 0 && !errors.Is(err, errReleasePrincipalRegistration)) {
 			t.Fatalf("reader readiness error %v", err)
 		}
-		if len(check.statements) != 1 || check.statements[0] != `SELECT session_user=$1 AND zasp_legacy62.ready($2,$3,$4,$5)` || !reflect.DeepEqual(check.arguments[0], wantPins) {
+		if len(check.statements) != 1 || check.statements[0] != `SELECT session_user=$1 AND zasp_legacy62.ready($2,$3,$4,$5) AND zasp_receipt62.ready($2,$3,$6,$7)` || !reflect.DeepEqual(check.arguments[0], wantPins) {
 			t.Fatalf("unexpected post-install verification %v, arguments %v", check.statements, check.arguments)
 		}
 	}

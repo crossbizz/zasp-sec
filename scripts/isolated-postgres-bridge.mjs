@@ -3,9 +3,10 @@ import { spawn } from "node:child_process";
 
 // Raw PostgreSQL wire only. Each local socket owns one bounded docker exec
 // stream to a no-options relay in this invocation's network-none container.
-export function createIsolatedPostgresBridge({ containerID, port, spawnProcess = spawn } = {}) {
+export function createIsolatedPostgresBridge({ containerID, port, spawnProcess = spawn, idleTimeoutMs = 120_000 } = {}) {
   if (!/^[a-f0-9]{64}$/.test(containerID ?? "")) throw new TypeError("invalid owned container identity");
   if (!Number.isSafeInteger(port) || port < 0 || port > 65535) throw new TypeError("invalid bridge port");
+  if (!Number.isSafeInteger(idleTimeoutMs) || idleTimeoutMs < 1 || idleTimeoutMs > 120_000) throw new TypeError("invalid bridge idle timeout");
   const active = new Set(), errors = [];
   let stopped = false, starting, stopping;
   const server = net.createServer(socket => {
@@ -28,13 +29,13 @@ export function createIsolatedPostgresBridge({ containerID, port, spawnProcess =
     child.once("error", error => { errors.push(error); close(); });
     child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-4096); });
     child.stdin.on("error", close); child.stdout.on("error", close); socket.on("error", close);
-    const deadline = setTimeout(close, 120_000);
+    socket.setTimeout(idleTimeoutMs, close);
     child.once("close", (code, signal) => {
       // Destroying our output pipe during an owned close can signal the CLI.
       // Escalation signals count only after this bridge successfully sent them.
       // Numeric failures remain failures even while stop() is in progress.
       const ownedSignalClose = code === null && closing && (signal === "SIGPIPE" || signal === "SIGTERM" && terminateSent || signal === "SIGKILL" && killSent);
-      closed = true; clearTimeout(deadline); clearTimeout(terminate); clearTimeout(kill); close(); active.delete(entry); resolve();
+      closed = true; clearTimeout(terminate); clearTimeout(kill); close(); active.delete(entry); resolve();
       if (code !== 0 && !ownedSignalClose) errors.push(new Error(`owned relay exited ${code}/${signal}: ${stderr}`));
     });
     socket.once("close", close);

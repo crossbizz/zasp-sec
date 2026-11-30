@@ -425,9 +425,10 @@ func registerForwardRelease(ctx context.Context, queryer principalQueryer, regis
 	}
 	if arguments[0] == legacyRunReader62Command {
 		var ready bool
-		if err := queryer.QueryRow(ctx, `SELECT session_user=$1 AND zasp_legacy62.ready($2,$3,$4,$5)`, registration.migration,
+		if err := queryer.QueryRow(ctx, `SELECT session_user=$1 AND zasp_legacy62.ready($2,$3,$4,$5) AND zasp_receipt62.ready($2,$3,$6,$7)`, registration.migration,
 			migrations.ProductionSecurityAgentPublic().Checksum(), migrations.SecurityAgentPublicFingerprint(),
-			migrations.SecurityAgentLegacy62ReaderChecksum(), migrations.SecurityAgentLegacy62ReaderFingerprint()).Scan(&ready); err != nil || !ready {
+			migrations.SecurityAgentLegacy62ReaderChecksum(), migrations.SecurityAgentLegacy62ReaderFingerprint(),
+			migrations.SecurityAgentActivationReceipt62Checksum(), migrations.SecurityAgentActivationReceipt62Fingerprint()).Scan(&ready); err != nil || !ready {
 			return errReleasePrincipalRegistration
 		}
 		return nil

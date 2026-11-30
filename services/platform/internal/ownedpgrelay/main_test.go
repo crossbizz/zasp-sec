@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -9,6 +10,51 @@ import (
 	"testing"
 	"time"
 )
+
+func TestRelayActivityRenewsIdleDeadline(t *testing.T) {
+	for _, direction := range []string{"read", "write"} {
+		t.Run(direction, func(t *testing.T) {
+			t.Parallel()
+			local, remote := net.Pipe()
+			owned := &idleDeadlineConn{Conn: local, idle: 700 * time.Millisecond}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				buffer := []byte{1}
+				for {
+					var err error
+					if direction == "read" {
+						_, err = remote.Write(buffer)
+					} else {
+						_, err = remote.Read(buffer)
+					}
+					if err != nil {
+						return
+					}
+				}
+			}()
+			t.Cleanup(func() { owned.Close(); remote.Close(); <-done })
+			if err := owned.SetDeadline(time.Now().Add(owned.idle)); err != nil {
+				t.Fatal(err)
+			}
+			transfer := owned.Read
+			if direction == "write" {
+				transfer = owned.Write
+			}
+			buffer := []byte{1}
+			for i := 0; i < 9; i++ {
+				if _, err := transfer(buffer); err != nil {
+					t.Fatalf("active connection expired: %v", err)
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			time.Sleep(owned.idle)
+			if _, err := transfer(buffer); !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatalf("idle connection error = %v", err)
+			}
+		})
+	}
+}
 
 // PostgreSQL CancelRequest has no response: its server closes the connection
 // while the requesting client still keeps stdin open waiting for that EOF.

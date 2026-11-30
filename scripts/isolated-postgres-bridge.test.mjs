@@ -90,9 +90,40 @@ test("bridge forwards raw bytes only through its owned container and joins on st
   await assert.rejects(bridge.start(), /stopped/);
 });
 
+test("active database traffic renews the idle deadline and an idle connection still closes", {timeout: 7000}, async () => {
+  const bridge = createIsolatedPostgresBridge({
+    containerID: "d".repeat(64), port: 0, idleTimeoutMs: 700,
+    spawnProcess() {
+      const child = new EventEmitter();
+      child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
+      child.stdin.pipe(child.stdout);
+      child.stdin.once("close", () => child.emit("close", 0, null));
+      return child;
+    },
+  });
+  await bridge.start();
+  const socket = net.connect(bridge.port, "127.0.0.1");
+  try {
+    await once(socket, "connect");
+    const closed = once(socket, "close");
+    for (let i = 0; i < 9; i++) {
+      const result = once(socket, "data");
+      socket.write("ok");
+      assert.equal((await result)[0].toString(), "ok");
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await closed;
+  } finally {
+    socket.destroy();
+    await bridge.stop();
+  }
+  assert.equal(bridge.connections, 0);
+});
+
 test("bridge rejects foreign container identity and invalid bounds before listening", () => {
   for (const containerID of ["", "foreign", "a".repeat(63), "A".repeat(64)]) assert.throws(() => createIsolatedPostgresBridge({containerID, port: 54321}), /identity/);
   for (const port of [-1, 65536, "5432"]) assert.throws(() => createIsolatedPostgresBridge({containerID: "a".repeat(64), port}), /port/);
+  for (const idleTimeoutMs of [0, 120_001, "700"]) assert.throws(() => createIsolatedPostgresBridge({containerID: "a".repeat(64), port: 0, idleTimeoutMs}), /idle timeout/);
 });
 
 test("bridge joins only its own SIGTERM and SIGKILL escalation", async (t) => {

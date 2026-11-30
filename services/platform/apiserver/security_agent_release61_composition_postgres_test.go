@@ -4,11 +4,14 @@ package apiserver
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore"
+	"github.com/zasp-ai/zasp-sec/services/platform/policy"
 )
 
 // A valid release with a substituted principal must fail before any claim.
@@ -33,6 +36,17 @@ func TestSecurityAgentRelease61CompositionPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := SecurityAgentRelease61CompositionConfig{Worker: database(worker), Action: database(action), Deployment: database(deployment), TestWorker: database(red), Store: store}
+		if got, err := NewSecurityAgentRelease61Composition(ctx, c); err != ErrRepositoryConfiguration || got != nil {
+			t.Fatal("composition accepted missing verification keys", err)
+		}
+		publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Keys, err = policy.NewGatewayPolicyKeys(map[string]ed25519.PublicKey{"composition-fixture": publicKey})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got, err := NewSecurityAgentRelease61Composition(ctx, c); err != nil || got == nil {
 			t.Fatal("private principal-separated composition absent", err)
 		}

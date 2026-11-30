@@ -118,20 +118,12 @@ func public62ID(id string) bool {
 }
 func public62Version(v int64) bool { return v >= 1 && v <= 1000000 }
 
-// Each operation goes through api, which validates registration and readiness
-// both before work and immediately before return. Readiness is never cached.
+// The release-62 facade checks its registration on every operation. A missing
+// definition can only replay a previously committed, supervised activation
+// through the separate receipt reader.
 func (r *SecurityAgentPublicRepository) invoke(ctx context.Context, id RequestIdentity, op string, fields map[string]any) (json.RawMessage, error) {
 	if !r.valid(ctx, id) {
 		return nil, ErrRepositoryOperation
-	}
-	if op == "activate" || op == "activate_resource" {
-		definition, ok := fields["definition_id"].(string)
-		if !ok || !public62ID(definition) {
-			return nil, ErrRepositoryOperation
-		}
-		if err := requireAutomaticDefinitionActivation(ctx, r.database, id, definition); err != nil {
-			return nil, err
-		}
 	}
 	fields["organization_id"] = id.Scope.OrganizationID().String()
 	fields["workspace_id"] = id.Scope.WorkspaceID().String()
@@ -141,6 +133,18 @@ func (r *SecurityAgentPublicRepository) invoke(ctx context.Context, id RequestId
 	raw, err := json.Marshal(fields)
 	if err != nil {
 		return nil, ErrRepositoryOperation
+	}
+	if op == "activate" || op == "activate_resource" {
+		definition, ok := fields["definition_id"].(string)
+		if !ok || !public62ID(definition) {
+			return nil, ErrRepositoryOperation
+		}
+		if err := requireAutomaticDefinitionActivation(ctx, r.database, id, definition); err != nil {
+			if err == ErrRepositoryNotFound && op == "activate_resource" && fields["activation"] == "supervised" {
+				return r.readDeletedActivationReceipt(ctx, raw)
+			}
+			return nil, err
+		}
 	}
 	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

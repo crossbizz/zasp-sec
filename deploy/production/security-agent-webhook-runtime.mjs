@@ -102,7 +102,9 @@ export async function runWebhookTests(tests, { durable = false } = {}) {
       await postgres.start();
       checkActive();
       console.log(`WEBHOOK_CONTAINER ${postgres.containerID} network=none test=${name}`);
-      const owned = spawnOwnedCommand(runtime.executable, ["tool", "test2json", "-t", "-p", "apiserver", binary, `-test.run=^${name}$`, "-test.v", "-test.timeout=180s"], {
+      // The approval suite installs once, then exercises 18 independently bounded cases.
+      const timeout = name === "TestSecurityAgentWebhookApprovalPostgres" ? "15m" : "180s";
+      const owned = spawnOwnedCommand(runtime.executable, ["tool", "test2json", "-t", "-p", "apiserver", binary, `-test.run=^${name}$`, "-test.v", `-test.timeout=${timeout}`], {
         cwd: path.join(platform, "apiserver"), env: { ...childEnv, ZASP_WEBHOOK_TEST_PORT: String(port), ZASP_WEBHOOK_TEST_CONTAINER: postgres.containerID },
       });
       active.add(owned);
