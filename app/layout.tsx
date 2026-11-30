@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     title: "Zasp — Agent Security",
     description: "Secure every agent. Discover assets, govern identities, enforce runtime guardrails, and adversarially test agentic systems.",
     type: "website",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Zasp — Secure every agent." }],
+    images: [{ url: "/og.png", width: 1731, height: 909, alt: "Zasp — Secure every agent." }],
   },
   twitter: {
     card: "summary_large_image",
