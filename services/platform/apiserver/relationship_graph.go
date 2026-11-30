@@ -10,10 +10,6 @@ import (
 
 const relationshipGraphSQL = `SELECT zasp_authorization80.relationship_graph($1,$2,$3,$4,$5,NULLIF($6,''),NULLIF($7,''),$8)`
 
-func init() {
-	productStatementRules[relationshipGraphSQL] = productStatementRule{operations: []string{"getRelationshipGraph"}, arguments: 8, scope: 1, collection: true}
-}
-
 type relationshipGraphQuery struct {
 	Root, Direction, State, After string
 	Limit                         int

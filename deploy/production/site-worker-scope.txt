@@ -369,6 +369,7 @@ source worker services/platform/connectors/collection/effect_boundary.go
 source worker services/platform/connectors/gcpdiscovery/collection.go
 source worker services/platform/connectors/gcpdiscovery/collector.go
 source worker services/platform/connectors/gcpdiscovery/project.go
+source worker services/platform/connectors/gcpdiscovery/relationship_evidence.go
 source worker services/platform/connectors/gcpdiscovery/token.go
 source worker services/platform/connectors/githubdiscovery/agent_mcp.go
 source worker services/platform/connectors/githubdiscovery/agent_project.go
@@ -390,6 +391,7 @@ source worker services/platform/connectors/kubernetesdiscovery/mcp_links.go
 source worker services/platform/connectors/kubernetesdiscovery/mcp_server.go
 source worker services/platform/connectors/kubernetesdiscovery/pinned_collection_api.go
 source worker services/platform/connectors/launch/registry.go
+source worker services/platform/connectors/microsoftdiscovery/app_role_assignments.go
 source worker services/platform/connectors/microsoftdiscovery/azure.go
 source worker services/platform/connectors/microsoftdiscovery/collection.go
 source worker services/platform/connectors/microsoftdiscovery/collection_api.go

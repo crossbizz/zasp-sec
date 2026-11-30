@@ -898,20 +898,21 @@ describe("durable API suite scheduling", () => {
     const workflow = await readRawWorkflow();
     const manifest = await readPackageManifest();
     const original = workflow.jobs!["durable-apiserver"];
+    const apiStep = (job: WorkflowJob) => job.steps!.find(step => step.id === "api")!;
     for (const change of [
       (job: WorkflowJob) => { job.strategy = {"fail-fast": false, matrix: {shard: [0, 1]}}; },
       (job: WorkflowJob) => { job.if = "github.ref == 'refs/heads/main'"; },
-      (job: WorkflowJob) => { job.steps!.at(-1)!.env = {DURABLE_SHARD: "0"}; },
+      (job: WorkflowJob) => { apiStep(job).env = {DURABLE_SHARD: "0"}; },
       (job: WorkflowJob) => {
-        const step = job.steps!.at(-1)!;
+        const step = apiStep(job);
         step.run = step.run!.replace(/^export ZASP_ATTACK_LAB_TASK2_WORKER_BINARY=.*\n/m, "");
       },
       (job: WorkflowJob) => {
-        const step = job.steps!.at(-1)!;
+        const step = apiStep(job);
         step.run = step.run!.replace('ZASP_ATTACK_LAB_TASK2_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"', 'ZASP_ATTACK_LAB_TASK2_WORKER_BINARY="/tmp/other-worker"');
       },
-      (job: WorkflowJob) => { job.steps!.at(-1)!.run = job.steps!.at(-1)!.run!.replace("TestSensor|", ""); },
-      (job: WorkflowJob) => { job.steps!.at(-1)!.run += " || true"; },
+      (job: WorkflowJob) => { apiStep(job).run = apiStep(job).run!.replace("TestSensor|", ""); },
+      (job: WorkflowJob) => { apiStep(job).run += " || true"; },
     ]) {
       const job = structuredClone(original);
       change(job);

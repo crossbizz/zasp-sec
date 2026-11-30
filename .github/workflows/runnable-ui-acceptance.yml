@@ -531,6 +531,8 @@ jobs:
         if: matrix.shard == 0
         run: node --test scripts/durable-apiserver-shard.test.mjs
       - name: Verify runtime sessions, enrollment pairing and candidate authority
+        id: api
+        shell: bash
         timeout-minutes: 70
         env:
           DURABLE_SHARD: ${{ matrix.shard }}
@@ -541,4 +543,14 @@ jobs:
           export ZASP_ATTACK_LAB_TASK2_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"
           go test -C services/platform -race -count=1 ./apiserver -list '^(TestRuntime(Session|EnrollmentPairing|CandidateAuthority|CorrelationRouting|Sandbox|Precision)|TestSensor|TestReconciliationLanePlan|TestReconciliationMaintenance|TestConnectorAuthorizationPostgresReconciliationIndexes|Test.*SecurityAgent)' > "$task_reconciler_dir/tests"
           selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD")
-          go test -C services/platform -race -count=1 -timeout=60m ./apiserver -run "$selection"
+          go test -C services/platform -race -count=1 -timeout=60m -json ./apiserver -run "$selection" | tee "$RUNNER_TEMP/durable-api.jsonl"
+      - name: Identify failed Go checks
+        id: diagnostic
+        if: failure() && steps.api.outcome == 'failure'
+        run: python3 .github/scripts/go_failure.py --artifact "$RUNNER_TEMP/durable-failures.txt" "$RUNNER_TEMP/durable-api.jsonl" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure() && steps.diagnostic.outcome == 'success'
+        with:
+          name: durable-api-${{ matrix.shard }}-${{ steps.diagnostic.outputs.label }}
+          path: ${{ runner.temp }}/durable-failures.txt
+          retention-days: 7
