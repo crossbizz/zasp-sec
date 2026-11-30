@@ -17,15 +17,15 @@ import (
 
 type manualStartDatabase struct {
 	*securityAgentRepositoryDatabase
-	available bool
-	probeErr  error
-	queryErr  error
+	available    bool
+	probeErr     error
+	manualRunErr error
 }
 
 func (d *manualStartDatabase) QueryJSON(ctx context.Context, statement string, arguments ...any) (json.RawMessage, error) {
 	value, err := d.securityAgentRepositoryDatabase.QueryJSON(ctx, statement, arguments...)
-	if d.queryErr != nil {
-		return nil, d.queryErr
+	if statement == postgresSecurityAgentManualRunSQL && d.manualRunErr != nil {
+		return nil, d.manualRunErr
 	}
 	return value, err
 }
@@ -129,16 +129,16 @@ func TestSecurityAgentManualStart(t *testing.T) {
 			denial := &pgconn.PgError{Code: "42501", Message: "export membership rejected"}
 			switch variant {
 			case "revoked membership":
-				db.queryErr = errors.Join(ErrRepositoryUnavailable, denial)
+				db.manualRunErr = errors.Join(ErrRepositoryUnavailable, denial)
 			case "revoked permissions":
 				denial.Message = "export source permission rejected"
-				db.queryErr = errors.Join(ErrRepositoryUnavailable, denial)
+				db.manualRunErr = errors.Join(ErrRepositoryUnavailable, denial)
 			case "database privilege failure":
 				denial.Message = "permission denied for function zasp_sa_manual_run"
-				db.queryErr = errors.Join(ErrRepositoryUnavailable, denial)
+				db.manualRunErr = errors.Join(ErrRepositoryUnavailable, denial)
 			case "wrong denial code":
 				denial.Code = "55000"
-				db.queryErr = errors.Join(ErrRepositoryUnavailable, denial)
+				db.manualRunErr = errors.Join(ErrRepositoryUnavailable, denial)
 			}
 			if variant == "capability error" {
 				db.probeErr = ErrRepositoryUnavailable
