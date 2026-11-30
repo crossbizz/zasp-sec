@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,33 @@ func (d *exportDefinitionRouteDatabase) QueryJSON(ctx context.Context, query str
 	return d.workflowCallDatabase.QueryJSON(ctx, query, args...)
 }
 
+type exportDefinitionRoutingFixture struct {
+	*exportDefinitionRouteDatabase
+	t            *testing.T
+	readArgs     map[string][]any
+	refusedQuery string
+}
+
+func (d *exportDefinitionRoutingFixture) QueryJSON(ctx context.Context, statement string, args ...any) (json.RawMessage, error) {
+	d.t.Helper()
+	if d.refusedQuery != "" {
+		d.t.Fatalf("unexpected query %q after refusal of %q", statement, d.refusedQuery)
+	}
+	if want, ok := d.readArgs[statement]; ok {
+		if !reflect.DeepEqual(args, want) {
+			d.t.Fatalf("arguments for %q = %v, want %v", statement, args, want)
+		}
+		d.query, d.args = statement, args
+		if len(want) == 0 {
+			// The export fixture predates the finding-response schema.
+			return json.RawMessage(`false`), nil
+		}
+		return d.retained, nil
+	}
+	d.refusedQuery = statement
+	return d.workflowCallDatabase.QueryJSON(ctx, statement, args...)
+}
+
 // Catch a known export write selecting predecessor authority, dropping the
 // caller on reads, or allowing worker outages to prevent a safe withdrawal.
 func TestSecurityAgentExportDefinitionRepositoryRouting(t *testing.T) {
@@ -168,9 +196,18 @@ func TestSecurityAgentExportDefinitionRepositoryRouting(t *testing.T) {
 	body, _ := json.Marshal(exportDefinitionTestBody(t, identity, id))
 	retained, _ := json.Marshal(WorkflowValue{Body: body, Version: 1})
 	boundary := errors.New("SQL boundary")
+	scope := []any{identity.Scope.OrganizationID().String(), identity.Scope.WorkspaceID().String(), identity.Scope.EnvironmentID().String(), id}
+	readArgs := map[string][]any{
+		`SELECT to_jsonb(to_regnamespace('zasp_temporal78') IS NOT NULL)`: nil,
+		postgresSecurityAgentDefinitionValueSQL:                           scope,
+		postgresExportDefinitionValueSQL:                                  append(scope, identity.PrincipalID.String(), migrations.ProductionSecurityAgentExports().Checksum(), migrations.SecurityAgentExportsFingerprint()),
+	}
 	for _, op := range []string{"create", "update", "delete", "replay", "activate", "disable", "control enable", "control disable", "controls", "detail", "value", "page"} {
 		t.Run(op, func(t *testing.T) {
-			db := &exportDefinitionRouteDatabase{workflowCallDatabase: workflowCallDatabase{err: boundary}, installed: true, connected: true, retained: retained}
+			db := &exportDefinitionRoutingFixture{
+				exportDefinitionRouteDatabase: &exportDefinitionRouteDatabase{workflowCallDatabase: workflowCallDatabase{err: boundary}, installed: true, connected: true, retained: retained},
+				t:                             t, readArgs: readArgs,
+			}
 			repo := &PostgresRepository{database: db, securityAgentExecution: true, schema: ProductionRecoverySchemaVersion}
 			var err error
 			want, n := "", 0
@@ -301,9 +338,17 @@ func TestSecurityAgentExportDefinitionBoundary(t *testing.T) {
 				body["autonomy"] = "autonomous"
 			}
 			raw, _ := json.Marshal(map[string]any{"organization_id": identity.Scope.OrganizationID().String(), "workspace_id": identity.Scope.WorkspaceID().String(), "environment_id": identity.Scope.EnvironmentID().String(), "definition_id": id, "activation": activation, "version": 3, "definition_version": 1, "body": body, "updated_at": "2026-09-19T12:00:00Z"})
-			db := &workflowCallDatabase{response: raw}
+			// The recovery schema predates temporal78. Its retained detail is
+			// read by definition ID within the original tenant and environment.
+			db := &securityAgentRepositoryDatabase{responses: map[string]json.RawMessage{
+				postgresSecurityAgentDefinitionActivationSQL: raw,
+			}}
 			repo := &PostgresRepository{database: db, securityAgentExecution: true, schema: ProductionRecoverySchemaVersion}
 			got, err := repo.GetSecurityAgentActivation(context.Background(), identity, id)
+			wantArguments := [][]any{{identity.Scope.OrganizationID().String(), identity.Scope.WorkspaceID().String(), identity.Scope.EnvironmentID().String(), id}}
+			if !reflect.DeepEqual(db.statements, []string{postgresSecurityAgentDefinitionActivationSQL}) || !reflect.DeepEqual(db.arguments, wantArguments) {
+				t.Fatalf("retained %s lookup: statements=%v arguments=%v", mode, db.statements, db.arguments)
+			}
 			if err != nil || got.Activation != activation || got.Enabled != enabled {
 				t.Errorf("retained %s rejected: %+v %v", activation, got, err)
 			}

@@ -21,8 +21,15 @@ func exerciseSecurityAgentActivityRelations(t *testing.T, ctx context.Context, o
 	const target = "pid_7c000099-0000-4000-8000-000000000099"
 	const first = "pid_7c000001-0000-4000-8000-000000000001"
 	const second = "pid_7c000002-0000-4000-8000-000000000002"
-	for i, seed := range []struct{ id, kind string }{{first, "finding"}, {second, "finding"}, {"pid_7c000003-0000-4000-8000-000000000003", "attack_path"}, {"pid_7c000004-0000-4000-8000-000000000004", "runtime_decision"}, {"pid_7c000005-0000-4000-8000-000000000005", "manual"}} {
-		if _, err := owner.Exec(ctx, `INSERT INTO zasp_security_agent_runs(organization_id,workspace_id,environment_id,run_id,definition_id,definition_version,trigger_id,requested_by,state,created_at) SELECT organization_id,workspace_id,environment_id,$1,definition_id,definition_version,$2,'relation-fixture','queued','2026-09-16T00:00:00Z' FROM zasp_security_agent_definitions`, seed.id, target); err != nil {
+	const planRun = "pid_7c000005-0000-4000-8000-000000000005"
+	const otherFinding = "pid_7c000097-0000-4000-8000-000000000097"
+	for i, seed := range []struct{ id, kind, trigger string }{
+		{first, "finding", target}, {second, "finding", target},
+		{"pid_7c000003-0000-4000-8000-000000000003", "attack_path", target},
+		{"pid_7c000004-0000-4000-8000-000000000004", "runtime_decision", target},
+		{planRun, "finding", otherFinding},
+	} {
+		if _, err := owner.Exec(ctx, `INSERT INTO zasp_security_agent_runs(organization_id,workspace_id,environment_id,run_id,definition_id,definition_version,trigger_id,requested_by,state,created_at) SELECT organization_id,workspace_id,environment_id,$1,definition_id,definition_version,$2,'relation-fixture','queued','2026-09-16T00:00:00Z' FROM zasp_security_agent_definitions`, seed.id, seed.trigger); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := owner.Exec(ctx, `INSERT INTO zasp_security_agent_trigger_receipts(organization_id,workspace_id,environment_id,definition_id,trigger_id,trigger_kind,trigger_version,trigger_digest,run_id) SELECT organization_id,workspace_id,environment_id,definition_id,trigger_id,$2,$3,decode(repeat('c',64),'hex'),run_id FROM zasp_security_agent_runs WHERE run_id=$1`, seed.id, seed.kind, i+1); err != nil {
@@ -193,7 +200,7 @@ func exerciseSecurityAgentActivityRelations(t *testing.T, ctx context.Context, o
 	check(read("session", target, nil, nil, 10), "pid_7c000004-0000-4000-8000-000000000004")
 	// Fill the only legacy receipt gap, then introduce an argument-bearing plan
 	// whose relevant action target is missing. An array alone cannot prove coverage.
-	if _, err := owner.Exec(ctx, `INSERT INTO zasp_security_agent_trigger_receipts(organization_id,workspace_id,environment_id,definition_id,trigger_id,trigger_kind,trigger_version,trigger_digest,run_id) SELECT organization_id,workspace_id,environment_id,definition_id,trigger_id,'manual',99,decode(repeat('d',64),'hex'),run_id FROM zasp_security_agent_runs WHERE organization_id=$1 AND run_id='pid_7b000002-0000-4000-8000-000000000002'`, org); err != nil {
+	if _, err := owner.Exec(ctx, `INSERT INTO zasp_security_agent_trigger_receipts(organization_id,workspace_id,environment_id,definition_id,trigger_id,trigger_kind,trigger_version,trigger_digest,run_id) SELECT organization_id,workspace_id,environment_id,definition_id,trigger_id,'finding',99,decode(repeat('d',64),'hex'),run_id FROM zasp_security_agent_runs WHERE organization_id=$1 AND run_id='pid_7b000002-0000-4000-8000-000000000002'`, org); err != nil {
 		t.Fatal(err)
 	}
 	if got := read("finding", target, nil, nil, 10); got.Coverage != "complete" {
@@ -225,39 +232,50 @@ func exerciseSecurityAgentActivityRelations(t *testing.T, ctx context.Context, o
 			t.Fatalf("%s coverage=%s, want %s", tc.name, got.Coverage, tc.coverage)
 		}
 	}
-	const manualRun = "pid_7c000005-0000-4000-8000-000000000005"
 	const stepID = "pid_7c000009-0000-4000-8000-000000000009"
 	const knownPlan = `{"steps":[{"index":0,"step_id":"` + stepID + `","action":"update_finding_response","target_id":"` + target + `","expected_version":1,"target_status":"under_review"}]}`
 	bindPlan := func(body string) {
 		t.Helper()
-		if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_plans SET plan=$3::jsonb,plan_hash=digest(convert_to(($3::jsonb)::text,'UTF8'),'sha256') WHERE organization_id=$1 AND run_id=$2`, org, manualRun, body); err != nil {
+		if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_plans SET plan=$3::jsonb,plan_hash=digest(convert_to(($3::jsonb)::text,'UTF8'),'sha256') WHERE organization_id=$1 AND run_id=$2`, org, planRun, body); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_runs run SET plan_hash=plan.plan_hash FROM zasp_security_agent_plans plan WHERE (run.organization_id,run.workspace_id,run.environment_id,run.run_id)=(plan.organization_id,plan.workspace_id,plan.environment_id,plan.run_id) AND run.organization_id=$1 AND run.run_id=$2`, org, manualRun); err != nil {
+		if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_runs run SET plan_hash=plan.plan_hash FROM zasp_security_agent_plans plan WHERE (run.organization_id,run.workspace_id,run.environment_id,run.run_id)=(plan.organization_id,plan.workspace_id,plan.environment_id,plan.run_id) AND run.organization_id=$1 AND run.run_id=$2`, org, planRun); err != nil {
 			t.Fatal(err)
 		}
 	}
 	bindPlan(knownPlan)
-	if _, err := owner.Exec(ctx, `INSERT INTO zasp_security_agent_steps(organization_id,workspace_id,environment_id,run_id,step_id,step_index,action_key,input_digest,authorization_result,state) SELECT organization_id,workspace_id,environment_id,run_id,$3,0,'update_finding_response',digest(convert_to((plan->'steps'->0)::text,'UTF8'),'sha256'),'allow','queued' FROM zasp_security_agent_plans WHERE organization_id=$1 AND run_id=$2`, org, manualRun, stepID); err != nil {
+	if _, err := owner.Exec(ctx, `INSERT INTO zasp_security_agent_steps(organization_id,workspace_id,environment_id,run_id,step_id,step_index,action_key,input_digest,authorization_result,state) SELECT organization_id,workspace_id,environment_id,run_id,$3,0,'update_finding_response',digest(convert_to((plan->'steps'->0)::text,'UTF8'),'sha256'),'allow','queued' FROM zasp_security_agent_plans WHERE organization_id=$1 AND run_id=$2`, org, planRun, stepID); err != nil {
 		t.Fatal(err)
 	}
 	if got := read("finding", "pid_7c000098-0000-4000-8000-000000000098", nil, nil, 10); got.Coverage != "complete" {
 		t.Fatalf("bound plan coverage=%s", got.Coverage)
 	}
-	check(read("finding", target, nil, nil, 10), manualRun, second, first)
-	if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_trigger_receipts SET trigger_kind='finding' WHERE organization_id=$1 AND run_id=$2`, org, manualRun); err != nil {
-		t.Fatal(err)
+	// The plan and trigger initially relate the same run to different findings.
+	check(read("finding", target, nil, nil, 10), planRun, second, first)
+	check(read("finding", otherFinding, nil, nil, 10), planRun)
+	moveTrigger := func(from, to string) {
+		t.Helper()
+		tag, err := owner.Exec(ctx, `WITH moved AS (
+ UPDATE zasp_security_agent_runs SET trigger_id=$6
+ WHERE (organization_id,workspace_id,environment_id,run_id,trigger_id)=($1,$2,$3,$4,$5)
+ RETURNING organization_id,workspace_id,environment_id,run_id
+) UPDATE zasp_security_agent_trigger_receipts r SET trigger_id=$6 FROM moved m
+ WHERE (r.organization_id,r.workspace_id,r.environment_id,r.run_id)=(m.organization_id,m.workspace_id,m.environment_id,m.run_id)
+ AND r.trigger_kind='finding' AND r.trigger_id=$5`, org, workspace, environment, planRun, from, to)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("move fixture trigger: rows=%d err=%v", tag.RowsAffected(), err)
+		}
 	}
-	check(read("finding", target, nil, nil, 10), manualRun, second, first)
-	if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_trigger_receipts SET trigger_kind='manual' WHERE organization_id=$1 AND run_id=$2`, org, manualRun); err != nil {
-		t.Fatal(err)
-	}
+	moveTrigger(otherFinding, target)
+	check(read("finding", target, nil, nil, 10), planRun, second, first)
+	check(read("finding", otherFinding, nil, nil, 10))
+	moveTrigger(target, otherFinding)
 	bindPlan(`{"steps":[]}`)
 	if got := read("finding", target, nil, nil, 10); got.Coverage != "partial" {
 		t.Fatalf("omitted execution step reported coverage=%s", got.Coverage)
 	}
 	bindPlan(knownPlan)
-	if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_plans SET plan=jsonb_set(plan,'{steps,0,target_id}',to_jsonb($3::text)) WHERE organization_id=$1 AND run_id=$2`, org, manualRun, first); err != nil {
+	if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_plans SET plan=jsonb_set(plan,'{steps,0,target_id}',to_jsonb($3::text)) WHERE organization_id=$1 AND run_id=$2`, org, planRun, first); err != nil {
 		t.Fatal(err)
 	}
 	if got := read("finding", target, nil, nil, 10); got.Coverage != "partial" {

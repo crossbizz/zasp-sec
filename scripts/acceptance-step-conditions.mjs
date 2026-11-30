@@ -150,10 +150,11 @@ function foldDurableGroups(jobs, main, pinnedSetup) {
     {uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", if: "failure() && steps.diagnostic.outcome == 'success'",
       with: {name: "durable-api-${{ matrix.shard }}-${{ steps.diagnostic.outputs.label }}", path: "${{ runner.temp }}/durable-failures.txt", "retention-days": 7}},
   ]);
-  const [temp, build, binary, settlementBinary, list, select, test, end] = run.split("\n");
+  const [temp, build, binary, settlementBinary, recoveryBinary, list, select, test, end] = run.split("\n");
   assert.equal(settlementBinary, 'export ZASP_ATTACK_LAB_TASK2_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"');
+  assert.equal(recoveryBinary, 'export ZASP_ACTION_RECOVERY_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"');
   assert.equal(end, "");
-  assert.equal(run.split("\n").length, 8);
+  assert.equal(run.split("\n").length, 9);
   const inventory = /^go test -C services\/platform -race -count=1 \.\/apiserver -list ('[^']+') > "\$task_reconciler_dir\/tests"$/.exec(list);
   assert.ok(inventory, "missing complete durable API test inventory");
   assert.equal(select, 'selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD")');

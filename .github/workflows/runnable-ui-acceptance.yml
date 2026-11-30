@@ -541,6 +541,7 @@ jobs:
           go test -C services/platform -race -c -o "$task_reconciler_dir/worker-tests" ./agentsec-worker
           export ZASP_RECONCILE_CLIENT_BINARY="$task_reconciler_dir/worker-tests"
           export ZASP_ATTACK_LAB_TASK2_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"
+          export ZASP_ACTION_RECOVERY_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"
           go test -C services/platform -race -count=1 ./apiserver -list '^(TestRuntime(Session|EnrollmentPairing|CandidateAuthority|CorrelationRouting|Sandbox|Precision)|TestSensor|TestReconciliationLanePlan|TestReconciliationMaintenance|TestConnectorAuthorizationPostgresReconciliationIndexes|Test.*SecurityAgent)' > "$task_reconciler_dir/tests"
           selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD")
           go test -C services/platform -race -count=1 -timeout=60m -json ./apiserver -run "$selection" | tee "$RUNNER_TEMP/durable-api.jsonl"

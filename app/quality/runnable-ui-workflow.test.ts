@@ -911,6 +911,14 @@ describe("durable API suite scheduling", () => {
         const step = apiStep(job);
         step.run = step.run!.replace('ZASP_ATTACK_LAB_TASK2_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"', 'ZASP_ATTACK_LAB_TASK2_WORKER_BINARY="/tmp/other-worker"');
       },
+      (job: WorkflowJob) => {
+        const step = apiStep(job);
+        step.run = step.run!.replace(/^export ZASP_ACTION_RECOVERY_WORKER_BINARY=.*\n/m, "");
+      },
+      (job: WorkflowJob) => {
+        const step = apiStep(job);
+        step.run = step.run!.replace('ZASP_ACTION_RECOVERY_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"', 'ZASP_ACTION_RECOVERY_WORKER_BINARY="/tmp/other-worker"');
+      },
       (job: WorkflowJob) => { apiStep(job).run = apiStep(job).run!.replace("TestSensor|", ""); },
       (job: WorkflowJob) => { apiStep(job).run += " || true"; },
     ]) {
