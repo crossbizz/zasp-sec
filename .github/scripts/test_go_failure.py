@@ -132,3 +132,75 @@ class GoFailureTest(unittest.TestCase):
         report, label = self.artifact(events)
         self.assertEqual(report, "TestSetup setup.go:6 setup.go:7 setup.go:8 setup.go:9 assertion_test.go:23 cleanup.go:4\n")
         self.assertIn("assertion_test-go-23", label)
+
+    def test_go_alarm_without_individual_fail_events_reports_scoped_active_names(self):
+        events = [
+            {"Action": "start", "Package": "a"},
+            {"Action": "run", "Package": "a", "Test": "TestPaused"},
+            {"Action": "pause", "Package": "a", "Test": "TestPaused"},
+            {"Action": "run", "Package": "b", "Test": "TestOther"},
+            {"Action": "run", "Package": "a", "Test": "TestClock"},
+            {"Action": "run", "Package": "a", "Test": "TestClock/private-account"},
+            {"Action": "output", "Package": "a", "Test": "TestClock/private-account", "Output": "panic: test timed out after 1h15m0s\n"},
+            {"Action": "output", "Package": "a", "Test": "TestClock/private-account", "Output": "\trunning tests:\n"},
+            {"Action": "output", "Package": "a", "Test": "TestClock/private-account", "Output": "\t\tTestClock/private-account (5s)\n"},
+            {"Action": "output", "Package": "a", "Test": "TestClock/private-account", "Output": "goroutine 8 [running]:\n"},
+            {"Action": "output", "Package": "a", "Test": "TestClock/private-account", "Output": "testing.(*M).startAlarm.func1()\n"},
+            {"Action": "fail", "Package": "a", "Elapsed": 4500.1},
+            {"Action": "pass", "Package": "b", "Test": "TestOther"},
+            {"Action": "pass", "Package": "b"},
+        ]
+        self.assertEqual(self.artifact(events), ("package-timeout TestClock\n", "package-timeout-TestClock"))
+
+    def test_package_failure_and_truncated_stream_are_distinct_from_an_alarm(self):
+        events = [
+            {"Action": "run", "Test": "TestPassed"},
+            {"Action": "output", "Test": "TestPassed", "Output": "panic: test timed out after 150ms\n"},
+            {"Action": "pass", "Test": "TestPassed"},
+            {"Action": "run", "Test": "TestExit"},
+            {"Action": "output", "Test": "TestExit", "Output": "  duration 75m: child reported panic: test timed out after 75m0s\n"},
+            {"Action": "output", "Test": "TestExit", "Output": "panic: test timed out after 75m0s\n"},
+            {"Action": "run", "Test": "TestExit/private"},
+        ]
+        self.assertEqual(self.artifact(events), ("package-incomplete TestExit\n", "package-incomplete-TestExit"))
+        self.assertEqual(self.artifact(events + [{"Action": "fail", "Elapsed": 4500}]),
+                         ("package-failure TestExit\n", "package-failure-TestExit"))
+
+    def test_other_panic_reports_no_message_parameters_or_arbitrary_timeout_duration(self):
+        for output in ["panic: private-assertion [recovered, repanicked]\n",
+                       "panic: test timed out after private-duration\n"]:
+            with self.subTest(output=output):
+                events = [
+                    {"Action": "run", "Test": "TestPanic"},
+                    {"Action": "run", "Test": "TestPanic/private"},
+                    {"Action": "fail", "Test": "TestPanic/private"},
+                    {"Action": "output", "Test": "TestPanic", "Output": output},
+                    {"Action": "output", "Test": "TestPanic", "Output": "goroutine 2 [running]:\n"},
+                    {"Action": "fail", "Test": "TestPanic"},
+                    {"Action": "fail"},
+                ]
+                self.assertEqual(self.artifact(events), ("TestPanic\npackage-panic TestPanic\n", "package-panic-TestPanic"))
+
+    def test_ordinary_failure_and_failed_build_keep_existing_diagnostics(self):
+        events = [
+            {"Action": "run", "Test": "TestAssertion"},
+            {"Action": "fail", "Test": "TestAssertion"},
+            {"Action": "fail"},
+            {"Action": "start"},
+            {"Action": "build-output", "Output": "./src/config.go:17:2: private compiler detail"},
+            {"Action": "fail", "FailedBuild": "private-package"},
+        ]
+        self.assertEqual(self.artifact(events), ("TestAssertion\nbuild config.go:17\n", "TestAssertion-build-config-go-17"))
+
+    def test_package_diagnostics_bound_the_number_of_records_and_identifiers(self):
+        events = []
+        for index in range(8):
+            events.append({"Action": "start"})
+            for active in range(5):
+                events.append({"Action": "run", "Test": f"TestRun{index}_{active}"})
+            events.append({"Action": "fail"})
+        report, label = self.artifact(events)
+        self.assertEqual(len(report.splitlines()), 6)
+        for line in report.splitlines():
+            self.assertEqual(len(line.split()), 4)
+        self.assertEqual(label, "package-failure-TestRun0_0-TestRun0_1-TestRun0_2")
