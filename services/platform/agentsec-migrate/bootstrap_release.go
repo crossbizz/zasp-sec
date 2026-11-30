@@ -12,6 +12,13 @@ type registeredReleaseMigrationRunner struct {
 	registration discoveryPrincipalRegistration
 }
 
+func (runner *registeredReleaseMigrationRunner) UpgradeProductionSecurityAgentLegacy62Reader(ctx context.Context) error {
+	if err := runner.auditProfilePrincipal(ctx); err != nil {
+		return err
+	}
+	return runner.releaseMigrationRunner.UpgradeProductionSecurityAgentLegacy62Reader(ctx)
+}
+
 func (runner *registeredReleaseMigrationRunner) UpProductionTemporalTestExecutor(ctx context.Context) error {
 	if runner == nil || runner.releaseMigrationRunner == nil || runner.queryer == nil || ctx == nil || ctx.Err() != nil {
 		return errReleasePrincipalRegistration

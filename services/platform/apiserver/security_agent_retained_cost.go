@@ -3,14 +3,14 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zasp-ai/zasp-sec/services/platform/migrations"
 )
 
-var errRetainedNullCost = fmt.Errorf("retained definition has a null cost: %w", ErrRepositoryUnavailable)
+var errRetainedNullCost = errors.New("retained definition has a null cost")
 
 // The security-agent API can execute the v31 readiness chain. On v53 this
 // reaches the budget release through the v52 wrapper. Earlier releases can

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { runWebhookTests, webhookAuthorityTests } from "../deploy/production/security-agent-webhook-runtime.mjs";
+
 const shardCount = 8;
 const packageResult = /^ok\s+github\.com\/zasp-ai\/zasp-sec\/services\/platform\/apiserver\s+(?:[0-9.]+s|\(cached\))$/;
 const testName = /^Test[\p{L}\p{Nd}_]*$/u;
@@ -23,12 +25,25 @@ export function durableApiserverShard(inventory, shard) {
   return { total: lines.length, selected, pattern: `^(${selected.join("|")})$` };
 }
 
+export function durableFixtureGroups(selected) {
+  return {
+    native: selected.filter(name => !webhookAuthorityTests.includes(name)),
+    webhooks: selected.filter(name => webhookAuthorityTests.includes(name)),
+  };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [file, shard] = process.argv.slice(2);
-  if (process.argv.length !== 4 || !/^[0-7]$/.test(shard)) {
-    throw new Error("Usage: node scripts/durable-apiserver-shard.mjs TEST_LIST SHARD");
+  const [file, shard, mode] = process.argv.slice(2);
+  if (process.argv.length > 5 || !file || !/^[0-7]$/.test(shard) || ![undefined, "--native", "--run-webhooks"].includes(mode)) {
+    throw new Error("Usage: node scripts/durable-apiserver-shard.mjs TEST_LIST SHARD [--native|--run-webhooks]");
   }
   const { total, selected, pattern } = durableApiserverShard(readFileSync(file, "utf8"), Number(shard));
   console.error(`Apiserver shard ${Number(shard) + 1} of ${shardCount}, running ${selected.length} of ${total} tests`);
-  console.log(pattern);
+  if (mode === undefined) {
+    console.log(pattern);
+  } else {
+    const { native, webhooks } = durableFixtureGroups(selected);
+    if (mode === "--native") console.log(`^(${native.join("|")})$`);
+    else await runWebhookTests(webhooks, { durable: true });
+  }
 }

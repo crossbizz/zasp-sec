@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { durableApiserverShard } from "./durable-apiserver-shard.mjs";
+import { durableApiserverShard, durableFixtureGroups } from "./durable-apiserver-shard.mjs";
+import { webhookAuthorityTests } from "../deploy/production/security-agent-webhook-runtime.mjs";
 
 const summary = "ok  \tgithub.com/zasp-ai/zasp-sec/services/platform/apiserver\t0.032s";
 const names = Array.from({ length: 890 }, (_, i) => `TestSecurityAgentCase${i}`);
@@ -37,6 +38,21 @@ test("rejects incomplete, duplicate and malformed listings and out-of-range shar
   }
   assert.equal(durableApiserverShard(list(names, summary.replace("0.032s", "(cached)")), 7).total, names.length);
 });
+
+test("each webhook case uses its isolated database on its assigned shard", () => {
+  const inventory = list([...names, ...webhookAuthorityTests]);
+  const nativeNames = [], webhookNames = [];
+  for (let i = 0; i < 8; i++) {
+    const { selected } = durableApiserverShard(inventory, i);
+    const { native, webhooks } = durableFixtureGroups(selected);
+    assert.deepEqual([...native, ...webhooks].sort(), selected);
+    nativeNames.push(...native);
+    webhookNames.push(...webhooks);
+  }
+  assert.deepEqual(nativeNames.sort(), [...names].sort());
+  assert.deepEqual(webhookNames.sort(), [...webhookAuthorityTests].sort());
+});
+
 
 test("CLI prints only the Go selector on stdout and refuses malformed shard arguments", t => {
   const directory = mkdtempSync(join(tmpdir(), "zasp-apiserver-selection-"));

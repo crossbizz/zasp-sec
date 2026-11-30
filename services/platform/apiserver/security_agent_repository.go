@@ -589,6 +589,9 @@ func (repository *PostgresRepository) GetSecurityAgentRun(ctx context.Context, i
 		}
 		return decodeSecurityAgentRunContextEnvelope(payload, runID)
 	}
+	if detail, handled, err := repository.getSecurityAgentLegacy62Run(ctx, identity, runID); handled {
+		return detail, err
+	}
 	versioned, releaseErr := repository.SecurityAgentExistingTestDefinitionsAvailable(ctx)
 	if releaseErr != nil {
 		return SecurityAgentRunDetail{}, ErrRepositoryUnavailable

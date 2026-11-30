@@ -51,6 +51,12 @@ func TestSecurityAgentOrderedDeploymentPostgres(t *testing.T) {
 		_, id := orderedResourceGo(t, api, o, w, e, actor)
 		id.FreshAuthenticated = true
 		id.FreshAuthExpiresAt = time.Now().Add(4 * time.Minute)
+		for _, flag := range []bool{false, true} {
+			orderedHTTPCall(t, makeHandler(flag), id, "getSecurityAgentRun", "pid_f2000001-0000-4000-8000-000000000001", "", "", 0, 503)
+		}
+		if err := runner.UpgradeProductionSecurityAgentLegacy62Reader(ctx); err != nil {
+			t.Fatal(err)
+		}
 		before := orderedHTTPCall(t, makeHandler(false), id, "getSecurityAgentRun", "pid_f2000001-0000-4000-8000-000000000001", "", "", 0, 200)
 		enabled := makeHandler(true)
 		after := orderedHTTPCall(t, enabled, id, "getSecurityAgentRun", "pid_f2000001-0000-4000-8000-000000000001", "", "", 0, 200)
@@ -73,7 +79,17 @@ func TestSecurityAgentOrderedDeploymentPostgres(t *testing.T) {
 		if json.Unmarshal(triggered.Body.Bytes(), &run) != nil || run.ID == "" {
 			t.Fatal(triggered.Body.String())
 		}
-		orderedHTTPCall(t, enabled, id, "getSecurityAgentRun", run.ID, "", "", 0, 200)
+		response := orderedHTTPCall(t, enabled, id, "getSecurityAgentRun", run.ID, "", "", 0, 200)
+		var projected SecurityAgentRunDetail
+		if err := json.Unmarshal(response.Body.Bytes(), &projected); err != nil || projected.Ordered == nil || projected.Run.ID != run.ID {
+			t.Fatal("ordered run lost its ordered detail", err)
+		}
+		var legacyRows int
+		if err := api.QueryRow(ctx, `SELECT count(*) FROM zasp_legacy62.run_context($1,$2,$3,$4,$5,$6,$7,$8,$9)`, o, w, e, run.ID, actor,
+			migrations.ProductionSecurityAgentPublic().Checksum(), migrations.SecurityAgentPublicFingerprint(),
+			migrations.SecurityAgentLegacy62ReaderChecksum(), migrations.SecurityAgentLegacy62ReaderFingerprint()).Scan(&legacyRows); err != nil || legacyRows != 0 {
+			t.Fatalf("scoped legacy reader returned %d ordered rows: %v", legacyRows, err)
+		}
 		orderedListCall(t, enabled, id, "listSecurityAgentRuns", "limit=10", 200)
 		orderedListCall(t, enabled, id, "listSecurityAgentApprovals", "limit=10", 200)
 		conn, err := pgx.ConnectConfig(ctx, api.Config().Copy())
@@ -152,6 +168,10 @@ func TestSecurityAgentOrderedDeploymentPostgres(t *testing.T) {
 		}
 		if err := runner.DownProductionSecurityAgentPublic(ctx); err != nil {
 			t.Fatal(err)
+		}
+		var removed bool
+		if err := owner.QueryRow(ctx, `SELECT to_regnamespace('zasp_legacy62') IS NULL`).Scan(&removed); err != nil || !removed {
+			t.Fatal("release downgrade retained the historical reader", err)
 		}
 		if _, err := newSecurityAgentProductionHTTPHandler(ctx, repo, http.NotFoundHandler(), config, true); err != ErrRepositoryUnavailable {
 			t.Fatal("enabled downgrade after down", err)

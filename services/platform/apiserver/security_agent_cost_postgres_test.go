@@ -317,7 +317,7 @@ func TestSecurityAgentRetainedNullCostAuthorityBoundariesPostgres(t *testing.T) 
 		deny("receipt belongs to original scope", repository, foreignScope, request, ErrRepositoryNotFound)
 		request.TargetActivation = "autonomous"
 		deny("existing key has different intent", repository, identity, request, ErrRepositoryConflict)
-		request.IdempotencyKey = "retained-cost-enabling-01"
+		request.IdempotencyKey = request.DefinitionID + "-retry"
 		deny("stale version precedes budget", repository, identity, request, ErrRepositoryConflict)
 		request.ExpectedVersion = 4
 		deny("fresh enabling refuses budget", repository, identity, request, ErrRepositoryCostBudgetRequired)

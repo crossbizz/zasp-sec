@@ -150,15 +150,18 @@ function foldDurableGroups(jobs, main, pinnedSetup) {
     {uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", if: "failure() && steps.diagnostic.outcome == 'success'",
       with: {name: "durable-api-${{ matrix.shard }}-${{ steps.diagnostic.outputs.label }}", path: "${{ runner.temp }}/durable-failures.txt", "retention-days": 7}},
   ]);
-  const [temp, build, binary, settlementBinary, recoveryBinary, list, select, test, end] = run.split("\n");
+  const [temp, build, binary, settlementBinary, recoveryBinary, list, select, initStatus, webhooks, test, exitStatus, end] = run.split("\n");
   assert.equal(settlementBinary, 'export ZASP_ATTACK_LAB_TASK2_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"');
   assert.equal(recoveryBinary, 'export ZASP_ACTION_RECOVERY_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"');
   assert.equal(end, "");
-  assert.equal(run.split("\n").length, 9);
+  assert.equal(run.split("\n").length, 12);
   const inventory = /^go test -C services\/platform -race -count=1 \.\/apiserver -list ('[^']+') > "\$task_reconciler_dir\/tests"$/.exec(list);
   assert.ok(inventory, "missing complete durable API test inventory");
-  assert.equal(select, 'selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD")');
-  assert.equal(test, goTest + '-timeout=75m -json ./apiserver -run "$selection" | tee "$RUNNER_TEMP/durable-api.jsonl"');
+  assert.equal(select, 'selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD" --native)');
+  assert.equal(initStatus, "status=0");
+  assert.equal(webhooks, 'node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD" --run-webhooks | tee "$RUNNER_TEMP/durable-api.jsonl" || status=1');
+  assert.equal(test, goTest + '-timeout=75m -json ./apiserver -run "$selection" | tee -a "$RUNNER_TEMP/durable-api.jsonl" || status=1');
+  assert.equal(exitStatus, 'exit "$status"');
   const originalApiRun = [temp, build, binary, goTest + "-timeout=30m ./apiserver -run " + inventory[1], ""].join("\n");
 
   const index = jobs.verify.steps.findIndex(step => step.name === durableGroups[0]);

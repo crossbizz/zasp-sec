@@ -21,6 +21,12 @@ and compatible reviewed images before reopening traffic; local rollback tests
 are not a substitute for the pre-release snapshot or a deployed restore drill.
 This command does not roll back53 to52 or authorize a live database transition.
 
+## Historical release-62 run detail
+
+For an installation using the registered release-61 schema with the ordered release-62 extension, run `agentsec-migrate up-legacy-run-reader-62` with the registered operator connection. It uses `ZASP_POSTGRES_DSN`, `ZASP_MIGRATION_DB_PRINCIPAL`, and `ZASP_MIGRATION_TIMEOUT`. The command verifies the installed release and read functions. Repeating it on a healthy upgraded database is safe. A failed integrity check requires investigating the reported database state before retrying.
+
+Verify the upgrade with a user who has `view` in the target environment. Request `GET /api/v1/security-agent-runs/{id}` for a known historical run with `X-Zasp-Run-Context: v1` and `X-Zasp-Action-Details: v1`. The API should return the run, its redacted context and any public step details. A run in another authorized environment should appear missing when requested from the original scope. The historical reader applies with either setting of the ordered HTTP feature flag.
+
 ## Queue and provider recovery
 
 Provider calls use bounded timeout, concurrency and retry rules; non-idempotent mutations are never retried automatically. Keep the API ready only while PostgreSQL and required identity provider checks pass. For queue recovery, stop consumers, measure visible/in-flight/DLQ counts, redrive only after the poison message cause is fixed, preserve idempotency keys, and confirm each durable effect once. Never delete a queue or DLQ to clear an alert.

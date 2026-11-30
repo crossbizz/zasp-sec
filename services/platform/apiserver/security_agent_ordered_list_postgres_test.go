@@ -123,6 +123,9 @@ func TestSecurityAgentOrderedListMixedPostgres(t *testing.T) {
 		if err := runner.UpProductionSecurityAgentPublic(ctx); err != nil {
 			t.Fatal(err)
 		}
+		if err := runner.UpgradeProductionSecurityAgentLegacy62Reader(ctx); err != nil {
+			t.Fatal(err)
+		}
 		public62Seed(t, ctx, owner, o, w, e, testID, actor)
 		const legacyDefinition = "pid_ffffffff-ffff-4fff-8fff-fffffffffff1"
 		const legacyRun = "pid_f2000001-0000-4000-8000-000000000001"

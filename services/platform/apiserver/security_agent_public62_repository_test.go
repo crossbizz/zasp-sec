@@ -48,8 +48,16 @@ func TestSecurityAgentPublic62RepositoryCalls(t *testing.T) {
 	}
 	trigger := SecurityAgentPublicTrigger{DefinitionID: public62Definition, DefinitionVersion: 2, TriggerID: public62Finding, TriggerVersion: 1, IdempotencyKey: "public62-go-test-0001"}
 	run, _ := CanonicalDiscoveryID(id.Scope, "security_agent_run", public62Definition+"\x1f"+public62Finding+"\x1f1")
+	definitionReads := 0
 	for _, op := range []string{"ready", "ready", "activate", "trigger", "trigger", "detail", "list"} {
 		db.query = func(ctx context.Context, q string, a ...any) (json.RawMessage, error) {
+			if q == postgresSecurityAgentDefinitionValueSQL {
+				if op != "activate" {
+					t.Fatalf("unexpected definition read during %s", op)
+				}
+				definitionReads++
+				return orderedHTTPDraftRead(t, id, a)
+			}
 			if q != "SELECT zasp_ordered_public62.api($1,$2,$3::jsonb)" || len(a) != 3 || a[0] != migrations.ProductionSecurityAgentPublic().Checksum() || a[1] != migrations.SecurityAgentPublicFingerprint() {
 				t.Fatalf("unsafe query %s %#v", q, a)
 			}
@@ -120,8 +128,8 @@ func TestSecurityAgentPublic62RepositoryCalls(t *testing.T) {
 			t.Fatalf("%s: %v", op, err)
 		}
 	}
-	if db.calls != 7 {
-		t.Fatalf("cached readiness or fallback: %d", db.calls)
+	if definitionReads != 1 || db.calls-definitionReads != 7 {
+		t.Fatalf("definition reads=%d, public API calls=%d", definitionReads, db.calls-definitionReads)
 	}
 }
 
@@ -237,7 +245,17 @@ func TestSecurityAgentPublic62OperationSpecificConflicts(t *testing.T) {
 	id := orderedPublicIdentity()
 	ctx := context.Background()
 	for _, provider := range []error{ErrRepositoryConflict, &pgconn.PgError{Code: "40001", Message: "private"}, &pgconn.PgError{Code: "23505", Message: "private"}} {
-		db := &orderedPublicDB{query: func(context.Context, string, ...any) (json.RawMessage, error) { return nil, provider }}
+		definitionReads := 0
+		db := &orderedPublicDB{query: func(_ context.Context, q string, args ...any) (json.RawMessage, error) {
+			if q == postgresSecurityAgentDefinitionValueSQL {
+				definitionReads++
+				return orderedHTTPDraftRead(t, id, args)
+			}
+			if q != securityAgentPublicSQL {
+				t.Fatalf("unexpected conflict fixture query: %s", q)
+			}
+			return nil, provider
+		}}
 		repo, _ := NewSecurityAgentPublicRepository(db)
 		if err := repo.Ready(ctx, id); err != ErrRepositoryUnavailable {
 			t.Fatal(err)
@@ -253,6 +271,9 @@ func TestSecurityAgentPublic62OperationSpecificConflicts(t *testing.T) {
 		}
 		if _, err := repo.Trigger(ctx, id, SecurityAgentPublicTrigger{DefinitionID: public62Definition, DefinitionVersion: 2, TriggerID: public62Finding, TriggerVersion: 1, IdempotencyKey: "public62-go-test-0001"}); err != ErrRepositoryConflict {
 			t.Fatal(err)
+		}
+		if definitionReads != 1 || db.calls-definitionReads != 5 {
+			t.Fatalf("definition reads=%d, public API calls=%d", definitionReads, db.calls-definitionReads)
 		}
 	}
 }

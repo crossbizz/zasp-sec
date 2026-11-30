@@ -32,6 +32,11 @@ func (d *existingTestReadRouteDatabase) SecurityAgentExistingTestDefinitionsAvai
 func (d *existingTestReadRouteDatabase) QueryJSON(ctx context.Context, query string, args ...any) (json.RawMessage, error) {
 	d.history = append(d.history, query)
 	switch query {
+	case securityAgentLegacy62RunProfileSQL:
+		if len(args) != 0 {
+			return nil, errors.New("legacy run profile probe arguments drifted")
+		}
+		return json.RawMessage(`false`), nil
 	case `SELECT to_jsonb(to_regnamespace('zasp_temporal78') IS NOT NULL)`:
 		if len(args) != 0 {
 			return nil, errors.New("namespace probe arguments drifted")
@@ -101,6 +106,9 @@ func TestSecurityAgentExistingTestReadRouting(t *testing.T) {
 					t.Fatalf("operation refusal=%v", err)
 				}
 				wantHistory := []string{db.query}
+				if operation == "run" {
+					wantHistory = append([]string{securityAgentLegacy62RunProfileSQL}, wantHistory...)
+				}
 				if operation != "simulate" {
 					wantHistory = append([]string{`SELECT to_jsonb(to_regnamespace('zasp_temporal78') IS NOT NULL)`}, wantHistory...)
 				}

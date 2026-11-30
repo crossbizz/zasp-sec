@@ -493,9 +493,9 @@ func (*securityAgentRepositoryDatabase) SchemaVersion(context.Context) (string, 
 	return "", errors.New("security agent authority must not read schema metadata")
 }
 func (database *securityAgentRepositoryDatabase) QueryJSON(_ context.Context, statement string, arguments ...any) (json.RawMessage, error) {
-	// This legacy fixture models a database before78. Scoped query assertions
-	// below count its original domain calls; dedicated78 tests own probe cases.
-	if statement == `SELECT to_jsonb(to_regnamespace('zasp_temporal78') IS NOT NULL)` {
+	// These historical fixtures predate both of the optional run readers.
+	// The scoped domain calls below are counted separately from catalog probes.
+	if statement == `SELECT to_jsonb(to_regnamespace('zasp_temporal78') IS NOT NULL)` || statement == securityAgentLegacy62RunProfileSQL {
 		if value, exists := database.responses[statement]; exists {
 			return append(json.RawMessage(nil), value...), nil
 		}
