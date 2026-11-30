@@ -153,7 +153,7 @@ done
 # V5 records local reviews. The V6 scanner also records reviews from endpoints.
 # Exercise the operator shipped with each release and preserve its reviewed row.
 check_skill_predecessor() {
-  local release="$1" commit="$2" origin="$3" ruleset="$4"
+  local release="$1" commit="$2" origin="$3" ruleset="$4" upgrade_command="${5:-upgrade-feature-v6}"
   local tree="$fixture_dir/$release"
   local database="${release}_upgrade"
   local dsn="postgres://zasp_operator@/$database?host=$socket_dir&sslmode=disable"
@@ -168,7 +168,7 @@ INSERT INTO public.zasp_addon_versions
 VALUES ('org','workspace','staging','pid_10000001-0000-4000-8000-000000000001','sha256:'||repeat('b',64),
  :'origin','staging-credential',:'ruleset','[]','approved');
 SQL
-  for operation in ensure-baseline upgrade-feature-v6; do
+  for operation in ensure-baseline "$upgrade_command"; do
     ZASP_POSTGRES_DSN="$dsn" "$fixture_dir/current-migrate" "$operation"
     ZASP_POSTGRES_DSN="$dsn" "$fixture_dir/current-migrate" verify-baseline
     [[ "$("$pg_bin/psql" -XAt "$dsn" -c 'SELECT zasp_baseline.content()')" == "$fresh_catalog" ]]
@@ -177,6 +177,8 @@ SQL
 }
 check_skill_predecessor v5_skill 299c429062f360148da0f9d79d1bbc4a00c386c8 local zasp-static.v1
 check_skill_predecessor v6_skill 168624a82590029639dc024f9d7ebd713501e553 endpoint zasp-static.v2
+
+check_skill_predecessor v7_graph afbcb82fb9e8b466d7de8acb2dbbc856365d9b06 endpoint zasp-static.v2 upgrade-feature-v7
 
 if [[ "$upgrade_only" == true ]]; then exit 0; fi
 

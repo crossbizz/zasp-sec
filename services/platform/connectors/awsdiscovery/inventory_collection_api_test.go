@@ -69,6 +69,11 @@ func TestInventoryCollectionAPIRequiresAllFivePhasesBeforeComplete(t *testing.T)
 	if err != nil || iam.Complete || len(iam.Entities) != 2 || len(iam.Relationships) != 3 || len(iam.Findings) != 0 {
 		t.Fatalf("IAM page = %#v, %v", iam, err)
 	}
+	if !bytes.Contains(iam.Raw, []byte(`"record_id":"arn:aws:iam::123456789012:policy/read"`)) ||
+		!bytes.Contains(iam.Raw, []byte(`"authority_scope":"arn:aws:iam::123456789012:role/read"`)) ||
+		!bytes.Contains(iam.Raw, []byte(`"coverage_record":"iam:ListAttachedRolePolicies/read"`)) {
+		t.Fatalf("IAM attachment lacks scoped verification evidence: %s", iam.Raw)
+	}
 	request.Cursor, request.Page = iam.Cursor, 3
 	resources, err := api.FetchCollectionPage(context.Background(), credential, request)
 	if err != nil || resources.Complete || len(resources.Entities) != 2 || len(resources.Relationships) != 4 || len(resources.Findings) != 0 {

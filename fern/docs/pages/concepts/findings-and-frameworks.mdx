@@ -88,6 +88,12 @@ For each path the product lists **break options**: the changes that would cut it
 
 A finding that is part of a path links to it, and a path lists its findings.
 
+### Checking a permission change
+
+Open the finding and follow the focused path. Select an identity or resource to see its other relationships. Under **Access and changes**, open each configured grant to inspect its provider record, scope, last confirmed observation and verification history. Two grants with the same endpoints can have different outcomes after a permission change.
+
+For example, an administrator can remove one Entra application-role assignment or Google Cloud project IAM binding directly at the provider and sync again. The reviewer can identify that grant and follow a surviving configured grant to the same resource. A denied or incomplete read displays **Currently unknown** and preserves its last confirmed observation. A later provider read can confirm the surviving grant or record a recurrence of a removed one. Runtime activity and gateway decisions carry their own evidence.
+
 ## Frameworks
 
 A finding can carry reviewed references to OWASP, MITRE ATLAS, NIST AI RMF, ISO/IEC 42001 or the EU AI Act. The **Evidence controls** view groups these findings by control. For example, finding an agent without an owner can provide evidence for a review of its assigned responsibilities. A reviewer still needs to assess the control. [Compliance](/concepts/compliance)

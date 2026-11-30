@@ -334,7 +334,7 @@ func installedVersion(value int64) string { return `"` + strconv.FormatInt(value
 // step as the API login inside a checked request, every worker step as the
 // worker's own login.
 func TestProviderRemediationOnInstalledBaselinePostgres(t *testing.T) {
-	exerciseInstalledProviderRemediation(t, startInstalledBaseline(t), nil)
+	exerciseInstalledProviderRemediation(t, startInstalledV2Baseline(t), nil)
 }
 
 func exerciseInstalledProviderRemediation(t *testing.T, baseline *installedBaseline, before func(installedPrincipal, string)) (installedPrincipal, installedPrincipal, string, string) {
@@ -574,6 +574,10 @@ VALUES($1,$2,$3,$4,$5,'aws',$6,$7,$8,'uses_identity',$9,now(),now())`, baseline.
 	if remediated.Run.State != "remediated" || remediated.Verification != "verified" || len(remediated.ActionDetails) != 1 || remediated.ActionDetails[0].Action != "attach_bedrock_guardrail" || remediated.ActionDetails[0].Result == nil ||
 		remediated.ActionDetails[0].Result.State != "verified" || remediated.ActionDetails[0].Rollback.Support != "manual" || !validSecurityAgentRunDetail(remediated, guardrailRun) {
 		t.Fatalf("remediated run=%+v", remediated)
+	}
+	if evidence := baseline.text(`SELECT kind||' '||record_id||' '||state FROM zasp_graph.aws_readbacks
+	 WHERE (organization_id,workspace_id,environment_id,run_id)=($1,$2,$3,$4)`, baseline.o, baseline.w, baseline.e, guardrailRun); evidence != "protected_by gr1abc:1 present" {
+		t.Fatalf("Bedrock guardrail attachment readback = %q", evidence)
 	}
 	if rollback := baseline.text(`SELECT (body->'rollback')::text FROM zasp_security_agent_audit WHERE run_id=$1 AND event_kind='effect_verified'`, guardrailRun); !strings.Contains(rollback, `"guardrail_configuration": null`) {
 		t.Fatalf("audited rollback record=%s", rollback)

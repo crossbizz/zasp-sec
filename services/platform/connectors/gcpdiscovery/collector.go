@@ -467,7 +467,7 @@ func (api *GCPCollectionAPI) FetchCollectionPage(ctx context.Context, credential
 		api.remember(collectionKey, ids, false)
 	} else {
 		known := func(id string) bool { return api.remembered(collectionKey, id) }
-		if read, err = api.readProject(ctx, token, request.Subject, scopeEntityID, *project, known); err != nil {
+		if read, err = api.readProject(ctx, token, request.Subject, scopeEntityID, *project, known, request.ObservationTime); err != nil {
 			return CollectionPage{}, err
 		}
 		for service, outcome := range read.outcomes {

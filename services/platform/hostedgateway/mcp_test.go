@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/guardrail"
 )
 
 // memoryStore is the Store of the tests: a session it is given and the
@@ -407,6 +409,9 @@ func TestMCPGatewayInspectsToolCalls(t *testing.T) {
 	var got []row
 	for _, record := range records {
 		got = append(got, row{record.ToolName, record.Direction, record.Decision, record.Reason})
+		if record.RouteDigest == "" || (record.Direction == DirectionResponse) != (record.DestinationResult == "succeeded") {
+			t.Fatalf("unexpected route / destination evidence: %+v", record)
+		}
 		if record.Operation != "tools/call" || record.Surface != SurfaceMCP || record.AgentID != "support-agent" || !strings.HasPrefix(record.Digest, "sha256:") || len(record.Digest) != 71 || record.Bytes <= 0 {
 			t.Fatalf("record: %+v", record)
 		}
@@ -596,5 +601,29 @@ func TestMCPGatewayAnswersForTheUpstreamsFailures(t *testing.T) {
 	status, _, _, _ = rpc(t, front.URL, ping, nil)
 	if after, _ := upstream.seen(); status != http.StatusBadGateway || len(after) != len(before) {
 		t.Fatalf("loopback upstream: %d", status)
+	}
+}
+
+func TestUpstreamToolOutcomeRequiresACorrelatedTerminalResult(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{`{"jsonrpc":"2.0","id":1,"result":{"content":[]}}`, "succeeded"},
+		{`{"jsonrpc":"2.0","id":1,"result":{"content":[],"isError":true}}`, "failed"},
+		{`{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"declined"}}`, "failed"},
+		{`{"jsonrpc":"2.0","id":1,"error":{"message":"malformed"}}`, ""},
+		{`{"jsonrpc":"2.0","id":2,"result":{"content":[]}}`, ""},
+		{`{"jsonrpc":"2.0","id":1,"result":{"content":[],"resultType":"input_required"}}`, ""},
+		{`{"jsonrpc":"2.0","id":1,"result":{"content":[],"isError":null}}`, ""},
+		{`{"jsonrpc":"2.0","id":1,"result":{"content":[{}]}}`, ""},
+		{`{"jsonrpc":"2.0","id":1,"result":{"task":{"taskId":"1"}}}`, ""},
+	} {
+		msg, ok := parseRPC([]byte(tc.raw))
+		if !ok {
+			t.Fatal(tc.raw)
+		}
+		exchange := &mcpExchange{method: "tools/call", id: json.RawMessage("1"), response: NewInspection(Modes{}, guardrail.DirectionInput)}
+		exchange.rewriteResponse(&msg)
+		if exchange.destinationResult != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.raw, exchange.destinationResult, tc.want)
+		}
 	}
 }

@@ -52,7 +52,7 @@ function syncDialogLayers() {
 }
 
 function tabbableElements(dialog: HTMLElement) {
-  const selector = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"])";
+  const selector = "details > summary:first-of-type, a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"])";
   return Array.from(dialog.querySelectorAll<HTMLElement>(selector)).filter(element =>
     element.tabIndex >= 0 &&
     !element.matches(":disabled, input[type=hidden]") &&

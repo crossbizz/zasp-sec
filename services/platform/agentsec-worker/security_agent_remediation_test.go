@@ -99,14 +99,15 @@ func (fake *fakeRemediationBedrock) PrepareAgent(_ context.Context, _ *bedrockag
 // fakeRemediationIAM is an in-memory role with attached managed policies,
 // served two per page so pagination is exercised.
 type fakeRemediationIAM struct {
-	roleName            string
-	policies            []iamtypes.AttachedPolicy
-	listErr, detachErr  error
-	listErrOnCall       int
-	lists, detaches     int
-	detached            []string
-	keepAfterDetach     bool
-	detachErrAfterApply bool
+	roleName               string
+	policies               []iamtypes.AttachedPolicy
+	listErr, detachErr     error
+	listErrOnCall          int
+	truncatedWithoutMarker bool
+	lists, detaches        int
+	detached               []string
+	keepAfterDetach        bool
+	detachErrAfterApply    bool
 	// documents are the policy documents of customer managed policies by ARN.
 	documents                    map[string]string
 	policyErr, versionErr        error
@@ -144,6 +145,9 @@ func (fake *fakeRemediationIAM) GetPolicyVersion(_ context.Context, input *iam.G
 
 func (fake *fakeRemediationIAM) ListAttachedRolePolicies(_ context.Context, input *iam.ListAttachedRolePoliciesInput, _ ...func(*iam.Options)) (*iam.ListAttachedRolePoliciesOutput, error) {
 	fake.lists++
+	if fake.truncatedWithoutMarker {
+		return &iam.ListAttachedRolePoliciesOutput{IsTruncated: true}, nil
+	}
 	if fake.listErr != nil && (fake.listErrOnCall == 0 || fake.listErrOnCall == fake.lists) {
 		return nil, fake.listErr
 	}
@@ -735,5 +739,12 @@ func TestRemediationRefusesARoleTheAgentNoLongerHasOrThatIsNotAnAgentRole(t *tes
 	}
 	if len(factory.claims) != before {
 		t.Fatal("a role was requested for a claim that names no agent role")
+	}
+}
+
+func TestRemediationTruncatedIAMPageCannotVerifyPolicyRemoval(t *testing.T) {
+	_, _, err := attachedRolePolicy(context.Background(), &fakeRemediationIAM{truncatedWithoutMarker: true}, "reader", "arn:aws:iam::aws:policy/ReadOnlyAccess")
+	if !errors.Is(err, errRemediationRetry) {
+		t.Fatalf("incomplete IAM read: %v", err)
 	}
 }

@@ -51,6 +51,8 @@ type API interface {
 type ArtifactAuthority = artifactstore.ObjectReferencingArtifactStore
 
 type PageRequest struct {
+	// ObservationTime binds findings and inventory to this collection across pages and retries.
+	ObservationTime        time.Time
 	Provider               collection.Provider
 	Subject                collection.SubjectBinding
 	Cursor                 collection.Cursor
@@ -122,6 +124,14 @@ type normalizedPageRelationship struct {
 	FromEntityID   string          `json:"from_entity_id"`
 	ToEntityID     string          `json:"to_entity_id"`
 	Attributes     json.RawMessage `json:"attributes"`
+}
+
+// RelationshipRecord serializes a provider relationship in the canonical
+// order required both by collection pages and by typed snapshot candidates.
+func RelationshipRecord(id, kind, native, from, to string, attributes map[string]string) json.RawMessage {
+	fields, _ := json.Marshal(attributes)
+	value, _ := json.Marshal(normalizedPageRelationship{id, kind, native, from, to, fields})
+	return value
 }
 
 type normalizedPageFinding struct {
@@ -324,7 +334,7 @@ func (client *Client) CollectWithCredential(ctx context.Context, request collect
 			}
 			break
 		}
-		pageRequest := PageRequest{Provider: request.Provider, Subject: request.ExpectedSubject, Cursor: cursor, Page: pageNumber, RemainingItems: remainingItems, RemainingRelationships: remainingRelationships, RemainingFindings: remainingEvidence, RemainingBytes: remainingBytes}
+		pageRequest := PageRequest{ObservationTime: request.ObservationTime, Provider: request.Provider, Subject: request.ExpectedSubject, Cursor: cursor, Page: pageNumber, RemainingItems: remainingItems, RemainingRelationships: remainingRelationships, RemainingFindings: remainingEvidence, RemainingBytes: remainingBytes}
 		borrowed := bytes.Clone(credential)
 		page, err := fetchPage(client.api, ctx, borrowed, pageRequest)
 		clear(borrowed)
@@ -360,7 +370,7 @@ func (client *Client) CollectWithCredential(ctx context.Context, request collect
 				return nil, malformedFailure()
 			}
 			if _, exists := entityObjects[identity]; exists {
-				if !coalescibleKubernetesPrincipal(request.Provider, entity) || !bytes.Equal(entityBodies[identity], entity) {
+				if !coalescibleReferenceEntity(request.Provider, entity) || !bytes.Equal(entityBodies[identity], entity) {
 					return nil, malformedFailure()
 				}
 				if _, sourceExists := entitySourceIDs[source]; !sourceExists {
@@ -684,7 +694,7 @@ func providerEntitySchema(provider collection.Provider, kind string) (providerEn
 		case "aws_policy":
 			return providerEntityDefinition{stable: mergeInventorySchemas(requiredStringFields("account_id", "arn", "name"), inventoryObjectSchema{"policy_type": enumInventoryField(true, "managed", "inline", "resource")}), attributes: state}, true
 		case "aws_role":
-			return providerEntityDefinition{stable: requiredStringFields("account_id", "arn", "name"), attributes: state}, true
+			return providerEntityDefinition{stable: requiredStringFields("account_id", "arn", "name"), attributes: mergeInventorySchemas(state, verificationCoverageAttributes())}, true
 		case "aws_resource":
 			return providerEntityDefinition{stable: requiredStringFields("account_id", "arn", "name", "region", "resource_type"), attributes: state}, true
 		case "aws_service":
@@ -799,8 +809,10 @@ func providerEntitySchema(provider collection.Provider, kind string) (providerEn
 		switch kind {
 		case "microsoft_tenant":
 			return providerEntityDefinition{stable: requiredStringFields("name", "tenant"), attributes: inventoryObjectSchema{}}, true
+		case "microsoft_app_role_resource":
+			return providerEntityDefinition{stable: requiredStringFields("tenant", "principal_id"), attributes: inventoryObjectSchema{}}, true
 		case "microsoft_agent_identity", "microsoft_ai_application":
-			return providerEntityDefinition{stable: requiredStringFields("name", "object_type", "tenant"), attributes: mergeInventorySchemas(directory, discoveredAgentAttributes())}, true
+			return providerEntityDefinition{stable: requiredStringFields("name", "object_type", "tenant"), attributes: mergeInventorySchemas(directory, discoveredAgentAttributes(), verificationCoverageAttributes())}, true
 		case "microsoft_copilot_agent":
 			// content_moderation is the agent's generative AI moderation level,
 			// present when its configuration states one.
@@ -871,7 +883,7 @@ func providerEntitySchema(provider collection.Provider, kind string) (providerEn
 		case "gcp_scope":
 			return providerEntityDefinition{stable: requiredStringFields("name", "scope"), attributes: inventoryObjectSchema{}}, true
 		case "gcp_project":
-			return providerEntityDefinition{stable: requiredStringFields("name", "project", "project_number", "scope"), attributes: state}, true
+			return providerEntityDefinition{stable: requiredStringFields("name", "project", "project_number", "scope"), attributes: mergeInventorySchemas(state, verificationCoverageAttributes())}, true
 		case "gcp_service":
 			// One per Google API the collector reads. status is collected,
 			// access_denied or unavailable (the API is enabled in no project
@@ -880,7 +892,9 @@ func providerEntitySchema(provider collection.Provider, kind string) (providerEn
 		case "gcp_agent_engine", "gcp_conversational_agent", "gcp_gemini_enterprise_agent":
 			return providerEntityDefinition{stable: object, attributes: agent}, true
 		case "gcp_inferred_agent":
-			return providerEntityDefinition{stable: mergeInventorySchemas(object, inventoryObjectSchema{"resource_type": enumInventoryField(true, "cloud_function", "cloud_run_service", "service_account")}), attributes: agent}, true
+			return providerEntityDefinition{stable: mergeInventorySchemas(object, inventoryObjectSchema{"resource_type": enumInventoryField(true, "cloud_function", "cloud_run_service", "service_account")}), attributes: mergeInventorySchemas(agent, verificationCoverageAttributes())}, true
+		case "gcp_cloud_run_revision":
+			return providerEntityDefinition{stable: object, attributes: mergeInventorySchemas(verificationCoverageAttributes(), optionalStringFields("service_account", "traffic"))}, true
 		case "gcp_model_endpoint":
 			return providerEntityDefinition{stable: object, attributes: state}, true
 		case "gcp_deployed_model":
@@ -911,6 +925,9 @@ func validProviderRelationship(provider collection.Provider, raw json.RawMessage
 	switch provider {
 	case collection.ProviderAWS:
 		kinds = tokenSet("belongs_to", "contains", "depends_on", "trusts", "uses_identity", "uses_policy")
+		if relationship.Kind == "uses_policy" {
+			attributes = mergeInventorySchemas(attributes, verificationRecordAttributes())
+		}
 	case collection.ProviderKubernetes:
 		kinds = tokenSet("assigned_to", "attached_to", "binds", "contains", "depends_on", "uses_identity")
 		attributes["type"] = stringInventoryField(true)
@@ -920,13 +937,18 @@ func validProviderRelationship(provider collection.Provider, raw json.RawMessage
 	case collection.ProviderOkta:
 		kinds = tokenSet("assigned_to", "contains", "has_permission", "member_of")
 		attributes["type"] = stringInventoryField(true)
-	case collection.ProviderMicrosoft, collection.ProviderSalesforce:
+	case collection.ProviderMicrosoft:
+		kinds = tokenSet("contains", "has_permission")
+		attributes = mergeInventorySchemas(attributes, verificationRecordAttributes())
+		attributes["type"] = stringInventoryField(true)
+	case collection.ProviderSalesforce:
 		kinds = tokenSet("contains")
 		attributes["type"] = stringInventoryField(true)
 	case collection.ProviderSaaS:
 		kinds = tokenSet("contains", "depends_on")
 	case collection.ProviderGCP:
-		kinds = tokenSet("contains", "uses_identity")
+		kinds = tokenSet("contains", "uses_identity", "has_permission")
+		attributes = mergeInventorySchemas(attributes, verificationRecordAttributes())
 		attributes["type"] = stringInventoryField(true)
 	default:
 		return false
@@ -974,12 +996,13 @@ func validProviderRelationshipEndpointKinds(provider collection.Provider, raw js
 			"okta_tenant|contains|okta_application", "okta_tenant|contains|okta_group", "okta_tenant|contains|okta_role", "okta_tenant|contains|okta_service_principal", "okta_tenant|contains|okta_user", "okta_group|assigned_to|okta_application", "okta_service_principal|assigned_to|okta_application", "okta_user|assigned_to|okta_application", "okta_service_principal|assigned_to|okta_role", "okta_user|assigned_to|okta_role", "okta_group|assigned_to|okta_role", "okta_service_principal|member_of|okta_group", "okta_user|member_of|okta_group",
 			"okta_tenant|contains|okta_ai_application", "okta_group|assigned_to|okta_ai_application", "okta_service_principal|assigned_to|okta_ai_application", "okta_user|assigned_to|okta_ai_application",
 		),
-		collection.ProviderMicrosoft:  tokenSet("microsoft_tenant|contains|microsoft_agent_identity", "microsoft_tenant|contains|microsoft_ai_application", "microsoft_tenant|contains|microsoft_copilot_agent", "microsoft_tenant|contains|microsoft_ai_resource", "microsoft_tenant|contains|microsoft_ai_deployment"),
+		collection.ProviderMicrosoft:  tokenSet("microsoft_ai_application|has_permission|microsoft_app_role_resource", "microsoft_agent_identity|has_permission|microsoft_app_role_resource", "microsoft_tenant|contains|microsoft_agent_identity", "microsoft_tenant|contains|microsoft_ai_application", "microsoft_tenant|contains|microsoft_copilot_agent", "microsoft_tenant|contains|microsoft_ai_resource", "microsoft_tenant|contains|microsoft_ai_deployment"),
 		collection.ProviderSalesforce: tokenSet("salesforce_org|contains|salesforce_agent", "salesforce_agent|contains|salesforce_agent_tool", "salesforce_agent_tool|contains|salesforce_agent_tool"),
 		// An agent of a platform uses an MCP server the same platform lists.
 		collection.ProviderSaaS: tokenSet("saas_tenant|contains|saas_agent", "saas_tenant|contains|saas_ai_application", "saas_tenant|contains|saas_mcp_server", "saas_agent|depends_on|saas_mcp_server"),
 		collection.ProviderGCP: tokenSet(
 			"gcp_scope|contains|gcp_project", "gcp_scope|contains|gcp_service",
+			"gcp_service_account|has_permission|gcp_project", "gcp_project|contains|gcp_cloud_run_revision", "gcp_mcp_server|contains|gcp_cloud_run_revision", "gcp_inferred_agent|contains|gcp_cloud_run_revision", "gcp_cloud_run_revision|uses_identity|gcp_service_account",
 			"gcp_project|contains|gcp_agent_engine", "gcp_project|contains|gcp_conversational_agent", "gcp_project|contains|gcp_gemini_enterprise_agent", "gcp_project|contains|gcp_inferred_agent",
 			"gcp_project|contains|gcp_model_endpoint", "gcp_scope|contains|gcp_service_account", "gcp_model_endpoint|contains|gcp_deployed_model",
 			"gcp_project|contains|gcp_mcp_server", "gcp_conversational_agent|contains|gcp_agent_tool",
@@ -987,6 +1010,18 @@ func validProviderRelationshipEndpointKinds(provider collection.Provider, raw js
 		),
 	}
 	return allowed[provider][key]
+}
+
+func verificationCoverageAttributes() inventoryObjectSchema {
+	return mergeInventorySchemas(optionalStringFields("authority_scope", "coverage_record"), inventoryObjectSchema{
+		"coverage": enumInventoryField(false, "complete", "partial", "denied", "eventual"),
+	})
+}
+
+func verificationRecordAttributes() inventoryObjectSchema {
+	return mergeInventorySchemas(optionalStringFields("authority_scope", "record_id", "operation"), inventoryObjectSchema{
+		"evidence_kind": enumInventoryField(false, "configured", "inventory", "runtime", "gateway_decision", "destination_result"),
+	})
 }
 
 func boundedInventoryText(value string, maximum int) bool {
@@ -1447,12 +1482,15 @@ func entityIdentity(value json.RawMessage) (string, string, bool) {
 	return entity.ID, entity.SourceNativeID, true
 }
 
-func coalescibleKubernetesPrincipal(provider collection.Provider, value json.RawMessage) bool {
-	if provider != collection.ProviderKubernetes {
-		return false
-	}
+func coalescibleReferenceEntity(provider collection.Provider, value json.RawMessage) bool {
 	var entity normalizedPageEntity
 	if !decodeExactObject(value, &entity) {
+		return false
+	}
+	if provider == collection.ProviderMicrosoft {
+		return entity.Kind == "microsoft_app_role_resource"
+	}
+	if provider != collection.ProviderKubernetes {
 		return false
 	}
 	switch entity.Kind {

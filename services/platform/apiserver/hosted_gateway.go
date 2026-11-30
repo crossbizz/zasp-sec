@@ -45,7 +45,7 @@ import (
 
 const (
 	currentGatewayOpenSQL         = `SELECT zasp_authorization80.gateway_open($1,$2,$3,$4,$5,NULLIF($6,''))`
-	currentGatewayRecordSQL       = `SELECT zasp_authorization80.gateway_record($1,$2,$3,$4,$5,NULLIF($6,''),$7::jsonb)`
+	currentGatewayRecordSQL       = `SELECT zasp_authorization80.gateway_record_v7($1,$2,$3,$4,$5,NULLIF($6,''),$7::jsonb)`
 	currentGatewayPolicySQL       = `SELECT zasp_authorization80.gateway_policy($1,$2,$3)`
 	currentGatewaySetPolicySQL    = `SELECT zasp_authorization80.gateway_set_policy($1,$2,$3,$4,$5::jsonb,$6,$7,$8)`
 	currentGatewayServerPageSQL   = `SELECT zasp_authorization80.mcp_gateway_server_page($1,$2,$3)`
@@ -334,24 +334,27 @@ func (store *gatewayRequestStore) Open(ctx context.Context, serverID string) (ho
 // gatewayRecordWire is everything of a request that reaches the database. It
 // has no member that could hold a prompt, an argument, a result or an answer.
 type gatewayRecordWire struct {
-	ID            string                      `json:"id"`
-	Surface       string                      `json:"surface"`
-	Operation     string                      `json:"operation"`
-	Direction     string                      `json:"direction"`
-	Decision      string                      `json:"decision"`
-	Reason        string                      `json:"reason"`
-	Rules         []hostedgateway.MatchedRule `json:"rules"`
-	Bytes         int64                       `json:"bytes"`
-	ContentDigest string                      `json:"content_digest"`
-	ToolName      *string                     `json:"tool_name"`
-	Provider      *string                     `json:"provider"`
-	Model         *string                     `json:"model"`
-	AgentID       *string                     `json:"agent_id"`
+	RouteDigest       string                      `json:"route_digest,omitempty"`
+	DestinationResult string                      `json:"destination_result,omitempty"`
+	ID                string                      `json:"id"`
+	Surface           string                      `json:"surface"`
+	Operation         string                      `json:"operation"`
+	Direction         string                      `json:"direction"`
+	Decision          string                      `json:"decision"`
+	Reason            string                      `json:"reason"`
+	Rules             []hostedgateway.MatchedRule `json:"rules"`
+	Bytes             int64                       `json:"bytes"`
+	ContentDigest     string                      `json:"content_digest"`
+	ToolName          *string                     `json:"tool_name"`
+	Provider          *string                     `json:"provider"`
+	Model             *string                     `json:"model"`
+	AgentID           *string                     `json:"agent_id"`
 }
 
 type gatewayToolWire struct {
-	Name string `json:"name"`
-	Risk string `json:"risk"`
+	RouteDigest string `json:"route_digest,omitempty"`
+	Name        string `json:"name"`
+	Risk        string `json:"risk"`
 }
 
 type gatewayRecordBatch struct {
@@ -376,11 +379,11 @@ func (store *gatewayRequestStore) Record(ctx context.Context, serverID string, r
 		if rules == nil {
 			rules = []hostedgateway.MatchedRule{}
 		}
-		batch.Records = append(batch.Records, gatewayRecordWire{ID: id, Surface: record.Surface, Operation: record.Operation, Direction: record.Direction, Decision: record.Decision, Reason: record.Reason, Rules: rules,
+		batch.Records = append(batch.Records, gatewayRecordWire{ID: id, RouteDigest: record.RouteDigest, DestinationResult: record.DestinationResult, Surface: record.Surface, Operation: record.Operation, Direction: record.Direction, Decision: record.Decision, Reason: record.Reason, Rules: rules,
 			Bytes: record.Bytes, ContentDigest: record.Digest, ToolName: optional(record.ToolName), Provider: optional(record.Provider), Model: optional(record.Model), AgentID: optional(record.AgentID)})
 	}
 	for _, tool := range tools {
-		batch.Tools = append(batch.Tools, gatewayToolWire{Name: tool.Name, Risk: tool.Risk})
+		batch.Tools = append(batch.Tools, gatewayToolWire{Name: tool.Name, Risk: tool.Risk, RouteDigest: tool.RouteDigest})
 	}
 	// One statement takes eight records; a request makes at most a few.
 	for len(batch.Records) > 0 || len(batch.Tools) > 0 {

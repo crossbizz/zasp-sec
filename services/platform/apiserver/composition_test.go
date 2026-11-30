@@ -79,8 +79,8 @@ func TestCoreCompositionMatchesPublicOpenAPI(t *testing.T) {
 			public[key] = documented.OperationID
 		}
 	}
-	if len(seen) != 275 || len(public) != 290 {
-		t.Fatalf("base/public operation counts = %d/%d, want 275/290", len(seen), len(public))
+	if len(seen) != 276 || len(public) != 291 {
+		t.Fatalf("base/public operation counts = %d/%d, want 276/291", len(seen), len(public))
 	}
 	extended, err := NewCompositionWithSecurityAgentExports(auditExportCompositionDependencies(), handlerResponse("export"), handlerResponse("compliance"), handlerResponse("agent-export"))
 	if err != nil {

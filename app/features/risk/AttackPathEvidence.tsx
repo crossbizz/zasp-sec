@@ -1,9 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { useAPIQuery } from "../../api/query";
+import type { ActivityScope } from "../../domain/activity-links";
+import { RelationshipExplorer } from "./RelationshipExplorer";
+import type { RelationshipReader } from "../../../apps/web/api/relationship-graph";
 import type { AttackPath, BreakOption } from "../../../apps/web/api/generated";
 import { EvidenceGraph, type EvidenceEdge } from "../../components/EvidenceGraph";
-import type { PathNode } from "./api";
+import type { PathNode, ProductionRiskAPI } from "./api";
 
 function pathNodeLabel(node: PathNode): string {
   if (node.kind === "agent") return "Agent";
@@ -15,20 +19,43 @@ function pathNodeLabel(node: PathNode): string {
   return node.kind === "tool" ? "Tool" : "Asset";
 }
 
-export function AttackPathEvidence({ path, nodes }: { path: AttackPath; nodes: Readonly<Record<string, PathNode>> }) {
+type Navigation = { activityScope?: ActivityScope; onNavigate?: (path: string) => void };
+export function AttackPathEvidence({ path, nodes, read, ...navigation }: {
+  path: AttackPath; nodes: Readonly<Record<string, PathNode>>; read?: RelationshipReader;
+} & Navigation) {
   const [selected, setSelected] = useState(path.entry_id);
   const steps = path.node_ids.map(id => ({
-    id, label: nodes[id] ? pathNodeLabel(nodes[id]) + " · " + nodes[id].name : "Object outside your access",
+    id, kind: nodes[id]?.kind, expandable: Boolean(nodes[id]), label: nodes[id] ? pathNodeLabel(nodes[id]) + " · " + nodes[id].name : "Object outside your access",
   }));
   const edges: EvidenceEdge[] = path.node_ids.slice(1).map((id, index) => ({
     source: path.node_ids[index], target: id,
-    kind: path.state === "blocked" && path.blocked_edge === index ? "blocked" : path.state === "observed" ? "observed" : "inferred",
+    kind: path.state === "blocked" && path.blocked_edge === index ? "blocked" : "inferred",
   }));
   return <>
     <p><span className="label">State</span> {path.state}{path.state === "blocked" && ` · blocked edge ${path.blocked_edge}`}</p>
-    <EvidenceGraph label="Attack path" nodes={steps} edges={edges} selectedID={selected} onSelect={setSelected} />
-    <p aria-live="polite"><span className="label">Selected object</span> <code>{selected}</code></p>
-    <h3>Evidence</h3><ul>{path.evidence_ids.map(id => <li key={id}><code>{id}</code></li>)}</ul>
+    {read ? <RelationshipExplorer read={read} rootID={path.entry_id} rootLabel={steps[0].label} focus={{ nodes: steps, edges }} {...navigation} /> :
+      <><EvidenceGraph label="Attack path" nodes={steps} edges={edges} selectedID={selected} onSelect={setSelected} />
+        <p aria-live="polite"><span className="label">Selected object</span> <code>{selected}</code></p></>}
+    <h3>{read ? "Path evidence" : "Evidence"}</h3><ul>{path.evidence_ids.map(id => <li key={id}><code>{id}</code></li>)}</ul>
+  </>;
+}
+
+export function FindingRelationshipEvidence({ pathID, agentID, agentName, api, ...navigation }: {
+  pathID?: string; agentID?: string; agentName?: string; api: ProductionRiskAPI;
+} & Navigation) {
+  const load = useCallback(async (signal?: AbortSignal) => {
+    if (!pathID) return null;
+    const path = await api.getAttackPath(pathID, signal);
+    if (path.id !== pathID) throw new Error("Attack path identity mismatch");
+    const nodes = await api.describePathNodes?.(path.node_ids, signal) ?? {};
+    return { path, nodes };
+  }, [api, pathID]);
+  const query = useAPIQuery("risk:finding-path:" + pathID, load, Boolean(pathID));
+  if (!api.readRelationships) return null;
+  if (pathID && (query.status === "loading" || query.status === "idle")) return <p role="status">Loading focused path…</p>;
+  if (query.data) return <AttackPathEvidence path={query.data.path} nodes={query.data.nodes} read={api.readRelationships} {...navigation} />;
+  return <>{pathID && <p role="alert">Focused path unavailable.</p>}
+    {agentID && <RelationshipExplorer rootID={agentID} rootLabel={agentName ?? "Affected agent"} read={api.readRelationships} {...navigation} />}
   </>;
 }
 

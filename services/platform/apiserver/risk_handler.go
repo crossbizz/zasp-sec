@@ -26,6 +26,7 @@ type riskRepository interface {
 	GetRiskBreakOptions(context.Context, domain.Scope, string) ([]RiskBreakOption, error)
 	CountHighRiskPaths(context.Context, domain.Scope) (int64, error)
 	MutateRiskFinding(context.Context, RequestIdentity, RiskFindingMutation) (RiskFindingMutationResult, error)
+	ReadRelationshipGraph(context.Context, domain.Scope, relationshipGraphQuery) (relationshipGraphPage, error)
 	SearchGlobal(context.Context, domain.Scope, string, int) (GlobalSearchPage, error)
 }
 
@@ -101,6 +102,8 @@ func (handler *riskHTTPHandler) serveAuthorizedHTTP(writer http.ResponseWriter, 
 		handler.path(writer, request, identity, routed)
 	case "getAttackPathBreakOptions":
 		handler.breakOptions(writer, request, identity, routed)
+	case "getRelationshipGraph":
+		handler.relationshipGraph(writer, request, identity)
 	case "globalSearch":
 		handler.globalSearch(writer, request, identity)
 	default:

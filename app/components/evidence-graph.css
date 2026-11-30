@@ -16,3 +16,15 @@
 .path-detail header { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
 .path-detail details { margin-block: .65rem; }
 .path-detail summary { cursor: pointer; }
+.evidence-graph .evidence-graph__group { background: var(--surface2); border: 1px dashed var(--border-control); color: var(--text); pointer-events: none; text-align: left; }
+.evidence-graph__group .react-flow__handle { visibility: hidden; }
+.evidence-graph__legend [data-kind="unknown"]::before { border-top-style: dotted; }
+.evidence-graph__legend [data-kind="removed"]::before { border-color: var(--muted); border-top-style: dashed; }
+.relationship-explorer { margin-block: 1.25rem; }
+.relationship-explorer summary { cursor: pointer; overflow-wrap: anywhere; }
+.relationship-explorer code { overflow-wrap: anywhere; }
+.relationship-explorer details { margin-block: .5rem; }
+.relationship-explorer__filters { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
+.relationship-explorer__history { border-inline-start: 2px solid var(--line); padding-inline-start: 1.4rem; }
+.relationship-explorer__row { padding-block: .55rem; border-block-end: 1px solid var(--line); }
+.relationship-explorer__row > button { white-space: normal; text-align: start; overflow-wrap: anywhere; }

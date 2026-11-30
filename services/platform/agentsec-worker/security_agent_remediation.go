@@ -297,8 +297,11 @@ func attachedRolePolicy(ctx context.Context, client remediationIAMAPI, roleName,
 				return true, aws.ToString(policy.PolicyName), nil
 			}
 		}
-		if !output.IsTruncated || aws.ToString(output.Marker) == "" {
+		if !output.IsTruncated {
 			return false, "", nil
+		}
+		if aws.ToString(output.Marker) == "" || aws.ToString(output.Marker) == aws.ToString(marker) {
+			return false, "", errRemediationRetry
 		}
 		marker = output.Marker
 	}

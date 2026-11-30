@@ -1513,6 +1513,18 @@ paths:
       x-fern-sdk-method-name: getBreakOptions
       x-fern-audiences:
         - api-token
+  /api/v1/relationship-graph:
+    get:
+      tags:
+        - Attack paths
+      x-fern-sdk-group-name: attackPaths
+      x-fern-sdk-method-name: getRelationshipGraph
+      x-fern-audiences:
+        - api-token
+      x-fern-pagination:
+        cursor: $request.cursor
+        next_cursor: $response.page_info.next_cursor
+        results: $response.items
   /api/v1/search:
     get:
       tags:

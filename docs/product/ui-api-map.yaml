@@ -234,6 +234,9 @@ screens:
       - id: view_attack_path
         operation_id: getAttackPath
         availability: available
+      - id: explore_relationship_evidence
+        operation_id: getRelationshipGraph
+        availability: available
       - id: view_attack_path_break_options
         operation_id: getAttackPathBreakOptions
         availability: available

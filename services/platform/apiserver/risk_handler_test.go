@@ -13,6 +13,7 @@ import (
 )
 
 type riskRepositoryStub struct {
+	graph         relationshipGraphPage
 	finding       RiskFinding
 	findingPage   RiskFindingPage
 	path          RiskAttackPath
@@ -340,4 +341,10 @@ func TestRiskHandlerHomeSummaryUsesTypedProjectionCount(t *testing.T) {
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &payload) != nil || payload["high_risk_paths"] != float64(3) {
 		t.Fatalf("home = %d %s", response.Code, response.Body.String())
 	}
+}
+
+func (repository *riskRepositoryStub) ReadRelationshipGraph(_ context.Context, scope domain.Scope, query relationshipGraphQuery) (relationshipGraphPage, error) {
+	repository.scope, repository.after, repository.limit = scope, query.After, query.Limit
+	repository.pageCalls++
+	return repository.graph, repository.err
 }

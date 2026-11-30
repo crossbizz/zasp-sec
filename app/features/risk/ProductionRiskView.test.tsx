@@ -266,6 +266,46 @@ describe("production risk views", () => {
     expect(dialog).not.toHaveTextContent(/ticket|rerun|simulate/i);
   });
 
+  it("opens a read-only finding on its linked path and only reveals another identity on expansion", async () => {
+    const destination = { kind: "asset" as const, name: "Pilot resource", provider: "gcp" as const, source_kind: "gcp_resource" };
+    const source = { ...destination, name: "Pilot agent", kind: "agent" as const };
+    const direct = { id: finding.evidence_ids[0], from_id: path.entry_id, from: source, to_id: path.sink_id, to: destination,
+      type: "granted_read", provider: "gcp", evidence_kind: "configured", state: "present" as const, operation: "get", record_id: "direct-grant",
+      authority_scope: "project/pilot", checked_at: path.updated_at, observed_at: path.updated_at, coverage: "complete", history: [] };
+    const branch = { ...direct, id: finding.id, to_id: finding.agent_id, to: { ...destination, kind: "identity" as const, name: "Alternate role" }, type: "runs_as", record_id: "alternate-role" };
+    const readRelationships = vi.fn<NonNullable<ProductionRiskAPI["readRelationships"]>>(async query => {
+      const items = query.rootID === path.entry_id ? [direct, branch] : [direct];
+      return { items, coverage: [], total_count: items.length, page_info: { next_cursor: null, has_more: false } };
+    });
+    const getAttackPath = vi.fn(async () => ({ ...path, state: "observed" as const }));
+    renderRisk("/violations", fixtureAPI({ getAttackPath, readRelationships, describePathNodes: async () => ({
+      [path.entry_id]: { kind: "agent", name: "Pilot agent", sourceKind: "gcp_agent" },
+      [path.sink_id]: { kind: "asset", name: "Pilot resource", sourceKind: "gcp_resource" },
+    }) }));
+    await userEvent.click(await screen.findByRole("button", { name: "Open Public tool access" }));
+    const graph = await screen.findByRole("region", { name: "Focused relationship graph" });
+    expect(await within(graph).findByRole("button", { name: "Pilot agent" })).toBeVisible();
+    expect(getAttackPath).toHaveBeenCalledWith(finding.path_id, expect.any(AbortSignal));
+    expect(within(graph).queryByText("Observed")).not.toBeInTheDocument();
+    expect(within(graph).queryByRole("button", { name: "Alternate role" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "What can this agent reach?" }));
+    expect(await within(graph).findByRole("button", { name: "Alternate role" })).toBeVisible();
+  });
+
+  it("does not expand or page an unreadable object on a finding's path", async () => {
+    const readRelationships = vi.fn<NonNullable<ProductionRiskAPI["readRelationships"]>>(async () => ({
+      items: [], coverage: [], total_count: 0, page_info: { next_cursor: null, has_more: false },
+    }));
+    renderRisk("/violations", fixtureAPI({ readRelationships, describePathNodes: async () => ({
+      [path.entry_id]: { kind: "agent", name: "Pilot agent", sourceKind: "gcp_agent" },
+    }) }));
+    await userEvent.click(await screen.findByRole("button", { name: "Open Public tool access" }));
+    const graph = await screen.findByRole("region", { name: "Focused relationship graph" });
+    expect(within(graph).getByRole("button", { name: "Object outside your access" })).toBeDisabled();
+    await screen.findByText(/0 of 0 relationships loaded/);
+    expect(readRelationships.mock.calls.map(([query]) => query.rootID)).toEqual([path.entry_id]);
+  });
+
   it("names the objects of a path through an MCP server: agent, server, tool", async () => {
     const [agentID, serverID] = path.node_ids;
     const describePathNodes = vi.fn(async () => ({
