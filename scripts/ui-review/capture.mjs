@@ -66,13 +66,13 @@ async function capture(title, route, state = 'Page', focus, contextLocators) {
     const readable = await page.locator('.table-pagination .button:disabled').evaluateAll(nodes => nodes.every(node => getComputedStyle(node).opacity === '1'));
     if (!readable) failures.push({ title, theme, viewport, issue: 'Faded disabled pagination labels' });
   }
-  if (await page.locator('.brand-logo').count()) {
-    const selected = page.locator(`.brand-logo__${theme}`), hidden = page.locator(`.brand-logo__${theme === 'dark' ? 'light' : 'dark'}`);
-    if (!await selected.isVisible() || await hidden.isVisible()) failures.push({ title, theme, viewport, issue: 'Wrong wordmark for theme' });
-  }
-  if (await page.locator('.auth-page').count()) {
-    const artwork = await page.locator('.auth-page').evaluate(element => getComputedStyle(element, '::before').backgroundImage);
-    if (!artwork.includes(`zasp-wordmark-${theme}.svg`)) failures.push({ title, theme, viewport, issue: 'Wrong sign-in wordmark for theme' });
+  if (await page.locator('.auth-page, .topbar').count()) {
+    const logo = page.locator('.brand-logo');
+    const asset = await page.locator('.auth-page').count() ? 'zasp-logo.svg' : 'zasp-horizontal.svg';
+    const expectedFilter = theme === 'dark' ? 'brightness(0) invert(1)' : 'none';
+    if (!await logo.isVisible() || await logo.getAttribute('src') !== `/brand/${asset}` || await logo.evaluate(element => getComputedStyle(element).filter) !== expectedFilter) {
+      failures.push({ title, theme, viewport, issue: 'Incorrect ZASP logo or theme' });
+    }
   }
   const layout = await inspectLayout(page, routes.map(r => r.route));
   const fallback = [...fallbackReads].sort();

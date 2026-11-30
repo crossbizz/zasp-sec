@@ -6,7 +6,6 @@
 :root {
   color-scheme: light;
   --font-ui: "Roboto", Arial, sans-serif;
-  --zasp-wordmark: url("/brand/zasp-wordmark-light.svg");
   --blue: var(--action-bg);
   --blue-hover: var(--action-hover);
   --blue-soft: #eff4fe;
@@ -50,7 +49,6 @@
 }
 
 [data-theme="dark"] {
-  --zasp-wordmark: url("/brand/zasp-wordmark-dark.svg");
   color-scheme: dark;
   --blue: #78a7ff;
   --blue-hover: #91b8ff;
