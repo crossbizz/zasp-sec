@@ -32,8 +32,8 @@ const expected = Object.freeze({
   networkPolicyName: "zasp-m0-12-connect",
   sinkAddress: "10.96.0.23",
   sinkPort: 18080,
-  sensorVersion: "v1.7.0",
-  sensorCommit: "1de2ed8ebea18e56257dc59597aa13bf8f0e471e",
+  sensorVersion: "v1.8.0",
+  sensorCommit: "a5a667837d4b1ecd9018797994bb4e39b98702e1",
   sensorImageDigest: `sha256:${"c".repeat(64)}`,
   policyCount: 2,
 });
@@ -165,11 +165,13 @@ function metricText(overrides = {}) {
     ...overrides,
   };
   return Buffer.from([
-    `tetragon_build_info{commit="",go_version="go1.26.2",modified="",time="",version="${expected.sensorVersion}"} 1`,
+    `tetragon_build_info{commit="",go_version="go1.27.3",modified="",time="",version="${expected.sensorVersion}"} 1`,
     `tetragon_tracingpolicy_loaded{state="enabled"} ${values.policyCount}`,
     "tetragon_tracingpolicy_loaded{state=\"disabled\"} 0",
     "tetragon_tracingpolicy_loaded{state=\"error\"} 0",
     "tetragon_tracingpolicy_loaded{state=\"load_error\"} 0",
+    "tetragon_tracingpolicy_loaded{state=\"partially_enabled\"} 0",
+    "tetragon_tracingpolicy_loaded{state=\"skipped\"} 0",
     `tetragon_observer_ringbuf_events_lost_total ${values.ringLost}`,
     `tetragon_observer_ringbuf_errors_total ${values.ringErrors}`,
     `tetragon_observer_ringbuf_queue_events_lost_total ${values.queueLost}`,
@@ -216,7 +218,7 @@ test("normalizes three exact event classes to one Organization-scoped workload",
   assert.equal(result.identity, true);
   assert.equal(result.capability, true);
   assert.equal(result.drops, 0);
-  assert.equal(result.sensor.version, "v1.7.0");
+  assert.equal(result.sensor.version, "v1.8.0");
   assert.equal(result.sensor.commit, expected.sensorCommit);
   assert.equal(result.sensor.image_digest, expected.sensorImageDigest);
   assert.equal(result.sensor.policies_loaded, 2);
@@ -419,11 +421,13 @@ test("rejects missing, duplicate, malformed, or false capability metrics", () =>
   const cases = {
     missing_build: source.split("\n").slice(1).join("\n"),
     duplicate_build: `${source}${source.split("\n")[0]}\n`,
-    wrong_version: source.replace('version="v1.7.0"', 'version="v1.6.0"'),
+    wrong_version: source.replace('version="v1.8.0"', 'version="v1.6.0"'),
     wrong_commit: source.replace('commit=""', `commit="${"0".repeat(40)}"`),
     build_not_one: source.replace("} 1\n", "} 0\n"),
     wrong_policy_count: source.replace('state="enabled"} 2', 'state="enabled"} 1'),
     disabled_policy: source.replace('state="disabled"} 0', 'state="disabled"} 1'),
+    partially_enabled_policy: source.replace('state="partially_enabled"} 0', 'state="partially_enabled"} 1'),
+    skipped_policy: source.replace('state="skipped"} 0', 'state="skipped"} 1'),
     boolean_value: source.replace("ringbuf_events_lost_total 0", "ringbuf_events_lost_total true"),
     negative_value: source.replace("ringbuf_events_lost_total 0", "ringbuf_events_lost_total -1"),
     non_finite: source.replace("ringbuf_events_lost_total 0", "ringbuf_events_lost_total NaN"),

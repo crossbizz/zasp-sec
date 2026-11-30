@@ -26,7 +26,7 @@ const hostPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a
 const namePattern = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
 const productIDPattern = /^pid_[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const imageNames = Object.freeze(["web", "agentsecApi", "agentsecWorker", "attackLabRunner", "redTeamWorker", "eventIngest", "gatewayControl", "runtimeGateway", "sensorAgent"]);
-const tetragonChartDigest = "4935787067939cacfe779366e9959962458d0cb6accdb368ec2554c1b733b3b2";
+const tetragonChartDigest = "38a10bca4bffd3efac7cbcc7f99b24dbcd3ef76402aa7bbb72c0b2e2dc0c8111";
 const discoveryKeys = Object.freeze([
   "parserVersion", "toolVersion", "awsCollectorVersion", "kubernetesCollectorVersion", "githubCollectorVersion", "oktaCollectorVersion",
   "awsRegion", "queueURL", "roleArn", "webIdentityTokenFile", "secretPrefix", "evidenceBucket", "evidenceBucketOwner", "evidenceKMSKeyArn",
@@ -450,7 +450,7 @@ export async function renderCustomerEdgeRelease(value, options = {}) {
   let productOutput, tetragonOutput;
   try {
     const tetragonChart = path.join(root, "deploy/staging/tetragon");
-    const dependency = await readFile(path.join(tetragonChart, "charts/tetragon-1.7.0.tgz"));
+    const dependency = await readFile(path.join(tetragonChart, "charts/tetragon-1.8.0.tgz"));
     if (createHash("sha256").update(dependency).digest("hex") !== tetragonChartDigest) throw new Error("tetragon dependency rejected");
     const results = await Promise.all([
       exec("helm", ["lint", chart, "--namespace", "agentsec", "--values", edgeValues, ...valueArgs], { cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }),

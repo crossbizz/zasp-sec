@@ -290,7 +290,7 @@ func lineagePumpFixture(t *testing.T) (*lineageGeneration, *lineageIdentityAPIFi
 	t.Helper()
 	boot, _ := fixtureBootReader(t)
 	api := newLineageIdentityAPIFixture()
-	path, server, events := startLineageGRPCFixture(t, "v1.7.0")
+	path, server, events := startLineageGRPCFixture(t, lineageTetragonVersion)
 	endpoint, err := newLineageSocket(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)

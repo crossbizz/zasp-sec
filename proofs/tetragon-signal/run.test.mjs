@@ -58,7 +58,7 @@ function proofResult() {
     drops: 0,
     events: [{}, {}, {}],
     workload: { id: "org_aaaaaaaaaaaaaaaa:k8s_workload:fixture" },
-    sensor: { version: "1.7.0" },
+    sensor: { version: "1.8.0" },
   };
 }
 
@@ -194,7 +194,7 @@ test("builds exact network, kind, Helm, and fixture command arguments", () => {
   ]);
   assert.deepEqual(buildEventCaptureArguments("tetragon-fixture"), [
     "exec", "--namespace", "kube-system", "tetragon-fixture", "--container",
-    "tetragon", "--", "/bin/cat", "/var/run/cilium/tetragon/tetragon.log",
+    "tetragon", "--", "/bin/cat", "/var/log/tetragon/tetragon.log",
   ]);
   assert.deepEqual(buildNodeImagePullArguments("a".repeat(64), "linux/arm64", "registry.invalid/image@sha256:fixture"), [
     "exec", "a".repeat(64), "ctr", "--namespace", "k8s.io", "images", "pull",
@@ -211,16 +211,18 @@ test("builds exact network, kind, Helm, and fixture command arguments", () => {
 test("validates exact pinned Tetragon/operator images and explicit gRPC health evidence", () => {
   const tetragonDigest = "sha256:" + "c".repeat(64);
   const operatorDigest = "sha256:" + "d".repeat(64);
-  const tetragonImage = `quay.io/cilium/tetragon:v1.7.0@${tetragonDigest}`;
-  const operatorImage = `quay.io/cilium/tetragon-operator:v1.7.0@${operatorDigest}`;
+  const tetragonImage = `quay.io/cilium/tetragon:v1.8.0@${tetragonDigest}`;
+  const operatorImage = `quay.io/cilium/tetragon-operator:v1.8.0@${operatorDigest}`;
   const pod = {
     metadata: { name: "tetragon-fixture", namespace: "kube-system", labels: {
       "zasp.dev/proof": "m0-12", "zasp.dev/run": marker,
     } },
     spec: {
       nodeName: names.cluster + "-control-plane",
+      initContainers: [{ name: "mount-bpf-fs", image: tetragonImage, securityContext: { privileged: true } }],
       containers: [{
         name: "tetragon",
+        securityContext: { privileged: false },
         livenessProbe: {
           failureThreshold: 3,
           grpc: { port: 6789, service: "liveness" },
@@ -232,6 +234,9 @@ test("validates exact pinned Tetragon/operator images and explicit gRPC health e
     },
     status: {
       phase: "Running",
+      initContainerStatuses: [{
+        name: "mount-bpf-fs", imageID: tetragonImage, restartCount: 0, state: { terminated: { exitCode: 0 } },
+      }],
       containerStatuses: [{
         name: "tetragon", ready: true, restartCount: 0,
         imageID: tetragonImage,
@@ -243,6 +248,11 @@ test("validates exact pinned Tetragon/operator images and explicit gRPC health e
     pod, names.cluster + "-control-plane", tetragonImage, tetragonDigest, marker,
   ), "tetragon-fixture");
   const wrong = structuredClone(pod);
+  wrong.spec.initContainers[0].image = operatorImage;
+  assert.throws(() => validateTetragonHealthPod(
+    wrong, names.cluster + "-control-plane", tetragonImage, tetragonDigest, marker,
+  ), Failure);
+  wrong.spec.initContainers[0].image = tetragonImage;
   wrong.spec.containers[0].livenessProbe.grpc.port = 2112;
   assert.throws(() => validateTetragonHealthPod(
     wrong, names.cluster + "-control-plane", tetragonImage, tetragonDigest, marker,
@@ -308,15 +318,18 @@ test("validates the exact platform-pinned BusyBox workload identity", async () =
       restartCount: 0,
       containerID: `containerd://${"b".repeat(64)}`,
       imageID: `docker-pullable://${image}`,
+      image: `sha256:${"c".repeat(64)}`,
     }] },
   };
   assert.deepEqual(validateWorkloadPod(workload, expected), {
     containerId: `containerd://${"b".repeat(64)}`,
-    imageId: image,
+    imageId: `docker-pullable://${image}`,
+    imageName: `sha256:${"c".repeat(64)}`,
     nodeName: expected.nodeName,
     podUid: "11111111-2222-4333-8444-555555555555",
   });
   for (const mutate of [
+    (value) => { delete value.status.containerStatuses[0].image; },
     (value) => { delete value.spec.containers[0].image; },
     (value) => { value.spec.containers[0].image = image.replace(/a$/, "c"); },
     (value) => { value.status.containerStatuses[0].imageID = image.replace(/a$/, "d"); },
@@ -393,6 +406,8 @@ test("binds the complete supported kind node fingerprint and rejects replacement
   }];
   const expectedNode = {
     cluster: names.cluster,
+    gateway: "172.18.0.1",
+    subnet: "172.18.0.0/24",
     imageId,
     name,
     networkId,
@@ -404,7 +419,22 @@ test("binds the complete supported kind node fingerprint and rejects replacement
   assert.equal(retained.volumeToken, volumeToken);
   assert.deepEqual(validateKindNodeInspection(structuredClone(document), expectedNode, retained), retained);
 
+  const linuxNode = structuredClone(document);
+  linuxNode[0].HostConfig.Binds = linuxNode[0].HostConfig.Binds.filter((bind) => !bind.startsWith("/dev/mapper:"));
+  linuxNode[0].Mounts = linuxNode[0].Mounts.filter((mount) => mount.Source !== "/dev/mapper");
+  linuxNode[0].NetworkSettings.Networks[names.cluster].IPPrefixLen = 16;
+  const linuxExpected = { ...expectedNode, subnet: "172.18.0.0/16" };
+  const linuxIdentity = validateKindNodeInspection(linuxNode, linuxExpected);
+  assert.equal(linuxIdentity.hasMapper, false);
+  assert.equal(linuxIdentity.subnet, linuxExpected.subnet);
+  assert.throws(() => validateKindNodeInspection(linuxNode, linuxExpected, retained), Failure);
   for (const mutate of [
+    (value) => { value[0].HostConfig.Binds.pop(); },
+    (value) => { value[0].HostConfig.Binds = value[0].HostConfig.Binds.filter((bind) => !bind.startsWith("/dev/mapper:")); },
+    (value) => { value[0].Mounts = value[0].Mounts.filter((mount) => mount.Source !== "/dev/mapper"); },
+    (value) => { value[0].NetworkSettings.Networks[names.cluster].IPPrefixLen = 16; },
+    (value) => { value[0].NetworkSettings.Networks[names.cluster].IPAddress = "172.19.0.2"; },
+    (value) => { value[0].NetworkSettings.Networks[names.cluster].Gateway = "172.18.0.3"; },
     (value) => { value[0].Id = "e".repeat(64); },
     (value) => { value[0].Image = `sha256:${"e".repeat(64)}`; },
     (value) => { value[0].Config.Labels.foreign = "true"; },
@@ -451,8 +481,17 @@ test("classifies only thrown, signaled, or malformed-zero mutations as ambiguous
   assert.equal(classifyMutationOutcome(undefined, valid), "ambiguous");
 });
 
-test("accepts only exact Docker 29 missing container and network envelopes", () => {
+test("accepts only exact Docker 28 and 29 missing container and network envelopes", () => {
   const token = "a".repeat(64);
+  const missing = { status: 1, signal: null, stdout: "[]\n", stderr: `Error: No such object: ${token}\n` };
+  assert.equal(exactMissingDockerObject(missing, token), true);
+  for (const changed of [
+    { ...missing, stderr: `Error: No such object: ${"b".repeat(64)}\n` },
+    { ...missing, stderr: missing.stderr + "unexpected diagnostic\n" },
+    { ...missing, stderr: `Error: No such object: ${token}\r\n` },
+    { ...missing, status: 0 },
+    { ...missing, stdout: "" },
+  ]) assert.equal(exactMissingDockerObject(changed, token), false);
   assert.equal(exactMissingDockerObject({
     status: 1, signal: null, stdout: "[]\n", stderr: `error: no such object: ${token}\n`,
   }, token), true);
@@ -485,7 +524,7 @@ test("accepts only the exact pinned-image missing event-log envelope", () => {
     status: 1,
     signal: null,
     stdout: "",
-    stderr: "cat: can't open '/var/run/cilium/tetragon/tetragon.log': No such file or directory\ncommand terminated with exit code 1\n",
+    stderr: "cat: can't open '/var/log/tetragon/tetragon.log': No such file or directory\ncommand terminated with exit code 1\n",
   };
   assert.equal(exactMissingTetragonLog(exact), true);
   for (const changed of [
@@ -1027,11 +1066,13 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
   let normalizedInput;
   const ok = (stdout = "ok\n") => ({ status: 0, signal: null, stdout, stderr: "" });
   const metrics = () => Buffer.from([
-    'tetragon_build_info{commit="",go_version="go1.26.2",modified="",time="",version="v1.7.0"} 1',
+    'tetragon_build_info{commit="",go_version="go1.27.3",modified="",time="",version="v1.8.0"} 1',
     'tetragon_tracingpolicy_loaded{state="enabled"} 2',
     'tetragon_tracingpolicy_loaded{state="disabled"} 0',
     'tetragon_tracingpolicy_loaded{state="error"} 0',
     'tetragon_tracingpolicy_loaded{state="load_error"} 0',
+    'tetragon_tracingpolicy_loaded{state="partially_enabled"} 0',
+    'tetragon_tracingpolicy_loaded{state="skipped"} 0',
     "tetragon_observer_ringbuf_events_lost_total 0",
     "tetragon_observer_ringbuf_errors_total 0",
     "tetragon_observer_ringbuf_queue_events_lost_total 0",
@@ -1056,7 +1097,7 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
       Cmd: null, User: "", Hostname: `${names.cluster}-control-plane`,
     },
     HostConfig: {
-      Binds: ["/lib/modules:/lib/modules:ro", "/dev/mapper:/dev/mapper", "/proc:/procHost:ro"],
+      Binds: ["/lib/modules:/lib/modules:ro", "/proc:/procHost:ro"],
       Tmpfs: { "/run": "", "/tmp": "" }, Privileged: true, CapAdd: null, CapDrop: null,
       Devices: [], DeviceRequests: null, PidMode: "", IpcMode: "private", UsernsMode: "",
       CgroupnsMode: "private", ReadonlyRootfs: false,
@@ -1064,13 +1105,12 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
     },
     Mounts: [
       { Type: "bind", Source: "/lib/modules", Destination: "/lib/modules", Mode: "ro", RW: false, Propagation: "rprivate" },
-      { Type: "bind", Source: "/dev/mapper", Destination: "/dev/mapper", Mode: "", RW: true, Propagation: "rprivate" },
       { Type: "bind", Source: "/proc", Destination: "/procHost", Mode: "ro", RW: false, Propagation: "rprivate" },
       { Type: "volume", Name: volumeToken, Source: `/var/lib/docker/volumes/${volumeToken}/_data`, Destination: "/var", Driver: "local", Mode: "", RW: true, Propagation: "" },
     ],
     NetworkSettings: { Networks: { [names.cluster]: {
       NetworkID: networkToken, Aliases: null, DriverOpts: null, Gateway: networkAddress,
-      IPAddress: nodeAddress, IPPrefixLen: 24, MacAddress: "02:42:ac:13:00:02",
+      IPAddress: nodeAddress, IPPrefixLen: 16, MacAddress: "02:42:ac:13:00:02",
     } } },
   }];
   const podLabels = { "zasp.dev/proof": "m0-12", "zasp.dev/run": marker };
@@ -1126,11 +1166,12 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
         return ok(`${JSON.stringify([
           networkToken, names.cluster, "bridge", false, podLabels,
           nodeExists ? { [nodeToken]: { Name: `${names.cluster}-control-plane` } } : {}, {},
+          [{ Subnet: "172.19.0.0/16", Gateway: networkAddress }],
         ])}\n`);
       }
       if (command === "docker" && arguments_[0] === "inspect") {
         return nodeExists ? ok(`${JSON.stringify(nodeDocument())}\n`) : {
-          status: 1, signal: null, stdout: "[]\n", stderr: `error: no such object: ${nodeToken}\n`,
+          status: 1, signal: null, stdout: "[]\n", stderr: `Error: No such object: ${nodeToken}\n`,
         };
       }
       if (command === "docker" && joined === `volume inspect ${volumeToken}`) {
@@ -1165,7 +1206,7 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
           name: "workload", image: system.fixture.runtimeImages.busybox,
         }] },
         status: { containerStatuses: [{
-          name: "workload", ready: true, restartCount: 0, containerID: containerId,
+          name: "workload", ready: true, restartCount: 0, containerID: containerId, image: system.fixture.runtimeImages.busybox,
           imageID: system.fixture.runtimeImages.busybox,
         }] },
       })}\n`);
@@ -1182,11 +1223,16 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
       }] })}\n`);
       if (joined.includes("app.kubernetes.io/name=tetragon")) return ok(`${JSON.stringify({ items: [{
         metadata: { name: "tetragon-fixture", namespace: "kube-system", labels: podLabels },
-        spec: { nodeName: `${names.cluster}-control-plane`, containers: [{
-          name: "tetragon", image: system.fixture.runtimeImages.tetragon,
+        spec: { nodeName: `${names.cluster}-control-plane`, initContainers: [{
+          name: "mount-bpf-fs", image: system.fixture.runtimeImages.tetragon, securityContext: { privileged: true },
+        }], containers: [{
+          name: "tetragon", image: system.fixture.runtimeImages.tetragon, securityContext: { privileged: false },
           livenessProbe: { grpc: { port: 6789, service: "liveness" }, timeoutSeconds: 60 },
         }] },
-        status: { phase: "Running", containerStatuses: [{
+        status: { phase: "Running", initContainerStatuses: [{
+          name: "mount-bpf-fs", imageID: system.fixture.runtimeImages.tetragon,
+          restartCount: 0, state: { terminated: { exitCode: 0 } },
+        }], containerStatuses: [{
           name: "tetragon", ready: true, restartCount: 0,
           imageID: system.fixture.runtimeImages.tetragon,
         }] },
@@ -1219,7 +1265,7 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
       arguments_[0] === "image" && arguments_[1] === "inspect").length, 4);
     assert.equal(normalizedInput.organizationId, input.organizationId);
     assert.equal(normalizedInput.expected.imageId, system.fixture.runtimeImages.busybox);
-    assert.equal(normalizedInput.expected.imageName, imageIds.busybox);
+    assert.equal(normalizedInput.expected.imageName, system.fixture.runtimeImages.busybox);
     assert.equal(Buffer.isBuffer(normalizedInput.events), true);
     assert.equal(Buffer.isBuffer(normalizedInput.metricsBefore), true);
     assert.equal(Buffer.isBuffer(normalizedInput.metricsAfter), true);

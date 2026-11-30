@@ -164,7 +164,7 @@ type fakeTetragon struct {
 }
 
 func (*fakeTetragon) GetVersion(context.Context, *tetragon.GetVersionRequest) (*tetragon.GetVersionResponse, error) {
-	return &tetragon.GetVersionResponse{Version: "v1.7.0"}, nil
+	return &tetragon.GetVersionResponse{Version: lineageTetragonVersion}, nil
 }
 
 func (server *fakeTetragon) GetEvents(request *tetragon.GetEventsRequest, stream grpc.ServerStreamingServer[tetragon.GetEventsResponse]) error {

@@ -1,0 +1,22 @@
+node_name: "node-a"
+cluster_name: "cluster-a"
+time { seconds: 1789041600 nanos: 123000000 }
+process_exec {
+  process {
+    exec_id: "exec-42"
+    pid { value: 42 }
+    binary: "/usr/bin/agent"
+    start_time { seconds: 1789041600 nanos: 123000000 }
+    arguments: "secret-arguments"
+    pod {
+      namespace: "customer"
+      name: "agent-pod"
+      uid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      container {
+        id: "containerd://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        name: "agent"
+      }
+    }
+    environment_variables { Key: "TEST_VALUE" Value: "secret-environment" }
+  }
+}

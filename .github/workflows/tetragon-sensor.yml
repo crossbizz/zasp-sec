@@ -1,0 +1,43 @@
+name: Tetragon runtime sensor
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/tetragon-sensor.yml'
+      - 'deploy/staging/tetragon/**'
+      - 'deploy/staging/product/templates/edge.yaml'
+      - 'proofs/tetragon-signal/**'
+      - 'services/sensor-agent/**'
+  workflow_dispatch:
+
+permissions: {contents: read}
+
+jobs:
+  runtime-signal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: Test event normalization and sensor lifecycle
+        run: npm run proof:tetragon:test
+      - name: Verify process, file and network events on a disposable Kubernetes node
+        run: npm run proof:tetragon:run -- --diagnostics
+      - name: Report runner and node configuration on failure
+        if: failure()
+        run: |
+          docker version --format '{{.Server.Version}}'
+          docker info --format '{{.Driver}}'
+          for node in $(docker ps -aq --filter 'name=zasp-m0-12-' --filter 'label=io.x-k8s.kind.role=control-plane'); do
+            docker inspect "$node" | jq '.[0] | {
+              state: .State.Status,
+              envKeys: [.Config.Env[] | split("=")[0]],
+              host: (.HostConfig | {Binds,Tmpfs,Privileged,Devices,CgroupnsMode,IpcMode,UsernsMode,SecurityOpt}),
+              mounts: [.Mounts[] | {Type,Destination,Mode,RW,Propagation}],
+              networks: [.NetworkSettings.Networks[] | {IPPrefixLen,Aliases,DriverOpts}]
+            }'
+          done
