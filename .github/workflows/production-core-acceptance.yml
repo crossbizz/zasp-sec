@@ -154,16 +154,17 @@ jobs:
           node-version: 22.23.1
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Install Helm 3.22.1
+      - &install_helm4
+        name: Install Helm 4.3.2
         run: |
-          helm_dir=$(mktemp -d "$RUNNER_TEMP/core-helm.XXXXXX")
-          curl --fail --location --retry 3 --max-time 120 -o "$helm_dir/helm.tgz" https://get.helm.sh/helm-v3.22.1-linux-amd64.tar.gz
-          printf '%s  %s\n' 896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea "$helm_dir/helm.tgz" | sha256sum --check -
+          helm_dir=$(mktemp -d "$RUNNER_TEMP/core-helm4.XXXXXX")
+          curl --fail --location --retry 3 --max-time 120 -o "$helm_dir/helm.tgz" https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz
+          printf '%s  %s\n' d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983 "$helm_dir/helm.tgz" | sha256sum --check -
           tar -xzf "$helm_dir/helm.tgz" -C "$helm_dir" linux-amd64/helm
           echo "$helm_dir/linux-amd64" >> "$GITHUB_PATH"
       - name: Render the production core release and verify resource ownership
         run: |
-          helm version --short
+          test "$(helm version --template '{{.Version}}')" = v4.3.2
           /usr/bin/python3 -c 'import yaml'
           /usr/bin/python3 -m unittest discover -s deploy/kubernetes/zasp-core/tests -v
           /usr/bin/python3 -m unittest -v \
@@ -195,22 +196,10 @@ jobs:
         with:
           ref: ${{ env.CORE_COMMIT }}
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: 22.23.1
-          cache: npm
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Install Helm 4.3.2
-        run: |
-          helm_dir=$(mktemp -d "$RUNNER_TEMP/core-helm4.XXXXXX")
-          curl --fail --location --retry 3 --max-time 120 -o "$helm_dir/helm.tgz" https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz
-          printf '%s  %s\n' d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983 "$helm_dir/helm.tgz" | sha256sum --check -
-          tar -xzf "$helm_dir/helm.tgz" -C "$helm_dir" linux-amd64/helm
-          echo "$helm_dir/linux-amd64" >> "$GITHUB_PATH"
-      - name: Render the production core and VPS charts
+      - *install_helm4
+      - name: Render the VPS chart
         run: |
           test "$(helm version --template '{{.Version}}')" = v4.3.2
-          /usr/bin/python3 -m unittest discover -s deploy/kubernetes/zasp-core/tests -v
           helm template zasp deploy/kubernetes/zasp --namespace zasp --is-upgrade \
             --kube-version v1.37.2+k3s1 \
             --set-string 'images.api=fixture/api,images.web=fixture/web,images.worker=fixture/worker' \
