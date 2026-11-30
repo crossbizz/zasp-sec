@@ -176,9 +176,13 @@ func (d *exportDefinitionRoutingFixture) QueryJSON(ctx context.Context, statemen
 			d.t.Fatalf("arguments for %q = %v, want %v", statement, args, want)
 		}
 		d.query, d.args = statement, args
-		if len(want) == 0 {
+		switch statement {
+		case `SELECT to_jsonb(to_regnamespace('zasp_temporal78') IS NOT NULL)`:
 			// The export fixture predates the finding-response schema.
 			return json.RawMessage(`false`), nil
+		case postgresSecurityAgentDefinitionValueSQL:
+			// Release 58 filters export definitions from this actor-blind reader.
+			return nil, ErrRepositoryNotFound
 		}
 		return d.retained, nil
 	}

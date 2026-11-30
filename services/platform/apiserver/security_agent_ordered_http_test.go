@@ -137,6 +137,25 @@ func TestSecurityAgentOrderedHTTPLegacyPreservesRequest(t *testing.T) {
 	}
 }
 
+func orderedHTTPDraftRead(t *testing.T, id RequestIdentity, args []any) (json.RawMessage, error) {
+	t.Helper()
+	want := []any{id.Scope.OrganizationID().String(), id.Scope.WorkspaceID().String(), id.Scope.EnvironmentID().String(), public62Definition}
+	if !reflect.DeepEqual(args, want) {
+		t.Fatalf("definition lookup arguments = %v, want %v", args, want)
+	}
+	// Match the disabled persisted definition in public62Seed.
+	draft := fmt.Sprintf(`{
+		"id": %q, "name": "Contain and retest", "enabled": false, "definition_version": 1,
+		"trigger_kind": "finding", "trigger_source": "credential", "environment_ids": [%q],
+		"autonomy": "supervised", "max_steps": 2, "max_duration_seconds": 3600,
+		"temporary_policy_seconds": 600, "ai_token_budget": 4000,
+		"max_ai_cost_nano_credits": 10000000, "concurrency_limit": 10,
+		"allowed_actions": ["create_temporary_policy", "run_test"], "verification_kind": "test_run",
+		"existing_test": {"definition_id": %q, "definition_version": 1}
+	}`, public62Definition, id.Scope.EnvironmentID().String(), orderedTestID)
+	return json.Marshal(WorkflowValue{Body: json.RawMessage(draft), Version: 1, SecretGeneration: 1})
+}
+
 func TestSecurityAgentOrderedHTTPActivation(t *testing.T) {
 	id := public62FreshIdentity()
 	audit, _ := CanonicalDiscoveryID(id.Scope, "public62_mutation_audit", id.PrincipalID.String()+"\x1factivate_resource\x1fordered-http-key-01")
@@ -147,12 +166,8 @@ func TestSecurityAgentOrderedHTTPActivation(t *testing.T) {
 	db.query = func(ctx context.Context, statement string, args ...any) (json.RawMessage, error) {
 		switch statement {
 		case postgresSecurityAgentDefinitionValueSQL:
-			want := []any{id.Scope.OrganizationID().String(), id.Scope.WorkspaceID().String(), id.Scope.EnvironmentID().String(), public62Definition}
-			if !reflect.DeepEqual(args, want) {
-				t.Fatalf("definition lookup arguments = %v, want %v", args, want)
-			}
 			definitionReads++
-			return json.RawMessage(`{"body":{"id":"` + public62Definition + `","enabled":false},"version":1,"secret_generation":0}`), nil
+			return orderedHTTPDraftRead(t, id, args)
 		case securityAgentPublicSQL:
 			return publicQuery(ctx, statement, args...)
 		default:
@@ -293,7 +308,16 @@ func TestSecurityAgentOrderedHTTPErrorIsolation(t *testing.T) {
 	for _, op := range []string{"getSecurityAgentActivation", "activateSecurityAgent", "runSecurityAgent", "getSecurityAgentRun", "cancelSecurityAgentRun", "getSecurityAgentApproval", "decideSecurityAgentApproval"} {
 		for _, stage := range []string{"classification", "lifecycle", "decode", "wrapped-not-owned"} {
 			t.Run(op+"/"+stage, func(t *testing.T) {
-				db := &orderedPublicDB{query: func(_ context.Context, _ string, args ...any) (json.RawMessage, error) {
+				db := &orderedPublicDB{query: func(_ context.Context, statement string, args ...any) (json.RawMessage, error) {
+					if statement == postgresSecurityAgentDefinitionValueSQL {
+						if op != "activateSecurityAgent" || (stage != "lifecycle" && stage != "decode") {
+							t.Fatalf("unexpected definition lookup for %s at %s", op, stage)
+						}
+						return orderedHTTPDraftRead(t, id, args)
+					}
+					if statement != securityAgentPublicSQL {
+						t.Fatalf("unexpected fixture query: %s", statement)
+					}
 					var q map[string]any
 					_ = json.Unmarshal(args[2].(json.RawMessage), &q)
 					if stage == "classification" {
