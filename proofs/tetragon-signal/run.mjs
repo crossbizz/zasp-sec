@@ -98,7 +98,7 @@ export function buildEventCaptureArguments(tetragonPod) {
   }
   return [
     "exec", "--namespace", "kube-system", tetragonPod, "--container", "tetragon",
-    "--", "/bin/cat", "/var/run/cilium/tetragon/tetragon.log",
+    "--", "/bin/cat", "/var/log/tetragon/tetragon.log",
   ];
 }
 
@@ -154,6 +154,8 @@ export function validateTetragonHealthPod(pod, expectedNodeName, expectedImage, 
   const statuses = pod.status?.containerStatuses;
   const tetragon = Array.isArray(containers) ? containers.filter((entry) => entry?.name === "tetragon") : [];
   const status = Array.isArray(statuses) ? statuses.filter((entry) => entry?.name === "tetragon") : [];
+  const init = pod.spec?.initContainers;
+  const initStatus = pod.status?.initContainerStatuses;
   const probe = tetragon[0]?.livenessProbe;
   if (
     typeof podName !== "string" || !/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(podName) ||
@@ -163,6 +165,12 @@ export function validateTetragonHealthPod(pod, expectedNodeName, expectedImage, 
     tetragon.length !== 1 || status.length !== 1 || status[0].ready !== true || status[0].restartCount !== 0 ||
     tetragon[0].image !== expectedImage ||
     status[0].imageID !== expectedImage ||
+    tetragon[0].securityContext?.privileged !== false ||
+    !Array.isArray(init) || init.length !== 1 || init[0]?.name !== "mount-bpf-fs" ||
+    init[0].image !== expectedImage || init[0].securityContext?.privileged !== true ||
+    !Array.isArray(initStatus) || initStatus.length !== 1 || initStatus[0]?.name !== "mount-bpf-fs" ||
+    initStatus[0].imageID !== expectedImage || initStatus[0].restartCount !== 0 ||
+    initStatus[0].state?.terminated?.exitCode !== 0 ||
     !isPlainObject(probe) || !isPlainObject(probe.grpc) ||
     probe.grpc.port !== 6789 || probe.grpc.service !== "liveness" || probe.timeoutSeconds !== 60
   ) throw new Failure("capability");
@@ -1187,8 +1195,8 @@ export class DockerKindSystem {
       networkPolicyName: this.fixture.names.networkPolicy,
       sinkAddress: service.spec.clusterIP,
       sinkPort: 18080,
-      sensorVersion: "v1.7.0",
-      sensorCommit: "1de2ed8ebea18e56257dc59597aa13bf8f0e471e",
+      sensorVersion: "v1.8.0",
+      sensorCommit: "a5a667837d4b1ecd9018797994bb4e39b98702e1",
       sensorImageDigest: tetragonMetadata.platformDigest,
       policyCount: 2,
       tetragonPod,
@@ -1714,7 +1722,7 @@ export function exactMissingDockerVolume(result, token) {
 export function exactMissingTetragonLog(result) {
   return result !== null && typeof result === "object" &&
     result.status === 1 && result.signal === null && result.stdout === "" &&
-    result.stderr === "cat: can't open '/var/run/cilium/tetragon/tetragon.log': No such file or directory\ncommand terminated with exit code 1\n";
+    result.stderr === "cat: can't open '/var/log/tetragon/tetragon.log': No such file or directory\ncommand terminated with exit code 1\n";
 }
 
 function parseUniqueJson(source) {

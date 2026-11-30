@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -72,7 +73,7 @@ func startLineageGRPCFixture(t *testing.T, version string) (string, *grpc.Server
 }
 
 func TestLineageSubscriptionActualUnixStreamAndFixedRequest(t *testing.T) {
-	path, _, fixture := startLineageGRPCFixture(t, "v1.7.0")
+	path, _, fixture := startLineageGRPCFixture(t, "v1.8.0")
 	endpoint, err := newLineageSocket(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -92,9 +93,25 @@ func TestLineageSubscriptionActualUnixStreamAndFixedRequest(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("subscription request not received")
 	}
-	fixture.events <- lineageProviderFixture("exec")
+	// Encoded independently of our Go bindings using Tetragon v1.8.0's
+	// events.proto (protoc --encode=tetragon.GetEventsResponse with the
+	// adjacent .textproto as stdin). Its environment_variables field must
+	// survive gRPC decoding without entering the owned lineage record.
+	wire, err := os.ReadFile("testdata/tetragon-1.8.0-exec.pb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := new(tetragon.GetEventsResponse)
+	if err := proto.Unmarshal(wire, event); err != nil {
+		t.Fatal(err)
+	}
+	fixture.events <- event
+	expected, err := sanitizeLineageEvent(lineageProviderFixture("exec"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	line, err := subscription.Next()
-	if err != nil || !strings.Contains(string(line), `"exec_id":"exec-42"`) || strings.Contains(string(line), "secret-") {
+	if err != nil || !bytes.Equal(line, expected) || strings.Contains(string(line), "secret-") {
 		t.Fatalf("record: %q, %v", line, err)
 	}
 	if fixture.versions.Load() != 1 {
@@ -122,7 +139,7 @@ func TestLineageSubscriptionActualUnixStreamAndFixedRequest(t *testing.T) {
 }
 
 func TestLineageSubscriptionRefusesUnverifiedVersionAndOversize(t *testing.T) {
-	for _, version := range []string{"", "v1.6.0", "v1.7.0-secret-suffix"} {
+	for _, version := range []string{"", "v1.7.0", "v1.8.0-secret-suffix"} {
 		t.Run(version, func(t *testing.T) {
 			path, _, fixture := startLineageGRPCFixture(t, version)
 			endpoint, err := newLineageSocket(path, uint32(os.Getuid()))
@@ -143,7 +160,7 @@ func TestLineageSubscriptionRefusesUnverifiedVersionAndOversize(t *testing.T) {
 			}
 		})
 	}
-	path, _, fixture := startLineageGRPCFixture(t, "v1.7.0")
+	path, _, fixture := startLineageGRPCFixture(t, lineageTetragonVersion)
 	endpoint, err := newLineageSocket(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +184,7 @@ func TestLineageSubscriptionRefusesUnverifiedVersionAndOversize(t *testing.T) {
 }
 
 func TestLineageSubscriptionCloseCancelsBlockedRead(t *testing.T) {
-	path, _, _ := startLineageGRPCFixture(t, "v1.7.0")
+	path, _, _ := startLineageGRPCFixture(t, lineageTetragonVersion)
 	endpoint, err := newLineageSocket(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +209,7 @@ func TestLineageSubscriptionCloseCancelsBlockedRead(t *testing.T) {
 }
 
 func TestLineageSubscriptionCannotRedialReplacementServer(t *testing.T) {
-	path, server, fixture := startLineageGRPCFixture(t, "v1.7.0")
+	path, server, fixture := startLineageGRPCFixture(t, lineageTetragonVersion)
 	endpoint, err := newLineageSocket(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +254,7 @@ func TestLineageSubscriptionCannotRedialReplacementServer(t *testing.T) {
 }
 
 func TestLineageSubscriptionDoesNotForwardCallerMetadata(t *testing.T) {
-	path, _, fixture := startLineageGRPCFixture(t, "v1.7.0")
+	path, _, fixture := startLineageGRPCFixture(t, lineageTetragonVersion)
 	endpoint, err := newLineageSocket(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -296,7 +313,7 @@ func (held *heldLineageReceive) Recv() (*tetragon.GetEventsResponse, error) {
 }
 
 func TestLineageSubscriptionCancellationRejectsAlreadyReceivedEvent(t *testing.T) {
-	path, _, fixture := startLineageGRPCFixture(t, "v1.7.0")
+	path, _, fixture := startLineageGRPCFixture(t, lineageTetragonVersion)
 	endpoint, err := newLineageSocket(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)

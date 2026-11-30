@@ -89,7 +89,7 @@ export function parseTetragonMetrics(bytes, expected) {
     build[0].labels.version !== specification.sensorVersion ||
     build[0].labels.commit !== "" ||
     build[0].labels.modified !== "" ||
-    build[0].labels.go_version !== "go1.26.2" ||
+    build[0].labels.go_version !== "go1.27.3" ||
     build[0].labels.time !== ""
   ) {
     throw new TypeError("build metric does not match the sensor");
@@ -101,6 +101,8 @@ export function parseTetragonMetrics(bytes, expected) {
     ["enabled", specification.policyCount],
     ["error", 0],
     ["load_error", 0],
+    ["partially_enabled", 0],
+    ["skipped", 0],
   ]);
   if (policies.length !== expectedStates.size) throw new TypeError("policy metrics are incomplete");
   for (const sample of policies) {

@@ -32,22 +32,22 @@ export const PINS = deepFreeze({
     },
   },
   chart: {
-    version: "1.7.0",
-    url: "https://helm.cilium.io/tetragon-1.7.0.tgz",
-    sha256: "2d142ecff37a05bc2efab4c3f90cac2a545e8951d845fd15d023e1cbc31685f5",
+    version: "1.8.0",
+    url: "https://raw.githubusercontent.com/cilium/charts/8fa948c0ca47b70a88803c90a89a531352ab55d2/tetragon-1.8.0.tgz",
+    sha256: "38a10bca4bffd3efac7cbcc7f99b24dbcd3ef76402aa7bbb72c0b2e2dc0c8111",
   },
   tetragon: {
-    reference: "quay.io/cilium/tetragon:v1.7.0@sha256:deda51c3f88e4d26b4d76c99ea207f2b05f9e40c210e0f04a37ca632ab7bf527",
+    reference: "quay.io/cilium/tetragon:v1.8.0@sha256:5ed9088a1582131d71b06c98e0d549a37a71ae63ab13aabefc7a47553c822a9d",
     platformDigests: {
-      "linux/amd64": "sha256:eec0f2991bd11f02b3c2fe7a1740e01ca58ec6b2c5a1e57e395448e5c4822548",
-      "linux/arm64": "sha256:1bffeee60f1d47e367d237129e576729d14fe8db748440328aded8a6091c4a40",
+      "linux/amd64": "sha256:ecd2dc7dc31beccc54e40b7a3180f4a7c1f5feb27c901c26fb83af80bd38504f",
+      "linux/arm64": "sha256:616ca090f812513508eb1b91e7867a01642ea61ac8a0071536455c0b550ac3eb",
     },
   },
   operator: {
-    reference: "quay.io/cilium/tetragon-operator:v1.7.0@sha256:074ffbd19208eed79f68e191ed606e05009f910b4bb5148efcf2973e13504b82",
+    reference: "quay.io/cilium/tetragon-operator:v1.8.0@sha256:af2b6f0a8609d66190f1d5bbdea38a160d5460f2ea416beea42a615aadd8b35a",
     platformDigests: {
-      "linux/amd64": "sha256:044d85f39e91195d350a31ca5ffb815aef1ceef3464753261ac1a22e48e43c83",
-      "linux/arm64": "sha256:0fba45be5e814c72b3d10bf02a842278450a3487722adda18bce97eebe4bab31",
+      "linux/amd64": "sha256:7b3e7f0bde3f0e253dbcd1ce85ca0f935d164a4e16edef022e8a5827ca3f15bd",
+      "linux/arm64": "sha256:3a2177c43bdf6db30ec11cdaf91530c61a24041e4311e10852a8dd75a742728c",
     },
   },
   busybox: {

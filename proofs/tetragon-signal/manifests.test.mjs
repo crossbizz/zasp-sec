@@ -32,13 +32,13 @@ test("pins exact official kind, Kubernetes, Tetragon, chart, and fixture artifac
     "linux/amd64": "sha256:397bcc4ab091b9632fb3639d5cf020943ca40e90fe7bcc38409738a4a0d056ee",
     "linux/arm64": "sha256:625f4633a546aba1e159ab56e52f9111b1b5044a165cc64ffe46d15d3dd0b0bf",
   });
-  assert.equal(PINS.chart.url, "https://helm.cilium.io/tetragon-1.7.0.tgz");
-  assert.equal(PINS.chart.sha256, "2d142ecff37a05bc2efab4c3f90cac2a545e8951d845fd15d023e1cbc31685f5");
-  assert.equal(PINS.tetragon.reference, "quay.io/cilium/tetragon:v1.7.0@sha256:deda51c3f88e4d26b4d76c99ea207f2b05f9e40c210e0f04a37ca632ab7bf527");
-  assert.equal(PINS.operator.reference, "quay.io/cilium/tetragon-operator:v1.7.0@sha256:074ffbd19208eed79f68e191ed606e05009f910b4bb5148efcf2973e13504b82");
+  assert.equal(PINS.chart.url, "https://raw.githubusercontent.com/cilium/charts/8fa948c0ca47b70a88803c90a89a531352ab55d2/tetragon-1.8.0.tgz");
+  assert.equal(PINS.chart.sha256, "38a10bca4bffd3efac7cbcc7f99b24dbcd3ef76402aa7bbb72c0b2e2dc0c8111");
+  assert.equal(PINS.tetragon.reference, "quay.io/cilium/tetragon:v1.8.0@sha256:5ed9088a1582131d71b06c98e0d549a37a71ae63ab13aabefc7a47553c822a9d");
+  assert.equal(PINS.operator.reference, "quay.io/cilium/tetragon-operator:v1.8.0@sha256:af2b6f0a8609d66190f1d5bbdea38a160d5460f2ea416beea42a615aadd8b35a");
   assert.equal(PINS.busybox.reference, "registry.k8s.io/e2e-test-images/busybox:1.36.1-1@sha256:a9155b13325b2abef48e71de77bb8ac015412a566829f621d06bfae5c699b1b9");
-  assert.equal(PINS.tetragon.platformDigests["linux/arm64"], "sha256:1bffeee60f1d47e367d237129e576729d14fe8db748440328aded8a6091c4a40");
-  assert.equal(PINS.operator.platformDigests["linux/arm64"], "sha256:0fba45be5e814c72b3d10bf02a842278450a3487722adda18bce97eebe4bab31");
+  assert.equal(PINS.tetragon.platformDigests["linux/arm64"], "sha256:616ca090f812513508eb1b91e7867a01642ea61ac8a0071536455c0b550ac3eb");
+  assert.equal(PINS.operator.platformDigests["linux/arm64"], "sha256:3a2177c43bdf6db30ec11cdaf91530c61a24041e4311e10852a8dd75a742728c");
   assert.equal(PINS.busybox.platformDigests["linux/amd64"], "sha256:caec39cad3b12c26600baf6e67ba811ac15d28a9288d0ccdfffb4b318992c3bb");
   assert.equal(PINS.busybox.platformDigests["linux/arm64"], "sha256:55c89c6d9404d6668eb237dda92f28a99eb14e640f1c177a55cc9d738c53c303");
 });
@@ -83,8 +83,8 @@ test("generates an exact loopback kind cluster and pinned Helm boundary", () => 
   assert.equal(fixture.platform.operatorDigest, PINS.operator.platformDigests["linux/arm64"]);
   assert.equal(fixture.platform.busyboxDigest, PINS.busybox.platformDigests["linux/arm64"]);
   assert.deepEqual(fixture.runtimeImages, {
-    tetragon: `quay.io/cilium/tetragon:v1.7.0@${PINS.tetragon.platformDigests["linux/arm64"]}`,
-    operator: `quay.io/cilium/tetragon-operator:v1.7.0@${PINS.operator.platformDigests["linux/arm64"]}`,
+    tetragon: `quay.io/cilium/tetragon:v1.8.0@${PINS.tetragon.platformDigests["linux/arm64"]}`,
+    operator: `quay.io/cilium/tetragon-operator:v1.8.0@${PINS.operator.platformDigests["linux/arm64"]}`,
     busybox: `registry.k8s.io/e2e-test-images/busybox:1.36.1-1@${PINS.busybox.platformDigests["linux/arm64"]}`,
   });
   assert.deepEqual(fixture.helmValues, {

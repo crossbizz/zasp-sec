@@ -210,7 +210,7 @@ func lineageGenerationFixture(t *testing.T, onVersion func()) (*lineageSocket, *
 	t.Helper()
 	path, listener := lineageSocketFixture(t)
 	server := grpc.NewServer()
-	fixture := &lineageGRPCFixture{version: "v1.7.0", events: make(chan *tetragon.GetEventsResponse, 8), requests: make(chan *tetragon.GetEventsRequest, 8), headers: make(chan metadata.MD, 2)}
+	fixture := &lineageGRPCFixture{version: lineageTetragonVersion, events: make(chan *tetragon.GetEventsResponse, 8), requests: make(chan *tetragon.GetEventsRequest, 8), headers: make(chan metadata.MD, 2)}
 	tetragon.RegisterFineGuidanceSensorsServer(server, &lineageGenerationServer{lineageGRPCFixture: fixture, onVersion: onVersion})
 	go server.Serve(listener)
 	t.Cleanup(server.Stop)

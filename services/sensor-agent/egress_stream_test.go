@@ -93,7 +93,7 @@ func startScriptedTetragon(t *testing.T, server *scriptedTetragon) string {
 }
 
 func tetragonVersion() (*tetragon.GetVersionResponse, error) {
-	return &tetragon.GetVersionResponse{Version: "v1.7.0"}, nil
+	return &tetragon.GetVersionResponse{Version: lineageTetragonVersion}, nil
 }
 
 func TestStreamEgressConnectionsFailsWhenTetragonDoesNotAnswer(t *testing.T) {

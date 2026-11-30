@@ -12,9 +12,9 @@ describe("M3 runtime ingestion and connection surfaces batch", () => {
       readFile(resolve(root, "deploy/staging/tetragon/values.yaml"), "utf8"),
       readFile(resolve(root, "deploy/staging/product/templates/edge.yaml"), "utf8"),
     ]);
-    expect(chart).toContain("version: 1.7.0");
-    expect(values).toContain("quay.io/cilium/tetragon:v1.7.0@sha256:deda51c3f88e4d26b4d76c99ea207f2b05f9e40c210e0f04a37ca632ab7bf527");
-    expect(values).toContain("quay.io/cilium/tetragon-operator:v1.7.0@sha256:074ffbd19208eed79f68e191ed606e05009f910b4bb5148efcf2973e13504b82");
+    expect(chart).toContain("version: 1.8.0");
+    expect(values).toContain("quay.io/cilium/tetragon:v1.8.0@sha256:5ed9088a1582131d71b06c98e0d549a37a71ae63ab13aabefc7a47553c822a9d");
+    expect(values).toContain("quay.io/cilium/tetragon-operator:v1.8.0@sha256:af2b6f0a8609d66190f1d5bbdea38a160d5460f2ea416beea42a615aadd8b35a");
     expect(values).toContain('exportAllowList: \'{"event_set":["PROCESS_EXEC","PROCESS_EXIT","PROCESS_KPROBE"]}\'');
     const tracingPolicies = policies.split(/^---$/m).filter((document) => document.includes("kind: TracingPolicy"));
     expect(tracingPolicies).toHaveLength(2);
