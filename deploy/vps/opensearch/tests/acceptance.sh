@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 umask 077
 if [[ $# -gt 1 || ( $# == 1 && $1 != --evaluation-only ) ]]; then
   echo "Usage: $0 [--evaluation-only]" >&2
@@ -14,6 +14,7 @@ forward_pid=''
 created=false
 phase='create-kind-cluster'
 detail=''
+failed_line=''
 cleanup() {
   local result=$?
   if (( result != 0 )); then
@@ -36,8 +37,9 @@ cleanup() {
         "${kube[@]}" -n evaluation logs "$pod" -c opensearch --tail=25 >&2 || true
       done
     fi
-    if [[ -n ${GITHUB_OUTPUT:-} ]]; then printf 'failure=%s %s\n' "$phase" "$detail" >> "$GITHUB_OUTPUT"; fi
-    printf '::error title=OpenSearch acceptance::%s %s\n' "$phase" "$detail" >&2
+    local failure="$phase${failed_line:+ acceptance.sh:$failed_line}${detail:+ $detail}"
+    if [[ -n ${GITHUB_OUTPUT:-} ]]; then printf 'failure=%s\n' "$failure" >> "$GITHUB_OUTPUT"; fi
+    printf '::error title=OpenSearch acceptance::%s\n' "$failure" >&2
   fi
   if [[ -n $forward_pid ]]; then kill "$forward_pid" 2>/dev/null || true; fi
   if [[ $created == true ]]; then kind delete cluster --name "$cluster" >/dev/null || true; fi
@@ -45,6 +47,7 @@ cleanup() {
   return "$result"
 }
 trap cleanup EXIT
+trap 'failed_line=${failed_line:-$LINENO}' ERR
 if [[ $(helm version --template '{{.Version}}') != v3.* ]]; then
   echo 'The OpenSearch upgrade uses the Helm 3 executable post-renderer.' >&2
   exit 1
@@ -125,8 +128,8 @@ request() {
   if [[ ${path%%\?*} == */_bulk ]]; then media_type=application/x-ndjson; fi
   code=$("${tls[@]}" --cert "$scratch/zasp-search-$cert.crt" --key "$scratch/zasp-search-$cert.key" \
     -X "$method" -H "Content-Type: $media_type" -o "$scratch/response" -w '%{http_code}' "$endpoint/$path" "$@")
-  detail="expected-$expected-actual-$code"
   if [[ $code != "$expected" ]]; then
+    detail="expected-$expected-actual-$code"
     local forbidden
     forbidden=$(sed -nE 's/.*no permissions for \[([A-Za-z0-9:_/.-]+)\].*/\1/p' "$scratch/response")
     [[ -z $forbidden ]] || detail="$detail $forbidden"
@@ -370,20 +373,27 @@ PY
 chmod 0700 "$scratch/observer/helm"
 phase='evaluation-detach-embedded-search'
 PATH="$scratch/observer:$PATH" "${zasp[@]}" upgrade opensearch --dedicated
-[[ -f $DRILL_CHECK && $(uid "$primary") != "$before" ]]
-[[ $(claim data-zasp-0) == "$old_claim" && $(claim data-zasp-opensearch-data-0) == "$secondary_claim" ]]
+phase='evaluation-verify-dedicated-storage'
+[[ -f $DRILL_CHECK ]]
+new_primary_uid=$(uid "$primary")
+[[ -n $new_primary_uid && $new_primary_uid != "$before" ]]
+[[ $(claim data-zasp-0) == "$old_claim" ]]
+[[ $(claim data-zasp-opensearch-data-0) == "$secondary_claim" ]]
 [[ $(node_id "$secondary") == "$secondary_id" ]]
 peer1='zasp-opensearch-data-1'
 peer1_claim=$(claim data-"$peer1")
 jq -ne --argjson a "$old_claim" --argjson b "$secondary_claim" --argjson c "$peer1_claim" \
   '([$a[0],$b[0],$c[0]] | unique | length) == 3 and ([$a[1],$b[1],$c[1]] | unique | length) == 3' >/dev/null
+phase='evaluation-verify-dedicated-index'
 "${check[@]}" final "${identity[@]}"
+phase='evaluation-verify-dedicated-status'
 "${zasp[@]}" status opensearch
 client_checks() {
   # Only the public CA is needed for the TLS-negative case.
   "${evaluation[@]}" exec zasp-0 -c search-client -- cat /tls/ca.crt |
     bash "$fixtures/dedicated_client_checks.sh" "$ctx" evaluation
 }
+phase='evaluation-verify-dedicated-clients'
 client_checks
 
 # A changed application image must replace only the application Pod. The
