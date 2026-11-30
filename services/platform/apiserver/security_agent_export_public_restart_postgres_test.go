@@ -184,9 +184,7 @@ func (p *publicExportRestartParent) plannerCalls() int {
 // One public-created run crosses A-H. Identity/model/storage transports are
 // controlled; registered SQL, worker compositions and OS process exits are real.
 func TestSecurityAgentExportPublicRestartPostgres(t *testing.T) {
-	if _, err := os.Stat("/compliance-worker.test"); err != nil {
-		t.Fatal("owned registered worker binary required; missing binary is not restart evidence")
-	}
+	workerBinary := setupExportProcessWorker(t)
 	runExportDefinitionFixture(t, func(_ context.Context, owner, api *pgx.Conn, o, w, e, actor string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 900*time.Second)
 		defer cancel()
@@ -203,7 +201,7 @@ func TestSecurityAgentExportPublicRestartPostgres(t *testing.T) {
 		config := owner.Config().Copy()
 		config.User = "security_agent_v33_api_login"
 		dsn := fmt.Sprintf("postgres://%s@127.0.0.1:%d/postgres?sslmode=disable", config.User, config.Port)
-		p := &publicExportRestartParent{t: t, ctx: ctx, owner: owner, directory: directory, workerBinary: "/compliance-worker.test", request: publicExportAPIRequest{DSN: dsn, Directory: directory, Organization: o, Workspace: w, Environment: e, Actor: actor}}
+		p := &publicExportRestartParent{t: t, ctx: ctx, owner: owner, directory: directory, workerBinary: workerBinary, request: publicExportAPIRequest{DSN: dsn, Directory: directory, Organization: o, Workspace: w, Environment: e, Actor: actor}}
 		p.expect(`SELECT (SELECT count(*) FROM zasp_security_agent_definitions WHERE body->'allowed_actions' ? 'create_evidence_export')=0 AND (SELECT count(*) FROM zasp_security_agent_definition_versions WHERE definition->'allowed_actions' ? 'create_evidence_export')=0 AND (SELECT count(*) FROM zasp_security_agent_kill_switches WHERE action_key='create_evidence_export')=0 AND (SELECT count(*) FROM zasp_security_agent_runs)=0 AND (SELECT count(*) FROM zasp_security_agent_plans)=0 AND (SELECT count(*) FROM zasp_security_agent_steps)=0 AND (SELECT count(*) FROM zasp_security_agent_approvals)=0 AND (SELECT count(*) FROM zasp_sa_export_links)=0 AND (SELECT count(*) FROM zasp_compliance_export_jobs)=0`)
 		if _, err := owner.Exec(ctx, `CREATE ROLE compliance_executor LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;CREATE ROLE compliance_cleanup LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`); err != nil {
 			t.Fatal(err)

@@ -12,13 +12,25 @@ import (
 	"time"
 )
 
+func setupExportProcessWorker(t *testing.T) string {
+	t.Helper()
+	// Release 58 emits settlement timestamps in the PostgreSQL session's zone.
+	t.Setenv("PGTZ", "UTC")
+	binary := os.Getenv("ZASP_RECONCILE_CLIENT_BINARY")
+	if binary == "" {
+		binary = "/compliance-worker.test"
+	}
+	if _, err := os.Stat(binary); err != nil {
+		t.Fatalf("owned compliance worker binary required: %v", err)
+	}
+	return binary
+}
+
 // Owner-seeded plan prerequisites do not prove public planner admission. The
 // dispatch, worker registration and separate worker processes are real paths;
 // their AWS SDK transport is controlled and never contacts a provider.
 func TestSecurityAgentExportWorkerProcessPostgres(t *testing.T) {
-	if _, err := os.Stat("/compliance-worker.test"); err != nil {
-		t.Fatal("owned registered worker binary is required")
-	}
+	binary := setupExportProcessWorker(t)
 	runExportDBFixture(t, func(f *exportDBFixture) {
 		if _, err := f.owner.Exec(f.ctx, `CREATE ROLE compliance_executor LOGIN INHERIT; CREATE ROLE compliance_cleanup LOGIN INHERIT;`); err != nil {
 			t.Fatal(err)
@@ -48,7 +60,7 @@ func TestSecurityAgentExportWorkerProcessPostgres(t *testing.T) {
 			t.Helper()
 			ctx, cancel := context.WithTimeout(f.ctx, 16*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, "/compliance-worker.test", "-test.run=^TestComplianceRuntimeProcess$", "-test.v", "-test.timeout=15s")
+			cmd := exec.CommandContext(ctx, binary, "-test.run=^TestComplianceRuntimeProcess$", "-test.v", "-test.timeout=15s")
 			cmd.Env = append(os.Environ(), "ZASP_COMPLIANCE_RUNTIME_DSN="+f.owner.Config().ConnString(), "ZASP_COMPLIANCE_RUNTIME_PHASE="+phase, "ZASP_COMPLIANCE_RUNTIME_OBJECT="+object)
 			output, err := cmd.CombinedOutput()
 			t.Logf("joined agent export %s process: %s", phase, output)

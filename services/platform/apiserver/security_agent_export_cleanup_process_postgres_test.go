@@ -72,15 +72,7 @@ func cleanupWait(p *publicExportRestartParent, at time.Time) {
 // Removing read-lease gating, conflating404 with typed absence, clearing quota
 // after DELETE alone, or deleting a sibling/version must fail this process test.
 func TestSecurityAgentExportCleanupProcessPostgres(t *testing.T) {
-	// Settlement receipts carry timestamps in the PostgreSQL session's zone.
-	t.Setenv("PGTZ", "UTC")
-	workerBinary := os.Getenv("ZASP_RECONCILE_CLIENT_BINARY")
-	if workerBinary == "" {
-		workerBinary = "/compliance-worker.test"
-	}
-	if _, err := os.Stat(workerBinary); err != nil {
-		t.Fatal("owned worker binary required")
-	}
+	workerBinary := setupExportProcessWorker(t)
 	runExportDefinitionFixture(t, func(_ context.Context, owner, api *pgx.Conn, o, w, e, actor string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 900*time.Second)
 		defer cancel()
