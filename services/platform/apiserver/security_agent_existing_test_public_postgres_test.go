@@ -37,8 +37,7 @@ func TestSecurityAgentExistingTestPublicComposedProofPostgres(t *testing.T) {
 	}
 	t.Setenv("ZASP_EXISTING_TEST_PUBLIC_PROOF", "true")
 	t.Setenv("ZASP_EXISTING_TEST_REGISTERED_DISPATCH", "true")
-	t.Setenv("ZASP_RECONCILE_COMPOSE_ARTIFACTS", "true")
-	t.Setenv("ZASP_RECONCILE_INCLUDE_BASELINE", "true")
+	useExistingTestComposedArtifacts(t)
 	TestSecurityAgentExistingTestWorkerFinishPostgres(t)
 }
 

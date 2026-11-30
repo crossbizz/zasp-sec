@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,23 +15,8 @@ func TestSecurityAgentExistingTestSettlementProcessRestartPostgres(t *testing.T)
 	if os.Getenv("ZASP_RECONCILE_CLIENT_BINARY") == "" {
 		t.Fatal("requires registered worker executable")
 	}
-	if os.Getenv("ZASP_LINKED_FINISH_NODE") == "" {
-		node, err := exec.LookPath("node")
-		if err != nil {
-			t.Fatal("requires actual Node artifact producer", err)
-		}
-		t.Setenv("ZASP_LINKED_FINISH_NODE", node)
-	}
-	if os.Getenv("ZASP_LINKED_FINISH_RUNNER") == "" {
-		runner, err := filepath.Abs("../../../workers/redteam-node/runner.mjs")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv("ZASP_LINKED_FINISH_RUNNER", runner)
-	}
+	useExistingTestComposedArtifacts(t)
 	t.Setenv("ZASP_RECONCILE_SETTLEMENT_PROCESS", "true")
-	t.Setenv("ZASP_RECONCILE_COMPOSE_ARTIFACTS", "true")
-	t.Setenv("ZASP_RECONCILE_INCLUDE_BASELINE", "true")
 	TestSecurityAgentExistingTestWorkerFinishPostgres(t)
 }
 

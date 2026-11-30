@@ -5,10 +5,12 @@ import json
 import re
 import sys
 from collections import deque
+from itertools import zip_longest
 from pathlib import Path
 
 
 MAX_LOCATIONS = 6
+MAX_LABEL_LENGTH = 190
 LOCATION = re.compile(r"^\s*(?:[.\w/-]+/)?([A-Za-z0-9_]{1,252}\.go):([0-9]{1,8})(?::|\s)")
 
 
@@ -37,6 +39,34 @@ def summarize(lines):
     locations = [loc for test in failures for loc in test_locations.get(test, [])]
     parts = list(dict.fromkeys(failures[:3] + (locations + build_locations)[:6]))
     return ", ".join(parts)[:208]
+
+
+def artifact_label(failures, build_location):
+    parts = []
+    location_groups = []
+
+    def add(value):
+        part = re.sub(r"[^A-Za-z0-9_-]", "-", value)
+        if part in parts or len("-".join([*parts, part])) > MAX_LABEL_LENGTH:
+            return False
+        parts.append(part)
+        return True
+
+    for name, locations in failures.items():
+        if add(name):
+            deepest = max(locations.values(), default=0)
+            location_groups.append([site for site, depth in locations.items() if depth == deepest])
+            if len(location_groups) == 3:
+                break
+    if build_location and len(location_groups) < 3:
+        location_groups.append(["build " + build_location])
+
+    # Give each named failure a turn before adding a second site for any of them.
+    for sites in zip_longest(*location_groups):
+        for site in sites:
+            if site:
+                add(site)
+    return "-".join(parts) or ("build" if build_location else "setup-or-unnamed-failure")
 
 
 def write_artifact(destination, inputs):
@@ -88,18 +118,12 @@ def write_artifact(destination, inputs):
                             ranked[value] = max(depth, ranked.get(value, 0))
                         failures[name] = dict(sorted(ranked.items(), key=lambda item: -item[1])[:MAX_LOCATIONS])
     records = []
-    label_records = []
     for name, locations in failures.items():
         records.append(" ".join([name, *locations]))
-        # Use the short Actions label for the deepest failing tests' sites.
-        deepest = max(locations.values(), default=0)
-        primary = [location for location, depth in locations.items() if depth == deepest]
-        label_records.append(" ".join([name, *primary]))
     if build_location:
         records.append("build " + build_location)
-        label_records.append("build " + build_location)
     destination.write_text("\n".join(records or ["setup-or-unnamed-failure"]) + "\n", encoding="utf-8")
-    return re.sub(r"[^A-Za-z0-9_-]", "-", "-".join(label_records[:3]))[:190] or "setup-or-unnamed-failure"
+    return artifact_label(failures, build_location)
 
 
 if __name__ == "__main__":

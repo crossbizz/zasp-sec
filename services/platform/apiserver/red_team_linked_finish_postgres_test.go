@@ -21,6 +21,27 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/migrations"
 )
 
+// Composed evidence checks need the full serialized evaluation identity for both attempts.
+func useExistingTestComposedArtifacts(t *testing.T) {
+	t.Helper()
+	if os.Getenv("ZASP_LINKED_FINISH_NODE") == "" {
+		node, err := exec.LookPath("node")
+		if err != nil {
+			t.Fatal("requires actual Node artifact producer", err)
+		}
+		t.Setenv("ZASP_LINKED_FINISH_NODE", node)
+	}
+	if os.Getenv("ZASP_LINKED_FINISH_RUNNER") == "" {
+		runner, err := filepath.Abs("../../../workers/redteam-node/runner.mjs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("ZASP_LINKED_FINISH_RUNNER", runner)
+	}
+	t.Setenv("ZASP_RECONCILE_COMPOSE_ARTIFACTS", "true")
+	t.Setenv("ZASP_RECONCILE_INCLUDE_BASELINE", "true")
+}
+
 // Controlled artifact bytes, not proof of an uploaded object or engine run.
 func refreshLinkedFinishArtifact(t *testing.T, args []any, runnerInput map[string]any, comparison json.RawMessage) {
 	t.Helper()

@@ -87,6 +87,37 @@ class GoFailureTest(unittest.TestCase):
         report, _ = self.artifact(events)
         self.assertEqual(report, "TestSibling sibling_test.go:45\nTestScope inner_test.go:23 setup.go:12\n")
 
+    def test_label_fits_both_full_names_before_sharing_space_for_assertion_sites(self):
+        first = "TestSecurityAgentExistingTestPublicComposedProofPostgres"
+        second = "TestSecurityAgentTriggerKeyPostgres"
+        first_sites = [
+            "security_agent_existing_test_prepared_dispatch_postgres_test.go:436",
+            "security_agent_test_client_postgres_test.go:140",
+        ]
+        second_site = "trigger_test.go:132"
+        events = []
+        for name, sites in [(first, first_sites), (second, [second_site])]:
+            for site in sites:
+                events.append({"Test": name + "/private-case", "Action": "output", "Output": f"  {site}: private value"})
+            events.append({"Test": name + "/private-case", "Action": "fail"})
+            events.append({"Test": name, "Action": "fail"})
+        report, label = self.artifact(events)
+        self.assertEqual(report, f"{first} {' '.join(first_sites)}\n{second} {second_site}\n")
+        self.assertEqual(label, f"{first}-{second}-security_agent_existing_test_prepared_dispatch_postgres_test-go-436-trigger_test-go-132")
+        self.assertLessEqual(len(label), 190)
+
+    def test_label_skips_tokens_that_do_not_fit_and_keeps_three_complete_names(self):
+        names = ["Test" + "A" * 130, "Test" + "B" * 90, "TestShort", "TestThird", "TestFourth"]
+        events = [
+            {"Test": names[0], "Action": "output", "Output": "  " + "x" * 100 + ".go:1: private"},
+            {"Test": names[0], "Action": "output", "Output": "  short.go:12: private"},
+            *[{"Test": name, "Action": "fail"} for name in names],
+        ]
+        report, label = self.artifact(events)
+        self.assertEqual(label, names[0] + "-TestShort-TestThird-short-go-12")
+        self.assertIn(names[1] + "\n", report)
+        self.assertIn("TestFourth\n", report)
+
     def test_top_level_test_retains_bounded_distinct_locations_including_the_assertion(self):
         events = [
             {"Test": "TestSetup", "Action": "output", "Output": f" setup.go:{line}: fixture"}
