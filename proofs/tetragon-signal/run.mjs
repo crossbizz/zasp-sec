@@ -235,16 +235,32 @@ export function validateWorkloadPod(pod, expected) {
   }
 }
 
+function isHostAddressOnSubnet(address, subnet) {
+  if (typeof address !== "string" || !ipv4Pattern.test(address) || typeof subnet !== "string") return false;
+  const cidr = /^([^/]+)\/([1-9]|[12]\d|30)$/.exec(subnet);
+  if (cidr === null || !ipv4Pattern.test(cidr[1])) return false;
+  const toInteger = (ip) => ip.split(".").reduce((total, octet) => total * 256 + Number(octet), 0);
+  const start = toInteger(cidr[1]);
+  const size = 2 ** (32 - Number(cidr[2]));
+  const host = toInteger(address);
+  return start % size === 0 && host > start && host < start + size - 1;
+}
+
 export function validateKindNodeInspection(document, expected, retained = undefined) {
   try {
     expectExactObject(expected, [
-      "cluster", "imageId", "name", "networkId", "reference", "token",
+      "cluster", "gateway", "imageId", "name", "networkId", "reference", "subnet", "token",
     ], "kind node expectation");
     const node = Array.isArray(document) && document.length === 1 ? document[0] : undefined;
     const config = node?.Config;
     const host = node?.HostConfig;
     const mounts = node?.Mounts;
     const networks = node?.NetworkSettings?.Networks;
+    // kind conditionally passes /dev/mapper through for certain Docker storage drivers.
+    const mapperBind = "/dev/mapper:/dev/mapper";
+    const hasMapper = Array.isArray(host?.Binds) && host.Binds.includes(mapperBind);
+    const binds = ["/lib/modules:/lib/modules:ro", "/proc:/procHost:ro"];
+    if (hasMapper) binds.push(mapperBind);
     if (
       !isPlainObject(node) || node.Id !== expected.token || node.Name !== `/${expected.name}` ||
       node.Image !== expected.imageId || !isPlainObject(config) || config.Image !== expected.reference ||
@@ -258,23 +274,21 @@ export function validateKindNodeInspection(document, expected, retained = undefi
         "KUBECONFIG=/etc/kubernetes/admin.conf",
         "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "container=docker", "HTTP_PROXY=", "HTTPS_PROXY=", "NO_PROXY=",
-      ]) || !isPlainObject(host) || !exactStringSet(host.Binds, [
-        "/lib/modules:/lib/modules:ro", "/dev/mapper:/dev/mapper", "/proc:/procHost:ro",
-      ]) || !isExactStringMap(host.Tmpfs, { "/run": "", "/tmp": "" }) ||
+      ]) || !isPlainObject(host) || !exactStringSet(host.Binds, binds) || !isExactStringMap(host.Tmpfs, { "/run": "", "/tmp": "" }) ||
       host.Privileged !== true || host.CapAdd !== null || host.CapDrop !== null ||
       !Array.isArray(host.Devices) || host.Devices.length !== 0 || host.DeviceRequests !== null ||
       host.PidMode !== "" || host.IpcMode !== "private" || host.UsernsMode !== "" ||
       host.CgroupnsMode !== "private" || host.ReadonlyRootfs !== false ||
       !exactStringSet(host.SecurityOpt, ["seccomp=unconfined", "apparmor=unconfined", "label=disable"]) ||
-      !Array.isArray(mounts) || mounts.length !== 4 || !isPlainObject(networks) ||
+      !Array.isArray(mounts) || mounts.length !== binds.length + 1 || !isPlainObject(networks) ||
       Object.keys(networks).length !== 1 || !Object.hasOwn(networks, expected.cluster)
     ) throw new TypeError("kind node metadata is invalid");
 
     const bindExpectations = [
       ["/lib/modules", "/lib/modules", "ro", false, "rprivate"],
-      ["/dev/mapper", "/dev/mapper", "", true, "rprivate"],
       ["/proc", "/procHost", "ro", false, "rprivate"],
     ];
+    if (hasMapper) bindExpectations.push(["/dev/mapper", "/dev/mapper", "", true, "rprivate"]);
     for (const [source, destination, mode, writable, propagation] of bindExpectations) {
       const matching = mounts.filter((mount) => isPlainObject(mount) &&
         mount.Type === "bind" && mount.Source === source && mount.Destination === destination &&
@@ -295,11 +309,15 @@ export function validateKindNodeInspection(document, expected, retained = undefi
     if (
       !isPlainObject(network) || network.NetworkID !== expected.networkId ||
       network.Aliases !== null || network.DriverOpts !== null ||
-      !ipv4Pattern.test(network.Gateway ?? "") || !ipv4Pattern.test(network.IPAddress ?? "") ||
-      network.IPPrefixLen !== 24 || !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(network.MacAddress ?? "")
+      network.Gateway !== expected.gateway || network.IPAddress === network.Gateway ||
+      !isHostAddressOnSubnet(network.Gateway, expected.subnet) ||
+      !isHostAddressOnSubnet(network.IPAddress, expected.subnet) ||
+      network.IPPrefixLen !== Number(expected.subnet.split("/")[1]) || !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(network.MacAddress ?? "")
     ) throw new TypeError("kind node network is invalid");
     const identity = Object.freeze({
       gateway: network.Gateway,
+      subnet: expected.subnet,
+      hasMapper,
       imageId: expected.imageId,
       ipAddress: network.IPAddress,
       macAddress: network.MacAddress,
@@ -637,6 +655,7 @@ export class DockerKindSystem {
     this.imageMetadata = new Map();
     this.networkMayHaveApplied = false;
     this.networkToken = undefined;
+    this.networkIPAM = undefined;
     this.clusterMayHaveApplied = false;
     this.nodeToken = undefined;
     this.nodeIdentity = undefined;
@@ -1055,7 +1074,7 @@ export class DockerKindSystem {
     if (!objectIdPattern.test(token) || name !== this.fixture.names.prefix) throw new Failure(category);
     const inspected = await this.readCommand("docker", [
       "network", "inspect", "--format",
-      "[{{json .Id}},{{json .Name}},{{json .Driver}},{{json .Internal}},{{json .Labels}},{{json .Containers}},{{json .Options}}]",
+      "[{{json .Id}},{{json .Name}},{{json .Driver}},{{json .Internal}},{{json .Labels}},{{json .Containers}},{{json .Options}},{{json .IPAM.Config}}]",
       token,
     ], category, phase, smallOutputLimit, 15_000);
     if (!successful(inspected) || inspected.stderr !== "") throw new Failure(category);
@@ -1064,8 +1083,14 @@ export class DockerKindSystem {
     const labels = document?.[4];
     const containers = document?.[5];
     const options = document?.[6];
+    const ipam = document?.[7];
     if (
-      !Array.isArray(document) || document.length !== 7 || document[0] !== token ||
+      !Array.isArray(document) || document.length !== 8 || document[0] !== token ||
+      (this.networkToken !== undefined && this.networkToken !== token) ||
+      !Array.isArray(ipam) || ipam.length !== 1 || !isPlainObject(ipam[0]) ||
+      !isHostAddressOnSubnet(ipam[0].Gateway, ipam[0].Subnet) ||
+      (this.networkIPAM !== undefined &&
+        (this.networkIPAM.gateway !== ipam[0].Gateway || this.networkIPAM.subnet !== ipam[0].Subnet)) ||
       document[1] !== name || document[2] !== "bridge" || document[3] !== false ||
       !isExactStringMap(labels, {
         "zasp.dev/proof": "m0-12", "zasp.dev/run": this.input.marker,
@@ -1073,6 +1098,7 @@ export class DockerKindSystem {
       !isExactStringMap(options, {})
     ) throw new Failure(category);
     this.networkToken = token;
+    this.networkIPAM = Object.freeze({ gateway: ipam[0].Gateway, subnet: ipam[0].Subnet });
     return document;
   }
 
@@ -1104,6 +1130,8 @@ export class DockerKindSystem {
     }
     const identity = validateKindNodeInspection(document, {
       cluster: this.fixture.names.cluster,
+      gateway: this.networkIPAM?.gateway,
+      subnet: this.networkIPAM?.subnet,
       imageId,
       name,
       networkId,
@@ -1710,6 +1738,7 @@ export function exactMissingDockerObject(result, token) {
     !objectIdPattern.test(token)
   ) return false;
   return result.stderr === `error: no such object: ${token}\n` ||
+    result.stderr === `Error: No such object: ${token}\n` ||
     result.stderr === `Error response from daemon: network ${token} not found\n`;
 }
 

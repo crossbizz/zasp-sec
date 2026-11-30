@@ -403,6 +403,8 @@ test("binds the complete supported kind node fingerprint and rejects replacement
   }];
   const expectedNode = {
     cluster: names.cluster,
+    gateway: "172.18.0.1",
+    subnet: "172.18.0.0/24",
     imageId,
     name,
     networkId,
@@ -414,7 +416,22 @@ test("binds the complete supported kind node fingerprint and rejects replacement
   assert.equal(retained.volumeToken, volumeToken);
   assert.deepEqual(validateKindNodeInspection(structuredClone(document), expectedNode, retained), retained);
 
+  const linuxNode = structuredClone(document);
+  linuxNode[0].HostConfig.Binds = linuxNode[0].HostConfig.Binds.filter((bind) => !bind.startsWith("/dev/mapper:"));
+  linuxNode[0].Mounts = linuxNode[0].Mounts.filter((mount) => mount.Source !== "/dev/mapper");
+  linuxNode[0].NetworkSettings.Networks[names.cluster].IPPrefixLen = 16;
+  const linuxExpected = { ...expectedNode, subnet: "172.18.0.0/16" };
+  const linuxIdentity = validateKindNodeInspection(linuxNode, linuxExpected);
+  assert.equal(linuxIdentity.hasMapper, false);
+  assert.equal(linuxIdentity.subnet, linuxExpected.subnet);
+  assert.throws(() => validateKindNodeInspection(linuxNode, linuxExpected, retained), Failure);
   for (const mutate of [
+    (value) => { value[0].HostConfig.Binds.pop(); },
+    (value) => { value[0].HostConfig.Binds = value[0].HostConfig.Binds.filter((bind) => !bind.startsWith("/dev/mapper:")); },
+    (value) => { value[0].Mounts = value[0].Mounts.filter((mount) => mount.Source !== "/dev/mapper"); },
+    (value) => { value[0].NetworkSettings.Networks[names.cluster].IPPrefixLen = 16; },
+    (value) => { value[0].NetworkSettings.Networks[names.cluster].IPAddress = "172.19.0.2"; },
+    (value) => { value[0].NetworkSettings.Networks[names.cluster].Gateway = "172.18.0.3"; },
     (value) => { value[0].Id = "e".repeat(64); },
     (value) => { value[0].Image = `sha256:${"e".repeat(64)}`; },
     (value) => { value[0].Config.Labels.foreign = "true"; },
@@ -461,8 +478,17 @@ test("classifies only thrown, signaled, or malformed-zero mutations as ambiguous
   assert.equal(classifyMutationOutcome(undefined, valid), "ambiguous");
 });
 
-test("accepts only exact Docker 29 missing container and network envelopes", () => {
+test("accepts only exact Docker 28 and 29 missing container and network envelopes", () => {
   const token = "a".repeat(64);
+  const missing = { status: 1, signal: null, stdout: "[]\n", stderr: `Error: No such object: ${token}\n` };
+  assert.equal(exactMissingDockerObject(missing, token), true);
+  for (const changed of [
+    { ...missing, stderr: `Error: No such object: ${"b".repeat(64)}\n` },
+    { ...missing, stderr: missing.stderr + "unexpected diagnostic\n" },
+    { ...missing, stderr: `Error: No such object: ${token}\r\n` },
+    { ...missing, status: 0 },
+    { ...missing, stdout: "" },
+  ]) assert.equal(exactMissingDockerObject(changed, token), false);
   assert.equal(exactMissingDockerObject({
     status: 1, signal: null, stdout: "[]\n", stderr: `error: no such object: ${token}\n`,
   }, token), true);
@@ -1068,7 +1094,7 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
       Cmd: null, User: "", Hostname: `${names.cluster}-control-plane`,
     },
     HostConfig: {
-      Binds: ["/lib/modules:/lib/modules:ro", "/dev/mapper:/dev/mapper", "/proc:/procHost:ro"],
+      Binds: ["/lib/modules:/lib/modules:ro", "/proc:/procHost:ro"],
       Tmpfs: { "/run": "", "/tmp": "" }, Privileged: true, CapAdd: null, CapDrop: null,
       Devices: [], DeviceRequests: null, PidMode: "", IpcMode: "private", UsernsMode: "",
       CgroupnsMode: "private", ReadonlyRootfs: false,
@@ -1076,13 +1102,12 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
     },
     Mounts: [
       { Type: "bind", Source: "/lib/modules", Destination: "/lib/modules", Mode: "ro", RW: false, Propagation: "rprivate" },
-      { Type: "bind", Source: "/dev/mapper", Destination: "/dev/mapper", Mode: "", RW: true, Propagation: "rprivate" },
       { Type: "bind", Source: "/proc", Destination: "/procHost", Mode: "ro", RW: false, Propagation: "rprivate" },
       { Type: "volume", Name: volumeToken, Source: `/var/lib/docker/volumes/${volumeToken}/_data`, Destination: "/var", Driver: "local", Mode: "", RW: true, Propagation: "" },
     ],
     NetworkSettings: { Networks: { [names.cluster]: {
       NetworkID: networkToken, Aliases: null, DriverOpts: null, Gateway: networkAddress,
-      IPAddress: nodeAddress, IPPrefixLen: 24, MacAddress: "02:42:ac:13:00:02",
+      IPAddress: nodeAddress, IPPrefixLen: 16, MacAddress: "02:42:ac:13:00:02",
     } } },
   }];
   const podLabels = { "zasp.dev/proof": "m0-12", "zasp.dev/run": marker };
@@ -1138,11 +1163,12 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
         return ok(`${JSON.stringify([
           networkToken, names.cluster, "bridge", false, podLabels,
           nodeExists ? { [nodeToken]: { Name: `${names.cluster}-control-plane` } } : {}, {},
+          [{ Subnet: "172.19.0.0/16", Gateway: networkAddress }],
         ])}\n`);
       }
       if (command === "docker" && arguments_[0] === "inspect") {
         return nodeExists ? ok(`${JSON.stringify(nodeDocument())}\n`) : {
-          status: 1, signal: null, stdout: "[]\n", stderr: `error: no such object: ${nodeToken}\n`,
+          status: 1, signal: null, stdout: "[]\n", stderr: `Error: No such object: ${nodeToken}\n`,
         };
       }
       if (command === "docker" && joined === `volume inspect ${volumeToken}`) {
