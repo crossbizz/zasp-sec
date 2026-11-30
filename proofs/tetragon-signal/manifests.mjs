@@ -137,6 +137,7 @@ function buildHelmValues(names, labels, runtimeImages) {
       enableProcessNs: true,
       exportAllowList: `{"namespace":["${names.namespace}"],"pod_regex":["^${names.workloadPod}$"],"event_set":["PROCESS_EXEC"]}`,
       exportDenyList: '{"health_check":true}\n{"namespace":["cilium","kube-system"]}',
+      fieldFilters: '{"event_set":["PROCESS_EXEC"],"fields":"parent","action":"EXCLUDE"}',
       exportFileCompress: false,
       exportFileMaxBackups: 1,
       exportFileMaxSizeMB: 16,

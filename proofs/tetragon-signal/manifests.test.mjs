@@ -99,6 +99,7 @@ test("generates an exact loopback kind cluster and pinned Helm boundary", () => 
       enableProcessNs: true,
       exportAllowList: `{"namespace":["${fixture.names.namespace}"],"pod_regex":["^${fixture.names.workloadPod}$"],"event_set":["PROCESS_EXEC"]}`,
       exportDenyList: '{"health_check":true}\n{"namespace":["cilium","kube-system"]}',
+      fieldFilters: '{"event_set":["PROCESS_EXEC"],"fields":"parent","action":"EXCLUDE"}',
       exportFileCompress: false,
       exportFileMaxBackups: 1,
       exportFileMaxSizeMB: 16,

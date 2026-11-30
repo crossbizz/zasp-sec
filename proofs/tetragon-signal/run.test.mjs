@@ -318,15 +318,18 @@ test("validates the exact platform-pinned BusyBox workload identity", async () =
       restartCount: 0,
       containerID: `containerd://${"b".repeat(64)}`,
       imageID: `docker-pullable://${image}`,
+      image: `sha256:${"c".repeat(64)}`,
     }] },
   };
   assert.deepEqual(validateWorkloadPod(workload, expected), {
     containerId: `containerd://${"b".repeat(64)}`,
-    imageId: image,
+    imageId: `docker-pullable://${image}`,
+    imageName: `sha256:${"c".repeat(64)}`,
     nodeName: expected.nodeName,
     podUid: "11111111-2222-4333-8444-555555555555",
   });
   for (const mutate of [
+    (value) => { delete value.status.containerStatuses[0].image; },
     (value) => { delete value.spec.containers[0].image; },
     (value) => { value.spec.containers[0].image = image.replace(/a$/, "c"); },
     (value) => { value.status.containerStatuses[0].imageID = image.replace(/a$/, "d"); },
@@ -1203,7 +1206,7 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
           name: "workload", image: system.fixture.runtimeImages.busybox,
         }] },
         status: { containerStatuses: [{
-          name: "workload", ready: true, restartCount: 0, containerID: containerId,
+          name: "workload", ready: true, restartCount: 0, containerID: containerId, image: system.fixture.runtimeImages.busybox,
           imageID: system.fixture.runtimeImages.busybox,
         }] },
       })}\n`);
@@ -1262,7 +1265,7 @@ test("concrete DockerKindSystem completes an injected full lifecycle through exa
       arguments_[0] === "image" && arguments_[1] === "inspect").length, 4);
     assert.equal(normalizedInput.organizationId, input.organizationId);
     assert.equal(normalizedInput.expected.imageId, system.fixture.runtimeImages.busybox);
-    assert.equal(normalizedInput.expected.imageName, imageIds.busybox);
+    assert.equal(normalizedInput.expected.imageName, system.fixture.runtimeImages.busybox);
     assert.equal(Buffer.isBuffer(normalizedInput.events), true);
     assert.equal(Buffer.isBuffer(normalizedInput.metricsBefore), true);
     assert.equal(Buffer.isBuffer(normalizedInput.metricsAfter), true);

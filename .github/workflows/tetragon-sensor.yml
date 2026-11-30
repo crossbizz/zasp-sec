@@ -26,7 +26,7 @@ jobs:
       - name: Test event normalization and sensor lifecycle
         run: npm run proof:tetragon:test
       - name: Verify process, file and network events on a disposable Kubernetes node
-        run: npm run proof:tetragon:run
+        run: npm run proof:tetragon:run -- --diagnostics
       - name: Report runner and node configuration on failure
         if: failure()
         run: |

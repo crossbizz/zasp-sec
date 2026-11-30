@@ -34,8 +34,8 @@ const downloadLimit = 134_217_728;
 export const fixtureSettleMilliseconds = 30_000;
 
 export class Failure extends Error {
-  constructor(category = "operation", message = "proof operation failed") {
-    super(message);
+  constructor(category = "operation", message = "proof operation failed", options) {
+    super(message, options);
     this.name = "Failure";
     this.category = FAILURE_CATEGORIES.includes(category) ? category : "operation";
   }
@@ -212,8 +212,9 @@ export function validateWorkloadPod(pod, expected) {
     ) throw new TypeError("workload identity is invalid");
     const specification = pod.spec?.containers;
     const statuses = pod.status?.containerStatuses;
-    const imageId = String(statuses?.[0]?.imageID ?? "")
-      .replace(/^docker-pullable:\/\//, "").replace(/^docker:\/\//, "");
+    const imageName = statuses?.[0]?.image;
+    const pinnedImage = String(statuses?.[0]?.imageID ?? "")
+      .replace(/^(?:docker-pullable|docker):\/\//, "");
     if (
       pod.metadata?.name !== expected.podName || pod.metadata?.namespace !== expected.namespace ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(pod.metadata?.uid ?? "") ||
@@ -222,11 +223,13 @@ export function validateWorkloadPod(pod, expected) {
       !Array.isArray(statuses) || statuses.length !== 1 || statuses[0]?.name !== "workload" ||
       statuses[0]?.ready !== true || statuses[0]?.restartCount !== 0 ||
       !/^containerd:\/\/[0-9a-f]{64}$/.test(statuses[0]?.containerID ?? "") ||
-      imageId !== expected.image
+      pinnedImage !== expected.image || (imageName !== expected.image && !/^sha256:[0-9a-f]{64}$/.test(imageName ?? ""))
     ) throw new TypeError("workload identity does not match");
     return Object.freeze({
       containerId: statuses[0].containerID,
-      imageId,
+      // Tetragon copies both image fields from Kubernetes ContainerStatus verbatim.
+      imageId: statuses[0].imageID,
+      imageName,
       nodeName: pod.spec.nodeName,
       podUid: pod.metadata.uid,
     });
@@ -538,6 +541,17 @@ export async function runMain(runtime, options = {}) {
     return 0;
   } catch (error) {
     const failure = normalizeFailure(error);
+    if (options.diagnostics) {
+      // Emit only source locations in the proof. Event data and command output
+      // may contain process arguments and must never be included in CI logs.
+      const locations = [];
+      for (const cause of [failure.cause, failure]) {
+        if (!(cause instanceof Error) || typeof cause.stack !== "string") continue;
+        const frames = cause.stack.matchAll(/^\s*at [^\n]*\/(normalizer\.mjs|run\.mjs):(\d{1,6}):\d+\)?$/gm);
+        for (const [, file, line] of Array.from(frames).slice(0, 4)) locations.push(`${file}:${line}`);
+      }
+      if (locations.length) stderr.write(`Proof check locations: ${locations.join(", ")}\n`);
+    }
     stderr.write(`Tetragon signal proof failed: ${failure.category} rejected.\n`);
     setExitCode(1);
     return 1;
@@ -902,7 +916,7 @@ export class DockerKindSystem {
         metricsBefore: this.metricsBefore,
         metricsAfter,
       });
-    } catch { throw new Failure("normalization"); }
+    } catch (cause) { throw new Failure("normalization", "invalid proof evidence", { cause }); }
     return normalized;
   }
 
@@ -1207,7 +1221,7 @@ export class DockerKindSystem {
       containerName: "workload",
       containerId: workloadIdentity.containerId,
       imageId: workloadIdentity.imageId,
-      imageName: this.imageMetadata.get("busybox")?.id,
+      imageName: workloadIdentity.imageName,
       nodeName: workloadIdentity.nodeName,
       labels: Object.freeze({
         "app.kubernetes.io/name": "zasp-m0-12-workload",
@@ -1871,5 +1885,5 @@ function expectExactObject(value, expectedKeys, context) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await runMain();
+  await runMain(undefined, { diagnostics: process.argv.includes("--diagnostics") });
 }
