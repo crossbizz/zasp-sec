@@ -56,6 +56,13 @@ func TestExistingTestClientOwnedPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if os.Getenv("ZASP_RECONCILE_STATE") == "settled" {
+		if claims, err := client.Claim(ctx, scope, 30, 1); err != nil || len(claims) != 0 {
+			t.Fatalf("parent-settled link reclaimed: %d %v", len(claims), err)
+		}
+		t.Log("registered worker found no claim after parent settlement")
+		return
+	}
 	if os.Getenv("ZASP_RECONCILE_STOPPED_QUEUED") == "true" || os.Getenv("ZASP_RECONCILE_COMPOSE_STOPPED") == "true" {
 		store, driver, _ := fixtureExistingTestEvidence(t)
 		if err := client.ReconcileOne(ctx, scope, store); err != nil {

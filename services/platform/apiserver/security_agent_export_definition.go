@@ -63,12 +63,55 @@ func (r *PostgresRepository) GetWorkflowForIdentity(ctx context.Context, identit
 	if !installed || kind != "security_agent" {
 		return r.GetWorkflow(ctx, identity.Scope, kind, id)
 	}
+	return r.getExportDefinitionValue(ctx, identity, id)
+}
+
+func (r *PostgresRepository) getExportDefinitionValue(ctx context.Context, identity RequestIdentity, id string) (WorkflowValue, error) {
 	args := exportDefinitionPins([]any{identity.Scope.OrganizationID().String(), identity.Scope.WorkspaceID().String(), identity.Scope.EnvironmentID().String(), id, identity.PrincipalID.String()})
 	payload, err := r.database.QueryJSON(ctx, postgresExportDefinitionValueSQL, args...)
 	if err != nil {
 		return WorkflowValue{}, exportDefinitionError(postgresExportDefinitionValueSQL, discoveryProviderError(err))
 	}
 	return decodeWorkflowValue(payload)
+}
+
+// Release 58 hides export definitions from its actor-blind predecessor. Only
+// its registered, actor-scoped reader can supply this preflight, and only the
+// export activation function can consume it. That function rechecks the shape
+// and manage_workflows permission under the definition lock.
+func (r *PostgresRepository) requireRetainedExportActivation(ctx context.Context, identity RequestIdentity, id string) error {
+	installed, err := r.SecurityAgentExportDefinitionsAvailable(ctx)
+	if err != nil {
+		return err
+	}
+	if !installed {
+		return ErrRepositoryNotFound
+	}
+	value, err := r.getExportDefinitionValue(ctx, identity, id)
+	if err != nil {
+		return err
+	}
+	var family struct {
+		Actions      []string        `json:"allowed_actions"`
+		Steps        int             `json:"max_steps"`
+		Verification string          `json:"verification_kind"`
+		Environments []string        `json:"environment_ids"`
+		ExistingTest json.RawMessage `json:"existing_test"`
+	}
+	if json.Unmarshal(value.Body, &family) != nil || len(family.Actions) != 1 || family.Actions[0] != "create_evidence_export" || family.Steps != 1 || family.Verification != "export" || len(family.ExistingTest) != 0 || !exactWorkflowEnvironment(family.Environments, identity.Scope.EnvironmentID().String()) {
+		return ErrRepositoryNotFound
+	}
+	return requireAutomaticActivationBody(ctx, r.database, id, value.Body)
+}
+
+func (r *PostgresRepository) activateExportDefinition(ctx context.Context, target string, args []any) (json.RawMessage, error) {
+	if target != "validated" {
+		if err := r.requireExportWorkflow(ctx); err != nil {
+			return nil, err
+		}
+	}
+	payload, err := r.database.QueryJSON(ctx, postgresExportActivateSQL, exportDefinitionPins(args)...)
+	return payload, exportDefinitionError(postgresExportActivateSQL, discoveryProviderError(err))
 }
 
 func (r *PostgresRepository) ListWorkflowPageForIdentity(ctx context.Context, identity RequestIdentity, kind, after string, limit int) (WorkflowListPage, error) {

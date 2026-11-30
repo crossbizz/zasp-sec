@@ -5,13 +5,41 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+	"github.com/zasp-ai/zasp-sec/services/platform/migrations"
 )
 
 const calibrationExportClaimSQL = `SELECT public.zasp_calibration_export_worker(NULL,NULL,NULL,NULL,$1,$2)`
+
+// Release 58 predates calibration exports. Its live export seal and the
+// registered executor's read-only candidate lookup both have to succeed.
+// Later historical releases delegate the release-58 readiness function.
+const release58WithoutCalibrationSQL = `SELECT to_jsonb(CASE WHEN
+ pg_catalog.to_regnamespace('zasp_baseline') IS NULL
+ AND pg_catalog.to_regnamespace('zasp_authorization80') IS NULL
+ AND pg_catalog.to_regnamespace('zasp_sa_webhook_prior') IS NULL
+ AND pg_catalog.to_regclass('public.zasp_calibration_exports') IS NULL
+ AND pg_catalog.to_regclass('public.zasp_calibration_grants') IS NULL
+ AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc WHERE pronamespace='public'::regnamespace AND proname='zasp_calibration_export_worker')
+ AND public.zasp_sa_export_readiness($1,$2)
+ THEN jsonb_typeof(public.zasp_compliance_export_candidates('execute',1,$3,$4)->'items') = 'array'
+ ELSE false END)`
+
+func (a *postgresComplianceExportAuthority) release58HasNoCalibrationClaim(ctx context.Context, err error) bool {
+	var missing *pgconn.PgError
+	if !errors.As(err, &missing) || missing.Code != "42883" || ctx.Err() != nil {
+		return false
+	}
+	raw, err := a.database.QueryJSON(ctx, release58WithoutCalibrationSQL,
+		migrations.ProductionSecurityAgentExports().Checksum(), migrations.SecurityAgentExportsFingerprint(),
+		migrations.ComplianceChecksum(), migrations.ComplianceFingerprint())
+	return err == nil && ctx.Err() == nil && string(raw) == "true"
+}
 
 // Tier: 4 | Purpose: frozen calibration evidence export.
 // Model: none. A lease exposes only preselected redacted fields.

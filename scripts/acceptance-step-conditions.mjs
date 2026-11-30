@@ -132,7 +132,7 @@ function foldDurableGroups(jobs, main, pinnedSetup) {
   const {steps, ...settings} = jobs["durable-apiserver"];
   assert.deepEqual(settings, {
     name: "Durable API server (${{ matrix.shard }})", "runs-on": "ubuntu-24.04",
-    "timeout-minutes": 90, env: {GOTOOLCHAIN: "local"},
+    "timeout-minutes": 100, env: {GOTOOLCHAIN: "local"},
     strategy: {"fail-fast": false, matrix: {shard: [0, 1, 2, 3, 4, 5, 6, 7]}},
   });
   const {run, ...stage} = steps.at(-3);
@@ -141,7 +141,7 @@ function foldDurableGroups(jobs, main, pinnedSetup) {
     {name: "Test durable API server partition", if: "matrix.shard == 0", run: "node --test scripts/durable-apiserver-shard.test.mjs"},
   ]);
   assert.deepEqual(stage, {
-    name: "Verify runtime sessions, enrollment pairing and candidate authority", id: "api", shell: "bash", "timeout-minutes": 70,
+    name: "Verify runtime sessions, enrollment pairing and candidate authority", id: "api", shell: "bash", "timeout-minutes": 85,
     env: {DURABLE_SHARD: "${{ matrix.shard }}"},
   });
   assert.deepEqual(steps.slice(-2), [
@@ -158,7 +158,7 @@ function foldDurableGroups(jobs, main, pinnedSetup) {
   const inventory = /^go test -C services\/platform -race -count=1 \.\/apiserver -list ('[^']+') > "\$task_reconciler_dir\/tests"$/.exec(list);
   assert.ok(inventory, "missing complete durable API test inventory");
   assert.equal(select, 'selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD")');
-  assert.equal(test, goTest + '-timeout=60m -json ./apiserver -run "$selection" | tee "$RUNNER_TEMP/durable-api.jsonl"');
+  assert.equal(test, goTest + '-timeout=75m -json ./apiserver -run "$selection" | tee "$RUNNER_TEMP/durable-api.jsonl"');
   const originalApiRun = [temp, build, binary, goTest + "-timeout=30m ./apiserver -run " + inventory[1], ""].join("\n");
 
   const index = jobs.verify.steps.findIndex(step => step.name === durableGroups[0]);

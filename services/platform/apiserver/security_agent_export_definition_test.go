@@ -152,8 +152,16 @@ func (d *exportDefinitionRouteDatabase) SecurityAgentExportsWorkflowAvailable(co
 	return d.connected, d.admissionErr
 }
 func (d *exportDefinitionRouteDatabase) QueryJSON(ctx context.Context, query string, args ...any) (json.RawMessage, error) {
+	if query == `SELECT to_jsonb(to_regnamespace('zasp_temporal78') IS NOT NULL)` && len(args) == 0 {
+		d.query, d.args = query, args
+		return json.RawMessage(`false`), nil
+	}
 	if strings.Contains(query, "definition_value(") {
 		d.query, d.args = query, args
+		if query == postgresSecurityAgentDefinitionValueSQL && d.installed {
+			// Release 58 fences the export fixture from this predecessor.
+			return nil, ErrRepositoryNotFound
+		}
 		return d.retained, nil
 	}
 	return d.workflowCallDatabase.QueryJSON(ctx, query, args...)
@@ -288,6 +296,43 @@ func TestSecurityAgentExportDefinitionRepositoryRouting(t *testing.T) {
 			}
 		})
 	}
+	input := SecurityAgentActivation{DefinitionID: id, IdempotencyKey: "export-activation-preflight-01", ExpectedVersion: 1, TargetActivation: "validated", FreshAuthExpiresAt: identity.FreshAuthExpiresAt, AuditID: audit, CorrelationID: testCorrelationID, ReceiptID: receipt}
+	for field, invalid := range map[string]any{
+		"allowed_actions":   []string{"create_evidence_export", "update_finding_response"},
+		"max_steps":         2,
+		"verification_kind": "finding",
+		"environment_ids":   []string{identity.Scope.WorkspaceID().String()},
+		"existing_test":     map[string]string{},
+		"id":                receipt,
+	} {
+		t.Run("hidden definition with mismatched "+field, func(t *testing.T) {
+			body := exportDefinitionTestBody(t, identity, id)
+			body[field] = invalid
+			raw, _ := json.Marshal(body)
+			value, _ := json.Marshal(WorkflowValue{Body: raw, Version: 1})
+			db := &exportDefinitionRoutingFixture{
+				exportDefinitionRouteDatabase: &exportDefinitionRouteDatabase{installed: true, connected: true, retained: value},
+				t:                             t, readArgs: readArgs,
+			}
+			repo := &PostgresRepository{database: db, securityAgentExecution: true}
+			_, err := repo.ActivateSecurityAgent(context.Background(), identity, input)
+			if err == nil || db.query != postgresExportDefinitionValueSQL || db.refusedQuery != "" {
+				t.Fatalf("mismatched definition reached %q, err=%v", db.query, err)
+			}
+		})
+	}
+	t.Run("legacy permission refusal is final", func(t *testing.T) {
+		db := &exportDefinitionRouteDatabase{installed: true, connected: true, retained: retained}
+		denial := &pgconn.PgError{Code: "42501", Message: "permission denied for legacy reader"}
+		repo := &PostgresRepository{
+			database:               &exportDefinitionDenialDatabase{exportDefinitionRouteDatabase: db, statement: postgresSecurityAgentDefinitionValueSQL, denial: denial},
+			securityAgentExecution: true,
+		}
+		_, err := repo.ActivateSecurityAgent(context.Background(), identity, input)
+		if !errors.Is(err, denial) || db.query != "" {
+			t.Fatalf("permission denial was followed by %q, err=%v", db.query, err)
+		}
+	})
 }
 
 // These cases catch export intent falling through the static production-action

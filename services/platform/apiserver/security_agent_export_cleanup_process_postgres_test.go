@@ -72,7 +72,13 @@ func cleanupWait(p *publicExportRestartParent, at time.Time) {
 // Removing read-lease gating, conflating404 with typed absence, clearing quota
 // after DELETE alone, or deleting a sibling/version must fail this process test.
 func TestSecurityAgentExportCleanupProcessPostgres(t *testing.T) {
-	if _, err := os.Stat("/compliance-worker.test"); err != nil {
+	// Settlement receipts carry timestamps in the PostgreSQL session's zone.
+	t.Setenv("PGTZ", "UTC")
+	workerBinary := os.Getenv("ZASP_RECONCILE_CLIENT_BINARY")
+	if workerBinary == "" {
+		workerBinary = "/compliance-worker.test"
+	}
+	if _, err := os.Stat(workerBinary); err != nil {
 		t.Fatal("owned worker binary required")
 	}
 	runExportDefinitionFixture(t, func(_ context.Context, owner, api *pgx.Conn, o, w, e, actor string) {
@@ -87,7 +93,7 @@ func TestSecurityAgentExportCleanupProcessPostgres(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		p := &publicExportRestartParent{t: t, ctx: ctx, owner: owner, directory: directory, workerBinary: "/compliance-worker.test", request: publicExportAPIRequest{DSN: fmt.Sprintf("postgres://security_agent_v33_api_login@127.0.0.1:%d/postgres?sslmode=disable", owner.Config().Port), Directory: directory}}
+		p := &publicExportRestartParent{t: t, ctx: ctx, owner: owner, directory: directory, workerBinary: workerBinary, request: publicExportAPIRequest{DSN: fmt.Sprintf("postgres://security_agent_v33_api_login@127.0.0.1:%d/postgres?sslmode=disable", owner.Config().Port), Directory: directory}}
 		p.expect(`SELECT (SELECT count(*) FROM zasp_compliance_export_jobs)=0 AND (SELECT count(*) FROM zasp_sa_export_links)=0 AND (SELECT count(*) FROM zasp_security_agent_runs)=0 AND (SELECT count(*) FROM zasp_security_agent_plans)=0 AND (SELECT count(*) FROM zasp_security_agent_definitions WHERE body->'allowed_actions' ? 'create_evidence_export')=0`)
 		if _, err := owner.Exec(ctx, `CREATE ROLE compliance_executor LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;CREATE ROLE compliance_cleanup LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`); err != nil {
 			t.Fatal(err)

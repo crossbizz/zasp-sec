@@ -21,7 +21,22 @@ func TestSecurityAgentMultistepPricingWorkerProcessPostgres(t *testing.T) {
 	buildCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	binary := multistepBudgetWorkerBinary(t, buildCtx)
-	runOrderedPricingFixture(t, func(ctx context.Context, owner, admin, worker *pgx.Conn, o, w, e, actor string) {
+	runOrderedPricingFixture(t, func(ctx context.Context, owner, admin, worker *pgx.Conn, _, _, _, _ string) {
+		// Price the worker's fixed request in its original scope. This separate
+		// accounting tenant has no inventory targets or test definitions.
+		scope := orderedContextFixture().Context
+		o, w, e := scope.OrganizationID, scope.WorkspaceID, scope.EnvironmentID
+		const actor = "pid_70000006-0000-4000-8000-000000000006"
+		if _, err := owner.Exec(ctx, `
+			INSERT INTO zasp_organizations(id,name,domain) VALUES($1,'Pricing fixture','pricing-fixture.invalid');
+			INSERT INTO zasp_workspaces(id,organization_id,name) VALUES($2,$1,'Pricing workspace');
+			INSERT INTO zasp_environments(id,organization_id,workspace_id,name,environment_class) VALUES($3,$1,$2,'Pricing environment','staging');
+			INSERT INTO zasp_identity_memberships(principal_id,organization_id,organization_reference,member_reference,role)
+				VALUES($4,$1,'pricing-fixture-org','pricing-fixture-admin','organization_admin');
+			INSERT INTO zasp_authorized_scopes(principal_id,organization_id,workspace_id,environment_id,label,permissions)
+				VALUES($4,$1,$2,$3,'Pricing approval','["view","manage_identity"]')`, pgx.QueryExecModeSimpleProtocol, o, w, e, actor); err != nil {
+			t.Fatal(err)
+		}
 		database, _ := NewPostgresJSONDatabase(&integrationPostgresDriver{connection: admin})
 		repository, err := multisteppricing.New(database, "admin")
 		if err != nil {

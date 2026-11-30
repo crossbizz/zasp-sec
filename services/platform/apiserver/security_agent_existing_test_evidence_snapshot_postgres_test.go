@@ -71,8 +71,17 @@ func assertExistingTestEvidenceSnapshot(t *testing.T, ctx context.Context, owner
 	if _, err := owner.Exec(ctx, `UPDATE zasp_red_team_attempts SET attempt=3 WHERE (organization_id,workspace_id,environment_id,run_id,attempt)=($1,$2,$3,$4,4)`, o, w, e, testRun); err != nil {
 		t.Fatal(err)
 	}
-	runExistingTestClientChild(t, ctx, owner, o, w, e, run, step, "complete", unknown)
 	if os.Getenv("ZASP_TEST_EXISTING_SETTLEMENT") == "true" {
-		assertExistingTestSettlement(t, ctx, owner, o, w, e, run, step)
+		// This fixture owns the pending link through settlement. The separate
+		// worker-finish fixture exercises positive claim, heartbeat and release.
+		receipt := assertExistingTestSettlement(t, ctx, owner, o, w, e, run, step)
+		runExistingTestClientChild(t, ctx, owner, o, w, e, run, step, "settled", unknown)
+		var unchanged bool
+		if err := owner.QueryRow(ctx, `SELECT reconcile_state='settled' AND reconcile_settlement->'receipt'=$6::jsonb
+ FROM zasp_security_agent_test_links WHERE (organization_id,workspace_id,environment_id,run_id,step_id)=($1,$2,$3,$4,$5)`, o, w, e, run, step, receipt).Scan(&unchanged); err != nil || !unchanged {
+			t.Fatalf("settled receipt changed after the claim check: %v", err)
+		}
+		return
 	}
+	runExistingTestClientChild(t, ctx, owner, o, w, e, run, step, "complete", unknown)
 }

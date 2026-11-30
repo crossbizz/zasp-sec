@@ -49,6 +49,14 @@ func requireAutomaticDefinitionBody(ctx context.Context, db JSONDatabase, body j
 // permission, optimistic version and replay. Concurrent current-app edits cannot
 // introduce rules pre77; installed77 also enforces the write transaction itself.
 func requireAutomaticDefinitionActivation(ctx context.Context, db JSONDatabase, id RequestIdentity, definition string) error {
+	err := requireRetainedDefinitionActivation(ctx, db, id, definition)
+	if err == errRetainedNullCost {
+		return ErrRepositoryUnavailable
+	}
+	return err
+}
+
+func requireRetainedDefinitionActivation(ctx context.Context, db JSONDatabase, id RequestIdentity, definition string) error {
 	raw, err := db.QueryJSON(ctx, postgresSecurityAgentDefinitionValueSQL, id.Scope.OrganizationID().String(), id.Scope.WorkspaceID().String(), id.Scope.EnvironmentID().String(), definition)
 	if err != nil {
 		return discoveryProviderError(err)
@@ -57,13 +65,27 @@ func requireAutomaticDefinitionActivation(ctx context.Context, db JSONDatabase, 
 	if err != nil {
 		return err
 	}
+	err = requireAutomaticActivationBody(ctx, db, definition, value.Body)
+	if err == ErrRepositoryUnavailable {
+		var legacy struct {
+			ID   string          `json:"id"`
+			Cost json.RawMessage `json:"max_ai_cost_nano_credits"`
+		}
+		if json.Unmarshal(value.Body, &legacy) == nil && legacy.ID == definition && string(legacy.Cost) == "null" {
+			return errRetainedNullCost
+		}
+	}
+	return err
+}
+
+func requireAutomaticActivationBody(ctx context.Context, db JSONDatabase, definition string, raw json.RawMessage) error {
 	var body struct {
 		ID string `json:"id"`
 	}
-	if json.Unmarshal(value.Body, &body) != nil || body.ID != definition {
+	if json.Unmarshal(raw, &body) != nil || body.ID != definition {
 		return ErrRepositoryUnavailable
 	}
-	fields, valid := budgetJSONObject(value.Body)
+	fields, valid := budgetJSONObject(raw)
 	if !valid {
 		return ErrRepositoryUnavailable
 	}
@@ -76,5 +98,5 @@ func requireAutomaticDefinitionActivation(ctx context.Context, db JSONDatabase, 
 			return ErrRepositoryUnavailable
 		}
 	}
-	return requireAutomaticDefinitionBody(ctx, db, value.Body)
+	return requireAutomaticDefinitionBody(ctx, db, raw)
 }

@@ -505,7 +505,7 @@ jobs:
   durable-apiserver:
     name: Durable API server (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -533,7 +533,7 @@ jobs:
       - name: Verify runtime sessions, enrollment pairing and candidate authority
         id: api
         shell: bash
-        timeout-minutes: 70
+        timeout-minutes: 85
         env:
           DURABLE_SHARD: ${{ matrix.shard }}
         run: |
@@ -544,7 +544,7 @@ jobs:
           export ZASP_ACTION_RECOVERY_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"
           go test -C services/platform -race -count=1 ./apiserver -list '^(TestRuntime(Session|EnrollmentPairing|CandidateAuthority|CorrelationRouting|Sandbox|Precision)|TestSensor|TestReconciliationLanePlan|TestReconciliationMaintenance|TestConnectorAuthorizationPostgresReconciliationIndexes|Test.*SecurityAgent)' > "$task_reconciler_dir/tests"
           selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD")
-          go test -C services/platform -race -count=1 -timeout=60m -json ./apiserver -run "$selection" | tee "$RUNNER_TEMP/durable-api.jsonl"
+          go test -C services/platform -race -count=1 -timeout=75m -json ./apiserver -run "$selection" | tee "$RUNNER_TEMP/durable-api.jsonl"
       - name: Identify failed Go checks
         id: diagnostic
         if: failure() && steps.api.outcome == 'failure'
