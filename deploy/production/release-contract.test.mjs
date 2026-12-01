@@ -1296,6 +1296,7 @@ test("release mounts one readiness-gated discovery worker with exact provider an
     ZASP_DISCOVERY_ROLE_ARN: release.discovery.roleArn, ZASP_DISCOVERY_WEB_IDENTITY_TOKEN_FILE: release.discovery.webIdentityTokenFile, ZASP_DISCOVERY_SECRET_PREFIX: release.discovery.secretPrefix,
     ZASP_DISCOVERY_AWS_COLLECTOR_VERSION: release.discovery.awsCollectorVersion, ZASP_DISCOVERY_KUBERNETES_COLLECTOR_VERSION: release.discovery.kubernetesCollectorVersion,
     ZASP_DISCOVERY_GITHUB_COLLECTOR_VERSION: release.discovery.githubCollectorVersion, ZASP_DISCOVERY_OKTA_COLLECTOR_VERSION: release.discovery.oktaCollectorVersion,
+    ZASP_NANGO_BASE_URL: "http://nango.agentsec.svc.cluster.local:3003", ZASP_NANGO_SERVICE_SECRET_REFERENCE: "ref:nango/service-key-0001", ZASP_NANGO_ENVIRONMENT: "prod",
     ZASP_DISCOVERY_PARSER_VERSION: release.discovery.parserVersion, ZASP_DISCOVERY_TOOL_VERSION: release.discovery.toolVersion,
     ZASP_KUBERNETES_EGRESS_CIDRS: release.connectorEgressCIDRs.kubernetes.join(","),
     ZASP_GITHUB_APP_ID: release.discovery.githubAppID, ZASP_GITHUB_PRIVATE_KEY_REFERENCE: release.discovery.githubPrivateKeyReference,
@@ -1312,6 +1313,13 @@ test("release mounts one readiness-gated discovery worker with exact provider an
   assert.equal(container.env.find(({ name }) => name === "ZASP_WORKER_ID").valueFrom.fieldRef.fieldPath, "metadata.name");
   assert.deepEqual(container.volumeMounts.find(({ name }) => name === "discovery-web-identity"), { name: "discovery-web-identity", mountPath: "/var/run/secrets/eks.amazonaws.com/serviceaccount", readOnly: true });
   assert.deepEqual(pod.volumes.find(({ name }) => name === "discovery-web-identity").projected.sources, [{ serviceAccountToken: { audience: "sts.amazonaws.com", expirationSeconds: 900, path: "token" } }]);
+  assert.deepEqual(container.volumeMounts.find(({ name }) => name === "nango-service-key"), {
+    name: "nango-service-key", mountPath: "/var/run/secrets/zasp-nango", readOnly: true,
+  });
+  assert.deepEqual(pod.volumes.find(({ name }) => name === "nango-service-key"), {
+    name: "nango-service-key",
+    secret: { secretName: release.nango.storageSecretName, defaultMode: 288, items: [{ key: "service-key", path: "service-key", mode: 288 }] },
+  });
   assert.equal(one(resources, "SecretProviderClass", "zasp-production-worker-secrets").spec.secretObjects[0].data.length, 1);
   assert.deepEqual(one(resources, "NetworkPolicy", "discovery-worker-dependencies").spec.egress.flatMap(({ to }) => to.map(({ ipBlock }) => ipBlock.cidr)).sort(), ["10.30.0.0/24", ...Object.values(release.connectorEgressCIDRs).flat(), ...release.awsS3CIDRs].sort());
   const hpa = one(resources, "HorizontalPodAutoscaler", "agentsec-discovery-worker");
@@ -1554,7 +1562,7 @@ test("release gives only API an explicit connector identity, reference-only conf
 	assert.ok(apiDependencies.spec.egress.some(({ to, ports }) => to?.[0]?.ipBlock?.cidr === "10.50.0.0/24" && ports?.[0]?.port === 443));
 
   const rendered = JSON.stringify(resources);
-  for (const workload of resources.filter(({ kind, metadata }) => ["Deployment", "Job", "CronJob"].includes(kind) && !["agentsec-api", "nango", "nango-migrate"].includes(metadata.name))) assert.doesNotMatch(JSON.stringify(workload), /NANGO_/);
+  for (const workload of resources.filter(({ kind, metadata }) => ["Deployment", "Job", "CronJob"].includes(kind) && !["agentsec-api", "agentsec-discovery-worker", "nango", "nango-migrate"].includes(metadata.name))) assert.doesNotMatch(JSON.stringify(workload), /NANGO_/);
   assert.equal(resources.filter(({ kind }) => kind === "Deployment").some(({ metadata }) => /nango-(?:runner|persist|orchestrat|functions|webhooks|jobs)/i.test(metadata.name)), false);
   assert.doesNotMatch(rendered, /github-client-secret-value|okta-client-secret-value/);
   assert.equal(one(resources, "SecretProviderClass", release.secretProviderClass).spec.secretObjects[0].data.length, 9);
