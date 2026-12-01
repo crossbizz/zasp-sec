@@ -40,8 +40,10 @@ describe("generated API client", () => {
 	it("strictly decodes exact AWS and Kubernetes reference configurations", () => {
 		const base = { id: "pid_20000001-0000-4000-8000-000000000001", name: "Reference connector", status: "pending_authorization", created_at: "2026-08-18T12:00:00Z", updated_at: "2026-08-18T12:01:00Z" };
 		const aws = { ...base, connector_key: "aws", configuration: { role_arn: "arn:aws:iam::123456789012:role/zasp-discovery", external_id_reference: "ref:aws/external-id/customer-0001", region: "us-east-1" } };
+		const managedAWS = { ...aws, configuration: { ...aws.configuration, connection_reference: "ref:nango/connection/11111111-1111-4111-8111-111111111111" } };
 		const kubernetes = { ...base, connector_key: "kubernetes", configuration: { connection_reference: "ref:kubernetes/connection/customer-0001" } };
 		expect(decodeIntegration(aws).configuration).toEqual(aws.configuration);
+		expect(decodeIntegration(managedAWS).configuration).toEqual(managedAWS.configuration);
 		expect(decodeIntegration(kubernetes).configuration).toEqual(kubernetes.configuration);
 
 		for (const configuration of [
@@ -50,6 +52,7 @@ describe("generated API client", () => {
 			{ ...aws.configuration, external_id_reference: "customer-0001" },
 			{ ...aws.configuration, role_arn: "arn:aws:iam::123:role/short-account" },
 			{ ...aws.configuration, region: "US-EAST-1" },
+			{ ...aws.configuration, connection_reference: "ref:nango/service-key-0001" },
 			{ role_arn: aws.configuration.role_arn, external_id_reference: aws.configuration.external_id_reference },
 		]) expect(() => decodeIntegration({ ...aws, configuration })).toThrow("schema mismatch");
 		for (const configuration of [

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -11,11 +12,18 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/collection"
 )
 
 const maximumProxyResponseBytes = 1 << 20
+const GoogleServiceAccountConnectorKey = "google-service-account"
 
 var connectionReferencePattern = regexp.MustCompile(`^ref:nango/connection/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$`)
+
+func ValidConnectionReference(reference string) bool {
+	return connectionReferencePattern.MatchString(reference)
+}
 
 type ServiceSecretResolver interface {
 	Resolve(context.Context, string) ([]byte, error)
@@ -69,7 +77,7 @@ func (client *ProductionProxyClient) Proxy(ctx context.Context, request ProxyReq
 		!validBaseURL(request.NangoBaseURL) || !referencePattern.MatchString(request.ServiceSecretReference) ||
 		!environmentPattern.MatchString(request.Environment) || !keyPattern.MatchString(request.ConnectorKey) ||
 		len(connection) != 2 || !validProviderHost(request.ProviderHost) || !validProxyPath(request.Path) ||
-		!validCanonicalRawQuery(request.RawQuery) || request.Method != http.MethodGet && request.Method != http.MethodPost || len(request.Body) > 64<<10 || containsSecret(request.Body) {
+		!validCanonicalRawQuery(request.ConnectorKey, request.RawQuery) || request.Method != http.MethodGet && request.Method != http.MethodPost || len(request.Body) > 64<<10 || containsSecret(request.Body) {
 		return ProxyResponse{}, ErrInvalid
 	}
 	base, err := url.Parse(request.NangoBaseURL)
@@ -117,28 +125,68 @@ func (client *ProductionProxyClient) Proxy(ctx context.Context, request ProxyReq
 		httpRequest.Header.Set("Content-Type", "application/json")
 	}
 	clear(secret)
+	if err := collection.CheckEffectBoundary(ctx); err != nil {
+		return ProxyResponse{}, err
+	}
 	response, err := client.client.Do(httpRequest)
 	if err != nil || response == nil {
 		return ProxyResponse{}, ErrProxy
 	}
 	defer response.Body.Close()
-	payload, readErr := io.ReadAll(io.LimitReader(response.Body, maximumProxyResponseBytes+1))
+	maxResponseBytes := proxyResponseLimit(request.ConnectorKey)
+	payload, readErr := io.ReadAll(io.LimitReader(response.Body, int64(maxResponseBytes+1)))
 	if readErr == nil && (response.StatusCode < 200 || response.StatusCode > 299) {
-		// The body of a refusal is dropped; only its status and Retry-After
-		// leave this function.
+		statusErr := proxyStatusError(response.StatusCode, response.Header.Get("Retry-After"))
+		if status, ok := statusErr.(*StatusError); ok && request.ConnectorKey == GoogleServiceAccountConnectorKey && response.StatusCode == http.StatusForbidden {
+			status.GoogleServiceDisabled = googleServiceDisabled(payload)
+		}
 		clear(payload)
-		return ProxyResponse{}, proxyStatusError(response.StatusCode, response.Header.Get("Retry-After"))
+		return ProxyResponse{}, statusErr
 	}
 	link := response.Header.Get("Link")
-	if readErr != nil || len(payload) > maximumProxyResponseBytes || response.Header.Get("Location") != "" || len(link) > 8192 || containsSecret(payload) || containsSecret([]byte(link)) {
+	if readErr != nil || len(payload) > maxResponseBytes || response.Header.Get("Location") != "" || len(link) > 8192 || containsSecret(payload) || containsSecret([]byte(link)) {
 		clear(payload)
 		return ProxyResponse{}, ErrProxy
 	}
 	return ProxyResponse{StatusCode: response.StatusCode, Body: payload, Link: link}, nil
 }
 
-func validCanonicalRawQuery(value string) bool {
-	if len(value) > 2048 {
+func proxyResponseLimit(key string) int {
+	if key == GoogleServiceAccountConnectorKey {
+		return 16 << 20
+	}
+	return maximumProxyResponseBytes
+}
+
+func googleServiceDisabled(payload []byte) bool {
+	var response struct {
+		Error struct {
+			Details []struct {
+				Domain string `json:"domain"`
+				Reason string `json:"reason"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if len(payload) > 64<<10 || json.Unmarshal(payload, &response) != nil {
+		return false
+	}
+	for _, detail := range response.Error.Details {
+		if detail.Domain == "googleapis.com" && (detail.Reason == "SERVICE_DISABLED" || detail.Reason == "BILLING_DISABLED") {
+			return true
+		}
+	}
+	return false
+}
+
+func proxyQueryLimit(key string) int {
+	if key == GoogleServiceAccountConnectorKey {
+		return 16 << 10
+	}
+	return 2048
+}
+
+func validCanonicalRawQuery(key, value string) bool {
+	if len(value) > proxyQueryLimit(key) {
 		return false
 	}
 	query, err := url.ParseQuery(value)

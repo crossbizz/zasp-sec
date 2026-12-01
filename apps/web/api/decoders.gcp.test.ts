@@ -41,15 +41,18 @@ describe("Google Cloud provider decoders", () => {
     expect(decodeConnectorManifest(manifest)).toEqual(manifest);
   });
 
-  it("accepts the two configuration shapes and nothing that carries key material", () => {
+  it("accepts legacy references and a Nango connection reference", () => {
     const integration = { id: integrationID, connector_key: "gcp", name: "Google Cloud", status: "active", created_at: "2026-11-14T00:00:00Z", updated_at: "2026-11-14T00:01:00Z" };
     const federated = { audience, identity_reference: federation, scope: "organizations/123456789012" };
     const keyed = { identity_reference: key, scope: "projects/alpha-prod" };
+    const managed = { identity_reference: "ref:nango/connection/11111111-1111-4111-8111-111111111111", scope: "projects/alpha-prod" };
     expect(decodeIntegration({ ...integration, configuration: federated }).configuration).toEqual(federated);
     expect(decodeIntegration({ ...integration, configuration: keyed }).configuration).toEqual(keyed);
+    expect(decodeIntegration({ ...integration, configuration: managed }).configuration).toEqual(managed);
     for (const configuration of [
       { identity_reference: federation, scope: "folders/42" },
       { audience, identity_reference: key, scope: "folders/42" },
+      { ...managed, audience },
       { audience: "https:" + audience, identity_reference: federation, scope: "folders/42" },
       { identity_reference: key, scope: "projects/Alpha" },
       { identity_reference: key, scope: "42" },

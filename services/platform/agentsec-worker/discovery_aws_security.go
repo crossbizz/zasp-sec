@@ -42,6 +42,7 @@ func (analyzer *discoveryAWSSecurityRunner) Collect(ctx context.Context, request
 	defer envelope.Destroy()
 	var inner []byte
 	if request.Mode == awsdiscovery.SecurityModeProwlerAWS {
+		request.UsePublicAWSEndpoints = envelope.NangoAWS
 		inner, err = json.Marshal(struct {
 			AccessKeyID     string `json:"access_key_id"`
 			ExpiresAt       string `json:"expires_at"`

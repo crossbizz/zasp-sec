@@ -171,7 +171,7 @@ func validGCPReferenceConfiguration(scope, identityReference, audience string) b
 	if audience != "" {
 		return gcpAudiencePattern.MatchString(audience) && gcpFederationReferencePattern.MatchString(identityReference)
 	}
-	return gcpKeyReferencePattern.MatchString(identityReference)
+	return gcpKeyReferencePattern.MatchString(identityReference) || saasConnectionReferencePattern.MatchString(identityReference)
 }
 
 func validSaaSReferenceConfiguration(platform, tenantID, connectionReference string) bool {

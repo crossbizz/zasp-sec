@@ -34,12 +34,11 @@ type discoveryNangoConfig struct {
 	BaseURL, ServiceSecretReference, Environment string
 }
 
-// validDiscoveryNangoConfig requires the three Nango settings exactly when
-// the saas collector is configured. A worker that does not serve saas has no
-// Nango access at all.
-func validDiscoveryNangoConfig(saasCollectorVersion, baseURL, serviceSecretReference, environment string) bool {
-	if saasCollectorVersion == "" {
-		return baseURL == "" && serviceSecretReference == "" && environment == ""
+// A configured Nango connection always needs all three settings. The SaaS
+// collector requires Nango, and the cloud collectors can also use it.
+func validDiscoveryNangoConfig(baseURL, serviceSecretReference, environment string, required bool) bool {
+	if baseURL == "" && serviceSecretReference == "" && environment == "" {
+		return !required
 	}
 	parsed, err := url.Parse(baseURL)
 	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == "" && parsed.Path == "" && parsed.Port() != "" &&
@@ -57,7 +56,7 @@ func (discoveryProviderDNSResolver) LookupIP(ctx context.Context, host string) (
 // saas collector. Its entries are the proxy rules of the registered
 // platforms: a request no platform definition allows is never sent.
 func newProductionDiscoverySaaSProxy(config discoveryNangoConfig, providerTimeout time.Duration) (saasdiscovery.Proxy, error) {
-	if !validDiscoveryNangoConfig("configured", config.BaseURL, config.ServiceSecretReference, config.Environment) {
+	if !validDiscoveryNangoConfig(config.BaseURL, config.ServiceSecretReference, config.Environment, true) {
 		return nil, errRuntimeUnavailable
 	}
 	registry, err := saasplatforms.Registry()

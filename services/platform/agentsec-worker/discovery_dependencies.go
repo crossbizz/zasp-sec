@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/gcpdiscovery"
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/nango"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/saasdiscovery"
 )
 
@@ -160,15 +161,23 @@ func newProductionDiscoveryDependenciesWithIO(config productionDiscoveryDependen
 		return nil, errRuntimeUnavailable
 	}
 	var closeSecrets func()
+	var closeGCPProxy func() error
 	var queue productionDiscoveryQueue
 	var artifactCache *discoveryArtifactCache
+	var nangoAWSRole *nango.ProductionConnectionClient
 	fail := func() (*productionDiscoveryDependencies, error) {
 		if closeSecrets != nil {
 			closeSecrets()
 		}
+		if closeGCPProxy != nil {
+			_ = closeGCPProxy()
+		}
 		_ = queue.Close()
 		if artifactCache != nil {
 			_ = artifactCache.Close()
+		}
+		if nangoAWSRole != nil {
+			_ = nangoAWSRole.Close()
 		}
 		_ = cloud.Close()
 		return nil, errRuntimeUnavailable
@@ -230,9 +239,8 @@ func newProductionDiscoveryDependenciesWithIO(config productionDiscoveryDependen
 		}
 		saasProxy = proxy
 	}
-	// Google Cloud tokens come from the worker's own AWS identity (workload
-	// identity federation) or from a stored service account key.
 	var gcp discoveryGCPTokenAPI
+	var gcpProxy gcpdiscovery.NangoProxy
 	if config.GCPCollectorVersion != "" {
 		enterStartupStage("discovery-gcp")
 		exchanger, exchangerErr := gcpdiscovery.NewTokenExchanger(gcpdiscovery.TokenExchangerConfig{HTTP: providerHTTP, AWSCredentials: cloud.Credentials, AWSRegion: config.Cloud.Region, Clock: config.Cloud.Clock})
@@ -241,12 +249,33 @@ func newProductionDiscoveryDependenciesWithIO(config productionDiscoveryDependen
 			return fail()
 		}
 		gcp = exchanger
+		if config.Nango.BaseURL != "" {
+			proxy, client, err := newProductionDiscoveryGCPProxy(config.Nango, config.ProviderTimeout)
+			if err != nil {
+				providerTransport.CloseIdleConnections()
+				return fail()
+			}
+			gcpProxy, closeGCPProxy = proxy, client.Close
+		}
 	}
 	enterStartupStage("discovery-credentials")
+	if config.Nango.BaseURL != "" {
+		nangoSecrets, secretErr := nango.NewFileServiceSecretResolver(discoveryNangoServiceKeyPath, config.Nango.ServiceSecretReference)
+		if secretErr != nil {
+			providerTransport.CloseIdleConnections()
+			return fail()
+		}
+		nangoAWSRole, err = nango.NewProductionConnectionClient(nangoSecrets, min(config.ProviderTimeout, 10*time.Second))
+		if err != nil {
+			providerTransport.CloseIdleConnections()
+			return fail()
+		}
+	}
 	credentials, err := newProductionDiscoveryCredentialResolver(productionDiscoveryCredentialConfig{
 		Secrets: secrets, AssumeRole: cloud.AssumeRole, GitHub: github, Okta: okta, Microsoft: microsoft, Salesforce: salesforce, GCP: gcp, MicrosoftAzure: config.MicrosoftAzure && config.MicrosoftCollectorVersion != "",
 		GitHubAppID: config.GitHubAppID, GitHubPrivateKeyReference: config.GitHubPrivateKeyReference,
 		OktaClientID: config.OktaClientID, OktaClientSecretReference: config.OktaClientSecretReference, Clock: config.Cloud.Clock,
+		NangoAWSRole: nangoAWSRole, NangoAWS: config.Nango,
 	})
 	if err != nil {
 		providerTransport.CloseIdleConnections()
@@ -282,7 +311,7 @@ func newProductionDiscoveryDependenciesWithIO(config productionDiscoveryDependen
 		AWSCollectorVersion: config.AWSCollectorVersion, KubernetesCollectorVersion: config.KubernetesCollectorVersion,
 		GitHubCollectorVersion: config.GitHubCollectorVersion, OktaCollectorVersion: config.OktaCollectorVersion,
 		MicrosoftCollectorVersion: config.MicrosoftCollectorVersion, SalesforceCollectorVersion: config.SalesforceCollectorVersion,
-		SaaSCollectorVersion: config.SaaSCollectorVersion, SaaSProxy: saasProxy, GCPCollectorVersion: config.GCPCollectorVersion,
+		SaaSCollectorVersion: config.SaaSCollectorVersion, SaaSProxy: saasProxy, GCPCollectorVersion: config.GCPCollectorVersion, GCPProxy: gcpProxy,
 		ParserVersion: config.ParserVersion, ToolVersion: config.ToolVersion,
 		KubernetesAllowedCIDRs: config.KubernetesAllowedCIDRs, ProviderTimeout: config.ProviderTimeout,
 		KubernetesNetwork: cloud.KubernetesNetwork,
@@ -308,8 +337,14 @@ func newProductionDiscoveryDependenciesWithIO(config productionDiscoveryDependen
 		if closeSecrets != nil {
 			closeSecrets()
 		}
+		if closeGCPProxy != nil {
+			_ = closeGCPProxy()
+		}
 		queueErr := queue.Close()
 		_ = artifactCache.Close()
+		if nangoAWSRole != nil {
+			_ = nangoAWSRole.Close()
+		}
 		providerTransport.CloseIdleConnections()
 		cloudErr := cloud.Close()
 		if queueErr != nil {

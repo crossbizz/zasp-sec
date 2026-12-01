@@ -22,8 +22,10 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/collection"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/gcpdiscovery"
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/nango"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/saasdiscovery"
 )
 
@@ -53,6 +55,10 @@ type discoveryAssumeRoleAPI interface {
 	AssumeRole(context.Context, *sts.AssumeRoleInput, ...func(*sts.Options)) (*sts.AssumeRoleOutput, error)
 }
 
+type discoveryNangoAWSRoleAPI interface {
+	AssumeAWSRole(context.Context, nango.AWSRoleRequest) (*ststypes.Credentials, error)
+}
+
 type discoveryGitHubInstallationToken struct {
 	Token          []byte
 	InstallationID int64
@@ -77,12 +83,14 @@ type discoveryOktaTokenAPI interface {
 // Microsoft and Salesforce are nil in a deployment that does not serve the
 // provider; a credential request for it is then refused.
 type productionDiscoveryCredentialConfig struct {
-	Secrets    discoverySecretReader
-	AssumeRole discoveryAssumeRoleAPI
-	GitHub     discoveryGitHubTokenAPI
-	Okta       discoveryOktaTokenAPI
-	Microsoft  discoveryMicrosoftTokenAPI
-	Salesforce discoverySalesforceTokenAPI
+	Secrets      discoverySecretReader
+	AssumeRole   discoveryAssumeRoleAPI
+	NangoAWSRole discoveryNangoAWSRoleAPI
+	NangoAWS     discoveryNangoConfig
+	GitHub       discoveryGitHubTokenAPI
+	Okta         discoveryOktaTokenAPI
+	Microsoft    discoveryMicrosoftTokenAPI
+	Salesforce   discoverySalesforceTokenAPI
 	// GCP exchanges the worker's AWS identity, or a stored service account
 	// key, for a Google access token. Nil where Google Cloud is not served.
 	GCP discoveryGCPTokenAPI
@@ -178,6 +186,7 @@ func (resolver *productionDiscoveryCredentialResolver) ResolveDiscoveryCredentia
 
 func (resolver *productionDiscoveryCredentialResolver) resolveAWS(ctx context.Context, bound discoveryCredentialMaterialRequest, now time.Time) (discoveryCredentialEnvelope, error) {
 	var config struct {
+		ConnectionReference string `json:"connection_reference,omitempty"`
 		ExternalIDReference string `json:"external_id_reference"`
 		Region              string `json:"region"`
 		RoleARN             string `json:"role_arn"`
@@ -186,7 +195,17 @@ func (resolver *productionDiscoveryCredentialResolver) resolveAWS(ctx context.Co
 		return discoveryCredentialEnvelope{}, discoveryCredentialFailure(ctx, collection.FailureMalformed)
 	}
 	match := discoveryAWSRolePattern.FindStringSubmatch(config.RoleARN)
-	if len(match) != 2 || match[1] != bound.Credential.ExpectedSubject.ID || !discoveryRegionPattern.MatchString(config.Region) || config.ExternalIDReference != bound.Credential.Reference || !validDiscoveryCredentialReference(config.ExternalIDReference, "ref:aws/external-id/") {
+	reference := config.ExternalIDReference
+	if config.ConnectionReference != "" {
+		if !nango.ValidConnectionReference(config.ConnectionReference) {
+			return discoveryCredentialEnvelope{}, discoveryCredentialFailure(ctx, collection.FailureMalformed)
+		}
+		if nilDiscoveryCredentialDependency(resolver.config.NangoAWSRole) {
+			return discoveryCredentialEnvelope{}, discoveryCredentialFailure(ctx, collection.FailureDenied)
+		}
+		reference = config.ConnectionReference
+	}
+	if len(match) != 2 || match[1] != bound.Credential.ExpectedSubject.ID || !discoveryRegionPattern.MatchString(config.Region) || reference != bound.Credential.Reference || !validDiscoveryCredentialReference(config.ExternalIDReference, "ref:aws/external-id/") {
 		return discoveryCredentialEnvelope{}, discoveryCredentialFailure(ctx, collection.FailureMalformed)
 	}
 	if err := bound.checkCurrent(ctx); err != nil {
@@ -197,31 +216,42 @@ func (resolver *productionDiscoveryCredentialResolver) resolveAWS(ctx context.Co
 		clear(externalID)
 		return discoveryCredentialEnvelope{}, mapDiscoveryCredentialDependency(ctx, err)
 	}
-	duration := int32(900)
 	identity := strconv.Itoa(bound.Credential.Attempt)
 	if bound.Product != nil {
 		identity = "product-effect:" + bound.Product.EffectID
 	}
 	sessionDigest := sha256.Sum256([]byte(bound.Scope.OrganizationID().String() + "\x1f" + bound.Scope.WorkspaceID().String() + "\x1f" + bound.Scope.EnvironmentID().String() + "\x1f" + bound.Credential.JobID.String() + "\x1f" + identity))
 	sessionName := "zasp-discovery-" + hex.EncodeToString(sessionDigest[:12])
-	externalIDText := string(externalID)
+	defer clear(externalID)
 	if err := bound.checkCurrent(ctx); err != nil {
-		clear(externalID)
 		return discoveryCredentialEnvelope{}, err
 	}
-	output, assumeErr := resolver.config.AssumeRole.AssumeRole(ctx, &sts.AssumeRoleInput{RoleArn: aws.String(config.RoleARN), RoleSessionName: aws.String(sessionName), ExternalId: aws.String(externalIDText), DurationSeconds: &duration}, func(options *sts.Options) { options.Retryer = aws.NopRetryer{} })
-	externalIDText = ""
-	clear(externalID)
+	var assumed *ststypes.Credentials
+	var assumeErr error
+	if config.ConnectionReference != "" {
+		assumed, assumeErr = resolver.config.NangoAWSRole.AssumeAWSRole(ctx, nango.AWSRoleRequest{
+			BaseURL: resolver.config.NangoAWS.BaseURL, ServiceSecretReference: resolver.config.NangoAWS.ServiceSecretReference,
+			ConnectionReference: config.ConnectionReference, RoleARN: config.RoleARN, Region: config.Region, ExternalID: externalID, SessionName: sessionName,
+		})
+	} else {
+		output, err := resolver.config.AssumeRole.AssumeRole(ctx, &sts.AssumeRoleInput{
+			RoleArn: aws.String(config.RoleARN), RoleSessionName: aws.String(sessionName), ExternalId: aws.String(string(externalID)), DurationSeconds: aws.Int32(900),
+		}, func(options *sts.Options) { options.Retryer = aws.NopRetryer{} })
+		assumeErr = err
+		if output != nil {
+			assumed = output.Credentials
+		}
+	}
 	if assumeErr != nil || ctx.Err() != nil {
 		return discoveryCredentialEnvelope{}, mapDiscoveryCredentialDependency(ctx, assumeErr)
 	}
-	if output == nil || output.Credentials == nil || output.Credentials.AccessKeyId == nil || output.Credentials.SecretAccessKey == nil || output.Credentials.SessionToken == nil || output.Credentials.Expiration == nil {
+	if assumed == nil || assumed.AccessKeyId == nil || assumed.SecretAccessKey == nil || assumed.SessionToken == nil || assumed.Expiration == nil {
 		return discoveryCredentialEnvelope{}, discoveryCredentialFailure(ctx, collection.FailureOutcomeUnknown)
 	}
-	accessKey := []byte(*output.Credentials.AccessKeyId)
-	secretKey := []byte(*output.Credentials.SecretAccessKey)
-	sessionToken := []byte(*output.Credentials.SessionToken)
-	expiresAt := providerDiscoveryCredentialExpiry(now, output.Credentials.Expiration.UTC())
+	accessKey := []byte(*assumed.AccessKeyId)
+	secretKey := []byte(*assumed.SecretAccessKey)
+	sessionToken := []byte(*assumed.SessionToken)
+	expiresAt := providerDiscoveryCredentialExpiry(now, assumed.Expiration.UTC())
 	if !validAWSDiscoveryMaterial(accessKey, secretKey, sessionToken, expiresAt, now) {
 		clear(accessKey)
 		clear(secretKey)
@@ -230,6 +260,7 @@ func (resolver *productionDiscoveryCredentialResolver) resolveAWS(ctx context.Co
 	}
 	return newDiscoveryCredentialEnvelope(bound, expiresAt, func(value *discoveryCredentialEnvelope) {
 		value.Region, value.AccessKeyID, value.SecretAccessKey, value.SessionToken = config.Region, accessKey, secretKey, sessionToken
+		value.NangoAWS = config.ConnectionReference != ""
 	}), nil
 }
 
@@ -366,6 +397,7 @@ type discoveryCredentialEnvelope struct {
 	AccessKeyID     []byte              `json:"access_key_id,omitempty"`
 	SecretAccessKey []byte              `json:"secret_access_key,omitempty"`
 	SessionToken    []byte              `json:"session_token,omitempty"`
+	NangoAWS        bool                `json:"nango_aws,omitempty"`
 	Endpoint        string              `json:"endpoint,omitempty"`
 	Context         string              `json:"context,omitempty"`
 	CABundlePEM     []byte              `json:"ca_bundle_pem,omitempty"`
@@ -401,7 +433,7 @@ func decodeDiscoveryCredentialEnvelope(raw []byte) (discoveryCredentialEnvelope,
 }
 
 func validDiscoveryCredentialEnvelope(value discoveryCredentialEnvelope) bool {
-	if value.Version != discoveryCredentialEnvelopeVersion || value.ExpiresAt.IsZero() || value.ExpiresAt.Location() != time.UTC {
+	if value.Version != discoveryCredentialEnvelopeVersion || value.ExpiresAt.IsZero() || value.ExpiresAt.Location() != time.UTC || value.NangoAWS && value.Provider != collection.ProviderAWS {
 		return false
 	}
 	switch value.Provider {

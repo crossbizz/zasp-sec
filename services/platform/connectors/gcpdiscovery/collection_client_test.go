@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/collection"
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/nango"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
 
@@ -242,11 +245,34 @@ func (*gcpSnapshotArtifacts) ObjectReference(locator artifactstore.DriverLocator
 // everything does not fail it, and nothing secret is stored.
 func TestGCPCollectionClientCompletesATypedSnapshot(t *testing.T) {
 	t.Parallel()
+	t.Run("legacy access token", func(t *testing.T) { testGCPCollectionSnapshot(t, false) })
+	t.Run("Nango service account", func(t *testing.T) { testGCPCollectionSnapshot(t, true) })
+}
+
+const gcpTestNangoConnection = "ref:nango/connection/11111111-1111-4111-8111-111111111111"
+
+func testGCPCollectionSnapshot(t *testing.T, managed bool) {
+	t.Helper()
 	now := time.Now().UTC()
 	fake := gcpTestOrganization(t, now)
-	api, err := NewGCPCollectionAPI(CollectionAPIConfig{Transport: fake, Timeout: 5 * time.Second, Clock: func() time.Time { return now }})
+	config := CollectionAPIConfig{Transport: fake, Timeout: 5 * time.Second, Clock: func() time.Time { return now }}
+	credential, reference := gcpTestCredential, "ref:gcp/workload-identity/acme-security/zasp-reader"
+	if managed {
+		config.Transport = gcpNangoTestTransport{t: t}
+		config.Nango = newGCPTestNangoProxy(t, fake)
+		credential, reference = []byte(gcpTestNangoConnection), gcpTestNangoConnection
+	}
+	api, err := NewGCPCollectionAPI(config)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if managed {
+		if err := api.CheckCollectionReadiness(context.Background()); err != nil {
+			t.Fatalf("managed readiness: %v", err)
+		}
+	}
+	if err := api.ProbeScope(context.Background(), credential, gcpTestSubject.ID); err != nil {
+		t.Fatalf("authorization probe: %v", err)
 	}
 	driver := &gcpSnapshotArtifacts{objects: map[string]artifactstore.DriverObject{}}
 	artifacts, err := artifactstore.New(driver, artifactstore.Config{OperationTimeout: time.Second, MaximumBytes: 64 << 20})
@@ -267,11 +293,11 @@ func TestGCPCollectionClientCompletesATypedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := collection.Request{Scope: scope, IntegrationID: ids[3], ConnectionID: ids[4], JobID: ids[5], Attempt: 1, Provider: collection.ProviderGCP, CollectorVersion: "collector_v1", CredentialClass: collection.CredentialGCPAccessToken, CredentialReference: "ref:gcp/workload-identity/acme-security/zasp-reader", ExpectedSubject: gcpTestSubject, ParserVersion: "parser_v1", ToolVersion: "tool_v1", ObservationTime: time.Now().UTC().Truncate(time.Second), Bounds: collection.Bounds{MaxPages: 100, MaxItems: 1000, MaxRawBytes: 64 << 20, Timeout: 30 * time.Second}}
+	request := collection.Request{Scope: scope, IntegrationID: ids[3], ConnectionID: ids[4], JobID: ids[5], Attempt: 1, Provider: collection.ProviderGCP, CollectorVersion: "collector_v1", CredentialClass: collection.CredentialGCPAccessToken, CredentialReference: reference, ExpectedSubject: gcpTestSubject, ParserVersion: "parser_v1", ToolVersion: "tool_v1", ObservationTime: time.Now().UTC().Truncate(time.Second), Bounds: collection.Bounds{MaxPages: 100, MaxItems: 1000, MaxRawBytes: 64 << 20, Timeout: 30 * time.Second}}
 	if err := request.Validate(); err != nil {
 		t.Fatalf("request rejected: %v", err)
 	}
-	outcome, err := client.CollectWithCredential(context.Background(), request, bytes.Clone(gcpTestCredential))
+	outcome, err := client.CollectWithCredential(context.Background(), request, bytes.Clone(credential))
 	complete, ok := outcome.(collection.CompleteResult)
 	if err != nil || !ok {
 		t.Fatalf("collection outcome = %T, %v", outcome, err)
@@ -284,7 +310,7 @@ func TestGCPCollectionClientCompletesATypedSnapshot(t *testing.T) {
 		t.Fatalf("collection: typed=%v entities=%d relationships=%d evidence=%d", snapshot.TypedObservations(), snapshot.EntityCount(), snapshot.RelationshipCount(), snapshot.EvidenceCount())
 	}
 	for key, object := range driver.objects {
-		for _, secret := range []string{gcpTestToken, gcpTestSecretValue, gcpTestPerson} {
+		for _, secret := range []string{gcpTestToken, gcpTestSecretValue, gcpTestPerson, gcpTestNangoConnection} {
 			if bytes.Contains(object.Body, []byte(secret)) {
 				t.Fatalf("artifact %s stores %q", key, secret)
 			}
@@ -294,6 +320,60 @@ func TestGCPCollectionClientCompletesATypedSnapshot(t *testing.T) {
 	if fake.called(gcpIAMHost, "/v1/projects/other-org-proj/serviceAccounts") != 0 || fake.called(gcpIAMHost, "/v1/projects/going-away/serviceAccounts") != 0 {
 		t.Fatal("a project outside the scope, or one being deleted, was read")
 	}
+}
+
+type gcpNangoTestTransport struct {
+	t    *testing.T
+	fake *fakeGoogle
+}
+
+func (transport gcpNangoTestTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if transport.fake == nil {
+		transport.t.Error("managed discovery bypassed Nango")
+		return nil, errors.New("unexpected direct request")
+	}
+	if request.URL.Host != "nango.connectors.svc.cluster.local:3003" || request.Header.Get("Provider-Config-Key") != NangoIntegrationID ||
+		request.Header.Get("Connection-Id") != "11111111-1111-4111-8111-111111111111" || request.Header.Get("Authorization") != "Bearer nango-service-key-for-test" || !strings.HasPrefix(request.URL.Path, "/proxy/") {
+		transport.t.Error("missing Nango connection routing")
+		return nil, errors.New("invalid Nango request")
+	}
+	target, err := url.Parse(request.Header.Get("Base-Url-Override"))
+	if err != nil || target.Scheme != "https" || !gcpNangoHost.MatchString(target.Hostname()) {
+		transport.t.Error("missing pinned Google provider host")
+		return nil, errors.New("invalid Google destination")
+	}
+	target.Path = strings.TrimPrefix(request.URL.Path, "/proxy")
+	target.RawQuery = request.URL.RawQuery
+	upstream := request.Clone(request.Context())
+	upstream.URL = target
+	upstream.Header.Set("Authorization", "Bearer "+gcpTestToken)
+	return transport.fake.RoundTrip(upstream)
+}
+
+type gcpNangoTestResolver struct{}
+
+func (gcpNangoTestResolver) Resolve(context.Context, string) ([]byte, error) {
+	return []byte("nango-service-key-for-test"), nil
+}
+
+func (gcpNangoTestResolver) LookupIP(context.Context, string) ([]net.IP, error) {
+	return []net.IP{net.ParseIP("8.8.8.8")}, nil
+}
+
+func newGCPTestNangoProxy(t *testing.T, fake *fakeGoogle) *nango.Adapter {
+	t.Helper()
+	client, err := nango.NewProxyClientWithHTTP(gcpNangoTestResolver{}, &http.Client{
+		Transport: gcpNangoTestTransport{t: t, fake: fake}, Timeout: 5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := newNangoProxy(nango.Config{BaseURL: "http://nango.connectors.svc.cluster.local:3003", ServiceSecretReference: "ref:nango/service-key-0001", Environment: "prod"}, gcpNangoTestResolver{}, client, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return proxy
 }
 
 type gcpTestEntity struct {

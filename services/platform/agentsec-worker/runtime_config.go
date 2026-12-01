@@ -569,7 +569,7 @@ func validDiscoveryRuntimeAuthority(config workerRuntimeConfig) bool {
 	if config.MicrosoftAzureSetting != "" && (config.MicrosoftAzureSetting != "enabled" || config.MicrosoftCollectorVersion == "") {
 		return false
 	}
-	if !validDiscoveryNangoConfig(config.SaaSCollectorVersion, config.NangoBaseURL, config.NangoServiceSecretReference, config.NangoEnvironment) {
+	if !validDiscoveryNangoConfig(config.NangoBaseURL, config.NangoServiceSecretReference, config.NangoEnvironment, config.SaaSCollectorVersion != "") {
 		return false
 	}
 	return workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) &&

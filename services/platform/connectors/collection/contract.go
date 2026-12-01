@@ -1204,6 +1204,9 @@ func validCredentialReference(provider Provider, value string) bool {
 	if provider == ProviderSaaS {
 		return nangoConnectionReferencePattern.MatchString(value)
 	}
+	if (provider == ProviderAWS || provider == ProviderGCP) && nangoConnectionReferencePattern.MatchString(value) {
+		return true
+	}
 	matches := referencePattern.FindStringSubmatch(value)
 	return len(matches) == 2 && matches[1] == string(provider) && !strings.Contains(value, "//") && !strings.Contains(value, "..")
 }

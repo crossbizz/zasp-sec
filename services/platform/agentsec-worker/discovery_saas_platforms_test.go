@@ -200,7 +200,8 @@ func TestWorkerRuntimeConfigServesSaaSOnlyWithNango(t *testing.T) {
 		"neither":                       {"", "", "", "", true},
 		"saas with Nango":               {"collector_v1", "http://nango.zasp.svc.cluster.local:3003", "ref:nango/service-key-0001", "prod", true},
 		"saas without Nango":            {"collector_v1", "", "", "", false},
-		"Nango without saas":            {"", "http://nango.zasp.svc.cluster.local:3003", "ref:nango/service-key-0001", "prod", false},
+		"Nango without saas":            {"", "http://nango.zasp.svc.cluster.local:3003", "ref:nango/service-key-0001", "prod", true},
+		"incomplete Nango without saas": {"", "http://nango.zasp.svc.cluster.local:3003", "", "prod", false},
 		"Nango outside the cluster":     {"collector_v1", "http://nango.example.com:3003", "ref:nango/service-key-0001", "prod", false},
 		"Nango by address":              {"collector_v1", "http://10.0.0.7:3003", "ref:nango/service-key-0001", "prod", false},
 		"Nango with a path":             {"collector_v1", "http://nango.zasp.svc.cluster.local:3003/proxy", "ref:nango/service-key-0001", "prod", false},
@@ -213,7 +214,7 @@ func TestWorkerRuntimeConfigServesSaaSOnlyWithNango(t *testing.T) {
 		"an external HTTPS Nango URL":   {"collector_v1", "https://nango.example.com:8443", "ref:nango/service-key-0001", "prod", false},
 		"a reference of another system": {"collector_v1", "http://nango.zasp.svc.cluster.local:3003", "ref:okta/client-secret-0001", "prod", false},
 	} {
-		if got := validDiscoveryNangoConfig(test.version, test.baseURL, test.reference, test.environment); got != test.want {
+		if got := validDiscoveryNangoConfig(test.baseURL, test.reference, test.environment, test.version != ""); got != test.want {
 			t.Fatalf("%s: valid = %t", name, got)
 		}
 	}
@@ -229,6 +230,12 @@ func TestWorkerRuntimeConfigServesSaaSOnlyWithNango(t *testing.T) {
 	if dependencies.SaaSCollectorVersion != "collector_v1" || dependencies.Nango != (discoveryNangoConfig{BaseURL: "http://nango.zasp.svc.cluster.local:3003", ServiceSecretReference: "ref:nango/service-key-0001", Environment: "prod"}) {
 		t.Fatalf("dependencies = %q %#v", dependencies.SaaSCollectorVersion, dependencies.Nango)
 	}
+	delete(values, "ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION")
+	cloudConfig, err := loadWorkerRuntimeConfig(mapLookup(values))
+	if err != nil || productionDiscoveryDependenciesConfig(cloudConfig).Nango != dependencies.Nango {
+		t.Fatalf("Nango settings without the SaaS collector = %#v, %v", cloudConfig.NangoBaseURL, err)
+	}
+	values["ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION"] = "collector_v1"
 	delete(values, "ZASP_NANGO_BASE_URL")
 	if _, err := loadWorkerRuntimeConfig(mapLookup(values)); err == nil {
 		t.Fatal("saas without the Nango URL was accepted")

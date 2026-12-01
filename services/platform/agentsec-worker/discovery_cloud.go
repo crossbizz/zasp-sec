@@ -163,12 +163,10 @@ func newProductionDiscoveryCloudAuthority(config productionDiscoveryCloudConfig)
 }
 
 func (authority *productionDiscoveryCloudAuthority) NewCallerIdentity(region string, credentials aws.Credentials) (discoveryCallerIdentityAPI, error) {
-	if authority == nil || authority.transport == nil || authority.clock == nil || !discoveryRegionPattern.MatchString(region) || !credentials.HasKeys() || !credentials.CanExpire || !credentials.Expires.After(authority.clock()) {
-		return nil, errRuntimeUnavailable
+	base, err := authority.customerAWSConfig(region, credentials)
+	if err != nil {
+		return nil, err
 	}
-	base := authority.base
-	base.Region = region
-	base.Credentials = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) { return credentials, nil })
 	return sts.NewFromConfig(base), nil
 }
 
@@ -261,6 +259,9 @@ func (authority *productionDiscoveryCloudAuthority) customerAWSConfig(region str
 	base := authority.base
 	base.Region = region
 	base.Credentials = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) { return credentials, nil })
+	if credentials.Source == discoveryAWSNangoCredentialSource {
+		base.BaseEndpoint = nil
+	}
 	return base, nil
 }
 

@@ -6,7 +6,7 @@ import { load } from "js-yaml";
 // The generic saas discovery provider reads SaaS platforms through Nango. It
 // is optional. These checks read the chart and the Terraform as text: they
 // hold without Helm or Terraform.
-test("the saas discovery provider is disabled by default and alone gives the discovery worker Nango", async () => {
+test("the discovery worker reaches Nango independently of the optional saas collector", async () => {
   const read = (name) => readFile(new URL(name, import.meta.url), "utf8");
   const values = load(await read("./product/values.yaml"));
   assert.equal(values.discovery.saasCollectorVersion, "");
@@ -21,25 +21,22 @@ test("the saas discovery provider is disabled by default and alone gives the dis
   const gated = /\{\{- with \$?(?:root)?\.Values\.discovery\.saasCollectorVersion \}\}\n\s+- \{ name: ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION, value: \{\{ \. \| quote \}\} \}\n/g;
   assert.equal(workloads.match(gated)?.length, 2);
   assert.equal(workloads.split("ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION").length - 1, 2);
-  // The worker receives the Nango settings, the service key mount and its
-  // volume only inside that gate. The API has its own, unconditional ones.
   const worker = workloads.slice(workloads.indexOf("name: agentsec-discovery-worker"), workloads.indexOf("name: agentsec-projection-risk"));
   const block = /\{\{- with \.Values\.discovery\.saasCollectorVersion \}\}\n([\s\S]*?)\{\{- end \}\}/.exec(worker)?.[1] ?? "";
-  for (const variable of ["ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION", "ZASP_NANGO_BASE_URL", "ZASP_NANGO_SERVICE_SECRET_REFERENCE", "ZASP_NANGO_ENVIRONMENT"]) {
-    assert.equal(block.split(variable).length - 1, 1, variable);
-    assert.equal(worker.split(variable).length - 1, 1, `${variable} is rendered outside the saas gate`);
-  }
-  assert.match(block, /ZASP_NANGO_BASE_URL, value: "http:\/\/nango\.\{\{ \$\.Release\.Namespace \}\}\.svc\.cluster\.local:3003"/);
-  assert.match(worker, /\{\{- if \.Values\.discovery\.saasCollectorVersion \}\}\n\s+- \{ name: nango-service-key, mountPath: \/var\/run\/secrets\/zasp-nango, readOnly: true \}\n\s+\{\{- end \}\}/);
-  assert.match(worker, /\{\{- if \.Values\.discovery\.saasCollectorVersion \}\}\n\s+- name: nango-service-key\n\s+secret:\n\s+secretName: [^\n]+nango\.storageSecretName[^\n]+\n\s+defaultMode: 288\n\s+items: \[\{ key: service-key, path: service-key, mode: 288 \}\]\n\s+\{\{- end \}\}/);
+  assert.match(block, /ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION/);
+  assert.doesNotMatch(block, /ZASP_NANGO_|nango-service-key/);
+  for (const variable of ["ZASP_NANGO_SERVICE_SECRET_REFERENCE", "ZASP_NANGO_ENVIRONMENT"]) assert.match(worker, new RegExp(variable));
+  assert.match(worker, /ZASP_NANGO_BASE_URL, value: "http:\/\/nango\.\{\{ \$\.Release\.Namespace \}\}\.svc\.cluster\.local:3003"/);
+  assert.match(worker, /\{ name: nango-service-key, mountPath: \/var\/run\/secrets\/zasp-nango, readOnly: true \}/);
+  assert.match(worker, /- name: nango-service-key\n\s+secret:\n\s+secretName: [^\n]+nango\.storageSecretName[^\n]+\n\s+defaultMode: 288\n\s+items:\n\s+- \{ key: service-key, path: service-key, mode: 288 \}/);
   assert.equal(worker.split("nango-service-key").length - 1, 2);
   // Only the service key of the Nango secret is mounted: never the database URL or the encryption key.
   assert.doesNotMatch(worker, /database-url|encryption-key/);
 
   const nango = await read("./product/templates/nango.yaml");
-  // The worker may reach Nango, and Nango admits it, only under the gate.
-  assert.match(nango, /\{\{- if \.Values\.discovery\.saasCollectorVersion \}\}\n---\n[^\n]*\napiVersion: networking\.k8s\.io\/v1\nkind: NetworkPolicy\nmetadata:\n {2}name: discovery-worker-to-nango\n[\s\S]*?podSelector: \{ matchLabels: \{ app\.kubernetes\.io\/name: agentsec-discovery-worker \} \}\n {2}policyTypes: \[Egress\]\n {2}egress:\n {4}- to: \[\{ podSelector: \{ matchLabels: \{ app\.kubernetes\.io\/name: nango \} \} \}\]\n {6}ports: \[\{ protocol: TCP, port: 3003 \}\]\n\{\{- end \}\}/);
-  assert.match(nango, /\{\{- if \.Values\.discovery\.saasCollectorVersion \}\}\n {4}- from: \[\{ podSelector: \{ matchLabels: \{ app\.kubernetes\.io\/name: agentsec-discovery-worker \} \} \}\]\n {6}ports: \[\{ protocol: TCP, port: 3003 \}\]\n {4}\{\{- end \}\}/);
+  assert.doesNotMatch(nango, /saasCollectorVersion/);
+  assert.match(nango, /kind: NetworkPolicy\nmetadata:\n {2}name: discovery-worker-to-nango\n[\s\S]*?podSelector: \{ matchLabels: \{ app\.kubernetes\.io\/name: agentsec-discovery-worker \} \}\n {2}policyTypes: \[Egress\]\n {2}egress:\n {4}- to: \[\{ podSelector: \{ matchLabels: \{ app\.kubernetes\.io\/name: nango \} \} \}\]\n {6}ports: \[\{ protocol: TCP, port: 3003 \}\]/);
+  assert.match(nango, /- from: \[\{ podSelector: \{ matchLabels: \{ app\.kubernetes\.io\/name: agentsec-discovery-worker \} \} \}\]\n {6}ports: \[\{ protocol: TCP, port: 3003 \}\]/);
   assert.equal(nango.split("agentsec-discovery-worker").length - 1, 3);
   // The worker gets no route to a SaaS provider: Nango reaches them.
   const network = await read("./product/templates/resilience.yaml");

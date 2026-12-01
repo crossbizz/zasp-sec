@@ -45,7 +45,7 @@ type ConnectorManifest struct {
 	Platform   string
 	adapterKey string
 	ossName    string
-	// validate checks the setup values of a saas entry.
+	// validate checks setup values specific to a connector variant.
 	validate func(map[string]string) bool
 }
 
@@ -227,6 +227,12 @@ func (catalog *Catalog) ValidateSetup(key string, configuration map[string]strin
 	if present != len(configuration) {
 		return ErrInvalid
 	}
+	if manifest.validate != nil {
+		if !manifest.validate(configuration) {
+			return ErrInvalid
+		}
+		return nil
+	}
 	switch key {
 	case "aws":
 		return validateAWSSetup(configuration)
@@ -348,7 +354,7 @@ func validManifest(value ConnectorManifest) bool {
 	}
 	// A saas entry is exactly what SaaSManifests builds; "saas" itself is a
 	// connector key and never a catalog entry.
-	if value.Key == SaaSConnectorKey || (value.Platform != "") != (value.validate != nil) || value.Platform != "" && value.Key != SaaSConnectorKey+"-"+value.Platform {
+	if value.Key == SaaSConnectorKey || value.Platform != "" && (value.validate == nil || value.Key != SaaSConnectorKey+"-"+value.Platform) {
 		return false
 	}
 	seen := map[string]struct{}{}

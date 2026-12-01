@@ -65,6 +65,8 @@ type CollectionSecurityRequest struct {
 	RemainingRelationships int
 	SourceDigest           [32]byte
 	Source                 json.RawMessage
+	// UsePublicAWSEndpoints prevents emulation for a live credential.
+	UsePublicAWSEndpoints bool
 }
 
 type CollectionSecurityResult struct {
@@ -261,7 +263,7 @@ func (runner *SecurityRunner) Collect(ctx context.Context, request CollectionSec
 	}
 	defer clear(input)
 	defer clear(encodedCredential)
-	if request.Mode == SecurityModeProwlerAWS {
+	if request.Mode == SecurityModeProwlerAWS && !request.UsePublicAWSEndpoints {
 		spec.Environment = append(spec.Environment, runner.localEnvironment...)
 	}
 	bounded, cancel := context.WithTimeout(ctx, runner.timeout)

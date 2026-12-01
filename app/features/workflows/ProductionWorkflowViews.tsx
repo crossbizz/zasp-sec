@@ -1040,14 +1040,14 @@ function IntegrationSetupGuide({ manifest, integration, freshness, setupStatus, 
   webhookStatus?: DiscoveryLoad<IntegrationWebhookTestStatus | null>;
   onNavigate?(target: string): void;
 }) {
-  const steps = integrationSetupSteps(manifest.key);
+  const steps = integrationSetupSteps(manifest);
   const freshnessValue = freshness?.status === "success" ? freshness.value?.value : undefined;
   const setupValue = setupStatus?.status === "success" ? setupStatus.value : undefined;
   const completedSteps = manifest.key === "generic-webhook"
     ? integration === undefined ? 0 : webhookStatus?.status === "success" && webhookStatus.value?.integration_id === integration.id && webhookStatus.value.delivery_status === "succeeded" ? steps.length : 1
-    : integrationSetupCompletedSteps(manifest.key, integration, setupValue, freshnessValue, steps.length);
+    : integrationSetupCompletedSteps(manifest, integration, setupValue, freshnessValue, steps.length);
   const remediation = integration?.status === "degraded"
-    ? integrationSetupRemediation(manifest.key, freshnessValue?.latest_sync?.last_error_code)
+    ? integrationSetupRemediation(manifest, freshnessValue?.latest_sync?.last_error_code)
     : null;
   return <section aria-label={`${manifest.provider} setup`} className="form-stack">
     <h3>Setup progress</h3>
@@ -1063,7 +1063,8 @@ function IntegrationSetupGuide({ manifest, integration, freshness, setupStatus, 
   </section>;
 }
 
-function integrationSetupSteps(connectorKey: string): readonly string[] {
+function integrationSetupSteps({ key: connectorKey, auth_mode: authMode }: ConnectorManifest): readonly string[] {
+  if (authMode === "nango_connection") return ["Connect in Nango", "Configure", "Verify read access", "Initial sync", "Review coverage"];
   if (connectorKey === "kubernetes") return ["Choose coverage", "Authorize cluster", "Enroll Runtime sensor", "Verify heartbeat", "Initial sync", "Review coverage"];
   if (connectorKey === "github") return ["Review access", "Authorize GitHub organization", "Validate organization and repository scope", "Initial sync", "Review coverage"];
   if (connectorKey === "okta") return ["Review directory access", "Authorize Okta", "Test directory connection", "Initial sync", "Review coverage"];
@@ -1074,9 +1075,10 @@ function integrationSetupSteps(connectorKey: string): readonly string[] {
   return ["Review access", "Configure", "Test connection", "Initial sync", "Review coverage"];
 }
 
-function integrationSetupCompletedSteps(connectorKey: string, integration: Integration | undefined, status: IntegrationSetupStatus | undefined, freshness: IntegrationFreshness | undefined, total: number): number {
+function integrationSetupCompletedSteps({ key: connectorKey, auth_mode: authMode }: ConnectorManifest, integration: Integration | undefined, status: IntegrationSetupStatus | undefined, freshness: IntegrationFreshness | undefined, total: number): number {
   if (integration === undefined) return 0;
   const authorized = integration.status === "active" && status?.authorization.state === "verified";
+  if (authMode === "nango_connection" && !authorized) return 2;
   if (connectorKey === "kubernetes") {
     if (!authorized) return 1;
     if (status?.runtime_coverage.state === "not_enrolled") return 2;
@@ -1104,8 +1106,10 @@ function IntegrationSetupAuthority({ status, onNavigate }: { status: Integration
   return <p><strong>AWS account scope</strong> {authorization.scope_label}</p>;
 }
 
-function integrationSetupRemediation(connectorKey: string, errorCode: string | null | undefined): string {
+function integrationSetupRemediation({ key: connectorKey, auth_mode: authMode, platform }: ConnectorManifest, errorCode: string | null | undefined): string {
   if (errorCode === "denied" || errorCode === "revoked") {
+    if (platform !== undefined) return "The platform refused the Nango connection. Check that the connection is still authorized in Nango and has the read access this connector lists, then authorize again.";
+    if (authMode === "nango_connection" || authMode === "nango_sign_in") return "The provider refused access. Check the connection in Nango and the provider's read permissions, then authorize again.";
     if (connectorKey === "aws") return "AWS read role was denied. Add the documented read-only permissions, then run Test connection again.";
     if (connectorKey === "kubernetes") return "Kubernetes inventory access was denied. Grant the documented get, list, and watch permissions, then run Test connection again.";
     if (connectorKey === "github") return "GitHub installation access is missing required organization or repository scope. Review the installation scope, then authorize again.";
@@ -1113,7 +1117,6 @@ function integrationSetupRemediation(connectorKey: string, errorCode: string | n
     if (connectorKey === "microsoft") return "Microsoft refused the application. Check the client secret, the admin-consented application permissions and, for Copilot Studio, the Dataverse application user, then authorize again.";
     if (connectorKey === "salesforce") return "Salesforce refused the connected app. Check the consumer secret, the client credentials flow, the run-as user's permissions and the organization ID, then authorize again.";
     if (connectorKey === "gcp") return "Google Cloud refused the service account. Check that the workload identity pool provider trusts this deployment's AWS roles, that they may impersonate the service account (or that the stored key is current), and that the service account can read the organization, folder or project, then authorize again.";
-    if (connectorKey.startsWith(`${SAAS_CONNECTOR_KEY}-`)) return "The platform refused the Nango connection. Check that the connection is still authorized in Nango and has the read access this connector lists, then authorize again.";
   }
   if (errorCode === "rate_limited") return "The provider rate limit delayed collection. Keep the last good coverage visible and retry after the published provider window.";
   return "Coverage is degraded. Review the stable discovery status and retry the connection test before starting another sync.";
