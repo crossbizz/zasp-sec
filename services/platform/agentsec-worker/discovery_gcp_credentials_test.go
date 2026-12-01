@@ -70,6 +70,20 @@ func gcpCredentialInput(scope domain.Scope, reference, configuration string, now
 	return discoveryCredentialInput(scope, collection.ProviderGCP, collection.CredentialGCPAccessToken, reference, collection.SubjectBinding{Kind: "gcp_scope", ID: testGCPScope}, configuration, now)
 }
 
+func TestGCPCredentialUsesOnlyTheNangoConnectionReference(t *testing.T) {
+	const reference = "ref:nango/connection/11111111-1111-4111-8111-111111111111"
+	const config = `{"identity_reference":"` + reference + `","scope":"` + testGCPScope + `"}`
+	now := time.Now().UTC()
+	scope := discoveryCredentialScope(t)
+	secrets := &discoverySecretReaderStub{}
+	resolver := gcpCredentialResolver(t, nil, secrets, now)
+	envelope := resolvedSaaSEnvelope(t, resolver, saasCredentialRequest(t, scope, gcpCredentialInput(scope, reference, config, now)))
+	defer envelope.Destroy()
+	if envelope.Provider != collection.ProviderGCP || envelope.SubjectID != testGCPScope || string(envelope.BearerToken) != reference || len(secrets.calls) != 0 {
+		t.Fatalf("managed envelope = %#v, secret reads = %v", envelope, secrets.calls)
+	}
+}
+
 // With federation the worker stores and reads nothing: the reference names
 // the service account, and the exchanger is asked for a token of it.
 func TestGCPCredentialFederatesWithoutReadingASecret(t *testing.T) {

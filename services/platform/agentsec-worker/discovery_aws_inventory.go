@@ -108,7 +108,7 @@ func (caller *discoveryAWSCollectionInventoryCaller) verifiedIdentity(ctx contex
 		return awsdiscovery.Identity{}, aws.Credentials{}, "", time.Time{}, discoveryCredentialFailure(ctx, collection.FailureRetryable)
 	}
 	defer envelope.Destroy()
-	credentials := aws.Credentials{AccessKeyID: string(envelope.AccessKeyID), SecretAccessKey: string(envelope.SecretAccessKey), SessionToken: string(envelope.SessionToken), CanExpire: true, Expires: envelope.ExpiresAt, Source: "zasp-discovery-assume-role"}
+	credentials := envelope.awsCredentials()
 	identityAPI, err := caller.factory.Identity(envelope.Region, credentials)
 	if err != nil || nilDiscoveryClientDependency(identityAPI) {
 		clearAWSCredentials(&credentials)
@@ -143,7 +143,8 @@ func (caller *discoveryAWSCollectionInventoryCaller) GetCollectionInventory(ctx 
 	if err != nil || nilDiscoveryClientDependency(ec2API) {
 		return awsdiscovery.CollectionInventory{}, awsdiscovery.ErrDenied
 	}
-	regions, err := discoveryAWSEnabledRegions(ctx, ec2API, caller.factory.LocalEmulator)
+	localEmulator := caller.factory.LocalEmulator && credentials.Source != discoveryAWSNangoCredentialSource
+	regions, err := discoveryAWSEnabledRegions(ctx, ec2API, localEmulator)
 	if err != nil {
 		return awsdiscovery.CollectionInventory{}, err
 	}

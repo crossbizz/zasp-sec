@@ -57,7 +57,7 @@ func TestSecurityLocalEnvironmentIsEmptyOutsideDevelopmentEmulator(t *testing.T)
 func TestSecurityRunnerPassesEmulatorOnlyToPostureAnalyzer(t *testing.T) {
 	credential := []byte(`{"access_key_id":"ASIAABCDEFGHIJKLMNOP","expires_at":"2026-08-20T00:15:00Z","secret_access_key":"ssssssssssssssssssssssssssssssssssssssss","session_token":"tttttttttttttttttttttttttttttttt"}`)
 	clock := func() time.Time { return time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC) }
-	run := func(mode SecurityMode, local []string) []string {
+	run := func(mode SecurityMode, local []string, publicAWS bool) []string {
 		t.Helper()
 		process := &recordingSecurityProcess{}
 		process.respond = func(_ securityProcessSpec, input []byte) []byte {
@@ -73,7 +73,9 @@ func TestSecurityRunnerPassesEmulatorOnlyToPostureAnalyzer(t *testing.T) {
 		if mode == SecurityModeProwlerAWS {
 			borrowed = credential
 		}
-		if _, err := runner.Collect(context.Background(), securityRequestFixture(t, mode), borrowed); err != nil {
+		request := securityRequestFixture(t, mode)
+		request.UsePublicAWSEndpoints = publicAWS
+		if _, err := runner.Collect(context.Background(), request, borrowed); err != nil {
 			t.Fatalf("Collect(%s) error = %v", mode, err)
 		}
 		if len(process.specs) != 1 {
@@ -94,16 +96,19 @@ func TestSecurityRunnerPassesEmulatorOnlyToPostureAnalyzer(t *testing.T) {
 	// Production: a runner without an emulator passes no ZASP_ setting, so the
 	// analyzer re-attests against the regional AWS STS endpoint.
 	for _, mode := range []SecurityMode{SecurityModeProwlerAWS, SecurityModeCartographyAWS} {
-		if environment := run(mode, nil); hasLocal(environment) {
+		if environment := run(mode, nil, false); hasLocal(environment) {
 			t.Fatalf("%s without an emulator received %q", mode, environment)
 		}
 	}
 	// Emulator: only the posture analyzer, which calls STS, is told.
-	if environment := run(SecurityModeProwlerAWS, local); !strings.Contains(strings.Join(environment, "\n"), strings.Join(local, "\n")) {
+	if environment := run(SecurityModeProwlerAWS, local, false); !strings.Contains(strings.Join(environment, "\n"), strings.Join(local, "\n")) {
 		t.Fatalf("posture analyzer environment = %q", environment)
 	}
-	if environment := run(SecurityModeCartographyAWS, local); hasLocal(environment) {
+	if environment := run(SecurityModeCartographyAWS, local, false); hasLocal(environment) {
 		t.Fatalf("graph analyzer received %q", environment)
+	}
+	if environment := run(SecurityModeProwlerAWS, local, true); hasLocal(environment) {
+		t.Fatalf("posture analyzer received the local endpoint for a live AWS credential")
 	}
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -75,6 +76,30 @@ func TestDiscoveryWebIdentityProviderRejectsUntrustedTokenWithoutSTS(t *testing.
 	provider := &discoveryWebIdentityProvider{client: &discoveryWebIdentityStub{}, roleARN: "arn:aws:iam::123456789012:role/zasp-discovery-worker", tokenFile: "/tmp/not-projected", timeout: time.Second, clock: func() time.Time { return time.Now().UTC() }}
 	if _, err := provider.Retrieve(context.Background()); err == nil || !strings.Contains(err.Error(), "runtime") {
 		t.Fatalf("untrusted path err=%v", err)
+	}
+}
+
+func TestDiscoveryCloudUsesPublicEndpointsForNangoAWSCredentials(t *testing.T) {
+	now := time.Now().UTC()
+	const emulator = "http://127.0.0.1:4566"
+	authority := productionDiscoveryCloudAuthority{
+		base:      aws.Config{BaseEndpoint: aws.String(emulator)},
+		transport: &http.Transport{},
+		clock:     func() time.Time { return now },
+	}
+	credentials := aws.Credentials{
+		AccessKeyID: "ASIAEXAMPLE000001", SecretAccessKey: strings.Repeat("s", 40),
+		CanExpire: true, Expires: now.Add(15 * time.Minute),
+	}
+	for _, test := range []struct{ source, wantEndpoint string }{
+		{"zasp-discovery-assume-role", emulator},
+		{discoveryAWSNangoCredentialSource, ""},
+	} {
+		credentials.Source = test.source
+		base, err := authority.customerAWSConfig("us-east-1", credentials)
+		if err != nil || aws.ToString(base.BaseEndpoint) != test.wantEndpoint || aws.ToString(authority.base.BaseEndpoint) != emulator {
+			t.Fatalf("incorrect AWS route for %s", test.source)
+		}
 	}
 }
 

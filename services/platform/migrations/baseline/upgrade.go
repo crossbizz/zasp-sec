@@ -21,9 +21,11 @@ const precedingV6Artifact = "75ad24d6a5cdd3510352ac07e0a1fdc8c41156016609dc67a95
 
 const precedingSkillScannerArtifact = "a7a683b55e6730e1a68c8c49e5fc07804a12066429acf1427ec9f526f4c65796"
 
+const precedingCloudConnectionsArtifact = "3c0bdf975e9da4ab8debdb9637da6d7425009670748ff38caa9a213fce3ab22b"
+
 func supportedPredecessor(artifact string) bool {
 	switch artifact {
-	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact:
+	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact:
 		return true
 	}
 	return false
@@ -31,6 +33,9 @@ func supportedPredecessor(artifact string) bool {
 
 //go:embed custom_framework_editions.sql
 var customFrameworkEditionsDDL string
+
+//go:embed nango_cloud_connections.sql
+var nangoCloudConnectionsDDL string
 
 //go:embed endpoint_skill_scan.sql
 var endpointSkillScanDDL string
@@ -180,6 +185,9 @@ func UpgradeToV6(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 			fallthrough
 		case precedingSkillScannerArtifact:
 			updates = append(updates, customFrameworkEditionsDDL)
+			fallthrough
+		case precedingCloudConnectionsArtifact:
+			updates = append(updates, nangoCloudConnectionsDDL)
 		}
 		for _, ddl := range updates {
 			if err = execScript(ctx, conn, ddl); err != nil {

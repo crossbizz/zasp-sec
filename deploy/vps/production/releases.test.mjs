@@ -86,6 +86,24 @@ test('a full product render is namespace-local and references its private broker
   }
 });
 
+test('AWS and Google Cloud discovery can use the private broker with SaaS discovery disabled', async () => {
+  const rows = await renderVpsFixture('precision-intake', ['--set', 'discovery.saasCollectorVersion=']);
+  const worker = rows.find(row => row.kind === 'Deployment' && row.metadata.name === 'agentsec-discovery-worker');
+  const pod = worker.spec.template.spec;
+  const container = pod.containers[0];
+  const env = Object.fromEntries(container.env.map(entry => [entry.name, entry.value]));
+  assert.equal(env.ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION, undefined);
+  assert.equal(env.ZASP_NANGO_BASE_URL, 'https://nango.connectors.svc.cluster.local:8443');
+  assert.equal(env.ZASP_NANGO_SERVICE_SECRET_REFERENCE, 'ref:nango/service-key-0001');
+  assert.equal(env.ZASP_NANGO_ENVIRONMENT, 'prod');
+  assert.deepEqual(container.volumeMounts.find(entry => entry.name === 'nango-service-key'), {
+    name: 'nango-service-key', mountPath: '/var/run/secrets/zasp-nango', readOnly: true,
+  });
+  const policy = rows.find(row => row.kind === 'NetworkPolicy' && row.metadata.name === 'nango-external-egress');
+  assert.ok(selectsPod(policy.spec.podSelector, worker.spec.template.metadata.labels));
+  assert.deepEqual(policy.spec.egress[0].ports, [{protocol: 'TCP', port: 8443}]);
+});
+
 function selectsPod(selector, labels) {
   if (!Object.entries(selector.matchLabels ?? {}).every(([key, value]) => labels[key] === value)) return false;
   return (selector.matchExpressions ?? []).every(({key, operator, values}) => {

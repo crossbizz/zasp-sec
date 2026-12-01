@@ -7,6 +7,23 @@ import { nangoImage } from "../production/nango-image-proof.mjs";
 const byName = (values, name) => values.find(value => value.name === name);
 const podOf = docs => docs.find(doc => doc.kind === "StatefulSet").spec.template.spec;
 
+test("Kubernetes adds allowed AWS read roles and projects external IDs into LocalStack only", () => {
+  const role = "arn:aws:iam::123456789012:role/zasp-reference/customer-discovery";
+  const nango = { enabled: true, existingSecret: "provider-service-credentials", aws: { roleARNs: [role], externalIDsSecret: "customer-external-ids" } };
+  const pod = podOf(rendered(nango));
+  const api = byName(pod.containers, "api");
+  assert.deepEqual(JSON.parse(byName(api.env, "ZASP_AWS_CUSTOMER_ROLE_ARNS").value), ["arn:aws:iam::000000000000:role/zasp-reference/customer-read", role]);
+  assert.deepEqual(JSON.parse(byName(api.env, "ZASP_AWS_CUSTOMER_ROLE_PREFIXES").value), ["arn:aws:iam::000000000000:role/zasp-reference/", "arn:aws:iam::123456789012:role/zasp-reference/"]);
+  const secret = byName(pod.volumes, "nango-aws-external-ids");
+  assert.equal(secret.secret.secretName, "customer-external-ids");
+  const mounting = [...pod.containers, ...pod.initContainers].filter(container => byName(container.volumeMounts ?? [], secret.name));
+  assert.deepEqual(mounting.map(container => container.name), ["localstack"]);
+  assert.deepEqual(byName(mounting[0].volumeMounts, secret.name), {name: secret.name, mountPath: "/var/run/secrets/zasp-aws-external-ids", readOnly: true});
+  const missingSecret = helm("template", {...nango, aws: {roleARNs: [role]}});
+  assert.notEqual(missingSecret.status, 0);
+  assert.match(missingSecret.stderr, /nango\.aws\.externalIDsSecret is required/);
+});
+
 test("the kind smoke uses the verified PostgreSQL digest for both database containers", () => {
   const pod = podOf(rendered({ enabled: true, existingSecret: "provider-service-credentials" }));
   const original = byName(pod.initContainers, "postgres").image;

@@ -316,7 +316,7 @@ func EncodeCredential(token []byte) ([]byte, bool) {
 	return append(encoded, gcpCredentialSuffix...), true
 }
 
-// ValidCredential reports whether value is exactly what EncodeCredential writes.
+// ValidCredential reports whether value holds a Nango reference or access token.
 func ValidCredential(value []byte) bool {
 	_, ok := decodeCredential(value)
 	return ok
@@ -324,8 +324,11 @@ func ValidCredential(value []byte) bool {
 
 const gcpCredentialPrefix, gcpCredentialSuffix = `{"access_token":"`, `"}`
 
-// decodeCredential returns the token as a view into the caller's buffer.
+// decodeCredential returns the token or reference as a view into the caller's buffer.
 func decodeCredential(value []byte) ([]byte, bool) {
+	if ValidNangoReference(string(value)) {
+		return value, true
+	}
 	if len(value) < len(gcpCredentialPrefix)+len(gcpCredentialSuffix)+16 || !bytes.HasPrefix(value, []byte(gcpCredentialPrefix)) || !bytes.HasSuffix(value, []byte(gcpCredentialSuffix)) {
 		return nil, false
 	}

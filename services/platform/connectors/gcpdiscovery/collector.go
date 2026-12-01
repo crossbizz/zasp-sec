@@ -140,6 +140,7 @@ type gcpPageState struct {
 type CollectionAPIConfig struct {
 	// Transport replaces the bounded HTTPS transport (tests). Nil selects it.
 	Transport http.RoundTripper
+	Nango     NangoProxy
 	// Timeout bounds every provider call (100ms..30s).
 	Timeout time.Duration
 	// Clock anchors Retry-After, the audit log window and finding times.
@@ -150,6 +151,7 @@ type GCPCollectionAPI struct {
 	client  *http.Client
 	timeout time.Duration
 	clock   func() time.Time
+	nango   NangoProxy
 	// ancestry remembers, per scope, whether a folder lies below it. It
 	// holds only resource ids, and only ones a token of that scope read.
 	ancestryMutex sync.Mutex
@@ -245,7 +247,7 @@ func NewGCPCollectionAPI(config CollectionAPIConfig) (*GCPCollectionAPI, error) 
 	if clock == nil {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
-	return &GCPCollectionAPI{client: &http.Client{Transport: collection.EffectTransport{Next: roundTripper}, Timeout: config.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, timeout: config.Timeout, clock: clock, ancestry: map[string]bool{}, inherited: map[string]gcpAncestor{}, emitted: map[string]*gcpEmitted{}}, nil
+	return &GCPCollectionAPI{client: &http.Client{Transport: collection.EffectTransport{Next: roundTripper}, Timeout: config.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, timeout: config.Timeout, clock: clock, nango: config.Nango, ancestry: map[string]bool{}, inherited: map[string]gcpAncestor{}, emitted: map[string]*gcpEmitted{}}, nil
 }
 
 // callOutcome is what one provider call said, beyond failing the page.
@@ -285,10 +287,7 @@ func (api *GCPCollectionAPI) call(ctx context.Context, token []byte, method, hos
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	if token != nil {
-		request.Header.Set("Authorization", "Bearer "+string(token))
-	}
-	response, err := doGCPRequest(api.client, request)
+	response, err := api.performProviderRequest(request, token, body)
 	if err != nil || bounded.Err() != nil || response == nil {
 		if response != nil && response.Body != nil {
 			_ = response.Body.Close()
@@ -493,12 +492,15 @@ func (api *GCPCollectionAPI) FetchCollectionPage(ctx context.Context, credential
 	return finish(read.entities, read.relationships, read.findings, next, false)
 }
 
-// CheckCollectionReadiness proves Resource Manager is reachable and answers
-// as Google's API without any credential: an unauthenticated search must be
-// refused.
+// Managed connections prove access to Resource Manager on the first page.
+// Deployments that only serve native connections can check the direct route
+// with an unauthenticated search.
 func (api *GCPCollectionAPI) CheckCollectionReadiness(ctx context.Context) error {
 	if api == nil || api.client == nil || ctx == nil || ctx.Err() != nil {
 		return ErrProvider
+	}
+	if api.nango != nil {
+		return nil
 	}
 	bounded, cancel := context.WithTimeout(ctx, api.timeout)
 	defer cancel()

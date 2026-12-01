@@ -25,6 +25,7 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/deploymentadmin"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 	platformidentity "github.com/zasp-ai/zasp-sec/services/platform/identity"
+	"github.com/zasp-ai/zasp-sec/services/platform/localcloud"
 	"github.com/zasp-ai/zasp-sec/services/platform/orchestration"
 	"github.com/zasp-ai/zasp-sec/services/platform/producttelemetry"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimepostgres"
@@ -468,7 +469,14 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	if err != nil {
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("reference-providers", errRuntimeUnavailable)
 	}
-	referenceProbes := map[string]apiserver.ReferenceAuthorizationProbe{"aws": &awsReferenceProbe{adapter: awsAdapter}}
+	awsProbe := &awsReferenceProbe{adapter: awsAdapter}
+	if nangoCloser != nil {
+		awsProbe.managed = &awsNangoReferenceProbe{
+			connection: nangoCloser.connection, secrets: referenceResolver, roleARNs: config.AWSCustomerRoleARNs,
+			baseURL: config.NangoBaseURL, serviceSecretReference: config.NangoServiceSecretReference,
+		}
+	}
+	referenceProbes := map[string]apiserver.ReferenceAuthorizationProbe{"aws": awsProbe}
 	referenceChecks := map[string]apiserver.ConnectorCapabilityCheck{"aws": func(context.Context) error { return nil }}
 	if len(config.KubernetesEgressCIDRs) > 0 {
 		cidrs, cidrErr := parseReferenceCIDRs(config.KubernetesEgressCIDRs)
@@ -494,12 +502,16 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 		referenceChecks["salesforce"] = func(context.Context) error { return nil }
 	}
 	if config.GCPCollectorVersion != "" {
-		// The API proves a Google Cloud authorization the way a collection
-		// reads: a token for the customer's service account, then the scope.
 		gcpTokens, tokenErr := gcpdiscovery.NewTokenExchanger(gcpdiscovery.TokenExchangerConfig{HTTP: providerHTTP, AWSCredentials: referenceAWSClient.credentials, AWSRegion: config.ConnectorAWSRegion, Clock: func() time.Time { return time.Now().UTC() }})
-		gcpScopes, scopeErr := gcpdiscovery.NewGCPCollectionAPI(gcpdiscovery.CollectionAPIConfig{Timeout: config.ProviderTimeout})
-		if tokenErr != nil || scopeErr != nil {
+		if tokenErr != nil {
 			return RuntimeDependencies{}, markRuntimeDependencyFailure("reference-providers", errRuntimeUnavailable)
+		}
+		gcpScopes, gcpNangoClient, scopeErr := newGCPReferenceScopes(config, nangoSecrets)
+		if scopeErr != nil {
+			return RuntimeDependencies{}, markRuntimeDependencyFailure("reference-providers", errRuntimeUnavailable)
+		}
+		if gcpNangoClient != nil {
+			connectorResources = append(connectorResources, gcpNangoClient)
 		}
 		referenceProbes["gcp"] = &gcpReferenceProbe{resolver: referenceResolver, tokens: gcpTokens, scopes: gcpScopes}
 		referenceChecks["gcp"] = func(context.Context) error { return nil }
@@ -565,7 +577,7 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 			return nangoCloser.connection.ConfiguredIntegrations(ctx, config.NangoBaseURL, config.NangoServiceSecretReference)
 		}
 	}
-	catalog := apiserver.NangoCatalogCapabilities{CombinedConnectorCapabilities: capabilities}
+	catalog := apiserver.NangoCatalogCapabilities{CombinedConnectorCapabilities: capabilities, AllowEmulatedAWSSetup: localcloud.Current().Enabled()}
 	cookie := apiserver.CookiePolicy{Secure: config.CookieSecure, WorkflowSigningKey: []byte(config.WorkflowSigningKey), TokenRevealKey: config.TokenRevealKey, Clock: func() time.Time { return time.Now().UTC().Truncate(time.Second) }, BuildVersion: buildVersion, DeploymentMode: config.DeploymentMode, OrganizationID: config.OrganizationID, DiscoveryParserVersion: config.DiscoveryParserVersion, DiscoveryToolVersion: config.DiscoveryToolVersion, ConnectorCapabilities: catalog, FindingTickets: ticketService, IntegrationWebhookTests: webhookTestService}
 	if config.DelegationAuthorityFile != "" {
 		authority, loadErr := issuer.Load(config.DelegationAuthorityFile)

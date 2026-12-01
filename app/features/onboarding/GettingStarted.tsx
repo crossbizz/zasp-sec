@@ -71,7 +71,7 @@ export function GettingStarted({ environmentVisible, integrations, sensors, onNa
     <div className="setup-options">
       <article>
         <Cable aria-hidden="true" size={24} />
-        <h3>SaaS integrations</h3>
+        <h3>Integrations</h3>
         {integrations.read && connections.status === "success" ? <>
           <p>{connections.data ? "Open a configured integration to check authorization, run discovery, and review its latest sync." : integrations.write ? "Choose a provider, authorize read access, and check the first discovery sync. Discovered agents appear in Inventory." : "Ask your administrator to connect a provider and run its first discovery sync."}</p>
           {(connections.data || integrations.write) && <Button variant="primary" onClick={() => onNavigate(connections.data ? "/connectors" : addSourceLocation)}>{connections.data ? "View integrations" : "Connect an integration"}</Button>}

@@ -22,7 +22,7 @@ const authLabels: Readonly<Record<string, string>> = {
   kubernetes_service_account: "Service account",
   signed_webhook: "Signed webhook",
   secret_reference: "Secret reference",
-  nango_connection: "Managed connection",
+  nango_connection: "Nango connection",
   managed_oauth: "Workspace authorization only",
   nango_sign_in: "Sign in",
   okta_oauth_pkce: "OAuth",
@@ -68,7 +68,7 @@ export function ConnectorCatalog({ manifests, disabled, focusSearch, onChoose, o
       ? <p className="table-empty">No source matches “{query.trim()}”.</p>
       : <div className="table-empty">
         <p>No Nango integrations are available.</p>
-        <p>Ask your deployment operator to configure a supported provider in Nango. On Kubernetes, open the private dashboard with <code>./zasp --profile kubernetes nango dashboard</code>. In the linked environment (normally <code>prod</code>), add the provider with its Zasp integration key, such as <code>openai-admin</code> for OpenAI.</p>
+        <p>Ask your deployment operator to configure a supported provider in Nango. On Kubernetes, open the private dashboard with <code>./zasp --profile kubernetes nango dashboard</code>. In the linked environment (normally <code>prod</code>), add the provider with its Zasp integration key. For AWS inventory, choose the AWS Multi-Service template and use <code>aws-multi-service</code> as the integration ID.</p>
       </div>)}
     {groups.map(group => <section key={group.id || "other"} aria-label={group.label} className="connector-group">
       <h3 className="connector-group__title">{group.label}</h3>

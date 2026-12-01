@@ -57,6 +57,33 @@ func gcpProbeTarget(configuration, reference string) apiserver.ReferenceAuthoriz
 	return apiserver.ReferenceAuthorizationTarget{Configuration: []byte(configuration), ConnectionReference: reference}
 }
 
+type gcpScopeProbeFunc func(context.Context, []byte, string) error
+
+func (probe gcpScopeProbeFunc) ProbeScope(ctx context.Context, credential []byte, scope string) error {
+	return probe(ctx, credential, scope)
+}
+
+func TestGCPReferenceProbeUsesNangoWithoutNativeCredentials(t *testing.T) {
+	const reference = "ref:nango/connection/11111111-1111-4111-8111-111111111111"
+	const configuration = `{"identity_reference":"` + reference + `","scope":"` + gcpProbeScope + `"}`
+	var scopeReads int
+	probe := &gcpReferenceProbe{scopes: gcpScopeProbeFunc(func(_ context.Context, credential []byte, scope string) error {
+		scopeReads++
+		if string(credential) != reference || scope != gcpProbeScope {
+			t.Fatalf("scope probe received %q %q", credential, scope)
+		}
+		return nil
+	})}
+	subject, err := probe.ProbeReferenceAuthorization(context.Background(), gcpProbeTarget(configuration, reference))
+	if err != nil || subject.Kind != "gcp_scope" || subject.ID != gcpProbeScope || scopeReads != 1 {
+		t.Fatalf("authorization result = %#v, %v, %d scope reads", subject, err, scopeReads)
+	}
+	withAudience := `{"audience":"` + gcpProbeAudience + `","identity_reference":"` + reference + `","scope":"` + gcpProbeScope + `"}`
+	if _, err := probe.ProbeReferenceAuthorization(context.Background(), gcpProbeTarget(withAudience, reference)); !errors.Is(err, errRuntimeUnavailable) || scopeReads != 1 {
+		t.Fatalf("accepting a native audience used a managed connection: %v, %d scope reads", err, scopeReads)
+	}
+}
+
 // The probe obtains a token for the service account the reference names and
 // reads the named scope with it; the subject of the connection is the scope.
 func TestGCPReferenceProbeReadsTheNamedScopeWithTheServiceAccountToken(t *testing.T) {

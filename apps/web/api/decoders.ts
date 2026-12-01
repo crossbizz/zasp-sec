@@ -23,7 +23,7 @@ const DISCOVERY_PROVIDERS = ["aws", "kubernetes", "github", "okta", "microsoft",
 const REFERENCE_AUTHORIZED_PROVIDERS = ["aws", "kubernetes", "microsoft", "salesforce", "saas", "gcp"] as const;
 // Google Cloud: the organization, folder or project to read, and how the
 // customer's read-only service account is reached (workload identity
-// federation with an audience, or a key held by reference).
+// federation with an audience, a key held by reference, or Nango).
 const GCP_SCOPE = /^(organizations\/[1-9][0-9]{0,18}|folders\/[1-9][0-9]{0,18}|projects\/[a-z][a-z0-9-]{4,28}[a-z0-9])$/;
 const GCP_FEDERATION_REFERENCE = /^ref:gcp\/workload-identity\/[a-z][a-z0-9-]{4,28}[a-z0-9]\/[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 const GCP_KEY_REFERENCE = /^ref:gcp\/service-account-key\/[a-z0-9][a-z0-9._-]{7,127}$/;
@@ -31,7 +31,7 @@ const GCP_AUDIENCE = /^\/\/iam\.googleapis\.com\/projects\/[1-9][0-9]{0,18}\/loc
 const SAAS_PLATFORM = /^[a-z][a-z0-9_]{1,31}$/;
 const SAAS_TENANT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,94}$/;
 const SAAS_SUBJECT = /^[a-z][a-z0-9_]{1,31}\/[A-Za-z0-9][A-Za-z0-9._-]{0,94}$/;
-const SAAS_CONNECTION_REFERENCE = /^ref:nango\/connection\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const NANGO_CONNECTION_REFERENCE = /^ref:nango\/connection\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MICROSOFT_GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MICROSOFT_CLIENT_SECRET_REFERENCE = /^ref:microsoft\/client-secret\/[a-z0-9][a-z0-9._-]{7,127}$/;
 const MICROSOFT_DATAVERSE_URL = /^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.crm[0-9]{0,2}\.dynamics\.com$/;
@@ -1450,12 +1450,17 @@ function decodeReferenceAuthorizationReceiptIntent(value: unknown, result: Integ
   if (!sameJSON(input.configuration, result.configuration)) fail();
 }
 
+export function isNangoConnectionReference(value: unknown): value is string {
+  return typeof value === "string" && NANGO_CONNECTION_REFERENCE.test(value);
+}
+
 function decodeIntegrationConfiguration(connectorKey: string, value: unknown): void {
   if (connectorKey === "aws") {
-    const configuration = exactRecord(value, ["external_id_reference", "region", "role_arn"]);
+    const configuration = exactRecord(value, ["external_id_reference", "region", "role_arn"], ["connection_reference"]);
     if (typeof configuration.role_arn !== "string" || !AWS_ROLE_ARN.test(configuration.role_arn)) fail();
     if (typeof configuration.external_id_reference !== "string" || !AWS_EXTERNAL_ID_REFERENCE.test(configuration.external_id_reference)) fail();
     if (typeof configuration.region !== "string" || !AWS_REGION.test(configuration.region)) fail();
+    if ("connection_reference" in configuration && !isNangoConnectionReference(configuration.connection_reference)) fail();
     return;
   }
   if (connectorKey === "kubernetes") {
@@ -1480,13 +1485,11 @@ function decodeIntegrationConfiguration(connectorKey: string, value: unknown): v
     return;
   }
   if (connectorKey === "gcp") {
-    // Federation names an audience and a workload-identity reference; a key
-    // is named by reference alone. Neither shape carries key material.
     const configuration = exactRecord(value, ["identity_reference", "scope"], ["audience"]);
     if (typeof configuration.scope !== "string" || !GCP_SCOPE.test(configuration.scope) || typeof configuration.identity_reference !== "string") fail();
     if ("audience" in configuration) {
-      if (typeof configuration.audience !== "string" || !GCP_AUDIENCE.test(configuration.audience) || !GCP_FEDERATION_REFERENCE.test(configuration.identity_reference as string)) fail();
-    } else if (!GCP_KEY_REFERENCE.test(configuration.identity_reference as string)) fail();
+      if (typeof configuration.audience !== "string" || !GCP_AUDIENCE.test(configuration.audience) || !GCP_FEDERATION_REFERENCE.test(configuration.identity_reference)) fail();
+    } else if (!GCP_KEY_REFERENCE.test(configuration.identity_reference) && !isNangoConnectionReference(configuration.identity_reference)) fail();
     return;
   }
   if (connectorKey === "saas") {
@@ -1494,7 +1497,7 @@ function decodeIntegrationConfiguration(connectorKey: string, value: unknown): v
     const configuration = exactRecord(value, ["platform", "tenant_id"], ["connection_reference"]);
     if (typeof configuration.platform !== "string" || !SAAS_PLATFORM.test(configuration.platform)) fail();
     if (typeof configuration.tenant_id !== "string" || !SAAS_TENANT_ID.test(configuration.tenant_id) || configuration.tenant_id.includes("..")) fail();
-    if (configuration.connection_reference !== undefined && (typeof configuration.connection_reference !== "string" || !SAAS_CONNECTION_REFERENCE.test(configuration.connection_reference))) fail();
+    if (configuration.connection_reference !== undefined && !isNangoConnectionReference(configuration.connection_reference)) fail();
     return;
   }
   stringRecord(value, 16, 1, 1);

@@ -3,16 +3,35 @@ package apiserver
 import (
 	"context"
 	"net/http"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/nango"
+	platformintegration "github.com/zasp-ai/zasp-sec/services/platform/integration"
 )
 
 // NangoCatalogCapabilities uses the deployment's current Nango inventory to
-// resolve both SaaS platforms and the legacy Slack connector in the public catalog.
+// resolve the available cloud, SaaS and managed Slack connections.
 type NangoCatalogCapabilities struct {
 	CombinedConnectorCapabilities
+	AllowEmulatedAWSSetup bool
 }
 
 type nangoCatalogRequestKey struct{}
 type nangoCatalogSnapshot map[string]string
+
+func (c NangoCatalogCapabilities) nangoCloudManifest(ctx context.Context, key string) (platformintegration.ConnectorManifest, bool) {
+	configured, _ := c.ConfiguredNangoIntegrations(ctx)
+	var present bool
+	switch key {
+	case "aws":
+		present = nango.AWSIntegrationKey(configured) != ""
+	case "gcp":
+		present = configured["google-service-account"] == "google-service-account"
+	}
+	if !present || !c.ConnectorAvailable(ctx, key) {
+		return platformintegration.ConnectorManifest{}, false
+	}
+	return platformintegration.NangoCloudManifest(key)
+}
 
 func (c NangoCatalogCapabilities) ConfiguredNangoIntegrations(ctx context.Context) (map[string]string, bool) {
 	if configured, ok := ctx.Value(nangoCatalogRequestKey{}).(nangoCatalogSnapshot); ok {

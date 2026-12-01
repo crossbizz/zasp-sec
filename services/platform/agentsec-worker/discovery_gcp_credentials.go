@@ -6,11 +6,11 @@ import (
 
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/collection"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/gcpdiscovery"
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/nango"
 )
 
-// Google Cloud is reference-authorized like AWS. The integration
-// configuration names the organization, folder or project to read and how
-// the customer's read-only service account is reached:
+// A Google Cloud integration names its scope and Nango connection. For
+// existing native integrations the worker still resolves the saved identity:
 //
 //   - workload identity federation: identity_reference is
 //     ref:gcp/workload-identity/<project>/<service account name> and audience
@@ -21,9 +21,6 @@ import (
 //     ref:gcp/service-account-key/<id> and the key file lives in Secrets
 //     Manager under the discovery secret root at
 //     <root>/gcp/service-account-key/<id>. The key never leaves the resolver.
-//
-// Either way the collector receives a token that lives at most an hour.
-
 type discoveryGCPTokenAPI interface {
 	FederatedToken(ctx context.Context, audience, serviceAccount string) (gcpdiscovery.AccessToken, error)
 	KeyToken(ctx context.Context, keyFile []byte) (gcpdiscovery.AccessToken, error)
@@ -39,8 +36,22 @@ func (resolver *productionDiscoveryCredentialResolver) resolveGCP(ctx context.Co
 	// A refused document may still have filled some members: nothing of it
 	// is used unless the whole document was accepted.
 	canonical := decodeCanonicalDiscoveryCredentialJSON(bound.configuration(), &config, 4096)
+	if !canonical || !gcpdiscovery.ValidScope(config.Scope) || config.Scope != bound.Credential.ExpectedSubject.ID || config.IdentityReference != bound.Credential.Reference {
+		return discoveryCredentialEnvelope{}, discoveryCredentialFailure(ctx, collection.FailureMalformed)
+	}
+	if gcpdiscovery.ValidNangoReference(config.IdentityReference) {
+		if config.Audience != "" {
+			return discoveryCredentialEnvelope{}, discoveryCredentialFailure(ctx, collection.FailureMalformed)
+		}
+		if err := bound.checkCurrent(ctx); err != nil {
+			return discoveryCredentialEnvelope{}, err
+		}
+		return newDiscoveryCredentialEnvelope(bound, now.Add(discoveryStaticCredentialTTL), func(value *discoveryCredentialEnvelope) {
+			value.BearerToken = []byte(config.IdentityReference)
+		}), nil
+	}
 	serviceAccount, federated := gcpdiscovery.FederationServiceAccount(config.IdentityReference)
-	if !canonical || nilDiscoveryCredentialDependency(resolver.config.GCP) || !gcpdiscovery.ValidScope(config.Scope) || config.Scope != bound.Credential.ExpectedSubject.ID || config.IdentityReference != bound.Credential.Reference ||
+	if nilDiscoveryCredentialDependency(resolver.config.GCP) ||
 		federated != (config.Audience != "") || federated && !gcpdiscovery.ValidAudience(config.Audience) || !federated && !gcpdiscovery.ValidKeyReference(config.IdentityReference) {
 		return discoveryCredentialEnvelope{}, discoveryCredentialFailure(ctx, collection.FailureMalformed)
 	}
@@ -75,6 +86,14 @@ func (resolver *productionDiscoveryCredentialResolver) resolveGCP(ctx context.Co
 		return discoveryCredentialEnvelope{}, discoveryCredentialFailure(ctx, collection.FailureDenied)
 	}
 	return newDiscoveryCredentialEnvelope(bound, expiresAt, func(value *discoveryCredentialEnvelope) { value.BearerToken = credential }), nil
+}
+
+func newProductionDiscoveryGCPProxy(config discoveryNangoConfig, providerTimeout time.Duration) (*nango.Adapter, *nango.ProductionProxyClient, error) {
+	secrets, err := nango.NewFileServiceSecretResolver(discoveryNangoServiceKeyPath, config.ServiceSecretReference)
+	if err != nil {
+		return nil, nil, errRuntimeUnavailable
+	}
+	return gcpdiscovery.NewProductionNangoProxy(nango.Config{BaseURL: config.BaseURL, ServiceSecretReference: config.ServiceSecretReference, Environment: config.Environment}, secrets, discoveryProviderDNSResolver{}, providerTimeout)
 }
 
 var _ discoveryGCPTokenAPI = (*gcpdiscovery.TokenExchanger)(nil)

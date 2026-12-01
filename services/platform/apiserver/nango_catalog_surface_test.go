@@ -19,9 +19,9 @@ func TestNangoCatalogSurfaceUsesCurrentProviderBindings(t *testing.T) {
 	var inventory map[string]string
 	var sourceErr error
 	reads := 0
-	capabilities := NangoCatalogCapabilities{CombinedConnectorCapabilities{
+	capabilities := NangoCatalogCapabilities{CombinedConnectorCapabilities: CombinedConnectorCapabilities{
 		OAuth:     fixedConnectorCapabilities{"slack": {}, "github": {}},
-		Reference: fixedConnectorCapabilities{"saas": {}, "aws": {}},
+		Reference: fixedConnectorCapabilities{"saas": {}, "aws": {}, "gcp": {}},
 		ListNangoIntegrations: func(context.Context) (map[string]string, error) {
 			reads++
 			return inventory, sourceErr
@@ -68,6 +68,12 @@ func TestNangoCatalogSurfaceUsesCurrentProviderBindings(t *testing.T) {
 	expectKeys("saas-slack", "slack")
 	inventory = map[string]string{}
 	expectKeys()
+	inventory = map[string]string{"aws": "aws", "google-service-account": "google"}
+	expectKeys()
+	inventory = map[string]string{"aws": "aws-multi-service", "google-service-account": "google-service-account"}
+	expectKeys("aws", "gcp")
+	inventory = map[string]string{"aws": "aws", "aws-multi-service": "aws-multi-service"}
+	expectKeys("aws")
 	sourceErr = errors.New("private upstream detail")
 	w := read()
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "provider_unavailable") || strings.Contains(w.Body.String(), sourceErr.Error()) {
@@ -78,8 +84,80 @@ func TestNangoCatalogSurfaceUsesCurrentProviderBindings(t *testing.T) {
 	expectKeys("saas-gitlab")
 }
 
+func TestNewCloudIntegrationRequiresManagedConfiguration(t *testing.T) {
+	inventory := map[string]string{"aws": "aws-multi-service", "google-service-account": "google-service-account"}
+	capabilities := NangoCatalogCapabilities{CombinedConnectorCapabilities: CombinedConnectorCapabilities{
+		Reference:             fixedConnectorCapabilities{"aws": {}, "gcp": {}},
+		ListNangoIntegrations: func(context.Context) (map[string]string, error) { return inventory, nil },
+	}}
+	repository := &workflowRepositoryStub{}
+	handler, err := newWorkflowHTTPHandler(repository, bytes.Repeat([]byte{'x'}, 32), time.Now, capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := fixtureRequestIdentity(t)
+	const nangoRef = "ref:nango/connection/12345678-1234-4000-8000-123456789012"
+	for _, tc := range []struct{ key, configuration, reference string }{
+		{"aws", `{"role_arn":"arn:aws:iam::123456789012:role/read","external_id_reference":"ref:aws/external-id/customer-0001","region":"us-east-1","connection_reference":"` + nangoRef + `"}`, nangoRef},
+		{"aws", `{"role_arn":"arn:aws:iam::123456789012:role/read","external_id_reference":"ref:aws/external-id/customer-0001","region":"us-east-1"}`, ""},
+		{"gcp", `{"scope":"projects/project-one","identity_reference":"` + nangoRef + `"}`, nangoRef},
+		{"gcp", `{"scope":"projects/project-one","identity_reference":"ref:gcp/service-account-key/customer-0001"}`, ""},
+	} {
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/integrations", strings.NewReader(`{"connector_key":"`+tc.key+`","name":"Cloud inventory","configuration":`+tc.configuration+`}`))
+		request.Header.Set("Content-Type", "application/json")
+		_, _, err := handler.integrationBody(request, identity.Scope, "", "cloud-setup-test-key", true)
+		if tc.reference == "" {
+			if !errors.Is(err, ErrRepositoryOperation) {
+				t.Fatalf("native %s setup returned %v", tc.key, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("managed %s setup returned %v", tc.key, err)
+		}
+		_, reference, valid := parseReferenceAuthorizationConfiguration(tc.key, json.RawMessage(tc.configuration))
+		if !valid || reference != tc.reference {
+			t.Fatalf("managed %s verification bound %q", tc.key, reference)
+		}
+	}
+	const nativeAWS = `{"role_arn":"arn:aws:iam::123456789012:role/read","external_id_reference":"ref:aws/external-id/customer-0001","region":"us-east-1"}`
+	const managedAWS = `{"connection_reference":"` + nangoRef + `","role_arn":"arn:aws:iam::123456789012:role/read","external_id_reference":"ref:aws/external-id/customer-0001","region":"us-east-1"}`
+	for _, tc := range []struct {
+		status, stored, requested string
+		want                      error
+	}{
+		{"active", nativeAWS, nativeAWS, nil},
+		{"active", nativeAWS, managedAWS, ErrRepositoryConflict},
+		{"pending_authorization", nativeAWS, managedAWS, nil},
+		{"pending_authorization", managedAWS, nativeAWS, ErrRepositoryConflict},
+	} {
+		repository.value.Body = json.RawMessage(`{"connector_key":"aws","status":"` + tc.status + `","configuration":` + tc.stored + `}`)
+		request := httptest.NewRequest(http.MethodPatch, "/api/v1/integrations/item", strings.NewReader(`{"name":"Cloud inventory","configuration":`+tc.requested+`}`))
+		request.Header.Set("Content-Type", "application/json")
+		if _, _, err := handler.integrationBody(request, identity.Scope, "item", "cloud-update-test-key", false); !errors.Is(err, tc.want) {
+			t.Fatalf("%s cloud update returned %v, want %v", tc.status, err, tc.want)
+		}
+	}
+	capabilities.AllowEmulatedAWSSetup = true
+	handler.capabilities = capabilities
+	for _, tc := range []struct {
+		roleARN string
+		want    error
+	}{
+		{"arn:aws:iam::000000000000:role/zasp-reference/customer-read", nil},
+		{"arn:aws:iam::123456789012:role/zasp-reference/customer-read", ErrRepositoryOperation},
+	} {
+		configuration := strings.Replace(nativeAWS, "arn:aws:iam::123456789012:role/read", tc.roleARN, 1)
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/integrations", strings.NewReader(`{"connector_key":"aws","name":"Cloud inventory","configuration":`+configuration+`}`))
+		request.Header.Set("Content-Type", "application/json")
+		if _, _, err := handler.integrationBody(request, identity.Scope, "", "cloud-setup-test-key", true); !errors.Is(err, tc.want) {
+			t.Fatalf("emulated AWS setup with %s returned %v, want %v", tc.roleARN, err, tc.want)
+		}
+	}
+}
+
 func TestNangoCatalogSurfacePreservesRequestBoundary(t *testing.T) {
-	capabilities := NangoCatalogCapabilities{CombinedConnectorCapabilities{
+	capabilities := NangoCatalogCapabilities{CombinedConnectorCapabilities: CombinedConnectorCapabilities{
 		ListNangoIntegrations: func(context.Context) (map[string]string, error) {
 			t.Fatal("invalid or unrelated request contacted the inventory")
 			return nil, nil
