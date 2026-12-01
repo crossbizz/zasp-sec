@@ -386,10 +386,27 @@ func (repository *PostgresRepository) ActivateSecurityAgent(ctx context.Context,
 			return SecurityAgentActivationResult{}, err
 		}
 		handled = true
-	} else {
-		if err := requireAutomaticDefinitionActivation(ctx, repository.database, identity, input.DefinitionID); err != nil {
+	} else if err := requireRetainedDefinitionActivation(ctx, repository.database, identity, input.DefinitionID); err != nil {
+		switch err {
+		case errRetainedNullCost:
+			database, ok := repository.database.(*PostgresJSONDatabase)
+			if !ok {
+				return SecurityAgentActivationResult{}, ErrRepositoryUnavailable
+			}
+			return database.resolveRetainedNullCost(ctx, identity, input)
+		case ErrRepositoryNotFound:
+			if err := repository.requireRetainedExportActivation(ctx, identity, input.DefinitionID); err != nil {
+				return SecurityAgentActivationResult{}, err
+			}
+			payload, err = repository.activateExportDefinition(ctx, input.TargetActivation, args)
+		default:
 			return SecurityAgentActivationResult{}, err
 		}
+		if err != nil {
+			return SecurityAgentActivationResult{}, err
+		}
+		handled = true
+	} else {
 		var findingErr error
 		payload, handled, findingErr = queryTemporalFindingResponse(ctx, repository.database, `SELECT zasp_temporal78.activate($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, args...)
 		if findingErr != nil {
@@ -417,18 +434,15 @@ func (repository *PostgresRepository) ActivateSecurityAgent(ctx context.Context,
 		if exportErr != nil {
 			return SecurityAgentActivationResult{}, exportErr
 		}
-		if export {
-			if input.TargetActivation != "validated" {
-				if err := repository.requireExportWorkflow(ctx); err != nil {
-					return SecurityAgentActivationResult{}, err
-				}
-			}
-			statement, args = postgresExportActivateSQL, exportDefinitionPins(args[:12])
-		}
 		var err error
-		payload, err = repository.database.QueryJSON(ctx, statement, args...)
+		if export {
+			payload, err = repository.activateExportDefinition(ctx, input.TargetActivation, args[:12])
+		} else {
+			payload, err = repository.database.QueryJSON(ctx, statement, args...)
+			err = discoveryProviderError(err)
+		}
 		if err != nil {
-			return SecurityAgentActivationResult{}, exportDefinitionError(statement, discoveryProviderError(err))
+			return SecurityAgentActivationResult{}, err
 		}
 	}
 	var result SecurityAgentActivationResult
@@ -440,6 +454,11 @@ func (repository *PostgresRepository) ActivateSecurityAgent(ctx context.Context,
 		}
 		return result, nil
 	}
+	return decodeSecurityAgentActivationResult(payload, input)
+}
+
+func decodeSecurityAgentActivationResult(payload json.RawMessage, input SecurityAgentActivation) (SecurityAgentActivationResult, error) {
+	var result SecurityAgentActivationResult
 	if !exactJSONFields(payload, "activation", "audit_id", "correlation_id", "enabled", "id", "receipt_id", "replayed", "version") || decodeStrictDiscovery(payload, &result) != nil || result.ID != input.DefinitionID || result.Activation != input.TargetActivation || result.Enabled != (input.TargetActivation == "supervised" || input.TargetActivation == "autonomous") || result.Version != input.ExpectedVersion+1 || !validProductID(result.AuditID) || !validProductID(result.CorrelationID) || !validProductID(result.ReceiptID) || !result.Replayed && (result.AuditID != input.AuditID || result.CorrelationID != input.CorrelationID || result.ReceiptID != input.ReceiptID) {
 		return SecurityAgentActivationResult{}, ErrRepositoryUnavailable
 	}
@@ -569,6 +588,9 @@ func (repository *PostgresRepository) GetSecurityAgentRun(ctx context.Context, i
 			return SecurityAgentRunDetail{}, discoveryProviderError(err)
 		}
 		return decodeSecurityAgentRunContextEnvelope(payload, runID)
+	}
+	if detail, handled, err := repository.getSecurityAgentLegacy62Run(ctx, identity, runID); handled {
+		return detail, err
 	}
 	versioned, releaseErr := repository.SecurityAgentExistingTestDefinitionsAvailable(ctx)
 	if releaseErr != nil {

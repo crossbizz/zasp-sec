@@ -196,6 +196,16 @@ func (repository *PostgresRepository) MutateWorkflow(ctx context.Context, identi
 	}
 	_, currentSecurityAgent := requestAuthorizationFromContext(ctx)
 	currentSecurityAgent = currentSecurityAgent && repository.securityAgentExecution
+	var versionedDefinition bool
+	if repository.securityAgentExecution && !currentSecurityAgent && mutation.Kind == "security_agent" {
+		// Inspect the original JSON before a historical writer can cast it to
+		// jsonb and discard a duplicate field.
+		var err error
+		versionedDefinition, err = securityAgentExistingTestBodyAuthority(mutation.Body)
+		if err != nil {
+			return WorkflowMutationResult{}, err
+		}
+	}
 	if mutation.Kind == "security_agent" && mutation.Action != "delete" {
 		// Under current authorization the automatic-sources release is checked
 		// by the authorized writer itself, inside the fenced transaction.
@@ -245,11 +255,7 @@ func (repository *PostgresRepository) MutateWorkflow(ctx context.Context, identi
 			}
 		}
 		if !handled {
-			versioned, err := securityAgentExistingTestBodyAuthority(mutation.Body)
-			if err != nil {
-				return WorkflowMutationResult{}, err
-			}
-			if versioned {
+			if versionedDefinition {
 				// Never retry a test-bearing write through legacy SQL if55 disappears
 				// between HTTP validation and execution. The versioned entrypoint owns
 				// the transactional cutover fence and the compiled release check.
@@ -583,7 +589,21 @@ func (repository *PostgresRepository) ReplayWorkflow(ctx context.Context, identi
 		}
 		handled = true
 	}
+	var replayBody json.RawMessage
+	var versionedDefinition bool
 	if repository.securityAgentExecution && !currentSecurityAgent {
+		fields, unambiguous := budgetJSONObject(intent)
+		if !unambiguous {
+			return WorkflowMutationResult{}, false, ErrRepositoryOperation
+		}
+		replayBody = fields["body"]
+		if replayBody != nil {
+			var err error
+			versionedDefinition, err = securityAgentExistingTestBodyAuthority(replayBody)
+			if err != nil {
+				return WorkflowMutationResult{}, false, err
+			}
+		}
 		var findingErr error
 		payload, handled, findingErr = queryTemporalFindingResponse(ctx, repository.database, `SELECT zasp_temporal78.configuration_replay($1,$2,$3,$4,$5,$6,$7::jsonb)`, arguments...)
 		if findingErr != nil {
@@ -601,19 +621,9 @@ func (repository *PostgresRepository) ReplayWorkflow(ctx context.Context, identi
 	}
 	if repository.securityAgentExecution && !handled {
 		statement = postgresSecurityAgentDefinitionReplaySQL
-		fields, unambiguous := budgetJSONObject(intent)
-		if !unambiguous {
-			return WorkflowMutationResult{}, false, ErrRepositoryOperation
-		}
-		if body, present := fields["body"]; present {
-			versioned, err := securityAgentExistingTestBodyAuthority(body)
-			if err != nil {
-				return WorkflowMutationResult{}, false, err
-			}
-			if versioned {
-				statement = postgresSecurityAgentExistingTestDefinitionReplaySQL
-				arguments = append(arguments, migrations.ProductionSecurityAgentExistingTests().Checksum(), migrations.SecurityAgentExistingTestsFingerprint())
-			}
+		if versionedDefinition {
+			statement = postgresSecurityAgentExistingTestDefinitionReplaySQL
+			arguments = append(arguments, migrations.ProductionSecurityAgentExistingTests().Checksum(), migrations.SecurityAgentExistingTestsFingerprint())
 		}
 		exports, err := repository.SecurityAgentExportDefinitionsAvailable(ctx)
 		if err != nil {
@@ -621,8 +631,8 @@ func (repository *PostgresRepository) ReplayWorkflow(ctx context.Context, identi
 		}
 		if exports {
 			statement, arguments = postgresExportDefinitionReplaySQL, exportDefinitionPins(arguments[:7])
-		} else if body, present := fields["body"]; present {
-			export, err := securityAgentExportBodyAuthority(body)
+		} else if replayBody != nil {
+			export, err := securityAgentExportBodyAuthority(replayBody)
 			if err != nil {
 				return WorkflowMutationResult{}, false, err
 			}

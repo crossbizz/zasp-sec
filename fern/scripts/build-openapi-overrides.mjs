@@ -261,6 +261,7 @@ const OPERATIONS = {
   listRuntimes: ["runtimes", "list"],
   getRuntime: ["runtimes", "get"],
   getAsset: ["assets", "get"],
+  getRelationshipGraph: ["attackPaths", "getRelationshipGraph"],
   globalSearch: ["search", "query"],
   getHomeSummary: ["home", "getSummary"],
 

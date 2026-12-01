@@ -3757,6 +3757,31 @@ paths:
         '200': { description: Ranked break options., content: { application/json: { schema: { $ref: '#/components/schemas/BreakOptionPage' } } } }
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/relationship-graph:
+    get:
+      operationId: getRelationshipGraph
+      summary: Explore evidenced relationships of an authorized inventory object
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+        - ProductAPIToken: []
+      parameters:
+        - name: root_id
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/ProductID' }
+        - name: direction
+          in: query
+          schema: { type: string, enum: [incoming, outgoing, both], default: both }
+        - name: state
+          in: query
+          schema: { $ref: '#/components/schemas/RelationshipGraphState' }
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200': { description: Visible incident edges with their verification history and coverage., content: { application/json: { schema: { $ref: '#/components/schemas/RelationshipGraphPage' } } } }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/search:
     get:
       operationId: globalSearch
@@ -11173,6 +11198,91 @@ components:
         kind: { $ref: '#/components/schemas/InventoryKind' }
         provider: { $ref: '#/components/schemas/InventoryProvider' }
         source_kind: { type: string, pattern: '^[a-z][a-z0-9_]{1,63}$', description: 'The provider kind the collector reported, such as aws_role or kubernetes_service_account.' }
+    RelationshipGraphCapability:
+      type: string
+      enum: [discovery, identity_attribution, activity, enforcement, verification]
+    RelationshipGraphState:
+      type: string
+      enum: [present, removed, unknown]
+    RelationshipGraphObservation:
+      type: object
+      additionalProperties: false
+      required: [state, change, coverage, observed_at, record_id, source]
+      properties:
+        state: { $ref: '#/components/schemas/RelationshipGraphState' }
+        change: { type: string }
+        coverage: { type: string }
+        observed_at: { type: string, format: date-time }
+        record_id: { type: string }
+        source: { type: string }
+        authority_scope: { type: string }
+        grant_record_id: { type: string }
+        prior_state: { $ref: '#/components/schemas/RelationshipGraphState' }
+        prior_record_id: { type: string }
+        evidence_kind: { type: string }
+        origin: { type: string }
+        generation: { type: integer, minimum: 0 }
+        sync_id: { $ref: '#/components/schemas/ProductID' }
+        snapshot_id: { $ref: '#/components/schemas/ProductID' }
+        run_id: { $ref: '#/components/schemas/ProductID' }
+        approval_id: { $ref: '#/components/schemas/ProductID' }
+        actor: { type: string }
+    RelationshipGraphNode:
+      type: object
+      additionalProperties: false
+      required: [name, kind, provider, source_kind]
+      properties:
+        name: { type: string }
+        kind: { $ref: '#/components/schemas/InventoryKind' }
+        provider: { type: string }
+        source_kind: { type: string }
+    RelationshipGraphEdge:
+      type: object
+      additionalProperties: false
+      required: [id, from_id, to_id, from, to, type, provider, record_id, authority_scope, evidence_kind, operation, state, checked_at, coverage, history]
+      properties:
+        id: { $ref: '#/components/schemas/ProductID' }
+        from_id: { $ref: '#/components/schemas/ProductID' }
+        to_id: { $ref: '#/components/schemas/ProductID' }
+        from: { $ref: '#/components/schemas/RelationshipGraphNode' }
+        to: { $ref: '#/components/schemas/RelationshipGraphNode' }
+        type: { type: string }
+        provider: { type: string }
+        integration_id: { $ref: '#/components/schemas/ProductID' }
+        record_id: { type: string }
+        authority_scope: { type: string }
+        evidence_kind: { type: string }
+        capabilities: { type: array, items: { $ref: '#/components/schemas/RelationshipGraphCapability' } }
+        operation: { type: string }
+        state: { $ref: '#/components/schemas/RelationshipGraphState' }
+        observed_at: { type: string, format: date-time, description: Last conclusive observation. }
+        checked_at: { type: string, format: date-time }
+        fresh_until: { type: string, format: date-time, description: Expected next observation under the connection's active schedule. }
+        coverage: { type: string }
+        history: { type: array, maxItems: 25, items: { $ref: '#/components/schemas/RelationshipGraphObservation' } }
+    RelationshipGraphCoverage:
+      type: object
+      additionalProperties: false
+      required: [provider, entity_id, authority_scope, coverage, record_id, checked_at]
+      properties:
+        capability: { $ref: '#/components/schemas/RelationshipGraphCapability' }
+        provider: { type: string }
+        integration_id: { $ref: '#/components/schemas/ProductID' }
+        entity_id: { $ref: '#/components/schemas/ProductID' }
+        authority_scope: { type: string }
+        coverage: { type: string }
+        record_id: { type: string }
+        checked_at: { type: string, format: date-time }
+        sync_id: { $ref: '#/components/schemas/ProductID' }
+    RelationshipGraphPage:
+      type: object
+      additionalProperties: false
+      required: [items, total_count, coverage, page_info]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/RelationshipGraphEdge' } }
+        total_count: { type: integer, minimum: 0, description: Count after visibility and edge filters. }
+        coverage: { type: array, items: { $ref: '#/components/schemas/RelationshipGraphCoverage' } }
+        page_info: { $ref: '#/components/schemas/PageInfo' }
     RelationshipPage:
       type: object
       additionalProperties: false

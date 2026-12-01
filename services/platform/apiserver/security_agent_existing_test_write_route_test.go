@@ -9,6 +9,25 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/migrations"
 )
 
+type existingTestAuthorityRefusalDatabase struct {
+	workflowCallDatabase
+	t *testing.T
+}
+
+func (db *existingTestAuthorityRefusalDatabase) QueryJSON(ctx context.Context, statement string, args ...any) (json.RawMessage, error) {
+	db.t.Helper()
+	const catalog = `SELECT to_jsonb(to_regnamespace('zasp_temporal78') IS NOT NULL)`
+	if db.query == "" && statement == catalog && len(args) == 0 {
+		// This historical database predates release 78.
+		db.query = catalog
+		return json.RawMessage(`false`), nil
+	}
+	if db.query != catalog || statement == catalog {
+		db.t.Fatalf("unexpected query %q after %q", statement, db.query)
+	}
+	return db.workflowCallDatabase.QueryJSON(ctx, statement, args...)
+}
+
 // Test-bearing writes must never use a legacy entrypoint after a55 rollback.
 func TestSecurityAgentExistingTestWriteUsesVersionedAuthority(t *testing.T) {
 	for _, test := range []struct {
@@ -25,7 +44,7 @@ func TestSecurityAgentExistingTestWriteUsesVersionedAuthority(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			unavailable := errors.New("versioned database authority absent")
-			db := &workflowCallDatabase{err: unavailable}
+			db := &existingTestAuthorityRefusalDatabase{workflowCallDatabase: workflowCallDatabase{err: unavailable}, t: t}
 			repository := &PostgresRepository{database: db, securityAgentExecution: true}
 			mutation := WorkflowMutation{Action: "create", Kind: "security_agent", ID: "pid_89000021-0000-4000-8000-000000000001", Operation: "createSecurityAgent", IdempotencyKey: "existing-test-write-route-0001", Intent: json.RawMessage(`{}`), Body: json.RawMessage(test.body), AuditID: "pid_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", CorrelationID: "pid_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", ReceiptID: "pid_cccccccc-cccc-4ccc-8ccc-cccccccccccc"}
 			_, err := repository.MutateWorkflow(context.Background(), fixtureRequestIdentity(t), mutation)
@@ -64,7 +83,7 @@ func TestSecurityAgentExistingTestReplayUsesVersionedAuthority(t *testing.T) {
 		{"legacy", `{"body":{}}`, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			db := &workflowCallDatabase{err: ErrRepositoryUnavailable}
+			db := &existingTestAuthorityRefusalDatabase{workflowCallDatabase: workflowCallDatabase{err: ErrRepositoryUnavailable}, t: t}
 			repository := &PostgresRepository{database: db, securityAgentExecution: true}
 			_, found, err := repository.ReplayWorkflow(context.Background(), fixtureRequestIdentity(t), "createSecurityAgent", "existing-test-replay-route-0001", json.RawMessage(test.intent))
 			if test.rejected {

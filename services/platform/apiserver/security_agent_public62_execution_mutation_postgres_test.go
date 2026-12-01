@@ -40,6 +40,7 @@ func public62TypedDecision(t *testing.T, ctx context.Context, api *pgx.Conn, o, 
 // process, and the reviewed execution interfaces. Owner writes only configure
 // gateways or advance an expired lease clock.
 func TestSecurityAgentPublic62ExecutionCancellationPostgres(t *testing.T) {
+	orderedJournalTestBinary(t)
 	for _, stage := range []string{"waiting", "authorized", "application", "stored", "between", "revoked", "successor", "dispatched", "uncertainty"} {
 		t.Run(stage, func(t *testing.T) {
 			runOrderedProgressionFixture(t, func(ctx context.Context, owner, worker, api *pgx.Conn, o, w, e, testID, actor string) {

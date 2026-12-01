@@ -13,6 +13,7 @@ function DrawerHarness() {
   const [open, setOpen] = useState(false);
   return <main data-testid="background"><button onClick={() => setOpen(true)}>Open drawer</button><Drawer open={open} title="Example drawer" onClose={() => setOpen(false)}>
     <button>Drawer action</button>
+    <details><summary>Connector coverage</summary>Discovery permission denied</details>
     <div hidden><button>Inactive tab action</button></div>
     <fieldset disabled><button>Unavailable action</button></fieldset>
   </Drawer></main>;
@@ -75,7 +76,12 @@ describe("shared dialogs", () => {
     await user.click(invoker);
     expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
     await user.tab({ shift: true });
+    const coverage = screen.getByText("Connector coverage");
+    expect(coverage).toHaveFocus();
+    await user.tab({ shift: true });
     expect(screen.getByRole("button", { name: "Drawer action" })).toHaveFocus();
+    await user.tab();
+    expect(coverage).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
     await user.keyboard("{Escape}");

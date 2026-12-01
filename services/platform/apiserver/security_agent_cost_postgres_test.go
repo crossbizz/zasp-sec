@@ -33,6 +33,7 @@ func runSecurityAgentCostDefinitionFixture(t *testing.T, exercise func(context.C
 			t.Fatal(err)
 		}
 		identity.CredentialKind = CredentialBrowserSession
+		identity.Permissions = append(identity.Permissions, "manage_workflows")
 		config, err := pgx.ParseConfig(dsn)
 		if err != nil {
 			t.Fatal(err)
@@ -48,7 +49,7 @@ func runSecurityAgentCostDefinitionFixture(t *testing.T, exercise func(context.C
 		if _, err := connection.Exec(ctx, `SET TIME ZONE 'UTC'`); err != nil {
 			t.Fatal(err)
 		}
-		database, err := NewPostgresJSONDatabase(&integrationPostgresDriver{connection: connection})
+		database, err := NewPostgresJSONDatabase(&authorizationConnectionDriver{conn: connection})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,19 +154,7 @@ func TestProductionSecurityAgentActivationRequiresCostAuthority(t *testing.T) {
 				}
 				identity.FreshAuthenticated = true
 				identity.FreshAuthExpiresAt = time.Now().UTC().Add(4 * time.Minute)
-				snapshot := func() string {
-					t.Helper()
-					var value string
-					if err := owner.QueryRow(ctx, `SELECT jsonb_build_array(
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM zasp_security_agent_definitions t),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM zasp_security_agent_definition_versions t),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM zasp_security_agent_request_receipts t),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM zasp_security_agent_audit t),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM zasp_security_agent_kill_switches t))::text`).Scan(&value); err != nil {
-						t.Fatal(err)
-					}
-					return value
-				}
+				snapshot := func() string { return persistedCostActivationState(t, ctx, owner) }
 				for index, target := range []string{"validated", "supervised", "autonomous"} {
 					if !tc.valid && target == "autonomous" {
 						// Independently exercise upgrade of an older enabled definition.
@@ -199,5 +188,204 @@ func TestProductionSecurityAgentActivationRequiresCostAuthority(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func persistedCostActivationState(t *testing.T, ctx context.Context, owner *pgx.Conn) string {
+	t.Helper()
+	var value string
+	if err := owner.QueryRow(ctx, `SELECT jsonb_build_array(
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM zasp_security_agent_definitions t),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM zasp_security_agent_definition_versions t),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM zasp_security_agent_request_receipts t),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM zasp_security_agent_audit t),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM zasp_security_agent_kill_switches t))::text`).Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func TestSecurityAgentRetainedNullCostAuthorityBoundariesPostgres(t *testing.T) {
+	runSecurityAgentCostDefinitionFixture(t, func(ctx context.Context, owner *pgx.Conn, repository *PostgresRepository, identity RequestIdentity, id string) {
+		identity.FreshAuthExpiresAt = time.Now().UTC().Add(4 * time.Minute)
+		request := SecurityAgentActivation{DefinitionID: id, ExpectedVersion: 2, TargetActivation: "validated", IdempotencyKey: "retained-cost-validate-01", FreshAuthExpiresAt: identity.FreshAuthExpiresAt,
+			AuditID: "pid_aa000001-0000-4000-8000-000000000001", CorrelationID: "pid_ac000001-0000-4000-8000-000000000001", ReceiptID: "pid_ad000001-0000-4000-8000-000000000001"}
+		if _, err := repository.ActivateSecurityAgent(ctx, identity, request); err != nil {
+			t.Fatal(err)
+		}
+		request.TargetActivation, request.ExpectedVersion, request.IdempotencyKey = "supervised", 3, "retained-cost-supervise-01"
+		request.AuditID, request.ReceiptID = "pid_aa000002-0000-4000-8000-000000000001", "pid_ad000002-0000-4000-8000-000000000001"
+		if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_definitions SET body=body||'{"max_ai_cost_nano_credits":null}' WHERE definition_id=$1`, id); err != nil {
+			t.Fatal(err)
+		}
+		if !t.Run("concurrent cost correction cannot commit enabling", func(t *testing.T) {
+			// Preserve the version to exercise a native success after the
+			// compatibility read. The pending correction holds the row lock.
+			tx, err := owner.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(context.Background())
+			if _, err := tx.Exec(ctx, `UPDATE zasp_security_agent_definitions SET body=body||'{"max_ai_cost_nano_credits":987654321}' WHERE definition_id=$1`, id); err != nil {
+				t.Fatal(err)
+			}
+			afterCorrection := persistedCostActivationState(t, ctx, owner)
+			done := make(chan error, 1)
+			apiPID := repository.database.(*PostgresJSONDatabase).driver.(*authorizationConnectionDriver).conn.PgConn().PID()
+			go func() {
+				_, err := repository.ActivateSecurityAgent(ctx, identity, request)
+				done <- err
+			}()
+			scheduler64WaitForBlocker(t, ctx, owner, apiPID, owner.PgConn().PID())
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; !errors.Is(err, ErrRepositoryCostBudgetRequired) || persistedCostActivationState(t, ctx, owner) != afterCorrection {
+				t.Fatalf("fresh enabling committed during a budget correction: %v", err)
+			}
+		}) {
+			return
+		}
+		original, err := repository.ActivateSecurityAgent(ctx, identity, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_definitions SET body=body||'{"max_ai_cost_nano_credits":null}' WHERE definition_id=$1`, id); err != nil {
+			t.Fatal(err)
+		}
+		before := persistedCostActivationState(t, ctx, owner)
+		replay, err := repository.ActivateSecurityAgent(ctx, identity, request)
+		if !replay.Replayed || err != nil {
+			t.Fatalf("missing retained receipt: %+v %v", replay, err)
+		}
+		replay.Replayed = false
+		if replay != original || persistedCostActivationState(t, ctx, owner) != before {
+			t.Fatal("replay changed durable state or receipt")
+		}
+		if !t.Run("receipt wait outlasts fresh authentication", func(t *testing.T) {
+			tx, err := owner.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(context.Background())
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(concat_ws(chr(31),$1::text,$2::text,$3::text,$4::text,'activateSecurityAgent',$5::text),0))`, identity.Scope.OrganizationID().String(), identity.Scope.WorkspaceID().String(), identity.Scope.EnvironmentID().String(), identity.PrincipalID.String(), request.IdempotencyKey); err != nil {
+				t.Fatal(err)
+			}
+			actor, attempt := identity, request
+			if err := tx.QueryRow(ctx, `SELECT clock_timestamp()+interval '3 seconds'`).Scan(&actor.FreshAuthExpiresAt); err != nil {
+				t.Fatal(err)
+			}
+			actor.FreshAuthExpiresAt = actor.FreshAuthExpiresAt.UTC()
+			attempt.FreshAuthExpiresAt = actor.FreshAuthExpiresAt
+			done := make(chan error, 1)
+			apiPID := repository.database.(*PostgresJSONDatabase).driver.(*authorizationConnectionDriver).conn.PgConn().PID()
+			go func() {
+				_, err := repository.ActivateSecurityAgent(ctx, actor, attempt)
+				done <- err
+			}()
+			scheduler64WaitForBlocker(t, ctx, owner, apiPID, owner.PgConn().PID())
+			if _, err := tx.Exec(ctx, `SELECT pg_sleep_until($1::timestamptz)`, attempt.FreshAuthExpiresAt); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; !errors.Is(err, ErrRepositoryOperation) || persistedCostActivationState(t, ctx, owner) != before {
+				t.Fatalf("expired replay: %v", err)
+			}
+		}) {
+			return
+		}
+		deny := func(name string, repo *PostgresRepository, actor RequestIdentity, attempt SecurityAgentActivation, want error) {
+			t.Helper()
+			prior := persistedCostActivationState(t, ctx, owner)
+			if result, err := repo.ActivateSecurityAgent(ctx, actor, attempt); !errors.Is(err, want) || result != (SecurityAgentActivationResult{}) {
+				t.Fatalf("%s: result=%+v err=%v, want %v", name, result, err, want)
+			}
+			if persistedCostActivationState(t, ctx, owner) != prior {
+				t.Fatalf("%s changed durable activation state", name)
+			}
+		}
+		foreignActor := identity
+		foreignActor.PrincipalID, _ = domain.ParseProductID("pid_aa000003-0000-4000-8000-000000000003")
+		deny("receipt belongs to original actor", repository, foreignActor, request, ErrRepositoryConflict)
+		unprivileged := identity
+		unprivileged.Permissions = []string{"view"}
+		deny("replay requires workflow permission", repository, unprivileged, request, ErrAuthorizationDenied)
+		foreignScope := identity
+		foreignScope.Scope = fixtureRequestIdentity(t).Scope
+		deny("receipt belongs to original scope", repository, foreignScope, request, ErrRepositoryNotFound)
+		request.TargetActivation = "autonomous"
+		deny("existing key has different intent", repository, identity, request, ErrRepositoryConflict)
+		request.IdempotencyKey = request.DefinitionID + "-retry"
+		deny("stale version precedes budget", repository, identity, request, ErrRepositoryConflict)
+		request.ExpectedVersion = 4
+		deny("fresh enabling refuses budget", repository, identity, request, ErrRepositoryCostBudgetRequired)
+		expired := identity
+		expired.FreshAuthExpiresAt = time.Now().UTC().Add(-time.Minute)
+		stale := request
+		stale.FreshAuthExpiresAt = expired.FreshAuthExpiresAt
+		deny("expired session precedes budget", repository, expired, stale, ErrRepositoryOperation)
+
+		// A service login for a different subsystem cannot use this branch.
+		wrongRole := owner.Config().Copy()
+		wrongRole.User = "security_agent_v33_ingest_login"
+		conn, err := pgx.ConnectConfig(ctx, wrongRole)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close(context.Background())
+		otherDB, err := NewPostgresJSONDatabase(&authorizationConnectionDriver{conn: conn})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result, err := otherDB.resolveRetainedNullCost(ctx, identity, request); !errors.Is(err, ErrRepositoryUnavailable) || result != (SecurityAgentActivationResult{}) || persistedCostActivationState(t, ctx, owner) != before {
+			t.Fatalf("wrong service login: result=%+v err=%v", result, err)
+		}
+		for _, extra := range []string{`{"trigger_rules":{}}`, `{"temporary_policy_mode":"monitor"}`, `{"trigger_source":null}`, `{"environment_ids":["pid_aa000003-0000-4000-8000-000000000003"]}`} {
+			if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_definitions SET body=body||$2::jsonb WHERE definition_id=$1`, id, extra); err != nil {
+				t.Fatal(err)
+			}
+			deny("unsupported authority field "+extra, repository, identity, request, ErrRepositoryUnavailable)
+			if _, err := owner.Exec(ctx, `UPDATE zasp_security_agent_definitions SET body=(body-'trigger_rules'-'temporary_policy_mode')||jsonb_build_object('trigger_source','credential','environment_ids',jsonb_build_array(environment_id)) WHERE definition_id=$1`, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const readiness = "public.zasp_production_security_agent_budgets_readiness(text,text)"
+		if _, err := owner.Exec(ctx, "ALTER FUNCTION "+readiness+" COST 101"); err != nil {
+			t.Fatal(err)
+		}
+		deny("changed budget catalog", repository, identity, request, ErrRepositoryUnavailable)
+		if _, err := owner.Exec(ctx, "ALTER FUNCTION "+readiness+" COST 100"); err != nil {
+			t.Fatal(err)
+		}
+		if err := precisionMigrationRunner(t, owner).DownProductionSecurityAgentBudgets(ctx); err != nil {
+			t.Fatal(err)
+		}
+		deny("predecessor lacks budget guard", repository, identity, request, ErrRepositoryUnavailable)
+	})
+}
+
+func TestSecurityAgentRetainedCostActivationRequiresWorkflowPermission(t *testing.T) {
+	workflow := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("unauthorized request reached the workflow handler") })
+	handler, err := NewComposition(Dependencies{
+		Session: handlerResponse("session"), Identity: handlerResponse("identity"), Inventory: handlerResponse("inventory"),
+		Risk: handlerResponse("risk"), Workflow: workflow, Connector: handlerResponse("connector"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := fixtureRequestIdentity(t)
+	identity.FreshAuthExpiresAt = time.Now().UTC().Add(4 * time.Minute)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/security-agents/pid_aa000001-0000-4000-8000-000000000001/activation", nil)
+	request = request.WithContext(context.WithValue(request.Context(), identityContextKey{}, identity))
+	request = request.WithContext(context.WithValue(request.Context(), browserSecurityContextKey{}, browserSecurityContext{publicOrigin: "https://app.zasp.test"}))
+	request.Header.Set(expectedScopeHeader, expectedScopeValue(identity.Scope))
+	request.Header.Set("Origin", "https://app.zasp.test")
+	request.Header.Set("X-CSRF-Token", identity.CSRFToken)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden || decodeErrorCode(t, response) != "request_forbidden" {
+		t.Fatalf("unauthorized activation HTTP %d: %s", response.Code, response.Body)
 	}
 }

@@ -293,9 +293,9 @@ func TestSecurityAgentMultistepPlanningOwnedPostgres(t *testing.T) {
 		outbound = &orderedDeadlineTransport{base: transport, db: db, t: t}
 	}
 	planner := orderedRequestBindingPlanner(t, outbound)
-	if strings.HasSuffix(db.fault, "_cancel") {
-		// Controlled transport test removes the independent one-second fixture
-		// timeout so it cannot mask a missing earlier authority cancellation.
+	if _, checksJournal := outbound.(*orderedProviderWitness); checksJournal || strings.HasSuffix(db.fault, "_cancel") {
+		// The mock transport reads the committed journal from PostgreSQL. Give the
+		// read time to finish while preserving the earlier authority cancellation.
 		planner.client.Timeout = 80 * time.Second
 	}
 	driver := &orderedFileArtifactDriver{directory: os.Getenv("ZASP_ORDERED_PLANNING_ARTIFACTS"), t: t, fault: os.Getenv("ZASP_ORDERED_PLANNING_FAULT"), authorityDeadline: &db.authorityDeadline}

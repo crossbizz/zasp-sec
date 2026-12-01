@@ -65,7 +65,7 @@ func assertExistingTestLateCompletionAfterSettlement(t *testing.T, ctx context.C
 	}
 }
 
-func assertExistingTestSettlement(t *testing.T, ctx context.Context, owner *pgx.Conn, o, w, e, run, step string) {
+func assertExistingTestSettlement(t *testing.T, ctx context.Context, owner *pgx.Conn, o, w, e, run, step string) json.RawMessage {
 	t.Helper()
 	stopped := os.Getenv("ZASP_TEST_EXISTING_SETTLEMENT_STOPPED") == "true"
 	recovery := os.Getenv("ZASP_TEST_EXISTING_SETTLEMENT_RECOVERY") == "true"
@@ -331,4 +331,5 @@ func assertExistingTestSettlement(t *testing.T, ctx context.Context, owner *pgx.
 	if err := owner.QueryRow(ctx, `SELECT count(*) FROM zasp_security_agent_audit WHERE (organization_id,workspace_id,environment_id,run_id,step_id,event_kind)=($1,$2,$3,$4,$5,'test_reconciled')`, o, w, e, run, step).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("replay duplicated audit: %d %v", count, err)
 	}
+	return receipt
 }

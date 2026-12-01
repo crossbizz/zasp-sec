@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/zasp-ai/zasp-sec/services/platform/inventoryprojection"
 )
 
 // completion.sql is re-runnable: the baseline build applies it again to a
@@ -62,7 +63,7 @@ func TestCompletionRunsTwiceOnTheInstalledBaselinePostgres(t *testing.T) {
 		t.Fatal("the third run of completion.sql changed the installation")
 	}
 	var rules int
-	if err := connection.QueryRow(ctx, `SELECT count(*) FROM zasp_inventory_identity_rules`).Scan(&rules); err != nil || rules != 69 {
+	if err := connection.QueryRow(ctx, `SELECT count(*) FROM zasp_inventory_identity_rules`).Scan(&rules); err != nil || rules != len(inventoryprojection.RuleCatalog()) {
 		t.Fatalf("identity rules after the completion = %d (%v)", rules, err)
 	}
 	// A section applied to an installed database breaks the seal by design;

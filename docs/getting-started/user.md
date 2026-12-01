@@ -713,6 +713,56 @@ would cut the path, each tied to its evidence: **Remove node** or
 **Enforce policy**. If nothing can be derived, the page says "No deterministic
 break options are available."
 
+### Verify which route survived a permission change
+
+A **read_only_viewer** can investigate access in their authorized Environment.
+Open an agent, identity, runtime or tool and expand **Investigate relationships**.
+For a project or another asset, search for its name or ID in the top bar,
+open the asset details and expand the same section. From a finding, open its
+detail to start on the linked path. Select an object
+in the diagram or use the keyboard-accessible object list. Expand outgoing
+relationships from the agent or incoming relationships from the resource.
+Follow each identity, grant and resource in turn. **Load more** retrieves the
+next page. Leave **Relationship state** on **All states** to include removed
+and unknown grants alongside the surviving routes.
+
+For a two-route investigation, have an administrator keep a separate record
+of two grants that allow the same harmless read on a disposable resource.
+In Entra, record the tenant, client service principal, resource service
+principal, app-role IDs and assignment IDs. The test application must accept
+either role for the same read. In Google Cloud, record the project policy,
+service-account member and both role names, and check that both roles include
+the permission being tested. Also record the agent's binding to that identity.
+
+1. Sync the integration. Under **Access and changes**, open each grant and
+   compare its **Provider record**, **Authority scope** and **Last confirmed
+   observation** with the administrator's record.
+2. Have the administrator remove one grant at the provider and select **Sync
+   inventory now** on the integration. Refresh the observations in the graph.
+   In **Verification history**, identify the removed record and the discovery
+   sync that checked its scope. For Entra, allow for replication and repeat
+   the sync. Select the other grant and trace it back to the same resource.
+3. Report a surviving configuration as **Configured**. Record successful use
+   only when a runtime or destination record identifies the operation, caller
+   and route. A gateway permit records the gateway's decision. For a Zasp
+   remediation, inspect its linked run and approval when available. An external
+   change can be verified by discovery even when its actor is unknown.
+4. Have the administrator withdraw the connector's permission to read the
+   surviving grant. Sync and review **Connector coverage**. Compare **Last
+   checked** with **Last confirmed observation**. **Currently unknown** means
+   the earlier evidence remains available and this check could not establish
+   current access. Check a separately readable relationship in the same sync.
+5. Restore read access and sync again. Verify the new observation time. Restore
+   the first grant at the provider, sync and inspect its **recurrence** and
+   provider record. Record the two answers and their supporting syncs before
+   comparing them with the administrator's record.
+
+In a live pilot, start the reviewer's timer when they open the agent or
+resource. Stop when they identify both grants, the current status of each and
+the supporting records. Record elapsed time, missed surviving routes and
+false closures separately for each provider. A connector fixture can verify
+the state transitions. Elapsed reviewer time requires an independent person.
+
 ### Remediation from a finding
 
 Remediation exists for AWS today. Findings of every other source are fixed at

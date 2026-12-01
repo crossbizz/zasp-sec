@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { SecurityAgentInput, SecurityAction, SecurityAgentActivationState, SecurityAgentApproval, SecurityAgentDefinition, SecurityAgentExecutionControls, SecurityAgentRun, SecurityAgentRunDetail, SecurityAgentSimulation, SecurityAgentTemplate } from "../../../apps/web/api/generated";
@@ -225,6 +226,22 @@ const draftActivation: SecurityAgentActivationState = { id: agentID, activation:
 const simulation: SecurityAgentSimulation = { run_id: "pid_40000008-0000-4000-8000-000000000008", definition_id: agentID, definition_version: 3, plan_hash: `sha256:${"b".repeat(64)}`, catalog_version: "security-agent-actions-v1", expires_at: expiresAt, matched_evidence_ids: [evidenceID], summary: "Planned one finding response", steps: [{ index: 0, action: "update_finding_response", authorization: "approval_required", approval_required: true }], side_effects: 0, version: 1 };
 const run: SecurityAgentRun = { id: runID, agent_id: agentID, state: "waiting_approval", evidence_ids: [evidenceID], definition_version: 1, version: 4 };
 
+function activationReadback(definition: SecurityAgentDefinition, initial: SecurityAgentActivationState, mutate = fixtureAPI().activateSecurityAgent) {
+  let current = initial;
+  return {
+    getSecurityAgent: async () => ({
+      value: { ...definition, enabled: current.enabled, autonomy: current.activation === "autonomous" ? "autonomous" as const : "supervised" as const },
+      version: `"${current.version}"`,
+    }),
+    getSecurityAgentActivation: async () => current,
+    activateSecurityAgent: vi.fn<SecurityAgentsAPI["activateSecurityAgent"]>(async (...args) => {
+      const receipt = await mutate(...args);
+      current = receipt.value;
+      return receipt;
+    }),
+  };
+}
+
 it("uses public export update and activation with fresh auth, exact versions and draft reset", async () => {
   const exported = { ...created, allowed_actions: ["create_evidence_export"], verification_kind: "export", max_steps: 1, max_ai_cost_nano_credits: 1000 };
   const requests: { path: string; method: string; body: unknown; version: string | null; fresh: string | null }[] = [];
@@ -237,7 +254,7 @@ it("uses public export update and activation with fresh auth, exact versions and
     const value = request.method === "PATCH" ? body : { id: agentID, activation: body.activation, enabled: body.activation === "supervised", version };
     return Response.json(value, { headers: { "Cache-Control": "no-store", ETag: '"' + version + '"', "X-Audit-ID": auditID, "X-Mutation-Receipt-ID": receiptID } });
   } }));
-  const api = fixtureAPI({ getSecurityAgent: async () => ({ value: exported, version: '"1"' }), getSecurityAgentActivation: async () => ({ ...draftActivation, version: 1 }), activateSecurityAgent: actual.activateSecurityAgent, updateSecurityAgent: actual.updateSecurityAgent });
+  const api = fixtureAPI({ ...activationReadback(exported, { ...draftActivation, version: 1 }, actual.activateSecurityAgent), updateSecurityAgent: actual.updateSecurityAgent });
   const initialSnapshot = { agents: [exported], templates: [], actions: [exportAction] };
   const view = render(<SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={initialSnapshot} autoLoad={false} />);
   await userEvent.click(screen.getByRole("button", { name: `Open ${exported.name}` }));
@@ -282,7 +299,7 @@ it("retains export activation after response loss and waits for renewed fresh au
     if (requests.length <= 2) throw new TypeError("Controlled lost response");
     return Response.json({ id: agentID, activation: "validated", enabled: false, version: 2 }, { headers: { "Cache-Control": "no-store", ETag: '"2"', "X-Audit-ID": auditID, "X-Mutation-Receipt-ID": receiptID } });
   } }));
-  const api = fixtureAPI({ getSecurityAgent: async () => ({ value: exported, version: '"1"' }), getSecurityAgentActivation: async () => ({ ...draftActivation, version: 1 }), activateSecurityAgent: actual.activateSecurityAgent });
+  const api = fixtureAPI({ ...activationReadback(exported, { ...draftActivation, version: 1 }, actual.activateSecurityAgent) });
   const initialSnapshot = { agents: [exported], templates: [], actions: [exportAction] };
   const view = render(<SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={initialSnapshot} autoLoad={false} fresh />);
   await userEvent.click(screen.getByRole("button", { name: `Open ${exported.name}` }));
@@ -298,6 +315,121 @@ it("retains export activation after response loss and waits for renewed fresh au
   expect(requests).toHaveLength(3);
   expect(requests[0]).toEqual({ body: { activation: "validated" }, key: expect.stringMatching(/^wf_/), version: '"1"' });
   expect(requests[1]).toEqual(requests[0]); expect(requests[2]).toEqual(requests[0]);
+});
+
+it("binds both activation readback requests to the captured scope and bypasses cached responses", async () => {
+  const scope = [agentID, receiptID, environmentID].join("/");
+  let current = true;
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => { finish = resolve; });
+  const fetch = vi.fn(async (request: Request) => {
+    await gate;
+    return Response.json(request.url.endsWith("/activation") ? draftActivation : created, { headers: { "Cache-Control": "no-store", ETag: '"7"' } });
+  });
+  const api = createSecurityAgentsAPI(createAPIClient({ fetch }), scope, () => current);
+  const result = Promise.allSettled([api.getSecurityAgent(agentID), api.getSecurityAgentActivation(agentID)]);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  for (const [request] of fetch.mock.calls) {
+    expect(request.cache).toBe("no-store");
+    expect(request.headers.get("X-Zasp-Expected-Scope")).toBe(scope);
+  }
+  current = false;
+  finish();
+  for (const read of await result) expect(read.status).toBe("rejected");
+});
+
+it.each([403, 404, 503])("keeps a replayed supervised receipt historical when the fresh definition read returns %i", async (status) => {
+  const definition = { ...created, max_ai_cost_nano_credits: 1000 };
+  const validated: SecurityAgentActivationState = { ...draftActivation, activation: "validated" };
+  const saved = { value: { ...validated, activation: "supervised" as const, enabled: true, version: 8 }, version: '"8"', auditID, receiptID };
+  const activate = vi.fn<SecurityAgentsAPI["activateSecurityAgent"]>()
+    .mockRejectedValueOnce(new APITransportError("timeout", "Lost response after commit"))
+    .mockResolvedValueOnce(saved);
+  let finishRead!: () => void;
+  const waiting = new Promise<void>((resolve) => { finishRead = resolve; });
+  const getDefinition = vi.fn<SecurityAgentsAPI["getSecurityAgent"]>()
+    .mockResolvedValueOnce({ value: definition, version: '"7"' })
+    .mockImplementation(async () => {
+      await waiting;
+      throw new APIProductError(status, { code: status === 404 ? "not_found" : status === 403 ? "permission_denied" : "provider_unavailable", message: "Unavailable", correlation_id: auditID, retryable: status === 503 });
+    });
+  let finishList!: () => void;
+  const listRead = new Promise<void>((resolve) => { finishList = resolve; });
+  const api = fixtureAPI({
+    getSecurityAgent: getDefinition, getSecurityAgentActivation: async () => validated, activateSecurityAgent: activate,
+    listSecurityAgents: async () => {
+      await listRead;
+      return { items: [definition], page_info: { next_cursor: null, has_more: false } };
+    },
+  });
+  const initialSnapshot = { agents: [definition], templates: [], actions: [action] };
+  render(<SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={initialSnapshot} fresh />);
+  const row = { name: `Open ${definition.name}` };
+  await userEvent.click(screen.getByRole("button", row));
+  await userEvent.click(await screen.findByRole("button", { name: "Enable supervised execution" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Retry retained activation" }));
+  expect(activate).toHaveBeenCalledTimes(2);
+  expect(activate.mock.calls[1]).toEqual(activate.mock.calls[0]);
+  expect(getDefinition).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("button", row)).toHaveTextContent("Status unavailable");
+  expect(screen.queryByRole("button", { name: "Start supervised run" })).not.toBeInTheDocument();
+  await act(async () => { finishRead(); });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Activation receipt confirmed. The current definition could not be verified.");
+  // An outstanding list response from before the activation must not restore the row or its old status.
+  await act(async () => { finishList(); });
+  if (status === 503) expect(screen.getByRole("button", row)).toHaveTextContent("Status unavailable");
+  else expect(screen.queryByRole("button", row)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Start supervised run" })).not.toBeInTheDocument();
+});
+
+it("rejects stale readback and recovers the newer current draft after a supervised activation", async () => {
+  const definition = { ...created, max_ai_cost_nano_credits: 1000 };
+  const validated: SecurityAgentActivationState = { ...draftActivation, activation: "validated" };
+  const getDefinition = vi.fn<SecurityAgentsAPI["getSecurityAgent"]>()
+    .mockResolvedValueOnce({ value: definition, version: '"7"' })
+    .mockResolvedValueOnce({ value: definition, version: '"7"' })
+    .mockResolvedValue({ value: { ...definition, name: "Revised definition" }, version: '"9"' });
+  const getActivation = vi.fn<SecurityAgentsAPI["getSecurityAgentActivation"]>()
+    .mockResolvedValueOnce(validated).mockResolvedValueOnce(validated).mockResolvedValue({ ...draftActivation, version: 9 });
+  const activate = vi.fn(fixtureAPI().activateSecurityAgent);
+  const api = fixtureAPI({ getSecurityAgent: getDefinition, getSecurityAgentActivation: getActivation, activateSecurityAgent: activate });
+  render(<StrictMode><SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={{ agents: [definition], templates: [], actions: [action] }} autoLoad={false} fresh /></StrictMode>);
+  const row = { name: `Open ${definition.name}` };
+  await userEvent.click(screen.getByRole("button", row));
+  await userEvent.click(await screen.findByRole("button", { name: "Enable supervised execution" }));
+  await screen.findByRole("alert");
+  expect(screen.getByRole("button", row)).toHaveTextContent("Status unavailable");
+  expect(screen.queryByRole("button", { name: "Start supervised run" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", row));
+  expect(await screen.findByRole("button", { name: "Validate definition" })).toBeInTheDocument();
+  expect(screen.getByText(/Resource version 9/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Definition enabled")).not.toBeChecked();
+  expect(screen.queryByRole("button", { name: "Start supervised run" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.getByRole("button", { name: "Open Revised definition" })).toHaveTextContent("disabled");
+  expect(activate).toHaveBeenCalledTimes(1);
+});
+
+it("discards the activation refresh when the UI changes scope during its read", async () => {
+  const definition = { ...created, max_ai_cost_nano_credits: 1000 };
+  let finishRead!: () => void;
+  const waiting = new Promise<void>((resolve) => { finishRead = resolve; });
+  const getDefinition = vi.fn<SecurityAgentsAPI["getSecurityAgent"]>()
+    .mockResolvedValueOnce({ value: definition, version: '"7"' })
+    .mockImplementation(async () => { await waiting; return { value: { ...definition, enabled: true }, version: '"8"' }; });
+  const getActivation = vi.fn<SecurityAgentsAPI["getSecurityAgentActivation"]>()
+    .mockResolvedValueOnce({ ...draftActivation, activation: "validated" }).mockResolvedValue({ ...draftActivation, activation: "supervised", enabled: true, version: 8 });
+  const api = fixtureAPI({ getSecurityAgent: getDefinition, getSecurityAgentActivation: getActivation });
+  const props = { api, environmentID, autoLoad: false, fresh: true };
+  const view = render(<SecurityAgentsView {...props} boundaryKey="original" initialSnapshot={{ agents: [definition], actions: [action], templates: [] }} />);
+  await userEvent.click(screen.getByRole("button", { name: `Open ${definition.name}` }));
+  await userEvent.click(await screen.findByRole("button", { name: "Enable supervised execution" }));
+  expect(getDefinition).toHaveBeenCalledTimes(2);
+  view.rerender(<SecurityAgentsView {...props} boundaryKey="replacement" initialSnapshot={{ agents: [], actions: [], templates: [] }} />);
+  expect(getDefinition.mock.calls[1]?.[1]?.aborted).toBe(true);
+  await act(async () => { finishRead(); });
+  expect(screen.queryByRole("button", { name: `Open ${definition.name}` })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Start supervised run" })).not.toBeInTheDocument();
 });
 
 it("retains export control intent across fresh-auth withdrawal and safe disabling", async () => {
@@ -1061,12 +1193,11 @@ describe("Security Agent definition surface", () => {
 
   it("validates, simulates, and queues a supervised finding run from exact durable activation authority", async () => {
     const user = userEvent.setup();
-    const activationV1 = { ...draftActivation, version: 1 };
-    const getSecurityAgentActivation = vi.fn(async () => activationV1);
-    const activateSecurityAgent = vi.fn(fixtureAPI().activateSecurityAgent);
+    const readback = activationReadback({ ...created, max_ai_cost_nano_credits: 1000 }, { ...draftActivation, version: 1 });
+    const { activateSecurityAgent } = readback;
     const simulateSecurityAgent = vi.fn(fixtureAPI().simulateSecurityAgent);
     const runSecurityAgent = vi.fn(fixtureAPI().runSecurityAgent);
-    const api = fixtureAPI({ getSecurityAgent: async () => ({ value: { ...created, max_ai_cost_nano_credits: 1000 }, version: `"1"` }), getSecurityAgentActivation, activateSecurityAgent, simulateSecurityAgent, runSecurityAgent });
+    const api = fixtureAPI({ ...readback, simulateSecurityAgent, runSecurityAgent });
     const initialSnapshot = { agents: [created], templates: [template], actions: [action], runs: [], approvals: [] };
     const { rerender } = render(<SecurityAgentsView api={api} environmentID={environmentID} autoLoad={false} initialSnapshot={initialSnapshot} fresh={false} onReauthenticate={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: `Open ${created.name}` }));
@@ -1160,13 +1291,10 @@ describe("Security Agent definition surface", () => {
 
   it("promotes supervised execution to autonomous execution with fresh authentication", async () => {
 	const user = userEvent.setup();
-	const activateSecurityAgent = vi.fn(fixtureAPI().activateSecurityAgent);
 	const autonomousDefinition = { ...created, max_ai_cost_nano_credits: 1000, enabled: true };
-	const api = fixtureAPI({
-	  getSecurityAgent: async () => ({ value: autonomousDefinition, version: `"3"` }),
-	  getSecurityAgentActivation: async () => ({ id: agentID, activation: "supervised", enabled: true, version: 3 }),
-	  activateSecurityAgent,
-	});
+	const readback = activationReadback(autonomousDefinition, { id: agentID, activation: "supervised", enabled: true, version: 3 });
+	const { activateSecurityAgent } = readback;
+	const api = fixtureAPI(readback);
 	render(<SecurityAgentsView api={api} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [autonomousDefinition], templates: [template], actions: [action], runs: [], approvals: [] }} fresh />);
 	await user.click(screen.getByRole("button", { name: `Open ${autonomousDefinition.name}` }));
 	await user.click(await screen.findByRole("button", { name: "Enable autonomous execution" }));

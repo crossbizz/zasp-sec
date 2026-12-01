@@ -573,6 +573,10 @@ func (handler *securityAgentPublicHTTPHandler) getRun(writer http.ResponseWriter
 	}
 	result, err := handler.repository.GetSecurityAgentRun(request.Context(), identity, runID)
 	if err != nil {
+		if errors.Is(err, ErrRepositoryAuthorization) {
+			writeProductionStatusError(writer, request, http.StatusForbidden, "authorization_rejected", "Authorization rejected", false)
+			return
+		}
 		writeProductionError(writer, request, err)
 		return
 	}

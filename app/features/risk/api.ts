@@ -2,6 +2,7 @@ import type { APIClient } from "../../../apps/web/api/client";
 import { APITransportError, requireAPIData } from "../../../apps/web/api/client";
 import { decodeAttackPath, decodeAttackPathPage, decodeBreakOptionPage, decodeFinding, decodeFindingPage, decodeInventoryDetail, decodeInventoryPage } from "../../../apps/web/api/decoders";
 import type { AttackPath, BreakOption, Finding, FindingTicket, InventorySummary } from "../../../apps/web/api/generated";
+import { createRelationshipReader, type RelationshipReader } from "../../../apps/web/api/relationship-graph";
 import { loadAllCursorPages } from "../../../apps/web/api/pagination";
 
 const quotedVersion = /^"[1-9][0-9]*"$/;
@@ -15,6 +16,7 @@ export type VersionedRisk<T> = Readonly<{ value: T; version: string }>;
 export type RiskMutationResult = VersionedRisk<Finding> & Readonly<{ auditID: string; receiptID?: string }>;
 
 export type ProductionRiskAPI = Readonly<{
+  readRelationships?: RelationshipReader;
   listFindings(signal?: AbortSignal): Promise<readonly Finding[]>;
   getFinding(id: string, signal?: AbortSignal): Promise<VersionedRisk<Finding>>;
   updateFinding(id: string, status: "open" | "under_review" | "resolved", version: string, attempt: RiskMutationAttempt, signal?: AbortSignal): Promise<RiskMutationResult>;
@@ -35,6 +37,7 @@ export type PathNode = Readonly<{ name: string; kind: "agent" | "tool" | "identi
 
 export function createProductionRiskAPI(client: APIClient, credentialKind: CredentialKind = "browser"): ProductionRiskAPI {
   return {
+    readRelationships: createRelationshipReader(client),
     async listFindings(signal) {
       const loaded = await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/findings", { params: { query: { cursor, limit: 100 } }, signal }), decodeFindingPage), { maximumItems: 10_000, maximumPages: 100 });
       return loaded.items;

@@ -31,14 +31,14 @@ func ProductionSecurityAgentPublic() Metadata {
 const public62ReadinessSQL = `SELECT zasp_ordered_public62.ready($1,$2)`
 
 func (r *Runner) UpProductionSecurityAgentPublic(ctx context.Context) error {
-	return r.securityAgentPublic(ctx, true)
+	return r.securityAgentPublic(ctx, true, false)
 }
 
 func (r *Runner) DownProductionSecurityAgentPublic(ctx context.Context) error {
-	return r.securityAgentPublic(ctx, false)
+	return r.securityAgentPublic(ctx, false, false)
 }
 
-func (r *Runner) securityAgentPublic(ctx context.Context, up bool) error {
+func (r *Runner) securityAgentPublic(ctx context.Context, up, upgradeExisting bool) error {
 	if r == nil || nilInterface(r.database) {
 		return ErrInvalidRunner
 	}
@@ -71,6 +71,14 @@ func (r *Runner) securityAgentPublic(ctx context.Context, up bool) error {
 		if present != registered {
 			return ErrInvalidState
 		}
+		var readerPresent, receiptPresent, successor bool
+		if err := scanRow(ctx, tx, `SELECT to_regnamespace('zasp_legacy62') IS NOT NULL,
+to_regnamespace('zasp_receipt62') IS NOT NULL, to_regnamespace('zasp_ordered_worker63') IS NOT NULL OR to_regnamespace('zasp_temporal66') IS NOT NULL`, nil, &readerPresent, &receiptPresent, &successor); err != nil {
+			return fixedDatabaseError(ctx, err)
+		}
+		if !present && (readerPresent || receiptPresent || upgradeExisting) || upgradeExisting && successor {
+			return ErrInvalidState
+		}
 		m := ProductionSecurityAgentPublic()
 		if present {
 			// Freeze registration before checking its identity, not at DROP.
@@ -91,6 +99,22 @@ func (r *Runner) securityAgentPublic(ctx context.Context, up bool) error {
 			}
 		}
 		if !up && present {
+			if receiptPresent {
+				if err := verifyActivationReceipt62(ctx, tx); err != nil {
+					return err
+				}
+				if err := tx.Exec(ctx, activationReceipt62DownSQL); err != nil {
+					return fixedDatabaseError(ctx, err)
+				}
+			}
+			if readerPresent {
+				if err := verifyLegacy62Reader(ctx, tx); err != nil {
+					return err
+				}
+				if err := tx.Exec(ctx, legacy62ReaderDownSQL); err != nil {
+					return fixedDatabaseError(ctx, err)
+				}
+			}
 			if err := tx.Exec(ctx, m.DownSQL()); err != nil {
 				return fixedDatabaseError(ctx, err)
 			}
@@ -99,7 +123,31 @@ func (r *Runner) securityAgentPublic(ctx context.Context, up bool) error {
 			return err
 		}
 		if up {
-			return requireMigrationReadiness(ctx, tx, public62ReadinessSQL, m.Checksum(), SecurityAgentPublicFingerprint())
+			if err := requireMigrationReadiness(ctx, tx, public62ReadinessSQL, m.Checksum(), SecurityAgentPublicFingerprint()); err != nil {
+				return err
+			}
+			// The current installer supplies the passive receipt reader on new
+			// installations. Retrofitting an existing 62 requires the operator
+			// upgrade. A successor keeps the adjunct dormant until rollback.
+			if !receiptPresent && (!present || upgradeExisting) {
+				if err := tx.Exec(ctx, activationReceipt62UpSQL()); err != nil {
+					return fixedDatabaseError(ctx, err)
+				}
+				receiptPresent = true
+			}
+			if receiptPresent && !successor {
+				if err := verifyActivationReceipt62(ctx, tx); err != nil {
+					return err
+				}
+			}
+			if upgradeExisting {
+				if !readerPresent {
+					if err := tx.Exec(ctx, legacy62ReaderUpSQL()); err != nil {
+						return fixedDatabaseError(ctx, err)
+					}
+				}
+				return verifyLegacy62Reader(ctx, tx)
+			}
 		}
 		return nil
 	})

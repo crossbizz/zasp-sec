@@ -46,7 +46,7 @@ import (
 //   - a token without use_gateway is refused by the API server and by the
 //     database's own fence, and the gateway's token reads nothing.
 func TestHostedGatewayOnInstalledBaselinePostgres(t *testing.T) {
-	baseline := startInstalledBaseline(t)
+	baseline := startInstalledV2Baseline(t)
 	ctx := baseline.ctx
 	administrator := baseline.member("security_admin", "investigate_sessions", "manage_api_tokens", "manage_data_controls", "manage_findings", "manage_identity", "manage_workflows", "revoke_sessions", "run_tests", "view", "view_audit", "view_compliance")
 	if err := baseline.product.RequireCurrentAuthorization(); err != nil {
@@ -182,6 +182,20 @@ FROM zasp_gateway_decisions WHERE(organization_id,workspace_id,environment_id,se
 	}
 	if tools := baseline.text(`SELECT string_agg(name||':'||risk,',' ORDER BY name) FROM zasp_mcp_gateway_tools WHERE(organization_id,workspace_id,environment_id,server_id)=($1,$2,$3,$4)`, baseline.o, baseline.w, baseline.e, serverID); tools != "lookup_customer:read,run_shell:execute" {
 		t.Fatalf("tools=%s", tools)
+	}
+
+	// The upstream tool listing, gateway admission and upstream result remain
+	// three independent records for this route. An unbound caller's agent
+	// header cannot connect these calls to that inventory object.
+	toolNode := baseline.text(`SELECT node_id FROM zasp_graph.mcp_tools WHERE
+	 (organization_id,workspace_id,environment_id,server_id,name)=($1,$2,$3,$4,'lookup_customer')`, baseline.o, baseline.w, baseline.e, serverID)
+	if facts := baseline.text(`SELECT string_agg(kind,',' ORDER BY kind) FROM zasp_graph.all_relationships($1,$2,$3,$4,'incoming')`,
+		baseline.o, baseline.w, baseline.e, toolNode); facts != "destination_succeeded,lists_tool,permitted_at_gateway" {
+		t.Fatalf("MCP independent evidence: %q", facts)
+	}
+	if linked := baseline.text(`SELECT count(*)::text FROM zasp_graph.all_relationships($1,$2,$3,$4,'outgoing') WHERE provider='mcp'`,
+		baseline.o, baseline.w, baseline.e, agentID); linked != "0" {
+		t.Fatalf("unbound header attributed to agent: %s", linked)
 	}
 
 	// The administrator's policy: tools that run commands are denied and an
@@ -480,7 +494,7 @@ FROM zasp_runtime_session_events WHERE(organization_id,workspace_id,environment_
 		"tool/invoke Gateway: MCP tool call lookup_customer (arguments redacted)",
 		"policy/allow Gateway redacted MCP tools/call lookup_customer (response): guardrail",
 		"policy/block Gateway blocked MCP tools/call run_shell (request): tool_risk_denied",
-		"policy/block Gateway blocked MCP tools/call (request): server_blocked",
+		"policy/block Gateway blocked MCP tools/call lookup_customer (request): server_blocked",
 		"policy/allow Gateway redacted openai chat.completions gpt-test (request): guardrail",
 	} {
 		if !labels[want] {

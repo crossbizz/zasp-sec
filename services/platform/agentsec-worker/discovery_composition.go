@@ -177,7 +177,7 @@ func (factory *productionLiveDiscoveryCollectorFactory) collectionFactoryForAuth
 		{Provider: collection.ProviderOkta, CollectorVersion: factory.config.OktaCollectorVersion, CredentialClass: collection.CredentialOktaRefresh, Client: oktaClient, Readiness: oktaReadiness, ReadinessTimeout: factory.config.ReadinessTimeout},
 	}
 	if version := factory.config.MicrosoftCollectorVersion; version != "" {
-		api, err := microsoftdiscovery.NewMicrosoftCollectionAPI(microsoftdiscovery.CollectionAPIConfig{Timeout: factory.config.ProviderTimeout, Clock: factory.config.Clock})
+		api, err := microsoftdiscovery.NewMicrosoftCollectionAPI(microsoftdiscovery.CollectionAPIConfig{ReadAppRoleAssignments: true, Timeout: factory.config.ProviderTimeout, Clock: factory.config.Clock})
 		if err != nil {
 			return nil, errRuntimeUnavailable
 		}

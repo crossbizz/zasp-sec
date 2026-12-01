@@ -117,6 +117,10 @@ func (h *securityAgentOrderedHTTPHandler) ServeHTTP(w http.ResponseWriter, r *ht
 		return
 	}
 	if err != nil {
+		if err == ErrRepositoryAuthorization {
+			writeWorkflowMutationError(w, r, err)
+			return
+		}
 		writeProductionError(w, r, err)
 		return
 	}

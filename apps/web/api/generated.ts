@@ -2893,6 +2893,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/relationship-graph": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Explore evidenced relationships of an authorized inventory object */
+        readonly get: operations["getRelationshipGraph"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/rules/{ruleId}/suppression-mode": {
         readonly parameters: {
             readonly query?: never;
@@ -7334,6 +7351,86 @@ export type components = {
             /** @description The provider kind the collector reported, such as aws_role or kubernetes_service_account. */
             readonly source_kind: string;
         };
+        /** @enum {string} */
+        readonly RelationshipGraphCapability: "discovery" | "identity_attribution" | "activity" | "enforcement" | "verification";
+        readonly RelationshipGraphCoverage: {
+            readonly authority_scope: string;
+            readonly capability?: components["schemas"]["RelationshipGraphCapability"];
+            /** Format: date-time */
+            readonly checked_at: string;
+            readonly coverage: string;
+            readonly entity_id: components["schemas"]["ProductID"];
+            readonly integration_id?: components["schemas"]["ProductID"];
+            readonly provider: string;
+            readonly record_id: string;
+            readonly sync_id?: components["schemas"]["ProductID"];
+        };
+        readonly RelationshipGraphEdge: {
+            readonly authority_scope: string;
+            readonly capabilities?: readonly components["schemas"]["RelationshipGraphCapability"][];
+            /** Format: date-time */
+            readonly checked_at: string;
+            readonly coverage: string;
+            readonly evidence_kind: string;
+            /**
+             * Format: date-time
+             * @description Expected next observation under the connection's active schedule.
+             */
+            readonly fresh_until?: string;
+            readonly from: components["schemas"]["RelationshipGraphNode"];
+            readonly from_id: components["schemas"]["ProductID"];
+            readonly history: readonly components["schemas"]["RelationshipGraphObservation"][];
+            readonly id: components["schemas"]["ProductID"];
+            readonly integration_id?: components["schemas"]["ProductID"];
+            /**
+             * Format: date-time
+             * @description Last conclusive observation.
+             */
+            readonly observed_at?: string;
+            readonly operation: string;
+            readonly provider: string;
+            readonly record_id: string;
+            readonly state: components["schemas"]["RelationshipGraphState"];
+            readonly to: components["schemas"]["RelationshipGraphNode"];
+            readonly to_id: components["schemas"]["ProductID"];
+            readonly type: string;
+        };
+        readonly RelationshipGraphNode: {
+            readonly kind: components["schemas"]["InventoryKind"];
+            readonly name: string;
+            readonly provider: string;
+            readonly source_kind: string;
+        };
+        readonly RelationshipGraphObservation: {
+            readonly actor?: string;
+            readonly approval_id?: components["schemas"]["ProductID"];
+            readonly authority_scope?: string;
+            readonly change: string;
+            readonly coverage: string;
+            readonly evidence_kind?: string;
+            readonly generation?: number;
+            readonly grant_record_id?: string;
+            /** Format: date-time */
+            readonly observed_at: string;
+            readonly origin?: string;
+            readonly prior_record_id?: string;
+            readonly prior_state?: components["schemas"]["RelationshipGraphState"];
+            readonly record_id: string;
+            readonly run_id?: components["schemas"]["ProductID"];
+            readonly snapshot_id?: components["schemas"]["ProductID"];
+            readonly source: string;
+            readonly state: components["schemas"]["RelationshipGraphState"];
+            readonly sync_id?: components["schemas"]["ProductID"];
+        };
+        readonly RelationshipGraphPage: {
+            readonly coverage: readonly components["schemas"]["RelationshipGraphCoverage"][];
+            readonly items: readonly components["schemas"]["RelationshipGraphEdge"][];
+            readonly page_info: components["schemas"]["PageInfo"];
+            /** @description Count after visibility and edge filters. */
+            readonly total_count: number;
+        };
+        /** @enum {string} */
+        readonly RelationshipGraphState: "present" | "removed" | "unknown";
         readonly RelationshipPage: {
             readonly items: readonly components["schemas"]["Relationship"][];
             readonly page_info: components["schemas"]["PageInfo"];
@@ -9586,6 +9683,13 @@ export type ReferenceAuthorizationReceiptScope = components['schemas']['Referenc
 export type ReferenceAuthorizationWorkflowMutationReceipt = components['schemas']['ReferenceAuthorizationWorkflowMutationReceipt'];
 export type Relationship = components['schemas']['Relationship'];
 export type RelationshipEnd = components['schemas']['RelationshipEnd'];
+export type RelationshipGraphCapability = components['schemas']['RelationshipGraphCapability'];
+export type RelationshipGraphCoverage = components['schemas']['RelationshipGraphCoverage'];
+export type RelationshipGraphEdge = components['schemas']['RelationshipGraphEdge'];
+export type RelationshipGraphNode = components['schemas']['RelationshipGraphNode'];
+export type RelationshipGraphObservation = components['schemas']['RelationshipGraphObservation'];
+export type RelationshipGraphPage = components['schemas']['RelationshipGraphPage'];
+export type RelationshipGraphState = components['schemas']['RelationshipGraphState'];
 export type RelationshipPage = components['schemas']['RelationshipPage'];
 export type RiskFactor = components['schemas']['RiskFactor'];
 export type RuleSuppressionInput = components['schemas']['RuleSuppressionInput'];
@@ -16018,6 +16122,36 @@ export interface operations {
             readonly 403: components["responses"]["ProductErrorResponse"];
             readonly 404: components["responses"]["ProductErrorResponse"];
             readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly getRelationshipGraph: {
+        readonly parameters: {
+            readonly query: {
+                /** @description Opaque cursor returned by the preceding page. */
+                readonly cursor?: components["parameters"]["PageCursor"];
+                readonly direction?: "incoming" | "outgoing" | "both";
+                /** @description Maximum number of records to return. */
+                readonly limit?: components["parameters"]["PageLimit"];
+                readonly root_id: components["schemas"]["ProductID"];
+                readonly state?: components["schemas"]["RelationshipGraphState"];
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Visible incident edges with their verification history and coverage. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RelationshipGraphPage"];
+                };
+            };
+            readonly 401: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };

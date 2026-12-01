@@ -192,7 +192,9 @@ func (api *InventoryCollectionAPI) iamPage(ctx context.Context, request Collecti
 	for _, role := range graph.Roles {
 		roleID := deterministicAWSInventoryID(api.authority.Scope, request.Subject, "aws_role", role.ARN)
 		roleIDs[role.ARN] = roleID
-		entities = append(entities, marshalInventoryEntity(roleID, "aws_role", role.ARN, role.Name, map[string]any{"account_id": request.Subject.ID, "arn": role.ARN, "name": role.Name}, map[string]any{}))
+		entities = append(entities, marshalInventoryEntity(roleID, "aws_role", role.ARN, role.Name, map[string]any{"account_id": request.Subject.ID, "arn": role.ARN, "name": role.Name}, map[string]any{
+			"authority_scope": role.ARN, "coverage": "complete", "coverage_record": "iam:ListAttachedRolePolicies/" + role.Name,
+		}))
 		relationships = append(relationships, marshalInventoryRelationship(api.authority.Scope, request.Subject, "contains", request.Subject.ID+"|contains|"+role.ARN, accountID, roleID))
 	}
 	for _, policy := range graph.Policies {
@@ -204,7 +206,9 @@ func (api *InventoryCollectionAPI) iamPage(ctx context.Context, request Collecti
 			if !exists {
 				return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureMalformed)
 			}
-			relationships = append(relationships, marshalInventoryRelationship(api.authority.Scope, request.Subject, "uses_policy", principal+"|uses_policy|"+policy.ARN, roleID, policyID))
+			relationships = append(relationships, marshalAttributedInventoryRelationship(api.authority.Scope, request.Subject, "uses_policy", principal+"|uses_policy|"+policy.ARN, roleID, policyID, map[string]any{
+				"authority_scope": principal, "record_id": policy.ARN, "evidence_kind": "configured", "operation": "managed policy attachment",
+			}))
 		}
 	}
 	for _, role := range graph.Roles {
@@ -364,6 +368,10 @@ func marshalInventoryEntity(id, kind, nativeID, display string, stable, attribut
 }
 
 func marshalInventoryRelationship(scope domain.Scope, subject collection.SubjectBinding, kind, nativeID, from, to string) json.RawMessage {
+	return marshalAttributedInventoryRelationship(scope, subject, kind, nativeID, from, to, map[string]any{})
+}
+
+func marshalAttributedInventoryRelationship(scope domain.Scope, subject collection.SubjectBinding, kind, nativeID, from, to string, attributes map[string]any) json.RawMessage {
 	id := deterministicAWSInventoryID(scope, subject, "relationship", kind+"\x1f"+nativeID+"\x1f"+from+"\x1f"+to)
 	encoded, _ := json.Marshal(struct {
 		ID             string         `json:"id"`
@@ -372,7 +380,7 @@ func marshalInventoryRelationship(scope domain.Scope, subject collection.Subject
 		FromEntityID   string         `json:"from_entity_id"`
 		ToEntityID     string         `json:"to_entity_id"`
 		Attributes     map[string]any `json:"attributes"`
-	}{ID: id, Kind: kind, SourceNativeID: nativeID, FromEntityID: from, ToEntityID: to, Attributes: map[string]any{}})
+	}{ID: id, Kind: kind, SourceNativeID: nativeID, FromEntityID: from, ToEntityID: to, Attributes: attributes})
 	return encoded
 }
 

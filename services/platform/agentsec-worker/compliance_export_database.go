@@ -128,6 +128,9 @@ func (a *postgresComplianceExportAuthority) query(ctx context.Context, q string,
 	}
 	args = append(args, migrations.ComplianceChecksum(), migrations.ComplianceFingerprint())
 	raw, err := a.database.QueryJSON(ctx, q, args...)
+	if q == calibrationExportClaimSQL && err != nil && a.release58HasNoCalibrationClaim(ctx, err) {
+		return json.RawMessage("null"), nil
+	}
 	if err != nil || ctx.Err() != nil || len(raw) == 0 || len(raw) > max || !utf8.Valid(raw) || !json.Valid(raw) {
 		return nil, errWorkerExecution
 	}

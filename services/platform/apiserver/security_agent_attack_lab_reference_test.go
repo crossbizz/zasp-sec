@@ -31,14 +31,18 @@ func TestSecurityAgentAttackLabReferenceContract(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := `{"name":"Exact Attack Lab draft","trigger_kind":"finding","trigger_source":"credential","environment_ids":["` + identity.Scope.EnvironmentID().String() + `"],"autonomy":"supervised","max_steps":1,"max_duration_seconds":300,"temporary_policy_seconds":600,"ai_token_budget":1000,"concurrency_limit":1,"allowed_actions":` + tc.action + `,"verification_kind":"` + tc.verification + `","definition_version":1,"enabled":false,` + tc.reference + `}`
-			got, _, err := securityAgentBody(httptest.NewRequest("POST", "/", strings.NewReader(body)), identity.Scope, id, true, false, false, true, true)
-			if (err == nil) != tc.valid {
-				t.Fatalf("valid=%v body=%s error=%v", tc.valid, got, err)
+			// The two capability slots describe Attack Lab and evidence export.
+			// Enabling export must preserve the same reference checks.
+			for _, capabilities := range [][]bool{{true}, {true, false}, {true, true}} {
+				got, _, err := securityAgentBody(httptest.NewRequest("POST", "/", strings.NewReader(body)), identity.Scope, id, true, false, false, true, capabilities...)
+				if (err == nil) != tc.valid {
+					t.Fatalf("capabilities=%v valid=%v body=%s error=%v", capabilities, tc.valid, got, err)
+				}
 			}
 			if tc.name == "attack_lab" {
-				for _, capability := range [][]bool{nil, {false}, {true, true}} {
+				for _, capability := range [][]bool{nil, {false}, {false, false}, {false, true}} {
 					if _, _, err := securityAgentBody(httptest.NewRequest("POST", "/", strings.NewReader(body)), identity.Scope, id, true, false, false, true, capability...); err == nil {
-						t.Fatalf("ambiguous/unavailable Attack Lab capability accepted: %v", capability)
+						t.Fatalf("draft accepted without Attack Lab capability: %v", capability)
 					}
 				}
 			}

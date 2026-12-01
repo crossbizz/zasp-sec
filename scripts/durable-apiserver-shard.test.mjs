@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { durableApiserverShard } from "./durable-apiserver-shard.mjs";
+import { durableApiserverShard, durableFixtureGroups } from "./durable-apiserver-shard.mjs";
+import { webhookAuthorityTests } from "../deploy/production/security-agent-webhook-runtime.mjs";
 
 const summary = "ok  \tgithub.com/zasp-ai/zasp-sec/services/platform/apiserver\t0.032s";
 const names = Array.from({ length: 890 }, (_, i) => `TestSecurityAgentCase${i}`);
@@ -26,6 +27,52 @@ test("eight exact-name selections cover every listed test once, independently of
   }
 });
 
+test("separates colliding PostgreSQL matrices with one exchange and preserves exact coverage", () => {
+  const planning = "TestSecurityAgentMultistepPlanningWorkerProcessPostgres";
+  const finish = "TestSecurityAgentWorker63FinishMatrixPostgres";
+  const between = Array.from({ length: 7 }, (_, i) => `TestSecurityAgentRun${i}`);
+  const after = Array.from({ length: 5 }, (_, i) => `TestSensor${i}`);
+  for (const [inventory, peer] of [
+    [[planning, ...between, finish, ...after], after[3]],
+    [[planning, ...between, finish], between[3]],
+    [[planning, ...between.slice(1), finish, ...after], undefined],
+    [[...between, finish, ...after], undefined],
+    [[planning, ...between, ...after], undefined],
+  ]) {
+    const assignments = inventory.map((_, index) => index % 8);
+    if (peer) {
+      const matrix = inventory.indexOf(finish);
+      const other = inventory.indexOf(peer);
+      [assignments[matrix], assignments[other]] = [assignments[other], assignments[matrix]];
+    }
+    const input = list([...inventory].reverse());
+    for (let shard = 0; shard < 8; shard++) {
+      const expected = inventory.filter((_, index) => assignments[index] === shard);
+      assert.deepEqual(durableApiserverShard(input, shard).selected, expected);
+    }
+  }
+});
+
+test("places all eight heavy PostgreSQL suites on eight distinct shards with balanced sizes", () => {
+  const heavy = [
+    "TestSecurityAgentRelease61JournalTicksPostgres",
+    "TestSecurityAgentWorker63RecoveryWindowPostgres",
+    "TestSecurityAgentRelease61PartialTicksPostgres",
+    "TestSecurityAgentMultistepPlanningWorkerProcessPostgres",
+    "TestSecurityAgentRelease61ArtifactTicksPostgres",
+    "TestSecurityAgentRelease61OrchestrationPreflightPostgres",
+    "TestSecurityAgentAttackLabRuntimePostgres",
+    "TestSecurityAgentWorker63FinishMatrixPostgres",
+  ];
+  const inventory = [...names, ...heavy];
+  const shards = Array.from({ length: 8 }, (_, i) => durableApiserverShard(list(inventory), i));
+  const sizes = shards.map(s => s.selected.length);
+  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1);
+  assert.deepEqual(shards.flatMap(s => s.selected).sort(), [...inventory].sort());
+  const heavyShards = heavy.map(name => shards.findIndex(s => s.selected.includes(name)));
+  assert.equal(new Set(heavyShards).size, heavy.length);
+});
+
 test("rejects incomplete, duplicate and malformed listings and out-of-range shards", () => {
   for (const invalid of [
     list(names.slice(0, 7)), list([...names, names[0]]), list([...names, "TestSensor.*"]),
@@ -37,6 +84,21 @@ test("rejects incomplete, duplicate and malformed listings and out-of-range shar
   }
   assert.equal(durableApiserverShard(list(names, summary.replace("0.032s", "(cached)")), 7).total, names.length);
 });
+
+test("each webhook case uses its isolated database on its assigned shard", () => {
+  const inventory = list([...names, ...webhookAuthorityTests]);
+  const nativeNames = [], webhookNames = [];
+  for (let i = 0; i < 8; i++) {
+    const { selected } = durableApiserverShard(inventory, i);
+    const { native, webhooks } = durableFixtureGroups(selected);
+    assert.deepEqual([...native, ...webhooks].sort(), selected);
+    nativeNames.push(...native);
+    webhookNames.push(...webhooks);
+  }
+  assert.deepEqual(nativeNames.sort(), [...names].sort());
+  assert.deepEqual(webhookNames.sort(), [...webhookAuthorityTests].sort());
+});
+
 
 test("CLI prints only the Go selector on stdout and refuses malformed shard arguments", t => {
   const directory = mkdtempSync(join(tmpdir(), "zasp-apiserver-selection-"));

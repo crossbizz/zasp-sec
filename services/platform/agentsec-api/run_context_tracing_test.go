@@ -36,6 +36,12 @@ func (db *contextCompositionDatabase) VerifySecurityAgentBudgetRelease(context.C
 	return nil
 }
 func (db *contextCompositionDatabase) QueryJSON(ctx context.Context, query string, args ...any) (json.RawMessage, error) {
+	// A v54 installation predates the release 62 run reader.
+	if query == `SELECT pg_catalog.to_jsonb(
+ (pg_catalog.to_regnamespace('zasp_ordered_public62') IS NOT NULL OR pg_catalog.to_regnamespace('zasp_legacy62') IS NOT NULL)
+ AND pg_catalog.to_regnamespace('zasp_ordered_worker63') IS NULL)` {
+		return json.RawMessage(`false`), nil
+	}
 	if query != `SELECT zasp_security_agent_run_context_v54($1,$2,$3,$4)` {
 		return db.auditExportRuntimeDatabase.QueryJSON(ctx, query, args...)
 	}

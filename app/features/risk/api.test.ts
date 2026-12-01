@@ -30,6 +30,23 @@ describe("production risk API", () => {
 		expect(await requests[0]!.text()).toBe("");
 	});
 
+  it("reads scoped relationship pages through the browser transport and rejects coverage for a different root", async () => {
+    const requests: Request[] = [];
+    const page = { items: [], total_count: 0, page_info: { next_cursor: null, has_more: false },
+      coverage: [{ provider: "microsoft", entity_id: path.entry_id, authority_scope: "servicePrincipals/pilot/appRoleAssignments", coverage: "denied", checked_at: path.updated_at, record_id: "appRoleAssignments" }] };
+    const client = createAPIClient({ getExpectedScope: () => scope, fetch: async request => {
+      requests.push(request); return response(page);
+    } });
+    const read = createProductionRiskAPI(client).readRelationships!;
+    const signal = new AbortController().signal;
+    expect(await read({ rootID: path.entry_id, direction: "outgoing", state: "unknown", cursor: "YQ" }, signal)).toEqual(page);
+    const url = new URL(requests[0].url);
+    expect(url.pathname).toBe("/api/v1/relationship-graph");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ root_id: path.entry_id, direction: "outgoing", state: "unknown", cursor: "YQ", limit: "10" });
+    expect(requests[0].headers.get("X-Zasp-Expected-Scope")).toBe(scope);
+    await expect(read({ rootID: path.sink_id, direction: "outgoing" }, signal)).rejects.toBeInstanceOf(APITransportError);
+  });
+
   it("uses exact generated requests, expected scope, stable pagination, and strict response decoding", async () => {
     const requests: Request[] = [];
     const client = createAPIClient({ getExpectedScope: () => scope, fetch: async (request) => {

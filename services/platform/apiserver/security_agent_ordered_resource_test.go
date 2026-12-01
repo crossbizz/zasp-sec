@@ -95,7 +95,12 @@ func TestSecurityAgentOrderedResourceMutationBoundary(t *testing.T) {
 		t.Run(mutation, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			var operations []string
 			db := &orderedPublicDB{query: func(bounded context.Context, sql string, args ...any) (json.RawMessage, error) {
+				if sql == postgresSecurityAgentDefinitionValueSQL {
+					operations = append(operations, "read_definition")
+					return orderedHTTPDraftRead(t, id, args)
+				}
 				if sql != securityAgentPublicSQL || len(args) != 3 || args[0] != migrations.ProductionSecurityAgentPublic().Checksum() || args[1] != migrations.SecurityAgentPublicFingerprint() {
 					t.Fatal("unreviewed boundary", sql, args)
 				}
@@ -104,6 +109,8 @@ func TestSecurityAgentOrderedResourceMutationBoundary(t *testing.T) {
 				}
 				var request map[string]any
 				_ = json.Unmarshal(args[2].(json.RawMessage), &request)
+				operation, _ := request["operation"].(string)
+				operations = append(operations, operation)
 				if request["operation"] == "classify_mutation" {
 					if request["mutation_kind"] != "activate" || request["definition_id"] != q.DefinitionID || request["idempotency_key"] != q.IdempotencyKey {
 						t.Fatal(request)
@@ -140,8 +147,8 @@ func TestSecurityAgentOrderedResourceMutationBoundary(t *testing.T) {
 			} else if err != ErrRepositoryUnavailable || v != (SecurityAgentActivationResult{}) {
 				t.Fatal(v, err)
 			}
-			if db.calls != 2 {
-				t.Fatal(db.calls)
+			if want := []string{"classify_mutation", "read_definition", "activate_resource"}; !reflect.DeepEqual(operations, want) {
+				t.Fatalf("database operations = %v, want %v", operations, want)
 			}
 		})
 	}

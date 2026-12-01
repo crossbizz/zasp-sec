@@ -31,7 +31,7 @@ func coreReleaseOperation(id string) bool {
 	case "getHomeSummary", "listAgents", "getAgent", "updateAgent", "getAgentCapabilities", "getAgentRelationships", "listAgentSessions",
 		"getAgentAccess", "listTools", "getTool", "listMCPServers", "listMCPRegistry", "listIdentities", "getIdentity", "listRuntimes", "getRuntime",
 		"getAsset", "listWorkforceInventory", "getAgentPostureSummary", "getAgentPurpose", "listFindings", "getFinding", "updateFinding",
-		"acceptFindingRisk", "createFindingTicket", "listAttackPaths", "getAttackPath", "getAttackPathBreakOptions", "globalSearch":
+		"acceptFindingRisk", "createFindingTicket", "listAttackPaths", "getAttackPath", "getAttackPathBreakOptions", "globalSearch", "getRelationshipGraph":
 		return true
 	case "listPolicies", "getPolicy", "createPolicy", "updatePolicy", "deletePolicy", "simulatePolicy", "rolloutPolicy", "disablePolicy",
 		"listPolicyDecisions", "getGuardrailPolicy", "putGuardrailPolicy", "getCalibrationMetrics", "getRuleSuppressionMode", "putRuleSuppressionMode":

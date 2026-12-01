@@ -100,6 +100,7 @@
   {"ID":"listAttackPaths","Method":"GET","Path":"/api/v1/attack-paths","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
   {"ID":"getAttackPath","Method":"GET","Path":"/api/v1/attack-paths/{id}","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
   {"ID":"getAttackPathBreakOptions","Method":"GET","Path":"/api/v1/attack-paths/{id}/break-options","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
+  {"ID":"getRelationshipGraph","Method":"GET","Path":"/api/v1/relationship-graph","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
   {"ID":"globalSearch","Method":"GET","Path":"/api/v1/search","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
   {"ID":"listAgents","Method":"GET","Path":"/api/v1/agents","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
   {"ID":"getAgent","Method":"GET","Path":"/api/v1/agents/{id}","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},

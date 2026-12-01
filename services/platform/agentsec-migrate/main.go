@@ -56,6 +56,8 @@ var errInvalidMigrationCommand = errors.New("invalid release migration command")
 var errReleasePrincipalRegistration = errors.New("release principal registration failed")
 var databasePrincipalPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{2,62}$`)
 
+const legacyRunReader62Command = "up-legacy-run-reader-62"
+
 type discoveryPrincipalRegistration struct {
 	migration, api, discovery, ingest, runtime, outbox, gateway, scheduler, projectionRisk, projectionGraph, projectionSearch string
 	runtimeCoordinator, runtimeArchive, runtimeIndex, runtimeCorrelation, runtimeProjection, gatewayControl                   string
@@ -185,6 +187,7 @@ type releaseMigrationRunner interface {
 	DownProductionSecurityAgentWebhooks(context.Context) error
 	UpProductionDiscoveryScheduleReplay(context.Context) error
 	DownProductionDiscoveryScheduleReplay(context.Context) error
+	UpgradeProductionSecurityAgentLegacy62Reader(context.Context) error
 	DownWorkflowReceiptSafety(context.Context) error
 	DownWorkflowReceipts(context.Context) error
 	DownWorkflows(context.Context) error
@@ -318,7 +321,7 @@ func main() {
 		}
 	}
 	if isForwardMigration(arguments) {
-		if authorizationProfileCommand(arguments[0]) {
+		if authorizationProfileCommand(arguments[0]) || arguments[0] == legacyRunReader62Command {
 			registration.migration = os.Getenv(migrationPrincipalEnvironment)
 			if !databasePrincipalPattern.MatchString(registration.migration) {
 				err = errInvalidMigrationCommand
@@ -419,6 +422,16 @@ func registerAuthorizationVerifier(ctx context.Context, queryer principalQueryer
 func registerForwardRelease(ctx context.Context, queryer principalQueryer, registration discoveryPrincipalRegistration, arguments []string) error {
 	if !isForwardMigration(arguments) {
 		return errInvalidMigrationCommand
+	}
+	if arguments[0] == legacyRunReader62Command {
+		var ready bool
+		if err := queryer.QueryRow(ctx, `SELECT session_user=$1 AND zasp_legacy62.ready($2,$3,$4,$5) AND zasp_receipt62.ready($2,$3,$6,$7)`, registration.migration,
+			migrations.ProductionSecurityAgentPublic().Checksum(), migrations.SecurityAgentPublicFingerprint(),
+			migrations.SecurityAgentLegacy62ReaderChecksum(), migrations.SecurityAgentLegacy62ReaderFingerprint(),
+			migrations.SecurityAgentActivationReceipt62Checksum(), migrations.SecurityAgentActivationReceipt62Fingerprint()).Scan(&ready); err != nil || !ready {
+			return errReleasePrincipalRegistration
+		}
+		return nil
 	}
 	if arguments[0] == "up-authorization-identity-profile" || arguments[0] == "up-authorization-temporal-identity-profile" {
 		var ready bool
@@ -728,7 +741,7 @@ func (r *registeredReleaseMigrationRunner) UpProductionTemporalSingleRecovery(ct
 }
 
 func isForwardMigration(arguments []string) bool {
-	if len(arguments) == 1 && arguments[0] == "up-temporal-single-recovery" {
+	if len(arguments) == 1 && (arguments[0] == "up-temporal-single-recovery" || arguments[0] == legacyRunReader62Command) {
 		return true
 	}
 	if len(arguments) == 1 && (arguments[0] == "up-authorization-runtime-profile" || arguments[0] == "up-temporal-automatic-sources" || arguments[0] == "up-temporal-finding-response") {
@@ -776,6 +789,11 @@ func runReleaseMigration(ctx context.Context, runner releaseMigrationRunner, arg
 		return err
 	}
 	switch arguments[0] {
+	case legacyRunReader62Command:
+		if version != 61 {
+			return migrations.ErrInvalidState
+		}
+		return runner.UpgradeProductionSecurityAgentLegacy62Reader(ctx)
 	case "up-temporal-single-recovery":
 		if version != 61 {
 			return migrations.ErrInvalidState

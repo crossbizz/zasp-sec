@@ -3,6 +3,8 @@ package hostedgateway
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -290,17 +292,30 @@ type mcpExchange struct {
 	agentID  string
 	// modern says the request is of the 2026-07-28 revision or later: it
 	// carries the Mcp-Method header that revision requires.
-	modern   bool
-	request  *Inspection
-	response *Inspection
-	tools    []ToolSeen
-	hidden   int
-	records  []Record
+	modern            bool
+	request           *Inspection
+	response          *Inspection
+	tools             []ToolSeen
+	hidden            int
+	records           []Record
+	destinationResult string
 }
 
 func (exchange *mcpExchange) record(direction string, verdict Verdict) {
-	exchange.records = append(exchange.records, Record{Surface: SurfaceMCP, Operation: exchange.operation(), Direction: direction, Decision: verdict.Decision, Reason: verdict.Reason,
+	var route, result string
+	if exchange.method == "tools/call" && ValidIdentifier(exchange.toolName) {
+		route = exchange.routeDigest()
+		if direction == DirectionResponse {
+			result = exchange.destinationResult
+		}
+	}
+	exchange.records = append(exchange.records, Record{RouteDigest: route, DestinationResult: result, Surface: SurfaceMCP, Operation: exchange.operation(), Direction: direction, Decision: verdict.Decision, Reason: verdict.Reason,
 		Rules: verdict.Rules, Bytes: verdict.Bytes, Digest: verdict.Digest, ToolName: recordable(exchange.toolName), AgentID: exchange.agentID})
+}
+
+func (exchange *mcpExchange) routeDigest() string {
+	digest := sha256.Sum256([]byte(exchange.session.Server.UpstreamURL))
+	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
 // operation is the method as it is recorded: a method of the protocol, or
@@ -334,6 +349,9 @@ func (exchange *mcpExchange) absorb(side *Inspection) {
 // rewriteResponse applies the policy to the upstream's answer.
 func (exchange *mcpExchange) rewriteResponse(message *rpcMessage) {
 	inspection := exchange.response
+	if exchange.method == "tools/call" && bytes.Equal(exchange.id, message.ID) {
+		exchange.destinationResult = upstreamToolOutcome(message)
+	}
 	if message.Error != nil {
 		value, ok := decodeAny(message.Error)
 		if !ok {
@@ -356,7 +374,7 @@ func (exchange *mcpExchange) rewriteResponse(message *rpcMessage) {
 	if exchange.method == "tools/list" {
 		if result, isObject := value.(map[string]any); isObject {
 			if listed, isList := result["tools"].([]any); isList {
-				result["tools"] = exchange.filterTools(listed)
+				result["tools"] = exchange.filterTools(listed, bytes.Equal(exchange.id, message.ID))
 				if exchange.hidden > 0 || inspection.Redacted() {
 					inspection.redacted = true
 					message.Result = encodeJSON(result)
@@ -377,12 +395,49 @@ func (exchange *mcpExchange) rewriteResponse(message *rpcMessage) {
 	}
 }
 
+// upstreamToolOutcome uses only the correlated JSON-RPC envelope and the
+// MCP result status. An intermediate task, malformed result or unmatched
+// response cannot verify use of the destination.
+func upstreamToolOutcome(message *rpcMessage) string {
+	if message.Error != nil {
+		var failure struct {
+			Code    *int    `json:"code"`
+			Message *string `json:"message"`
+		}
+		if message.Result == nil && json.Unmarshal(message.Error, &failure) == nil && failure.Code != nil && failure.Message != nil {
+			return "failed"
+		}
+		return ""
+	}
+	var result struct {
+		Content    []map[string]any `json:"content"`
+		IsError    json.RawMessage  `json:"isError"`
+		ResultType json.RawMessage  `json:"resultType"`
+	}
+	if json.Unmarshal(message.Result, &result) != nil || result.Content == nil ||
+		(result.ResultType != nil && string(result.ResultType) != `"complete"`) {
+		return ""
+	}
+	for _, item := range result.Content {
+		if kind, ok := item["type"].(string); !ok || kind == "" {
+			return ""
+		}
+	}
+	switch string(result.IsError) {
+	case "true":
+		return "failed"
+	case "", "false":
+		return "succeeded"
+	}
+	return ""
+}
+
 // filterTools removes the tools the policy hides: a denied tool, a tool that
 // is not on a non-empty allow list, a tool of a denied risk class, and a tool
 // whose description matches a guardrail rule in block mode (an instruction
 // planted in a description reaches the model with the tool list). Every tool
 // with a recordable name is noted for the inventory, hidden or not.
-func (exchange *mcpExchange) filterTools(listed []any) []any {
+func (exchange *mcpExchange) filterTools(listed []any, correlated bool) []any {
 	kept := make([]any, 0, len(listed))
 	for _, entry := range listed {
 		tool, isObject := entry.(map[string]any)
@@ -391,8 +446,8 @@ func (exchange *mcpExchange) filterTools(listed []any) []any {
 			exchange.hidden++
 			continue
 		}
-		if agentsignals.ValidMCPToolName(name) && len(exchange.tools) < 256 {
-			exchange.tools = append(exchange.tools, ToolSeen{Name: name, Risk: agentsignals.MCPToolRisk(name)})
+		if correlated && agentsignals.ValidMCPToolName(name) && len(exchange.tools) < 256 {
+			exchange.tools = append(exchange.tools, ToolSeen{Name: name, Risk: agentsignals.MCPToolRisk(name), RouteDigest: exchange.routeDigest()})
 		}
 		if toolRefusalReason(exchange.session, name) != "" {
 			exchange.hidden++
@@ -442,6 +497,14 @@ func (gateway *Gateway) ServeMCP(writer http.ResponseWriter, request *http.Reque
 	exchange.request.Observe(body)
 	defer gateway.lateMCP(ctx, caller, serverID, exchange)
 
+	// A server-wide refusal still refers to the tool this request named.
+	var callParams map[string]json.RawMessage
+	if message.Method == "tools/call" && message.hasID() {
+		if json.Unmarshal(message.Params, &callParams) == nil {
+			_ = json.Unmarshal(callParams["name"], &exchange.toolName)
+		}
+	}
+
 	// The server itself.
 	reason := ""
 	switch {
@@ -465,8 +528,8 @@ func (gateway *Gateway) ServeMCP(writer http.ResponseWriter, request *http.Reque
 
 	// A tool call: the tool, then its arguments.
 	if message.Method == "tools/call" && message.hasID() {
-		var params map[string]json.RawMessage
-		if json.Unmarshal(message.Params, &params) != nil || json.Unmarshal(params["name"], &exchange.toolName) != nil || exchange.toolName == "" {
+		params := callParams
+		if exchange.toolName == "" {
 			writeRPC(writer, http.StatusOK, rpcMessage{ID: message.ID, Error: rpcError(-32602, "A tool call names its tool in params.name.")})
 			return
 		}

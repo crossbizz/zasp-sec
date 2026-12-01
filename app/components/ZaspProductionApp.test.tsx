@@ -28,6 +28,13 @@ function json(body: unknown, status = 200) { return new Response(JSON.stringify(
 function bootstrap(actor: string) {
   return { principal: { id: actor, organization_id: organization, organization_reference: "organization-live", member_reference: "member-live", role: "security_admin", active: true }, organization_id: organization, workspace_id: workspace, environment_id: environment, permissions: ["view", "view_audit"], capabilities: ["audit.read"], csrf_token: "cccccccccccccccccccccccccccccccc", fresh_auth_expires_at: "2000-01-01T00:00:00Z", correlation_id: principal };
 }
+function inventoryDetailFixture(id: string, kind: string, name: string) {
+  const summary = { id, name, kind, owner: "support", team: "platform", tags: [], evidence_id: principal, confidence_basis_points: 9500, first_seen: "2026-09-17T00:00:00Z", last_seen: "2026-09-17T00:01:00Z", observed_at: "2026-09-17T00:01:00Z", fresh_until: "2026-09-17T00:15:00Z", freshness_state: "fresh", version: 1, provider: "kubernetes", source_kind: kind === "agent" ? "kubernetes_agent" : "kubernetes_resource", discovery: { method: kind === "agent" ? "declared" : "provider_api", platform: kind === "agent" ? "kubernetes_agent" : "kubernetes_resource", signals: [] }, management_state: kind === "agent" ? "managed" : "not_applicable", last_activity_at: null, activity_state: kind === "agent" ? "unknown" : "not_applicable" };
+  return { summary,
+    sources: [{ integration_id: otherPrincipal, provider: "kubernetes", source: "kubernetes", source_identifier: `sha256:${"b".repeat(64)}`, snapshot_id: otherPrincipal, generation: 1, evidence_id: principal, confidence_basis_points: 9500, observed_at: summary.observed_at, fresh_until: summary.fresh_until, projection_version: 1, winning: true }],
+    evidence: [{ id: principal, checksum: `sha256:${"a".repeat(64)}`, media_type: "application/json", schema_version: "raw_v1", parser_version: "parser_v1", tool_version: "tool_v1", collected_at: summary.observed_at, size_bytes: 128 }],
+  };
+}
 function page(action: string) {
   return json({ items: [{ id: principal, workspace_id: workspace, environment_id: environment, actor_id: principal, action, target_id: principal, outcome: "succeeded", metadata: {}, occurred_at: "2026-09-12T00:00:00Z" }], page_info: { has_more: true, next_cursor: "next-cursor" } });
 }
@@ -157,17 +164,15 @@ describe("production scoped activity navigation", () => {
       const id = "pid_21000001-0000-4000-8000-000000000001";
       const location = `${route}?inventory=${id}`;
       window.history.replaceState({}, "", mode === "click" ? route : location);
-      const summary = { id, name, kind, owner: "support", team: "platform", tags: [], evidence_id: principal, confidence_basis_points: 9500, first_seen: "2026-09-17T00:00:00Z", last_seen: "2026-09-17T00:01:00Z", observed_at: "2026-09-17T00:01:00Z", fresh_until: "2026-09-17T00:15:00Z", freshness_state: "fresh", version: 1, provider: "kubernetes", source_kind: kind === "agent" ? "kubernetes_agent" : "kubernetes_resource", discovery: { method: kind === "agent" ? "declared" : "provider_api", platform: kind === "agent" ? "kubernetes_agent" : "kubernetes_resource", signals: [] }, management_state: kind === "agent" ? "managed" : "not_applicable", last_activity_at: null, activity_state: kind === "agent" ? "unknown" : "not_applicable" };
+      const detail = inventoryDetailFixture(id, kind, name);
+      const { summary } = detail;
       const requests: Request[] = [];
       vi.stubGlobal("fetch", async (request: Request) => {
         const path = new URL(request.url).pathname; requests.push(request);
         if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["inventory.read"] });
         if (path === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
         if (path === `/api/v1/${endpoint}`) return json({ items: [summary], page_info: { next_cursor: null, has_more: false } });
-        if (path === `/api/v1/${endpoint}/${id}`) return json({ summary,
-          sources: [{ integration_id: otherPrincipal, provider: "kubernetes", source: "kubernetes", source_identifier: `sha256:${"b".repeat(64)}`, snapshot_id: otherPrincipal, generation: 1, evidence_id: principal, confidence_basis_points: 9500, observed_at: summary.observed_at, fresh_until: summary.fresh_until, projection_version: 1, winning: true }],
-          evidence: [{ id: principal, checksum: `sha256:${"a".repeat(64)}`, media_type: "application/json", schema_version: "raw_v1", parser_version: "parser_v1", tool_version: "tool_v1", collected_at: summary.observed_at, size_bytes: 128 }],
-        });
+        if (path === `/api/v1/${endpoint}/${id}`) return json(detail);
         if (kind === "agent" && ["capabilities", "relationships", "sessions"].some(suffix => path === `/api/v1/agents/${id}/${suffix}`)) return json({ items: [], page_info: { next_cursor: null, has_more: false } });
         throw new Error(`Unexpected inventory route request ${path}`);
       });
@@ -399,13 +404,21 @@ describe("production scoped activity navigation", () => {
   it("loads exact records through the real client and preserves scope when following a finding's path", async () => {
     window.history.replaceState({}, "", `/violations?entity_id=${findingID}&${scopeQuery}`);
     const requested: string[] = [];
+    const graphRoots: string[] = [];
+    const hidden = "pid_32000001-0000-4000-8000-000000000001";
     vi.stubGlobal("fetch", async (request: Request) => {
       const url = new URL(request.url); requested.push(url.pathname);
-      if (url.pathname === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["findings.read", "attack-paths.read"] });
+      if (url.pathname === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["findings.read", "attack-paths.read", "inventory.read"] });
       if (url.pathname === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
       if (url.pathname === `/api/v1/findings/${findingID}`) return new Response(JSON.stringify(finding), { headers: { "Content-Type": "application/json", ETag: '"1"' } });
-      if (url.pathname === `/api/v1/attack-paths/${pathID}`) return json(attackPath);
+      if (url.pathname === `/api/v1/attack-paths/${pathID}`) return json({ ...attackPath, node_ids: [principal, hidden, otherPrincipal] });
       if (url.pathname === `/api/v1/attack-paths/${pathID}/break-options`) return json({ items: [] });
+      if (url.pathname === `/api/v1/agents/${principal}`) return json(inventoryDetailFixture(principal, "agent", "Reader"));
+      if (url.pathname === `/api/v1/identities/${otherPrincipal}`) return json(inventoryDetailFixture(otherPrincipal, "identity", "Reader identity"));
+      if (url.pathname === "/api/v1/relationship-graph") {
+        graphRoots.push(url.searchParams.get("root_id") ?? "");
+        return json({ items: [], total_count: 0, coverage: [], page_info: { has_more: false, next_cursor: null } });
+      }
       if (url.pathname === "/api/v1/attack-paths") return json({ items: [], page_info: { has_more: false, next_cursor: null } });
       throw new Error(`Unexpected request ${url.pathname}`);
     });
@@ -415,10 +428,12 @@ describe("production scoped activity navigation", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open attack path" }));
     expect(await screen.findByRole("region", { name: "Attack path detail" })).toBeVisible();
     const pathSteps = await screen.findByRole("list", { name: "Path steps" });
-    const objects = within(pathSteps).getAllByRole("button", { name: "Object outside your access" });
-    expect(objects).toHaveLength(2);
-    await userEvent.click(objects[1]);
-    expect(objects[1]).toHaveAttribute("aria-pressed", "true");
+    expect(within(pathSteps).getByRole("button", { name: "Object outside your access" })).toBeDisabled();
+    const identityNode = within(pathSteps).getByRole("button", { name: "Identity · Reader identity" });
+    await userEvent.click(identityNode);
+    expect(identityNode).toHaveAttribute("aria-pressed", "true");
+    expect(new Set(graphRoots)).toEqual(new Set([principal, otherPrincipal]));
+    expect(screen.queryByText(hidden, { selector: "code" })).not.toBeInTheDocument();
     expect(screen.getByText(otherPrincipal, { selector: "code" })).toBeVisible();
     expect(window.location.pathname + window.location.search).toBe(`/exposure/attack-paths?entity_id=${pathID}&${scopeQuery}`);
     expect(requested).not.toContain("/api/v1/findings");

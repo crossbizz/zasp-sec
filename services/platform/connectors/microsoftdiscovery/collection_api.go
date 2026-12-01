@@ -105,6 +105,8 @@ type microsoftCredential struct {
 }
 
 type CollectionAPIConfig struct {
+	// ReadAppRoleAssignments enables the worker's per-principal Graph verification reads.
+	ReadAppRoleAssignments bool
 	// Transport replaces the bounded HTTPS transport (tests). Nil selects it.
 	Transport http.RoundTripper
 	// Timeout bounds every provider call (100ms..30s).
@@ -114,9 +116,10 @@ type CollectionAPIConfig struct {
 }
 
 type MicrosoftCollectionAPI struct {
-	client  *http.Client
-	timeout time.Duration
-	clock   func() time.Time
+	readAppRoleAssignments bool
+	client                 *http.Client
+	timeout                time.Duration
+	clock                  func() time.Time
 }
 
 var _ CollectionAPI = (*MicrosoftCollectionAPI)(nil)
@@ -140,6 +143,7 @@ func NewMicrosoftCollectionAPI(config CollectionAPIConfig) (CollectionAPI, error
 	if err != nil {
 		return nil, err
 	}
+	api.readAppRoleAssignments = config.ReadAppRoleAssignments
 	return api, nil
 }
 
@@ -153,7 +157,7 @@ func newMicrosoftCollectionAPI(roundTripper http.RoundTripper, timeout time.Dura
 	return &MicrosoftCollectionAPI{client: &http.Client{Transport: collection.EffectTransport{Next: roundTripper}, Timeout: timeout, CheckRedirect: rejectMicrosoftCollectionRedirect}, timeout: timeout, clock: clock}, nil
 }
 
-// FetchCollectionPage makes exactly one provider call and returns one page.
+// FetchCollectionPage reads one inventory page and any scoped role assignments for its agents.
 func (api *MicrosoftCollectionAPI) FetchCollectionPage(ctx context.Context, credential []byte, request CollectionPageRequest) (CollectionPage, error) {
 	state, ok := validMicrosoftPageRequest(request)
 	if ctx != nil && ctx.Err() != nil {
@@ -186,7 +190,11 @@ func (api *MicrosoftCollectionAPI) FetchCollectionPage(ctx context.Context, cred
 	case microsoftPhaseAgentIdentities:
 		path, query = microsoftAgentIdentitiesPath, "$select="+microsoftAgentIdentitiesSelect+"&$top="+strconv.Itoa(pageLimit)
 	case microsoftPhaseServicePrincipals:
-		path, query = microsoftServicePrincipalsPath, "$select="+microsoftServicePrincipalSelect+"&$top="+strconv.Itoa(pageLimit)
+		fields := microsoftServicePrincipalSelect
+		if api.readAppRoleAssignments {
+			fields += ",appRoles"
+		}
+		path, query = microsoftServicePrincipalsPath, "$select="+fields+"&$top="+strconv.Itoa(pageLimit)
 	case microsoftPhaseCopilotAgents:
 		host, path, token = envelope.dataverseHost, microsoftCopilotAgentsPath, envelope.dataverseToken
 		query = "$select=" + microsoftCopilotAgentsModerationSelect
@@ -287,6 +295,12 @@ func (api *MicrosoftCollectionAPI) FetchCollectionPage(ctx context.Context, cred
 	}
 	if !ok {
 		return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureMalformed)
+	}
+	if api.readAppRoleAssignments && (state.Phase == microsoftPhaseAgentIdentities || state.Phase == microsoftPhaseServicePrincipals) {
+		entities, relationships, err = api.appendRoleAssignments(ctx, request, token, entities, relationships, objects)
+		if err != nil {
+			return CollectionPage{}, err
+		}
 	}
 	next, complete, transitionOK := nextMicrosoftCollectionCursor(request.Subject, request.Cursor, state, nextContinuation, envelope.dataverseHost, envelope.armToken != nil)
 	if !transitionOK {

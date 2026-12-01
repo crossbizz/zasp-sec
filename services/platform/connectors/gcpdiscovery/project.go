@@ -149,6 +149,9 @@ func parseGCPResource(name, projectID, want string) (gcpResource, bool) {
 }
 
 type gcpAgentAttributes struct {
+	AuthorityScope string                 `json:"authority_scope,omitempty"`
+	Coverage       string                 `json:"coverage,omitempty"`
+	CoverageRecord string                 `json:"coverage_record,omitempty"`
 	Status         string                 `json:"status"`
 	Posture        agentsignals.Posture   `json:"posture"`
 	Discovery      agentsignals.Discovery `json:"discovery"`
@@ -179,19 +182,23 @@ type gcpInvocation struct {
 // gcpIdentities is the IAM reading of a project: its service accounts and
 // the roles its policy binds each service account to.
 type gcpIdentities struct {
-	listed   bool
-	accounts map[string]bool // email -> disabled
-	roles    map[string][]string
+	listed         bool
+	accounts       map[string]bool // email -> disabled
+	roles          map[string][]string
+	bindings       []gcpBinding
+	policyCoverage string
 }
 
 type gcpWorkload struct {
-	resource       gcpResource
-	resourceType   string
-	display        string
-	serviceAccount string
-	evidence       agentsignals.Evidence
-	untrustedInput bool
-	active         bool
+	trafficStatuses []gcpTrafficStatus
+	trafficKnown    bool
+	resource        gcpResource
+	resourceType    string
+	display         string
+	serviceAccount  string
+	evidence        agentsignals.Evidence
+	untrustedInput  bool
+	active          bool
 	// mcpServer: the Cloud Run service is an MCP server, by its own
 	// functional type or by its image or command. endpointHost is the host
 	// of its URL and openInvoker whether the IAM invoker check is off.
@@ -291,11 +298,13 @@ func (api *GCPCollectionAPI) projectIdentities(ctx context.Context, token []byte
 // readProject is the second pass of one project: the project itself and
 // everything in it but its service accounts. known reports whether the
 // identities pass of this collection emitted a service account entity.
-func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subject collection.SubjectBinding, scopeEntityID string, project gcpProject, known func(string) bool) (projectRead, error) {
+func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subject collection.SubjectBinding, scopeEntityID string, project gcpProject, known func(string) bool, observedAt time.Time) (projectRead, error) {
 	var read projectRead
 	var tallies [gcpServiceCount]serviceTally
 	tallies[serviceResourceManager].add(outcomeOK)
-	observedAt := api.clock()
+	if observedAt.IsZero() {
+		observedAt = api.clock()
+	}
 	projectNative := "gcp:project:" + project.ID
 	projectEntityID := gcpInventoryID(subject, "gcp_project", projectNative)
 	malformed := providercollection.StableProviderFailure(collection.FailureMalformed)
@@ -309,12 +318,6 @@ func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subj
 		read.relationships = append(read.relationships, gcpRelationship(subject, "contains", "project_object", parentNative, native, parentID, id))
 		return id, true
 	}
-	projectEntity, ok := gcpEntity(projectEntityID, "gcp_project", projectNative, project.DisplayName, map[string]any{"name": project.DisplayName, "project": project.ID, "project_number": project.Number, "scope": subject.ID}, map[string]any{"status": "ACTIVE"})
-	if !ok {
-		return projectRead{}, malformed
-	}
-	read.entities = append(read.entities, projectEntity)
-	read.relationships = append(read.relationships, gcpRelationship(subject, "contains", "scope_project", "gcp:scope:"+subject.ID, projectNative, scopeEntityID, projectEntityID))
 
 	// The independent readers of the project run side by side.
 	var (
@@ -362,6 +365,15 @@ func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subj
 	if err := fanOut(ctx, len(readers), func(ctx context.Context, index int) error { return readers[index](ctx) }); err != nil {
 		return projectRead{}, err
 	}
+	policyScope := "projects/" + project.ID + ":getIamPolicy/serviceAccount"
+	grants, coverage := projectIAMRelationships(subject, project, identities, known, projectEntityID, policyScope)
+	read.relationships = append(read.relationships, grants...)
+	projectEntity, ok := gcpEntity(projectEntityID, "gcp_project", projectNative, project.DisplayName, map[string]any{"name": project.DisplayName, "project": project.ID, "project_number": project.Number, "scope": subject.ID}, map[string]any{"status": "ACTIVE", "authority_scope": policyScope, "coverage": coverage, "coverage_record": "/v3/projects/" + project.ID + ":getIamPolicy"})
+	if !ok {
+		return projectRead{}, malformed
+	}
+	read.entities = append(read.entities, projectEntity)
+	read.relationships = append(read.relationships, gcpRelationship(subject, "contains", "scope_project", "gcp:scope:"+subject.ID, projectNative, scopeEntityID, projectEntityID))
 	// Model Armor is asked only about the locations that host an agent.
 	engineLocations := map[string]bool{}
 	for _, engine := range engines {
@@ -388,7 +400,7 @@ func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subj
 	var accountFailure error
 	usedAccounts := map[string]bool{}
 	// agent emits one agent entity with what is known about its identity.
-	agent := func(kind, native, display string, stable map[string]any, attributes gcpAgentAttributes, serviceAccount string) (string, bool) {
+	agent := func(kind, native, display string, stable map[string]any, attributes gcpAgentAttributes, serviceAccount string, includeIdentity bool) (string, bool) {
 		if serviceAccount != "" {
 			attributes.ServiceAccount = serviceAccount
 			usedAccounts[serviceAccount] = true
@@ -401,14 +413,18 @@ func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subj
 		if !emitted {
 			return "", false
 		}
-		if kind == "gcp_agent_engine" || kind == "gcp_inferred_agent" {
+		if (kind == "gcp_agent_engine" || kind == "gcp_inferred_agent") && includeIdentity {
 			accountID, err := accountEntity(serviceAccount)
 			if err != nil {
 				accountFailure = err
 				return "", false
 			}
 			if accountID != "" {
-				read.relationships = append(read.relationships, gcpRelationship(subject, "uses_identity", "service_account", native, "gcp:service_account:"+serviceAccount, id, accountID))
+				relationshipType := "service_account"
+				if stable["resource_type"] == "cloud_run_service" {
+					relationshipType = "service_template_identity"
+				}
+				read.relationships = append(read.relationships, gcpRelationship(subject, "uses_identity", relationshipType, native, "gcp:service_account:"+serviceAccount, id, accountID))
 			}
 		}
 		if len(administratorRoles(identities.roles[serviceAccount])) > 0 {
@@ -434,14 +450,14 @@ func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subj
 		if queried, found := invocations.engines[engine.resource.Name]; found {
 			attributes.LastInvokedAt = queried.UTC().Format("2006-01-02T15:00:00Z")
 		}
-		if _, ok := agent("gcp_agent_engine", "gcp:"+engine.resource.Name, engine.display, map[string]any{"location": engine.resource.Location, "name": engine.display, "object_type": "reasoning_engine"}, attributes, engine.serviceAccount); !ok {
+		if _, ok := agent("gcp_agent_engine", "gcp:"+engine.resource.Name, engine.display, map[string]any{"location": engine.resource.Location, "name": engine.display, "object_type": "reasoning_engine"}, attributes, engine.serviceAccount, true); !ok {
 			return projectRead{}, refused()
 		}
 	}
 	for _, listed := range dialogflow {
 		attributes := gcpAgentAttributes{Status: "ACTIVE", Posture: agentsignals.Posture{CredentialActive: true}, Discovery: agentsignals.NewDiscovery(agentsignals.MethodProviderAPI, "conversational_agents", nil)}
 		agentNative := "gcp:" + listed.resource.Name
-		agentID, ok := agent("gcp_conversational_agent", agentNative, listed.display, map[string]any{"location": listed.resource.Location, "name": listed.display, "object_type": "dialogflow_cx_agent"}, attributes, "")
+		agentID, ok := agent("gcp_conversational_agent", agentNative, listed.display, map[string]any{"location": listed.resource.Location, "name": listed.display, "object_type": "dialogflow_cx_agent"}, attributes, "", true)
 		if !ok {
 			return projectRead{}, refused()
 		}
@@ -460,7 +476,7 @@ func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subj
 	}
 	for _, listed := range gemini {
 		attributes := gcpAgentAttributes{Status: listed.state, Posture: agentsignals.Posture{CredentialActive: listed.active}, Discovery: agentsignals.NewDiscovery(agentsignals.MethodProviderAPI, "gemini_enterprise", nil)}
-		if _, ok := agent("gcp_gemini_enterprise_agent", "gcp:"+listed.resource.Name, listed.display, map[string]any{"location": listed.resource.Location, "name": listed.display, "object_type": "gemini_enterprise_agent"}, attributes, ""); !ok {
+		if _, ok := agent("gcp_gemini_enterprise_agent", "gcp:"+listed.resource.Name, listed.display, map[string]any{"location": listed.resource.Location, "name": listed.display, "object_type": "gemini_enterprise_agent"}, attributes, "", true); !ok {
 			return projectRead{}, refused()
 		}
 	}
@@ -495,6 +511,9 @@ func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subj
 			}
 		}
 	}
+	// Revisions may serve traffic even when their service template has no
+	// agent signals (or is managed by a second-generation function).
+	revisionParents := map[string]string{}
 	// A second-generation function is also a Cloud Run service; it is listed
 	// once, as the function.
 	functionServices := map[string]bool{}
@@ -526,9 +545,11 @@ func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subj
 			if workload.endpointHost != "" {
 				attributes["endpoint_host"] = workload.endpointHost
 			}
-			if _, emitted := emit("gcp_mcp_server", "gcp:"+workload.resource.Name+":mcp_server", workload.display, map[string]any{"location": workload.resource.Location, "name": workload.display, "object_type": "cloud_run_service", "project": project.ID, "scope": subject.ID}, attributes, projectEntityID, projectNative); !emitted {
+			mcpID, emitted := emit("gcp_mcp_server", "gcp:"+workload.resource.Name+":mcp_server", workload.display, map[string]any{"location": workload.resource.Location, "name": workload.display, "object_type": "cloud_run_service", "project": project.ID, "scope": subject.ID}, attributes, projectEntityID, projectNative)
+			if !emitted {
 				return projectRead{}, malformed
 			}
+			revisionParents[workload.resource.Name] = mcpID
 			continue
 		}
 		if workload.serviceAccount == "" {
@@ -552,10 +573,38 @@ func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subj
 		if workload.creator != "" {
 			attributes.CreatedBy, attributes.CreatedAt, attributes.CreatedBySource = workload.creator, workload.created, "provider_record"
 		}
-		if _, ok := agent("gcp_inferred_agent", "gcp:"+workload.resource.Name, workload.display, map[string]any{"location": workload.resource.Location, "name": workload.display, "object_type": workload.resourceType, "resource_type": workload.resourceType}, attributes, workload.serviceAccount); !ok {
+		if workload.resourceType == "cloud_run_service" {
+			attributes.AuthorityScope = workload.resource.Name + "/trafficStatuses"
+			attributes.CoverageRecord = "/v2/" + workload.resource.Name
+			attributes.Coverage = "partial"
+			if workload.trafficKnown {
+				attributes.Coverage = "complete"
+			}
+			for _, traffic := range workload.trafficStatuses {
+				if _, ok := traffic.revisionName(workload.resource.Name, project); !ok {
+					attributes.Coverage = "partial"
+				}
+			}
+		}
+		agentID, emitted := agent("gcp_inferred_agent", "gcp:"+workload.resource.Name, workload.display, map[string]any{"location": workload.resource.Location, "name": workload.display, "object_type": workload.resourceType, "resource_type": workload.resourceType}, attributes, workload.serviceAccount, !workload.trafficKnown)
+		if !emitted {
 			return projectRead{}, refused()
 		}
+		revisionParents[workload.resource.Name] = agentID
 	}
+	for _, service := range services {
+		if !service.trafficKnown {
+			continue
+		}
+		parentID := revisionParents[service.resource.Name]
+		if parentID == "" {
+			parentID = projectEntityID
+		}
+		if err := api.readServingRevisions(ctx, token, subject, project, service, parentID, known, &read); err != nil {
+			return projectRead{}, err
+		}
+	}
+
 	// A service account the audit log shows invoking a model, and that runs
 	// nothing listed above, is itself the inferred agent.
 	principals := make([]string, 0, len(invocations.principals))
@@ -573,7 +622,7 @@ func (api *GCPCollectionAPI) readProject(ctx context.Context, token []byte, subj
 			continue
 		}
 		attributes := gcpAgentAttributes{Status: "ACTIVE", Posture: agentsignals.Posture{CredentialActive: true}, Discovery: agentsignals.NewDiscovery(agentsignals.MethodInferred, "service_account", evidence.Signals())}
-		if _, ok := agent("gcp_inferred_agent", "gcp:projects/"+project.ID+"/invokers/"+principal, principal, map[string]any{"location": "global", "name": principal, "object_type": "service_account", "resource_type": "service_account"}, attributes, principal); !ok {
+		if _, ok := agent("gcp_inferred_agent", "gcp:projects/"+project.ID+"/invokers/"+principal, principal, map[string]any{"location": "global", "name": principal, "object_type": "service_account", "resource_type": "service_account"}, attributes, principal, true); !ok {
 			return projectRead{}, refused()
 		}
 	}
@@ -621,6 +670,8 @@ func (api *GCPCollectionAPI) readIdentities(ctx context.Context, token []byte, p
 	tally.add(outcome)
 	identities.listed = outcome == outcomeOK
 	var policy struct {
+		ETag     string       `json:"etag"`
+		Version  int          `json:"version"`
 		Bindings []gcpBinding `json:"bindings"`
 	}
 	outcome, err = api.call(ctx, token, http.MethodPost, gcpResourceManagerHost, "/v3/projects/"+project.ID+":getIamPolicy", "", []byte(`{"options":{"requestedPolicyVersion":3}}`), &policy)
@@ -628,9 +679,17 @@ func (api *GCPCollectionAPI) readIdentities(ctx context.Context, token []byte, p
 		return gcpIdentities{}, err
 	}
 	tally.add(outcome)
+	identities.policyCoverage = "partial"
+	if outcome == outcomeDenied {
+		identities.policyCoverage = "denied"
+	}
 	if outcome != outcomeOK {
 		return identities, nil
 	}
+	if policy.Bindings == nil && policy.ETag == "" && policy.Version == 0 {
+		return identities, nil
+	}
+	identities.policyCoverage, identities.bindings = "complete", policy.Bindings
 	// Only service accounts are kept; a person is never recorded.
 	identities.roles = serviceAccountRoles(policy.Bindings)
 	return identities, nil
@@ -1022,6 +1081,9 @@ func serviceAccountRoles(bindings []gcpBinding) map[string][]string {
 }
 
 type gcpBinding struct {
+	Condition *struct {
+		Expression string `json:"expression"`
+	} `json:"condition"`
 	Role    string   `json:"role"`
 	Members []string `json:"members"`
 }
@@ -1219,12 +1281,13 @@ func (api *GCPCollectionAPI) readRunServices(ctx context.Context, token []byte, 
 				// reference, not run against a project): creator is the
 				// email address of the authenticated creator and createTime
 				// the creation time, RFC 3339.
-				Creator            string `json:"creator"`
-				CreateTime         string `json:"createTime"`
-				FunctionalType     string `json:"functionalType"`
-				Ingress            string `json:"ingress"`
-				URI                string `json:"uri"`
-				InvokerIAMDisabled bool   `json:"invokerIamDisabled"`
+				Creator            string              `json:"creator"`
+				CreateTime         string              `json:"createTime"`
+				TrafficStatuses    *[]gcpTrafficStatus `json:"trafficStatuses"`
+				FunctionalType     string              `json:"functionalType"`
+				Ingress            string              `json:"ingress"`
+				URI                string              `json:"uri"`
+				InvokerIAMDisabled bool                `json:"invokerIamDisabled"`
 				Template           struct {
 					ServiceAccount string `json:"serviceAccount"`
 					Containers     []struct {
@@ -1248,6 +1311,10 @@ func (api *GCPCollectionAPI) readRunServices(ctx context.Context, token []byte, 
 			// ingress and has the invoker check switched off.
 			workload := gcpWorkload{resource: resource, resourceType: "cloud_run_service", display: resource.ID, serviceAccount: gcpServiceAccountOrEmpty(service.Template.ServiceAccount), active: true,
 				untrustedInput: service.InvokerIAMDisabled && service.Ingress == "INGRESS_TRAFFIC_ALL"}
+			if service.TrafficStatuses != nil {
+				workload.trafficKnown = true
+				workload.trafficStatuses = *service.TrafficStatuses
+			}
 			// An MCP server: Cloud Run's own record says so, or the image or
 			// the command is one, the way a Kubernetes workload is recognised.
 			// The command and its arguments are matched and never kept.

@@ -132,26 +132,36 @@ function foldDurableGroups(jobs, main, pinnedSetup) {
   const {steps, ...settings} = jobs["durable-apiserver"];
   assert.deepEqual(settings, {
     name: "Durable API server (${{ matrix.shard }})", "runs-on": "ubuntu-24.04",
-    "timeout-minutes": 90, env: {GOTOOLCHAIN: "local"},
+    "timeout-minutes": 100, env: {GOTOOLCHAIN: "local"},
     strategy: {"fail-fast": false, matrix: {shard: [0, 1, 2, 3, 4, 5, 6, 7]}},
   });
-  const {run, ...stage} = steps.at(-1);
-  assert.deepEqual(steps.slice(0, -1), [
+  const {run, ...stage} = steps.at(-3);
+  assert.deepEqual(steps.slice(0, -3), [
     ...pinnedSetup,
     {name: "Test durable API server partition", if: "matrix.shard == 0", run: "node --test scripts/durable-apiserver-shard.test.mjs"},
   ]);
   assert.deepEqual(stage, {
-    name: "Verify runtime sessions, enrollment pairing and candidate authority", "timeout-minutes": 70,
+    name: "Verify runtime sessions, enrollment pairing and candidate authority", id: "api", shell: "bash", "timeout-minutes": 85,
     env: {DURABLE_SHARD: "${{ matrix.shard }}"},
   });
-  const [temp, build, binary, settlementBinary, list, select, test, end] = run.split("\n");
+  assert.deepEqual(steps.slice(-2), [
+    {name: "Identify failed Go checks", id: "diagnostic", if: "failure() && steps.api.outcome == 'failure'",
+      run: 'python3 .github/scripts/go_failure.py --artifact "$RUNNER_TEMP/durable-failures.txt" "$RUNNER_TEMP/durable-api.jsonl" >> "$GITHUB_OUTPUT"'},
+    {uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", if: "failure() && steps.diagnostic.outcome == 'success'",
+      with: {name: "durable-api-${{ matrix.shard }}-${{ steps.diagnostic.outputs.label }}", path: "${{ runner.temp }}/durable-failures.txt", "retention-days": 7}},
+  ]);
+  const [temp, build, binary, settlementBinary, recoveryBinary, list, select, initStatus, webhooks, test, exitStatus, end] = run.split("\n");
   assert.equal(settlementBinary, 'export ZASP_ATTACK_LAB_TASK2_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"');
+  assert.equal(recoveryBinary, 'export ZASP_ACTION_RECOVERY_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"');
   assert.equal(end, "");
-  assert.equal(run.split("\n").length, 8);
+  assert.equal(run.split("\n").length, 12);
   const inventory = /^go test -C services\/platform -race -count=1 \.\/apiserver -list ('[^']+') > "\$task_reconciler_dir\/tests"$/.exec(list);
   assert.ok(inventory, "missing complete durable API test inventory");
-  assert.equal(select, 'selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD")');
-  assert.equal(test, goTest + '-timeout=60m ./apiserver -run "$selection"');
+  assert.equal(select, 'selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD" --native)');
+  assert.equal(initStatus, "status=0");
+  assert.equal(webhooks, 'node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD" --run-webhooks | tee "$RUNNER_TEMP/durable-api.jsonl" || status=1');
+  assert.equal(test, goTest + '-timeout=75m -json ./apiserver -run "$selection" | tee -a "$RUNNER_TEMP/durable-api.jsonl" || status=1');
+  assert.equal(exitStatus, 'exit "$status"');
   const originalApiRun = [temp, build, binary, goTest + "-timeout=30m ./apiserver -run " + inventory[1], ""].join("\n");
 
   const index = jobs.verify.steps.findIndex(step => step.name === durableGroups[0]);

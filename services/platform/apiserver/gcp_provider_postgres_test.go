@@ -88,8 +88,8 @@ func TestGCPProviderSectionOnTheInstalledBaselinePostgres(t *testing.T) {
 		t.Fatal("a second run of the sections changed a function or a constraint")
 	}
 	catalog()
-	if compiled := inventoryprojection.RuleCatalogDigest(); !gcpBefore && (rules != 69 || rules != len(inventoryprojection.RuleCatalog()) || digest != hexDigest(compiled)) {
-		t.Fatalf("rule catalog: rows=%d digest=%s, compiled rows=%d digest=%s", rules, digest, len(inventoryprojection.RuleCatalog()), hexDigest(compiled))
+	if !gcpBefore && (rules != 69 || digest != "07e9c7cceff0e1ebf14e24c082ad4b7fdf43b4d2d19a939d38b1eaa3cce172be") {
+		t.Fatalf("historical GCP catalog: rows=%d digest=%s", rules, digest)
 	}
 	// Every gcp rule row equals the compiled rule.
 	rows, err := connection.Query(ctx, `SELECT source_kind,identity_namespace,product_kind,rule_version,priority,confidence_basis_points,freshness_seconds FROM zasp_inventory_identity_rules WHERE provider='gcp' ORDER BY source_kind`)
@@ -111,7 +111,7 @@ func TestGCPProviderSectionOnTheInstalledBaselinePostgres(t *testing.T) {
 		seen++
 	}
 	rows.Close()
-	if seen != 12 {
+	if rules == 69 && seen != 12 || rules == len(inventoryprojection.RuleCatalog()) && seen != 13 {
 		t.Fatalf("gcp rule rows = %d", seen)
 	}
 

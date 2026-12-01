@@ -138,6 +138,7 @@ func TestSecurityAgentScheduler64DeploymentRecoveryPostgres(t *testing.T) {
 // Break: a dispatched test's expired child/journal is either stranded or sent
 // again. The unchanged expiry authority must conservatively close it.
 func TestSecurityAgentScheduler64TestRecoveryPostgres(t *testing.T) {
+	orderedJournalTestBinary(t)
 	runOrderedProgressionFixture(t, func(ctx context.Context, owner, worker, api *pgx.Conn, o, w, e, testID, actor string) {
 		scheduler64Setup(t, ctx, owner)
 		seedOrderedTestSource(t, ctx, owner, o, w, e, actor)

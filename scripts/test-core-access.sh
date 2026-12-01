@@ -41,6 +41,14 @@ cases=(
   TestCoreEdgeAcceptsTraefikHostnameOnlyFromTrustedIngress
   TestCoreReleaseBootstrapCapabilities
   TestCoreReleaseRuntimeScope
+  TestRelationshipGraphQuery
+  TestInstalledRelationshipGraphRead
+  TestTwoRouteProviderCollection
+  TestTwoRouteProviderReconciliationPostgres
+  TestProviderRemediationOnInstalledBaselinePostgres
+  TestHostedGatewayOnInstalledBaselinePostgres
+  TestRelationshipGraphReconciliation
+  TestRelationshipMigrationPinsTheCompiledRuleCatalogDigest
   TestMemberLifecycleInstalled
   TestMemberManagementThroughProductRouter
   TestMemberInvitationRecoveryAndOrganizationBinding
@@ -68,12 +76,16 @@ cases=(
   TestSensorPublicHTTPHandlerRevealsFreshCredentialOnceAndRejectsReplay
 )
 selection="$(IFS='|'; echo "${cases[*]}")"
-go test -C "$repo_dir/services/platform" -race -count=1 -timeout=12m -json -run "^($selection)$" \
-  ./apiserver ./identity ./authorization ./deploymentadmin ./agentsec-api ./connectors/nango ./sensor | tee "$events"
+TEST_POSTGRES_DSN="$ZASP_BASELINE_RELEASE_TEST_DSN" \
+  go test -C "$repo_dir/services/platform" -race -count=1 -timeout=12m -json -run "^($selection)$" \
+  ./apiserver ./identity ./authorization ./deploymentadmin ./agentsec-api ./connectors/nango ./sensor ./migrations/baseline | tee "$events"
 go test -C "$repo_dir/services/event-ingest" -race -count=1 -timeout=3m -json -run '^TestCoreEventIngress' . | tee -a "$events"
 cases+=(TestCoreEventIngressPreservesTokenAndScopeChecks TestCoreEventIngressRequiresExplicitPeerNetworks)
-# Go succeeds for an empty selection and for skipped opt-in tests. Require a
-# completed top-level result for each named case, including both database tests.
+# Require each provider's acceptance scenario as well as the top-level result.
+for provider in microsoft gcp; do
+  cases+=("TestTwoRouteProviderCollection/$provider" "TestTwoRouteProviderReconciliationPostgres/$provider")
+done
+# Go also succeeds for an empty selection and for skipped opt-in tests.
 python3 - "$events" "${cases[@]}" <<'PY'
 import json
 import sys

@@ -163,6 +163,7 @@ func worker63Wait(t *testing.T, ctx context.Context, expires time.Time) {
 }
 
 func TestSecurityAgentWorker63FinishMatrixPostgres(t *testing.T) {
+	orderedJournalTestBinary(t)
 	for _, mode := range []string{"progression", "action-expired", "cleanup-expired", "rejected", "cancelled"} {
 		for _, expired := range []bool{false, true} {
 			name := mode + "/live"

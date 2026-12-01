@@ -118,7 +118,7 @@ func TestSecurityAgentExportDefinitionHTTPPostgres(t *testing.T) {
 				r = r.WithContext(context.WithValue(r.Context(), browserSecurityContextKey{}, browserSecurityContext{publicOrigin: "https://app.zasp.test"}))
 				r.Header.Set("Origin", "https://app.zasp.test")
 				r.Header.Set("X-CSRF-Token", identity.CSRFToken)
-				r.Header.Set(expectedScopeHeader, o+"/"+w+"/"+e)
+				r.Header.Set(expectedScopeHeader, expectedScopeValue(identity.Scope))
 				r.Header.Set("X-Zasp-Fresh-Auth", "confirmed")
 			}
 			if version != "" {
@@ -246,6 +246,72 @@ func TestSecurityAgentExportDefinitionHTTPPostgres(t *testing.T) {
 			t.Fatal("browser update lost CAS version/receipt")
 		}
 		must(call(http.MethodPatch, path, marshal(body), `"1"`, "http-export-update-stale-01"), 409)
+		definitionRows := func(definitionID string) string {
+			t.Helper()
+			var rows string
+			if err := owner.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY organization_id,workspace_id,environment_id),'[]')::text
+				FROM zasp_security_agent_definitions d WHERE definition_id=$1`, definitionID).Scan(&rows); err != nil {
+				t.Fatal(err)
+			}
+			return rows
+		}
+		refuseActivation := func(definitionID, version, key string, status int) {
+			t.Helper()
+			before := definitionRows(definitionID)
+			refused := call(http.MethodPost, "/api/v1/security-agents/"+definitionID+"/activation", `{"activation":"validated"}`, version, key)
+			must(refused, status)
+			if refused.Header().Get("X-Mutation-Receipt-ID") != "" || refused.Header().Get("X-Audit-ID") != "" || definitionRows(definitionID) != before {
+				t.Fatalf("%s returned mutation headers or changed the definition", key)
+			}
+			var receipts int
+			if err := owner.QueryRow(ctx, `SELECT (SELECT count(*) FROM zasp_security_agent_request_receipts WHERE idempotency_key=$1)
+				+ (SELECT count(*) FROM zasp_workflow_receipts WHERE idempotency_key=$1)`, key).Scan(&receipts); err != nil || receipts != 0 {
+				t.Fatalf("%s persisted receipts=%d: %v", key, receipts, err)
+			}
+		}
+		const missingID = "pid_8be50001-0000-4000-8000-000000000001"
+		must(call(http.MethodGet, "/api/v1/security-agents/"+missingID+"/activation", "", "", ""), 404)
+		refuseActivation(missingID, `"1"`, "http-export-missing-activation", 404)
+
+		const otherOrg = "pid_8be50002-0000-4000-8000-000000000002"
+		const otherWorkspace = "pid_8be50003-0000-4000-8000-000000000003"
+		const otherEnv = "pid_8be50004-0000-4000-8000-000000000004"
+		const otherActor = "pid_8be50005-0000-4000-8000-000000000005"
+		if _, err := owner.Exec(ctx, `
+			INSERT INTO zasp_organizations(id,name,domain) VALUES($1,'Second export organization','second-export.invalid');
+			INSERT INTO zasp_workspaces(id,organization_id,name) VALUES($2,$1,'Second workspace');
+			INSERT INTO zasp_environments(id,organization_id,workspace_id,name,environment_class) VALUES($3,$1,$2,'Second environment','staging');
+			INSERT INTO zasp_identity_memberships(principal_id,organization_id,organization_reference,member_reference,role,active)
+				VALUES($4,$1,'second-export-org','second-export-admin','security_admin',true);
+			INSERT INTO zasp_authorized_scopes(principal_id,organization_id,workspace_id,environment_id,label,permissions)
+				VALUES($4,$1,$2,$3,'Second export scope','["view","manage_workflows"]')`, pgx.QueryExecModeSimpleProtocol, otherOrg, otherWorkspace, otherEnv, otherActor); err != nil {
+			t.Fatal(err)
+		}
+		originalIdentity := identity
+		identity.Scope, err = domain.NewScope(parse(otherOrg), parse(otherWorkspace), parse(otherEnv))
+		if err != nil {
+			t.Fatal(err)
+		}
+		identity.PrincipalID = parse(otherActor)
+		must(call(http.MethodGet, "/api/v1/security-agents?limit=10", "", "", ""), 200)
+		must(call(http.MethodGet, path+"/activation", "", "", ""), 404)
+		refuseActivation(id, `"2"`, "http-export-foreign-activation", 404)
+		identity = originalIdentity
+
+		// Keep the browser's cached permissions while the database membership changes.
+		if _, err := owner.Exec(ctx, `UPDATE zasp_identity_memberships SET role='read_only_viewer' WHERE (organization_id,principal_id)=($1,$2)`, o, actor); err != nil {
+			t.Fatal(err)
+		}
+		must(call(http.MethodGet, path+"/activation", "", "", ""), 200)
+		refuseActivation(id, `"2"`, "http-export-viewer-activation", 403)
+		if _, err := owner.Exec(ctx, `UPDATE zasp_identity_memberships SET active=false WHERE (organization_id,principal_id)=($1,$2)`, o, actor); err != nil {
+			t.Fatal(err)
+		}
+		must(call(http.MethodGet, path+"/activation", "", "", ""), 403)
+		refuseActivation(id, `"2"`, "http-export-revoked-activation", 403)
+		if _, err := owner.Exec(ctx, `UPDATE zasp_identity_memberships SET active=true,role='security_admin' WHERE (organization_id,principal_id)=($1,$2)`, o, actor); err != nil {
+			t.Fatal(err)
+		}
 		controlPage := call(http.MethodGet, "/api/v1/security-agent-execution-controls", "", "", "")
 		must(controlPage, 200)
 		var controls SecurityAgentExecutionControls
@@ -319,6 +385,8 @@ func TestSecurityAgentExportDefinitionHTTPPostgres(t *testing.T) {
 		if deleteRetry.Header().Get("X-Mutation-Receipt-ID") != deleted.Header().Get("X-Mutation-Receipt-ID") {
 			t.Fatal("deleted-resource replay lost receipt")
 		}
+		must(call(http.MethodGet, path+"/activation", "", "", ""), 404)
+		refuseActivation(id, `"9"`, "http-export-deleted-activation", 404)
 		var browserReceipts int
 		if err := owner.QueryRow(ctx, `SELECT count(*) FROM zasp_workflow_receipts WHERE (organization_id,workspace_id,environment_id,principal_id)=($1,$2,$3,$4) AND receipt_id IN ($5,$6,$7)`, o, w, e, actor, created.Header().Get("X-Mutation-Receipt-ID"), updated.Header().Get("X-Mutation-Receipt-ID"), deleted.Header().Get("X-Mutation-Receipt-ID")).Scan(&browserReceipts); err != nil || browserReceipts != 3 {
 			t.Fatalf("browser CRUD receipt rows=%d want3: %v", browserReceipts, err)

@@ -197,7 +197,7 @@ func (client *Client) loadResumeSeed(ctx context.Context, request collection.Req
 				return resumeState{}, collection.ErrContract
 			}
 			if _, exists := state.entityObjects[identity]; exists {
-				if !coalescibleKubernetesPrincipal(request.Provider, entity) || !bytes.Equal(state.entityBodies[identity], entity) {
+				if !coalescibleReferenceEntity(request.Provider, entity) || !bytes.Equal(state.entityBodies[identity], entity) {
 					return resumeState{}, collection.ErrContract
 				}
 				if _, sourceExists := state.entitySourceIDs[source]; !sourceExists {

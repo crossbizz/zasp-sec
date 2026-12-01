@@ -87,17 +87,22 @@ type Record struct {
 	Rules     []MatchedRule
 	Bytes     int64
 	Digest    string
-	ToolName  string
-	Provider  string
-	Model     string
-	AgentID   string
+	// DestinationResult is a correlated upstream tools/call outcome, captured
+	// before a response guardrail can rewrite it. Empty means unobserved.
+	DestinationResult string
+	RouteDigest       string
+	ToolName          string
+	Provider          string
+	Model             string
+	AgentID           string
 }
 
 // ToolSeen is a tool a server listed through the gateway: its name and the
 // risk class of the name. A description or a schema is never kept.
 type ToolSeen struct {
-	Name string
-	Risk string
+	RouteDigest string
+	Name        string
+	Risk        string
 }
 
 // Store answers what a request is decided under and takes its records. One

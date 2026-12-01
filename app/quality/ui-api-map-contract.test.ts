@@ -122,6 +122,7 @@ const expectedMap: MapDocument = {
       actions: [
         { id: "view_attack_paths", operation_id: "listAttackPaths", availability: "available" },
         { id: "view_attack_path", operation_id: "getAttackPath", availability: "available" },
+        { id: "explore_relationship_evidence", operation_id: "getRelationshipGraph", availability: "available" },
         { id: "view_attack_path_break_options", operation_id: "getAttackPathBreakOptions", availability: "available" },
       ],
     },
@@ -642,6 +643,7 @@ describe("M1-25 UI API map seed", () => {
       "createAIExplanation",
       "listAttackPaths",
       "getAttackPath",
+      "getRelationshipGraph",
       "getAttackPathBreakOptions",
       "listIntegrationCatalog",
       "listIntegrations",

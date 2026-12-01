@@ -18,16 +18,43 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// Allow active fixture sessions to span several cases. Retain a hard
+	// process lifetime as well as a shorter deadline for an idle connection.
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	connection, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp4", "127.0.0.1:5432")
 	if err != nil {
 		os.Exit(1)
 	}
-	_ = connection.SetDeadline(time.Now().Add(2 * time.Minute))
-	if err := relay(ctx, os.Stdin, os.Stdout, connection); err != nil {
+	owned := &idleDeadlineConn{Conn: connection, idle: 2 * time.Minute}
+	if err := owned.SetDeadline(time.Now().Add(owned.idle)); err != nil {
+		_ = owned.Close()
 		os.Exit(1)
 	}
+	if err := relay(ctx, os.Stdin, os.Stdout, owned); err != nil {
+		os.Exit(1)
+	}
+}
+
+type idleDeadlineConn struct {
+	net.Conn
+	idle time.Duration
+}
+
+func (c *idleDeadlineConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 && err == nil {
+		err = c.SetDeadline(time.Now().Add(c.idle))
+	}
+	return n, err
+}
+
+func (c *idleDeadlineConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	if n > 0 && err == nil {
+		err = c.SetDeadline(time.Now().Add(c.idle))
+	}
+	return n, err
 }
 
 func relay(ctx context.Context, input io.ReadCloser, output io.WriteCloser, connection net.Conn) error {

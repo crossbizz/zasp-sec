@@ -505,7 +505,7 @@ jobs:
   durable-apiserver:
     name: Durable API server (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -531,7 +531,9 @@ jobs:
         if: matrix.shard == 0
         run: node --test scripts/durable-apiserver-shard.test.mjs
       - name: Verify runtime sessions, enrollment pairing and candidate authority
-        timeout-minutes: 70
+        id: api
+        shell: bash
+        timeout-minutes: 85
         env:
           DURABLE_SHARD: ${{ matrix.shard }}
         run: |
@@ -539,6 +541,20 @@ jobs:
           go test -C services/platform -race -c -o "$task_reconciler_dir/worker-tests" ./agentsec-worker
           export ZASP_RECONCILE_CLIENT_BINARY="$task_reconciler_dir/worker-tests"
           export ZASP_ATTACK_LAB_TASK2_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"
+          export ZASP_ACTION_RECOVERY_WORKER_BINARY="$ZASP_RECONCILE_CLIENT_BINARY"
           go test -C services/platform -race -count=1 ./apiserver -list '^(TestRuntime(Session|EnrollmentPairing|CandidateAuthority|CorrelationRouting|Sandbox|Precision)|TestSensor|TestReconciliationLanePlan|TestReconciliationMaintenance|TestConnectorAuthorizationPostgresReconciliationIndexes|Test.*SecurityAgent)' > "$task_reconciler_dir/tests"
-          selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD")
-          go test -C services/platform -race -count=1 -timeout=60m ./apiserver -run "$selection"
+          selection=$(node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD" --native)
+          status=0
+          node scripts/durable-apiserver-shard.mjs "$task_reconciler_dir/tests" "$DURABLE_SHARD" --run-webhooks | tee "$RUNNER_TEMP/durable-api.jsonl" || status=1
+          go test -C services/platform -race -count=1 -timeout=75m -json ./apiserver -run "$selection" | tee -a "$RUNNER_TEMP/durable-api.jsonl" || status=1
+          exit "$status"
+      - name: Identify failed Go checks
+        id: diagnostic
+        if: failure() && steps.api.outcome == 'failure'
+        run: python3 .github/scripts/go_failure.py --artifact "$RUNNER_TEMP/durable-failures.txt" "$RUNNER_TEMP/durable-api.jsonl" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure() && steps.diagnostic.outcome == 'success'
+        with:
+          name: durable-api-${{ matrix.shard }}-${{ steps.diagnostic.outputs.label }}
+          path: ${{ runner.temp }}/durable-failures.txt
+          retention-days: 7

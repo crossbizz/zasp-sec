@@ -62,6 +62,7 @@ var ruleCatalog = []Rule{
 	{Provider: "kubernetes", SourceKind: "kubernetes_service_account", Namespace: "kubernetes_service_account", ProductKind: KindIdentity, Version: 1, Priority: 80, ConfidenceBasisPoints: 9500, Freshness: 15 * time.Minute},
 	{Provider: "kubernetes", SourceKind: "kubernetes_user", Namespace: "kubernetes_user", ProductKind: KindIdentity, Version: 1, Priority: 80, ConfidenceBasisPoints: 9500, Freshness: 15 * time.Minute},
 	{Provider: "kubernetes", SourceKind: "kubernetes_workload", Namespace: "kubernetes_workload", ProductKind: KindRuntime, Version: 1, Priority: 80, ConfidenceBasisPoints: 9500, Freshness: 15 * time.Minute},
+	{Provider: "microsoft", SourceKind: "microsoft_app_role_resource", Namespace: "microsoft_app_role_resource", ProductKind: KindAsset, Version: 1, Priority: 130, ConfidenceBasisPoints: 9500, Freshness: 24 * time.Hour},
 	{Provider: "microsoft", SourceKind: "microsoft_agent_identity", Namespace: "microsoft_agent_identity", ProductKind: KindAgent, Version: 1, Priority: 130, ConfidenceBasisPoints: 9500, Freshness: 24 * time.Hour},
 	{Provider: "microsoft", SourceKind: "microsoft_ai_application", Namespace: "microsoft_ai_application", ProductKind: KindAgent, Version: 1, Priority: 130, ConfidenceBasisPoints: 7000, Freshness: 24 * time.Hour},
 	{Provider: "microsoft", SourceKind: "microsoft_ai_deployment", Namespace: "microsoft_ai_deployment", ProductKind: KindAsset, Version: 1, Priority: 130, ConfidenceBasisPoints: 9500, Freshness: 24 * time.Hour},
@@ -87,6 +88,7 @@ var ruleCatalog = []Rule{
 	// Google Cloud: agents its control plane names, workloads and service
 	// accounts inferred to be agents, and the projects, model endpoints and
 	// service accounts around them.
+	{Provider: "gcp", SourceKind: "gcp_cloud_run_revision", Namespace: "gcp_cloud_run_revision", ProductKind: KindAsset, Version: 1, Priority: 160, ConfidenceBasisPoints: 9500, Freshness: 24 * time.Hour},
 	{Provider: "gcp", SourceKind: "gcp_agent_engine", Namespace: "gcp_agent_engine", ProductKind: KindAgent, Version: 1, Priority: 160, ConfidenceBasisPoints: 9500, Freshness: 24 * time.Hour},
 	{Provider: "gcp", SourceKind: "gcp_conversational_agent", Namespace: "gcp_conversational_agent", ProductKind: KindAgent, Version: 1, Priority: 160, ConfidenceBasisPoints: 9500, Freshness: 24 * time.Hour},
 	{Provider: "gcp", SourceKind: "gcp_deployed_model", Namespace: "gcp_deployed_model", ProductKind: KindAsset, Version: 1, Priority: 160, ConfidenceBasisPoints: 9500, Freshness: 24 * time.Hour},

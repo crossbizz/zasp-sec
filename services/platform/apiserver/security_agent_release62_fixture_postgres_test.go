@@ -63,6 +63,7 @@ func public62PlannedRun(t *testing.T, ctx context.Context, owner, api *pgx.Conn,
 }
 
 func public62TerminalFixture(t *testing.T, callback func(context.Context, *pgx.Conn, *pgx.Conn, *pgx.Conn, *pgx.Conn, string, string, string, string, []string), many bool) {
+	orderedJournalTestBinary(t)
 	runOrderedProgressionFixture(t, func(ctx context.Context, owner, worker, api *pgx.Conn, o, w, e, testID, actor string) {
 		action := orderedActionFenceConnection(t, ctx, owner)
 		defer action.Close(ctx)

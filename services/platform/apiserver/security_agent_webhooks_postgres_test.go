@@ -773,8 +773,9 @@ func TestSecurityAgentWebhookReleaseCyclePostgres(t *testing.T) {
 }
 
 func TestSecurityAgentWebhookApprovalPostgres(t *testing.T) {
-	runWebhookAuthorityFixture(t, func(ctx context.Context, owner, api *pgx.Conn, o, w, e, actor string) {
-		webhookReviewRecoveryAndDeadlines(t, ctx, owner, api, o, w, e)
+	runWebhookAuthorityFixture(t, func(_ context.Context, owner, api *pgx.Conn, o, w, e, actor string) {
+		// Installation and each independent case have their own bounded database context.
+		webhookReviewRecoveryAndDeadlines(t, owner, api, o, w, e)
 		mutations := []struct{ name, sql string }{
 			{"stale-approval", `UPDATE zasp_security_agent_approvals SET version=version+1 WHERE approval_id=$1`},
 			{"revoked-approval", `UPDATE zasp_security_agent_approvals SET state='rejected' WHERE approval_id=$1`},
@@ -789,6 +790,8 @@ func TestSecurityAgentWebhookApprovalPostgres(t *testing.T) {
 		}
 		for n, mutation := range mutations {
 			t.Run(mutation.name, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+				defer cancel()
 				a := actor
 				if n > 0 {
 					webhookSequence++
@@ -826,9 +829,11 @@ func TestSecurityAgentWebhookApprovalPostgres(t *testing.T) {
 
 // These cases catch skipped prepared rows and authority checked before a
 // blocking INSERT instead of at the final dispatch boundary.
-func webhookReviewRecoveryAndDeadlines(t *testing.T, ctx context.Context, owner, api *pgx.Conn, o, w, e string) {
+func webhookReviewRecoveryAndDeadlines(t *testing.T, owner, api *pgx.Conn, o, w, e string) {
 	for _, name := range []string{"cancel-before-approval", "cancel-before-claim", "rejected", "expired", "pending-expired"} {
 		t.Run("recovery-"+name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
 			webhookSequence++
 			actor := fmt.Sprintf("pid_9b590001-0000-4000-8000-%012d", webhookSequence)
 			decision := "pending"
@@ -918,6 +923,8 @@ func webhookReviewRecoveryAndDeadlines(t *testing.T, ctx context.Context, owner,
 	}
 	for _, deadline := range []string{"approval", "plan", "budget"} {
 		t.Run("delayed-begin-"+deadline, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
 			webhookSequence++
 			f := webhookRegisteredPreparation(t, ctx, owner, api, o, w, e, fmt.Sprintf("pid_9b590001-0000-4000-8000-%012d", webhookSequence))
 			var raw []byte

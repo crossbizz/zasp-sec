@@ -8,6 +8,7 @@ import { decodeGlobalSearchPage, decodeInventoryDetail } from "../../apps/web/ap
 import type { SearchResult } from "../../apps/web/api/generated";
 import { useAPIQuery } from "../api/query";
 import { activityLink, type ActivityScope } from "../domain/activity-links";
+import { InventoryRelationships } from "../features/agents/InventoryRelationships";
 import { Button, Card, SearchBox } from "./ui";
 import "./production-global-search.css";
 
@@ -117,7 +118,7 @@ export function ProductionGlobalSearch({ client, scope, resultsHost, routes, onN
       <button type="submit" className="global-search-submit" disabled={state === "loading"} onKeyDown={submitKeyDown}>Search</button>
     </form>
     {resultsHost && (asset || state !== "idle") && createPortal(<>
-      {asset ? <AssetSearchDetail key={asset.id} asset={asset} client={client} onClose={closeAndFocus} /> :
+      {asset ? <AssetSearchDetail onNavigate={onNavigate} key={asset.id} asset={asset} client={client} onClose={closeAndFocus} /> :
         <Card className="search-results-inline" title={<h2>Search results</h2>} action={<Button onClick={closeAndFocus}>Dismiss results</Button>}>
           <div aria-live="polite">
             {state === "loading" && "Searching authorized scope…"}
@@ -132,7 +133,7 @@ export function ProductionGlobalSearch({ client, scope, resultsHost, routes, onN
   </>;
 }
 
-function AssetSearchDetail({ asset, client, onClose }: { asset: SearchResult; client: APIClient; onClose(): void }) {
+function AssetSearchDetail({ asset, client, onClose, onNavigate }: { asset: SearchResult; client: APIClient; onClose(): void; onNavigate(path: string): void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   const read = useCallback(async (signal?: AbortSignal) => {
@@ -150,5 +151,6 @@ function AssetSearchDetail({ asset, client, onClose }: { asset: SearchResult; cl
       <dt>Team</dt><dd>{detail.data.summary.team || "Unassigned"}</dd>
       <dt>Source observations</dt><dd>{detail.data.sources.length}</dd>
     </dl>}
+    {detail.status === "success" && detail.data && <InventoryRelationships key={asset.id} item={detail.data.summary} onNavigate={onNavigate} />}
   </Card>;
 }
