@@ -193,6 +193,7 @@ test("customer edge isolates lineage producer, consumer and layout initializatio
   assert.equal(env(consumer).ZASP_SENSOR_ROLE, "lineage-consumer");
   assert.equal(env(producer).ZASP_SENSOR_ROLE, "lineage-producer");
   assert.equal(env(producer).ZASP_LINEAGE_SOURCE_PROFILE, "tetragon-local-stream-v2");
+  assert.equal(env(producer).ZASP_TETRAGON_SOCKET, "/var/run/tetragon/tetragon.sock");
   assert.equal(env(producer).ZASP_SENSOR_TOKEN_FILE, undefined);
   assert.equal(env(consumer).ZASP_TETRAGON_LOG_FILE, undefined);
   assert.equal(env(consumer).ZASP_SENSOR_CURSOR_FILE, undefined);
@@ -202,6 +203,9 @@ test("customer edge isolates lineage producer, consumer and layout initializatio
   assert.equal(consumer.securityContext.runAsUser, 65532);
   assert.equal(producer.volumeMounts.some(({ name }) => ["token", "token-source"].includes(name)), false);
   assert.equal(consumer.volumeMounts.some(({ name }) => name === "tetragon-socket"), false);
+  assert.deepEqual(producer.volumeMounts.find(({ name }) => name === "tetragon-socket"), {
+    name: "tetragon-socket", mountPath: "/var/run/tetragon", readOnly: true,
+  });
   assert.ok(producer.volumeMounts.some(m => m.subPath === "producer" && !m.readOnly));
   assert.ok(producer.volumeMounts.some(m => m.subPath === "acks" && m.readOnly));
   assert.ok(consumer.volumeMounts.some(m => m.subPath === "producer" && m.readOnly));
@@ -507,12 +511,35 @@ test("customer edge renders database-free gateway, multi-node sensor, and pinned
 
   const tetragon = resources.find(({ kind, spec }) => kind === "DaemonSet" && spec?.template?.spec?.containers?.some(({ name }) => name === "tetragon"));
   assert.ok(tetragon);
-  const tetragonContainer = tetragon.spec.template.spec.containers.find(({ name }) => name === "tetragon");
-  assert.match(tetragonContainer.image, /^quay\.io\/cilium\/tetragon:v1\.7\.0@sha256:[0-9a-f]{64}$/);
-  assert.equal(tetragonContainer.securityContext.privileged, true);
+  const tetragonPod = tetragon.spec.template.spec;
+  assert.equal(tetragonPod.hostNetwork, true);
+  assert.deepEqual(tetragonPod.containers.map(({ name }) => name), ["tetragon"]);
+  const [tetragonContainer] = tetragonPod.containers;
+  assert.match(tetragonContainer.image, /^quay\.io\/cilium\/tetragon:v1\.8\.0@sha256:[0-9a-f]{64}$/);
+  assert.equal(tetragonContainer.securityContext.privileged, false);
+  assert.equal(tetragonContainer.securityContext.allowPrivilegeEscalation, false);
+  assert.deepEqual(tetragonContainer.securityContext.capabilities.drop, ["ALL"]);
+  assert.deepEqual([...tetragonContainer.securityContext.capabilities.add].sort(), ["DAC_OVERRIDE", "SYSLOG", "SYS_ADMIN", "SYS_PTRACE", "SYS_RESOURCE"]);
+  assert.deepEqual(tetragonPod.initContainers.map(({ name }) => name), ["mount-bpf-fs"]);
+  const [mountBpf] = tetragonPod.initContainers;
+  assert.equal(mountBpf.image, tetragonContainer.image);
+  assert.equal(mountBpf.securityContext.privileged, true);
+  assert.deepEqual(mountBpf.volumeMounts, [{ name: "bpf-maps", mountPath: "/sys/fs/bpf", mountPropagation: "Bidirectional" }]);
+  assert.deepEqual(tetragonContainer.volumeMounts.find(({ name }) => name === "bpf-maps"), {
+    name: "bpf-maps", mountPath: "/sys/fs/bpf", mountPropagation: "HostToContainer",
+  });
+  for (const [name, mountPath] of [["tetragon-run", "/var/run/tetragon"], ["export-logs", "/var/run/cilium/tetragon"]]) {
+    assert.equal(tetragonContainer.volumeMounts.find(mount => mount.name === name).mountPath, mountPath);
+    assert.equal(tetragonPod.volumes.find(volume => volume.name === name).hostPath.path, mountPath);
+  }
   const tetragonConfig = one(resources, "ConfigMap", "zasp-tetragon-config");
   assert.equal(tetragonConfig.data["cluster-name"], "zasp-runtime");
+  assert.equal(tetragonConfig.data["server-address"], "unix:///var/run/tetragon/tetragon.sock");
+  assert.equal(tetragonConfig.data["export-filename"], "/var/run/cilium/tetragon/tetragon.log");
+  assert.deepEqual(JSON.parse(tetragonConfig.data["export-allowlist"]), { event_set: ["PROCESS_EXEC", "PROCESS_EXIT", "PROCESS_KPROBE"] });
   assert.equal(tetragonConfig.data["export-file-perm"], "644");
+  assert.equal(tetragonConfig.data["export-file-max-size-mb"], "32");
+  assert.equal(tetragonConfig.data["export-file-compress"], "false");
   assert.equal(tetragonConfig.data["export-file-max-backups"], "4");
   assert.deepEqual(tetragonConfig.data["export-denylist"].split("\n").sort(), ['{"health_check":true}', '{"namespace":["","cilium","kube-system"]}'].sort());
   assert.equal(tetragonConfig.data["field-filters"], '{"fields":"process.arguments,parent.arguments,ancestors.arguments,process.cwd,parent.cwd,ancestors.cwd","action":"EXCLUDE"}');
@@ -1269,6 +1296,7 @@ test("release mounts one readiness-gated discovery worker with exact provider an
     ZASP_DISCOVERY_ROLE_ARN: release.discovery.roleArn, ZASP_DISCOVERY_WEB_IDENTITY_TOKEN_FILE: release.discovery.webIdentityTokenFile, ZASP_DISCOVERY_SECRET_PREFIX: release.discovery.secretPrefix,
     ZASP_DISCOVERY_AWS_COLLECTOR_VERSION: release.discovery.awsCollectorVersion, ZASP_DISCOVERY_KUBERNETES_COLLECTOR_VERSION: release.discovery.kubernetesCollectorVersion,
     ZASP_DISCOVERY_GITHUB_COLLECTOR_VERSION: release.discovery.githubCollectorVersion, ZASP_DISCOVERY_OKTA_COLLECTOR_VERSION: release.discovery.oktaCollectorVersion,
+    ZASP_NANGO_BASE_URL: "http://nango.agentsec.svc.cluster.local:3003", ZASP_NANGO_SERVICE_SECRET_REFERENCE: "ref:nango/service-key-0001", ZASP_NANGO_ENVIRONMENT: "prod",
     ZASP_DISCOVERY_PARSER_VERSION: release.discovery.parserVersion, ZASP_DISCOVERY_TOOL_VERSION: release.discovery.toolVersion,
     ZASP_KUBERNETES_EGRESS_CIDRS: release.connectorEgressCIDRs.kubernetes.join(","),
     ZASP_GITHUB_APP_ID: release.discovery.githubAppID, ZASP_GITHUB_PRIVATE_KEY_REFERENCE: release.discovery.githubPrivateKeyReference,
@@ -1285,6 +1313,13 @@ test("release mounts one readiness-gated discovery worker with exact provider an
   assert.equal(container.env.find(({ name }) => name === "ZASP_WORKER_ID").valueFrom.fieldRef.fieldPath, "metadata.name");
   assert.deepEqual(container.volumeMounts.find(({ name }) => name === "discovery-web-identity"), { name: "discovery-web-identity", mountPath: "/var/run/secrets/eks.amazonaws.com/serviceaccount", readOnly: true });
   assert.deepEqual(pod.volumes.find(({ name }) => name === "discovery-web-identity").projected.sources, [{ serviceAccountToken: { audience: "sts.amazonaws.com", expirationSeconds: 900, path: "token" } }]);
+  assert.deepEqual(container.volumeMounts.find(({ name }) => name === "nango-service-key"), {
+    name: "nango-service-key", mountPath: "/var/run/secrets/zasp-nango", readOnly: true,
+  });
+  assert.deepEqual(pod.volumes.find(({ name }) => name === "nango-service-key"), {
+    name: "nango-service-key",
+    secret: { secretName: release.nango.storageSecretName, defaultMode: 288, items: [{ key: "service-key", path: "service-key", mode: 288 }] },
+  });
   assert.equal(one(resources, "SecretProviderClass", "zasp-production-worker-secrets").spec.secretObjects[0].data.length, 1);
   assert.deepEqual(one(resources, "NetworkPolicy", "discovery-worker-dependencies").spec.egress.flatMap(({ to }) => to.map(({ ipBlock }) => ipBlock.cidr)).sort(), ["10.30.0.0/24", ...Object.values(release.connectorEgressCIDRs).flat(), ...release.awsS3CIDRs].sort());
   const hpa = one(resources, "HorizontalPodAutoscaler", "agentsec-discovery-worker");
@@ -1527,7 +1562,7 @@ test("release gives only API an explicit connector identity, reference-only conf
 	assert.ok(apiDependencies.spec.egress.some(({ to, ports }) => to?.[0]?.ipBlock?.cidr === "10.50.0.0/24" && ports?.[0]?.port === 443));
 
   const rendered = JSON.stringify(resources);
-  for (const workload of resources.filter(({ kind, metadata }) => ["Deployment", "Job", "CronJob"].includes(kind) && !["agentsec-api", "nango", "nango-migrate"].includes(metadata.name))) assert.doesNotMatch(JSON.stringify(workload), /NANGO_/);
+  for (const workload of resources.filter(({ kind, metadata }) => ["Deployment", "Job", "CronJob"].includes(kind) && !["agentsec-api", "agentsec-discovery-worker", "nango", "nango-migrate"].includes(metadata.name))) assert.doesNotMatch(JSON.stringify(workload), /NANGO_/);
   assert.equal(resources.filter(({ kind }) => kind === "Deployment").some(({ metadata }) => /nango-(?:runner|persist|orchestrat|functions|webhooks|jobs)/i.test(metadata.name)), false);
   assert.doesNotMatch(rendered, /github-client-secret-value|okta-client-secret-value/);
   assert.equal(one(resources, "SecretProviderClass", release.secretProviderClass).spec.secretObjects[0].data.length, 9);

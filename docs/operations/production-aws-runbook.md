@@ -361,6 +361,24 @@ Expected to be ready on a first deployment: `web`, `agentsec-api`, discovery sch
 
 ### 12. Connect a customer AWS account
 
+#### Use a Nango connection
+
+1. In the Nango environment that Zasp uses, create an **AWS Multi-Service** integration using the `aws-multi-service` provider template. Use `aws` as the integration ID when available. If `aws` is already in use, create the new integration with the ID `aws-multi-service`. The Nango **AWS** template (`aws`, OAuth 2.0) connects to Cognito user pools. AWS discovery needs AWS Security Token Service (STS).
+2. Create a connection on the AWS Multi-Service integration. Set **Service** to `sts` and **Region** to the AWS region you will enter in Zasp. Give the connection an IAM access key for a principal whose only required action is `sts:AssumeRole` on the customer's read-only role. Store the key in Nango. The customer role must trust that principal and require the customer's external ID with `sts:ExternalId`.
+3. Store the external ID in the configured Zasp connector secret store. In AWS Secrets Manager, use `zasp-production/connectors/aws/external-id/<id>` for this deployment. Add the customer role ARN to `aws_reference_role_arns` and its prefix to `aws_reference_role_prefixes`, then apply Terraform and upgrade the Helm release with a fresh `values-terraform.json`.
+4. In Zasp **Integrations**, choose AWS and configure the fields below. When replacing an active workload-role integration, create a new Nango-backed integration and verify its first sync before retiring the old one. Check that the AWS account ID matches the customer role's account.
+
+   | Field | Value |
+   | --- | --- |
+   | `connection_reference` | `ref:nango/connection/<connection-id>` from the AWS Multi-Service integration |
+   | `external_id_reference` | `ref:aws/external-id/<id>` from the Zasp secret store |
+   | `region` | The AWS region used for the STS connection |
+   | `role_arn` | The customer account's read-only role ARN |
+
+Nango signs the STS role assumption. The discovery worker uses the temporary role session for the AWS inventory calls. Ensure Nango can reach regional STS over HTTPS and that the discovery worker can reach the AWS APIs covered by your existing discovery policy.
+
+#### Set up workload role access
+
 For each customer account: a role under `/zasp-reference/` whose trust policy allows `connector_role_arn` and `worker_role_arn` (Terraform outputs) with `sts:ExternalId`; the role ARN in `aws_reference_role_arns` and its prefix in `aws_reference_role_prefixes`; the external ID as the value of `zasp-production/connectors/aws/external-id/<id>`; then `terraform apply` and `helm upgrade` with a fresh `values-terraform.json`. `provision_customer_account` in `deploy/local/real-stack/stack.sh` shows the trust policy and a minimal read policy. The read policy's `bedrock:ListAgents`, `bedrock:GetAgent`, `bedrock-agentcore:ListAgentRuntimes`, `bedrock-agentcore:GetAgentRuntime`, `bedrock-agentcore:ListGateways` and `lambda:ListFunctions` actions are optional: they let the sync find the account's AI agents (Bedrock agents, AgentCore runtimes and gateways, and Lambda functions that can call a model), and without them the sync still succeeds and the AI service shows `access_denied` in the inventory. Six more optional actions feed the agentless runtime signal and the agent checks: `cloudtrail:LookupEvents` (roles that invoked a model in the last seven days become inferred agents), `iam:GetRole` (an agent whose execution role was not used for 90 days gets a finding), and `route53resolver:ListResolverQueryLogConfigs`, `ec2:DescribeFlowLogs`, `logs:StartQuery` and `logs:GetQueryResults` (an EC2 instance that resolved a model API's name and then connected to the answered address becomes an inferred agent). The last four work only when Route 53 Resolver query logs and VPC Flow Logs are delivered to CloudWatch Logs; restrict the two `logs` actions to those log groups. Logs delivered only to S3 are not read. When a permission or a log is missing the sync still succeeds and the integration's "Agent discovery coverage" names what is missing. Logs Insights queries are billed to the customer's account: two bounded queries per region and sync, over the last 24 hours. Nothing is installed in the account and no query name, address or event leaves it; only the names of the matched services are kept. Every new customer account is a Terraform change. No connector has been connected against real AWS.
 
 MCP servers, used against granted, and attack paths through agents need four more optional actions on the same read role, and nothing installed:

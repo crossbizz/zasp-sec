@@ -14,6 +14,10 @@ import (
 	"google.golang.org/grpc/metadata"
 )
 
+// The v1.8.0 generated API requires Go 1.27. The v1.6.0 bindings have
+// the same wire fields for GetVersion and our GetEvents projection.
+const lineageTetragonVersion = "v1.8.0"
+
 var errLineageSubscription = errors.New("sensor lineage subscription unavailable")
 
 type lineageSubscription struct {
@@ -61,7 +65,7 @@ func newLineageSubscription(ctx context.Context, endpoint *lineageSocket) (_ *li
 	subscription.client = client
 	api := tetragon.NewFineGuidanceSensorsClient(client)
 	version, versionErr := api.GetVersion(startup, &tetragon.GetVersionRequest{})
-	if versionErr != nil || version == nil || version.Version != "v1.7.0" || len(version.ProtoReflect().GetUnknown()) != 0 {
+	if versionErr != nil || version == nil || version.Version != lineageTetragonVersion || len(version.ProtoReflect().GetUnknown()) != 0 {
 		return nil, errLineageSubscription
 	}
 	subscription.events, err = api.GetEvents(lifetime, lineageSubscriptionRequest())

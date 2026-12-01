@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/collection"
 	"github.com/zasp-ai/zasp-sec/services/platform/publicaddress"
 )
 
@@ -132,13 +134,12 @@ type ProxyResponse struct {
 	Link string
 }
 
-// StatusError is a provider response outside 200 to 299 that the proxy
-// relayed. It carries the status and the Retry-After header and nothing of
-// the body, so a caller can tell a rate limit from a denial. It is an
-// ErrProxy.
+// StatusError reports a provider refusal's status and Retry-After header.
+// For Google Cloud it can also report Google's service-disabled signal.
 type StatusError struct {
-	StatusCode int
-	RetryAfter string
+	StatusCode            int
+	RetryAfter            string
+	GoogleServiceDisabled bool
 }
 
 func (*StatusError) Error() string { return ErrProxy.Error() }
@@ -231,7 +232,7 @@ func (adapter *Adapter) Do(ctx context.Context, request Request) (ProxyResponse,
 	}
 	entry, exists := adapter.entries[connectorKey]
 	rule, allowed := matchingRule(entry.Rules, method, path)
-	if !exists || !validProxyPath(path) || !allowed || !validProxyQuery(query, rule.QueryKeys) || !validProxyHeaders(request.Headers, rule.HeaderKeys) || !validRuleBody(rule, body) {
+	if !exists || !validProxyPath(path) || !allowed || !validProxyQuery(connectorKey, query, rule.QueryKeys) || !validProxyHeaders(request.Headers, rule.HeaderKeys) || !validRuleBody(rule, body) {
 		return ProxyResponse{}, ErrInvalid
 	}
 	headers := make(map[string]string, len(request.Headers))
@@ -251,7 +252,11 @@ func (adapter *Adapter) Do(ctx context.Context, request Request) (ProxyResponse,
 	bounded, cancel := context.WithTimeout(ctx, adapter.timeout)
 	defer cancel()
 	addresses, err := adapter.resolver.LookupIP(bounded, host)
-	if err != nil || len(addresses) < 1 || len(addresses) > 8 {
+	maxAddresses := 8
+	if connectorKey == GoogleServiceAccountConnectorKey {
+		maxAddresses = 32
+	}
+	if err != nil || len(addresses) < 1 || len(addresses) > maxAddresses {
 		return ProxyResponse{}, ErrProxy
 	}
 	resolved := make([]net.IP, len(addresses))
@@ -266,11 +271,19 @@ func (adapter *Adapter) Do(ctx context.Context, request Request) (ProxyResponse,
 		ConnectorKey: connectorKey, ConnectionReference: connectionReference, ProviderHost: host, PinHost: tenantHost != "", Method: method, Path: path,
 		RawQuery: query.Encode(), Headers: headers, ResolvedIPs: resolved, Body: append([]byte(nil), body...),
 	})
+	var failure *collection.Failure
+	if errors.As(err, &failure) && failure != nil && failure.Code() == collection.FailureRevoked {
+		return ProxyResponse{}, failure
+	}
 	var status *StatusError
 	if errors.As(err, &status) && bounded.Err() == nil {
-		return ProxyResponse{}, proxyStatusError(status.StatusCode, status.RetryAfter)
+		statusErr := proxyStatusError(status.StatusCode, status.RetryAfter)
+		if safe, ok := statusErr.(*StatusError); ok && connectorKey == GoogleServiceAccountConnectorKey && safe.StatusCode == http.StatusForbidden {
+			safe.GoogleServiceDisabled = status.GoogleServiceDisabled
+		}
+		return ProxyResponse{}, statusErr
 	}
-	if err != nil || bounded.Err() != nil || response.StatusCode < 200 || response.StatusCode > 299 || response.Location != "" || len(response.Body) > 1<<20 || len(response.Link) > 8192 || containsSecret(response.Body) || containsSecret([]byte(response.Link)) {
+	if err != nil || bounded.Err() != nil || response.StatusCode < 200 || response.StatusCode > 299 || response.Location != "" || len(response.Body) > proxyResponseLimit(connectorKey) || len(response.Link) > 8192 || containsSecret(response.Body) || containsSecret([]byte(response.Link)) {
 		return ProxyResponse{}, ErrProxy
 	}
 	response.Body = append([]byte(nil), response.Body...)
@@ -369,8 +382,8 @@ func matchingRule(rules []Rule, method, path string) (Rule, bool) {
 	return selected, found
 }
 
-func validProxyQuery(query url.Values, allowedKeys []string) bool {
-	if len(query) > 16 || len(query.Encode()) > 2048 {
+func validProxyQuery(connectorKey string, query url.Values, allowedKeys []string) bool {
+	if len(query) > 16 || len(query.Encode()) > proxyQueryLimit(connectorKey) {
 		return false
 	}
 	allowed := make(map[string]struct{}, len(allowedKeys))
@@ -378,7 +391,11 @@ func validProxyQuery(query url.Values, allowedKeys []string) bool {
 		allowed[key] = struct{}{}
 	}
 	for key, values := range query {
-		if _, exists := allowed[key]; !exists || len(values) != 1 || !validQueryValue(values[0]) {
+		limit := 512
+		if connectorKey == GoogleServiceAccountConnectorKey && key == "pageToken" {
+			limit = 4096
+		}
+		if _, exists := allowed[key]; !exists || len(values) != 1 || !validQueryValueWithLimit(values[0], limit) {
 			return false
 		}
 	}
@@ -386,7 +403,11 @@ func validProxyQuery(query url.Values, allowedKeys []string) bool {
 }
 
 func validQueryValue(value string) bool {
-	if len(value) < 1 || len(value) > 512 || strings.TrimSpace(value) != value {
+	return validQueryValueWithLimit(value, 512)
+}
+
+func validQueryValueWithLimit(value string, limit int) bool {
+	if len(value) < 1 || len(value) > limit || strings.TrimSpace(value) != value {
 		return false
 	}
 	for _, character := range value {

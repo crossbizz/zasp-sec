@@ -78,7 +78,7 @@ func TestLineageProducerDaemonActualBinaryRotatesAndStops(t *testing.T) {
 			}
 		})
 	}
-	socket, _, events := startLineageGRPCFixture(t, "v1.7.0")
+	socket, _, events := startLineageGRPCFixture(t, lineageTetragonVersion)
 	spool, acks := t.TempDir(), t.TempDir()
 	if err := os.Chmod(spool, 0750); err != nil {
 		t.Fatal(err)

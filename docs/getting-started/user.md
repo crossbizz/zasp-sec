@@ -112,13 +112,13 @@ time.
 
 ### Choose a source
 
-Open **Integrations**. **Add a source** shows supported providers configured in this deployment's Nango environment. **Configured integrations** lists the Nango-backed connections saved in your current environment. Select a platform that holds your agents, then follow its [SaaS setup steps](#saas-platforms).
+Open **Integrations**. **Add a source** shows supported providers configured in this deployment's Nango environment. **Configured integrations** lists the Nango-backed connections saved in your current environment. Select the source that holds your agents and follow its setup steps. [AWS](#aws) · [Google Cloud](#google-cloud) · [SaaS platforms](#saas-platforms)
 
 If the provider is missing, ask your operator to check the Nango environment, integration key and Zasp collector configuration. [Administrator setup](administrator.md#set-up-nango-in-this-cluster)
 
 ### What each source gives you
 
-The table includes native adapters used by existing API integrations. Partners configuring a new connection in the web app should use the SaaS platforms row.
+AWS, Google Cloud and the SaaS platforms can be connected through Nango in the web app. The table also includes adapters that administrators configure through the API.
 
 Every source gives you an inventory, ownership, the general findings, attack
 paths, the AI bill of materials and evidence. Some things depend on what the
@@ -190,21 +190,20 @@ The following native-adapter reference describes provider grants and configurati
 What you grant: one IAM role in the AWS account, which Zasp assumes with an
 external ID. The role is read-only.
 
-**Step 1. Get three values from your administrator.**
+**Step 1. Get the connection details from your administrator.**
 
-- The two AWS principals of the Zasp deployment that may assume your role (its
-  connector role and its discovery worker role).
+- The IAM principal associated with the AWS Multi-Service connection in Nango.
+- The Nango connection reference in the form `ref:nango/connection/<connection-id>`.
 - An external ID.
 - The name under which the administrator stored that external ID, in the form
   `ref:aws/external-id/<name>`.
 
 Each new AWS account is also a change on the deployment side: the administrator
-registers your role's ARN and stores the external ID. The administrator guide
-describes it.
+registers your role's ARN and stores the external ID. [AWS account setup](../operations/production-aws-runbook.md#use-a-nango-connection)
 
 **Step 2. Create the role in your AWS account.**
 
-Trust policy. Replace the two principals and the external ID:
+Use a trust policy with the principal and external ID your administrator supplied.
 
 ```json
 {
@@ -213,10 +212,7 @@ Trust policy. Replace the two principals and the external ID:
     {
       "Effect": "Allow",
       "Principal": {
-        "AWS": [
-          "arn:aws:iam::<zasp account>:role/<zasp connector role>",
-          "arn:aws:iam::<zasp account>:role/<zasp discovery role>"
-        ]
+        "AWS": "arn:aws:iam::<source account>:user/<discovery principal>"
       },
       "Action": "sts:AssumeRole",
       "Condition": { "StringEquals": { "sts:ExternalId": "<external id>" } }
@@ -292,19 +288,20 @@ of the AI services that were matched.
 
 **Step 3. Configure the integration.**
 
-Supply these fields to the administrator managing the AWS integration through the API.
+Open **Integrations**, go to **Add a source**, and select **AWS**. Enter these values.
 
    | Field | Value |
    | --- | --- |
    | **Integration name** | A name you will recognise, for example the account's alias |
    | **Read role ARN** | The ARN of the role from step 2 |
-   | **External ID** | `ref:aws/external-id/<name>`. This is a reference. Never paste the external ID itself. |
-   | **Home region** | The region used for the identity check, for example `us-east-1` |
+   | **External ID** | The secret reference `ref:aws/external-id/<name>` |
+   | **Home region** | The AWS region configured on the Nango connection |
+   | **Nango connection** | `ref:nango/connection/<connection-id>` |
 
 
 **Step 4. Authorize and sync.**
 
-Authorize the AWS reference and run a sync through the integrations API. The setup-status response identifies the account that was read.
+Authorize the AWS connection and run a sync. The integration detail identifies the AWS account.
 
 ### GitHub
 
@@ -346,20 +343,19 @@ organization, folder or project to read:
 
 A role you leave out costs only that line of coverage.
 
-The recommended way to let Zasp use the service account is workload identity
-federation: no key exists. Your administrator gives you the two AWS roles of the
-deployment; you allow them to impersonate the service account. The steps are in
-`docs/operations/google-cloud-connector.md`.
+Ask your administrator to create a Google Service Account connection in
+Nango and give you its connection reference. [Google Cloud setup](../operations/google-cloud-connector.md#setting-it-up)
 
-Supply the following Google Cloud configuration to the operator managing the integration through the API.
+Open **Integrations**, go to **Add a source**, and select **Google Cloud**. Enter these values.
 
 | Field | Value |
 | --- | --- |
 | **Organization, folder or project** | `organizations/<number>`, `folders/<number>` or `projects/<project id>` |
-| **Service account** | `ref:gcp/workload-identity/<project id>/<service account name>` |
-| **Workload identity provider** | The provider's full resource name |
+| **Nango connection** | `ref:nango/connection/<connection-id>` |
 
 Then authorize and sync. Success shows **Google Cloud scope**.
+
+Existing integrations can continue using workload identity federation. [Workload identity setup](../operations/google-cloud-connector.md#setting-it-up)
 
 ### Kubernetes
 
@@ -1243,7 +1239,7 @@ The messages below are the ones the product shows.
 | "GitHub installation access is missing required organization or repository scope." | The App is not installed where you expect | Review the installation on GitHub, then authorize again |
 | "Microsoft refused the application." | The secret, the consent or the Dataverse user is wrong | Check the client secret, admin consent and, for Copilot Studio, the application user |
 | "Salesforce refused the connected app." | The secret, the flow or the run-as user is wrong | Check the consumer secret, the client credentials flow and the run-as user's permissions |
-| "The platform refused the Nango connection." | The connection is no longer authorized | Check the connection in Nango, then authorize again |
+| "The provider refused access." | The connection has expired or lacks the required read permissions | Check the connection in Nango and the provider's permissions, then authorize again |
 | "The sign-in was cancelled at the provider. Nothing was connected." | You closed the provider's page | Sign in again |
 | "This sign-in is no longer available in this session. Start a new sign-in." | The original session or attempt expired | Reopen the integration in the intended environment and start a new sign-in |
 | "The provider rate limit delayed collection." | The provider throttled the sync | Wait and sync again; the last good inventory stays visible |
@@ -1258,7 +1254,7 @@ The messages below are the ones the product shows.
 | "No records in this scope." | No integration has synced | Connect and sync an integration |
 | "No unmanaged agents in this scope." | Every agent has an owner | Nothing |
 | "No inactive agents in this scope. An agent with no activity source is reported as unknown, not inactive." | No agent is known to be idle | See which sources give activity in [What each source gives you](#what-each-source-gives-you). For AWS, add `cloudtrail:LookupEvents`. |
-| "No MCP server found in this scope." | No source that lists MCP servers has synced | Connect a source that lists MCP servers: see [What each source gives you](#what-each-source-gives-you) |
+| The MCP server list is empty | No source that lists MCP servers has synced | Connect a source that lists MCP servers: see [What each source gives you](#what-each-source-gives-you) |
 | "The audit log of this agent's role was not read, so used and granted permissions cannot be compared." | `cloudtrail:LookupEvents` is missing | Add it to the read role |
 | "You may not read this agent's evidence." | Your role cannot build the evidence pack | Ask for a role with evidence access |
 | "The export quota of this Environment is used up." | Too many retained exports exist | Wait until one expires |
@@ -1267,7 +1263,7 @@ The messages below are the ones the product shows.
 
 | You see | What it means | What to do |
 | --- | --- | --- |
-| "No findings in this scope." | Nothing matched, or nothing has synced | Check that an integration has synced |
+| The findings list is empty | Nothing matched, or nothing has synced | Check that an integration has synced |
 | "Showing stale findings. Retry before making decisions." | The list could not be refreshed | Choose **Retry** |
 | "The AWS integration that describes this agent has no remediation role." | No remediation role is set | Set one under **Remediation role** on the integration |
 | "The role was refused. It must be an IAM role of the same AWS account as the role discovery reads with, and it must not be that role." | The ARN is the read role or is in another account | Create a separate role in the same account |

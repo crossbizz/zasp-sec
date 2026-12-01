@@ -40,6 +40,7 @@ function normalize(text) {
 const corpus = normalize([
   ...sources(join(root, "app")).map((path) => readFileSync(path, "utf8")),
   readFileSync(join(root, "services", "platform", "integration", "manifest.go"), "utf8"),
+  readFileSync(join(root, "services", "platform", "integration", "nango_cloud.go"), "utf8"),
   readFileSync(join(root, "services", "platform", "identity", "roles.go"), "utf8"),
 ].join("\n"));
 

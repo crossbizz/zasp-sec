@@ -58,6 +58,22 @@ put_secret zasp-real-stack/projection/neo4j/auth/graph-worker "{\"scheme\":\"bas
 put_secret zasp-real-stack/connectors/aws/external-id/localstack-dev-0001 "$AWS_EXTERNAL_ID"
 put_secret zasp-real-stack/discovery/aws/external-id/localstack-dev-0001 "$AWS_EXTERNAL_ID"
 
+# Test customers can use real AWS discovery through Nango. LocalStack holds
+# their external IDs under the existing API and discovery secret roots.
+external_id_dir=/var/run/secrets/zasp-aws-external-ids
+if [[ -d "$external_id_dir" ]]; then
+  for source in "$external_id_dir"/*; do
+    [[ -f "$source" ]] || fail "the customer external ID Secret has no files"
+    id="${source##*/}"
+    [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$ && "$id" != *..* && "$id" != localstack-dev-0001 ]] || fail "invalid customer external ID reference name"
+    external_id="$(<"$source")"
+    [[ "$external_id" =~ ^[A-Za-z0-9_+=,.@:/-]{16,256}$ && "$(wc -c < "$source")" -eq "${#external_id}" ]] || fail "invalid customer external ID value"
+    unset external_id
+    put_secret "zasp-real-stack/connectors/aws/external-id/$id" "file://$source"
+    put_secret "zasp-real-stack/discovery/aws/external-id/$id" "file://$source"
+  done
+fi
+
 ensure_role() {
   $aws iam get-role --role-name "$2" >/dev/null 2>&1 ||
     $aws iam create-role --path "$1" --role-name "$2" --assume-role-policy-document "$3" >/dev/null || fail "role $2 was not created"

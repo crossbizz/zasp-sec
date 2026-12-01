@@ -272,8 +272,10 @@ cmd_api() {
   export ZASP_CONNECTOR_KMS_KEY_ARN=arn:aws:kms:us-east-1:000000000000:key/11111111-1111-1111-1111-111111111111
   export ZASP_CONNECTOR_SECRET_PREFIX=zasp-real-stack/connectors/oauth
   export ZASP_POLICY_HISTORY_ENDPOINT="$SEARCH_URL" ZASP_POLICY_HISTORY_INDEX=zasp-runtime-events-v1
-  export ZASP_AWS_CUSTOMER_ROLE_PREFIXES='["arn:aws:iam::000000000000:role/zasp-reference/"]'
-  export ZASP_AWS_CUSTOMER_ROLE_ARNS='["arn:aws:iam::000000000000:role/zasp-reference/customer-read"]'
+  default_role_prefixes='["arn:aws:iam::000000000000:role/zasp-reference/"]'
+  default_role_arns='["arn:aws:iam::000000000000:role/zasp-reference/customer-read"]'
+  export ZASP_AWS_CUSTOMER_ROLE_PREFIXES="${ZASP_AWS_CUSTOMER_ROLE_PREFIXES:-$default_role_prefixes}"
+  export ZASP_AWS_CUSTOMER_ROLE_ARNS="${ZASP_AWS_CUSTOMER_ROLE_ARNS:-$default_role_arns}"
   export ZASP_KUBERNETES_EGRESS_CIDRS=203.0.113.0/24 ZASP_FINDING_TICKET_EGRESS_CIDRS=192.0.2.64/28
   export ZASP_GITHUB_CLIENT_ID=Iv1.1234567890abcdef ZASP_GITHUB_CLIENT_SECRET_REFERENCE=ref:github/client-secret
   export ZASP_GITHUB_APP_ID=123456 ZASP_GITHUB_PRIVATE_KEY_REFERENCE=ref:github/app-private-key

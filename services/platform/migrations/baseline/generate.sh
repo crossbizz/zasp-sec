@@ -197,6 +197,7 @@ while IFS= read -r release_source || [[ -n "$release_source" ]]; do
   completion_sources+=("$HERE/$release_source")
 done < "$HERE/feature_v3.order"
 completion_sources+=("$HERE/member_lifecycle.sql" "$HERE/organization_rename.sql" "$HERE/endpoint_skill_scan.sql" "$HERE/custom_framework_editions.sql")
+completion_sources+=("$HERE/nango_cloud_connections.sql")
 while IFS= read -r release_source || [[ -n "$release_source" ]]; do
   [[ -n "$release_source" ]] || continue
   completion_sources+=("$HERE/$release_source")

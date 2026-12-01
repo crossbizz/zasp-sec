@@ -368,6 +368,7 @@ source worker services/platform/connectors/collection/contract.go
 source worker services/platform/connectors/collection/effect_boundary.go
 source worker services/platform/connectors/gcpdiscovery/collection.go
 source worker services/platform/connectors/gcpdiscovery/collector.go
+source worker services/platform/connectors/gcpdiscovery/nango.go
 source worker services/platform/connectors/gcpdiscovery/project.go
 source worker services/platform/connectors/gcpdiscovery/relationship_evidence.go
 source worker services/platform/connectors/gcpdiscovery/token.go
@@ -397,6 +398,7 @@ source worker services/platform/connectors/microsoftdiscovery/collection.go
 source worker services/platform/connectors/microsoftdiscovery/collection_api.go
 source worker services/platform/connectors/microsoftdiscovery/foundry.go
 source worker services/platform/connectors/nango/adapter.go
+source worker services/platform/connectors/nango/aws.go
 source worker services/platform/connectors/nango/client.go
 source worker services/platform/connectors/nango/connection_client.go
 source worker services/platform/connectors/nango/file_secret.go
@@ -445,6 +447,7 @@ source worker services/platform/hostedgateway/store.go
 source worker,reconciler services/platform/identity/roles.go
 source worker services/platform/infraprovider/selection.go
 source worker services/platform/integration/manifest.go
+source worker services/platform/integration/nango_cloud.go
 source worker services/platform/integration/service.go
 source worker services/platform/internal/multisteppricing/contract.go
 source worker services/platform/inventorymcp/client.go

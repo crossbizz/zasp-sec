@@ -13,7 +13,7 @@ import (
 func TestLineageProducerLoopRotatesAndReconcilesWithConsumer(t *testing.T) {
 	boot, _ := fixtureBootReader(t)
 	api := newLineageIdentityAPIFixture()
-	socket, _, provider := startLineageGRPCFixture(t, "v1.7.0")
+	socket, _, provider := startLineageGRPCFixture(t, lineageTetragonVersion)
 	spool, err := newLineageSpool(t.TempDir(), uint32(os.Geteuid()))
 	if err != nil {
 		t.Fatal(err)

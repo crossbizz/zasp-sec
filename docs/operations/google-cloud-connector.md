@@ -168,14 +168,23 @@ Security Token Service verifies the signature with AWS, and the IAM
 Credentials API then issues a one-hour token of the service account. No key
 exists.
 
-**A service account key (only where federation is not possible).**
+**A service account key managed by Nango.**
 
-Create a JSON key for the service account and hand it to the operator. The
-operator stores the file in Secrets Manager at
-`<connector secret root>/gcp/service-account-key/<id>` (Terraform:
-`discovery_optional_providers.gcp_service_account_key_id`). The key is never
-written to the product database, the browser or a log. Rotate it in Google
-Cloud and replace the stored value.
+1. In the Nango environment that Zasp uses, create a **Google Service Account**
+   integration with `google-service-account` as both the integration ID and
+   provider template.
+2. Create a connection in Nango. Use the discovery service account's email
+   and private key, and set **Scopes** to
+   `https://www.googleapis.com/auth/cloud-platform`. Leave **Delegated Access
+   Email Address** blank. The IAM roles above determine what the service
+   account can read.
+3. Copy the connection ID. When replacing an active direct integration, create
+   a new Nango-backed integration and verify its first sync before retiring the
+   old one. Rotate the key in Google Cloud and update the connection in Nango.
+
+Existing `ref:gcp/service-account-key/<id>` configurations still resolve
+their keys from the original connector secret store. Keep the stored values
+available until their replacement integrations have synced through Nango.
 
 ### 2. In the deployment
 
@@ -185,8 +194,6 @@ Terraform (`deploy/staging/variables.tf`, `discovery_optional_providers`):
 discovery_optional_providers = {
   gcp_collector    = "collector_v1"
   gcp_egress_cidrs = ["<address ranges Google publishes for its APIs>"]
-  # only for a customer that cannot federate:
-  # gcp_service_account_key_id = "customer-0001"
 }
 ```
 
@@ -196,7 +203,10 @@ discovery worker `ZASP_DISCOVERY_GCP_COLLECTOR_VERSION` and a network route
 to the Google APIs (`*.googleapis.com`, which includes `sts`,
 `iamcredentials` and `oauth2`). Without the collector version neither
 variable is rendered, no route is admitted, the collector is not registered
-and Google Cloud is not in the integration catalog.
+and Google Cloud is not in the integration catalog. For a Nango connection,
+configure the same Nango environment for the API and discovery worker. Nango
+reaches `oauth2.googleapis.com` and proxies the Google Cloud discovery API
+requests. Include their published addresses in Nango's provider egress policy.
 
 No new AWS permission is needed: signing a `GetCallerIdentity` request needs
 none.
@@ -208,7 +218,7 @@ Integrations, Google Cloud, Configure:
 | Field | Value |
 | --- | --- |
 | Organization, folder or project | `organizations/<number>`, `folders/<number>` or `projects/<project id>` |
-| Service account | Federation: `ref:gcp/workload-identity/<project id>/<service account name>`. Key: `ref:gcp/service-account-key/<id>` |
+| Service account | Federation uses `ref:gcp/workload-identity/<project id>/<service account name>`. Nango uses `ref:nango/connection/<connection-id>`. |
 | Workload identity provider | Federation only: the provider's resource name from step 1 |
 
 Authorize. The API obtains a token and reads the named organization, folder

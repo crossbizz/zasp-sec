@@ -27,6 +27,16 @@ type discoveryCallerIdentityAPI interface {
 
 type discoveryCallerIdentityFactory func(string, aws.Credentials) (discoveryCallerIdentityAPI, error)
 
+const discoveryAWSNangoCredentialSource = "zasp-discovery-nango-aws"
+
+func (envelope discoveryCredentialEnvelope) awsCredentials() aws.Credentials {
+	source := "zasp-discovery-assume-role"
+	if envelope.NangoAWS {
+		source = discoveryAWSNangoCredentialSource
+	}
+	return aws.Credentials{AccessKeyID: string(envelope.AccessKeyID), SecretAccessKey: string(envelope.SecretAccessKey), SessionToken: string(envelope.SessionToken), CanExpire: true, Expires: envelope.ExpiresAt, Source: source}
+}
+
 type discoveryAWSCollectionIdentityCaller struct {
 	newCaller discoveryCallerIdentityFactory
 }
@@ -52,7 +62,7 @@ func (caller *discoveryAWSCollectionIdentityCaller) GetCollectionIdentity(ctx co
 		return awsdiscovery.Identity{}, discoveryCredentialFailure(ctx, collection.FailureRetryable)
 	}
 	defer envelope.Destroy()
-	credentials := aws.Credentials{AccessKeyID: string(envelope.AccessKeyID), SecretAccessKey: string(envelope.SecretAccessKey), SessionToken: string(envelope.SessionToken), CanExpire: true, Expires: envelope.ExpiresAt, Source: "zasp-discovery-assume-role"}
+	credentials := envelope.awsCredentials()
 	client, err := caller.newCaller(envelope.Region, credentials)
 	if err != nil || nilDiscoveryClientDependency(client) {
 		clearAWSCredentials(&credentials)

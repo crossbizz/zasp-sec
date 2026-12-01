@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -813,7 +814,31 @@ func (handler *workflowHTTPHandler) integrationBody(request *http.Request, scope
 		}
 		input.ConnectorKey, _ = current["connector_key"].(string)
 	}
-	catalog, err := handler.currentCatalog(request.Context())
+	var catalog *platformintegration.Catalog
+	var err error
+	if capabilities, managed := handler.capabilities.(NangoCatalogCapabilities); managed && (input.ConnectorKey == "aws" || input.ConnectorKey == "gcp") {
+		stored := integrationConfiguration(current)
+		storedManaged := usesNangoCloudReference(input.ConnectorKey, stored)
+		requestedManaged := usesNangoCloudReference(input.ConnectorKey, input.Configuration)
+		// Once a reference has been verified, changing this configuration can
+		// strand the existing connection's scope and credential binding.
+		unverified := current["status"] == "pending_authorization" || current["status"] == "configured"
+		if !create && (storedManaged && !requestedManaged || !unverified && (storedManaged || requestedManaged) && !maps.Equal(stored, input.Configuration)) {
+			return nil, "", ErrRepositoryConflict
+		}
+		emulatedAWS := capabilities.AllowEmulatedAWSSetup && input.ConnectorKey == "aws" && input.Configuration["role_arn"] == "arn:aws:iam::000000000000:role/zasp-reference/customer-read"
+		if (!create || emulatedAWS) && !requestedManaged && capabilities.ConnectorAvailable(request.Context(), input.ConnectorKey) {
+			catalog, err = platformintegration.NewCatalog(platformintegration.BuiltinManifests())
+		} else {
+			manifest, available := capabilities.nangoCloudManifest(request.Context(), input.ConnectorKey)
+			if !available {
+				return nil, "", ErrRepositoryOperation
+			}
+			catalog, err = platformintegration.NewCatalog([]platformintegration.ConnectorManifest{manifest})
+		}
+	} else {
+		catalog, err = handler.currentCatalog(request.Context())
+	}
 	if err != nil {
 		return nil, "", ErrRepositoryUnavailable
 	}
@@ -1040,8 +1065,27 @@ func locallyCompleteWorkflowManifests(ctx context.Context, capabilities Connecto
 	return append(result, configuredSaaSWorkflowManifests(ctx, capabilities)...)
 }
 
-// Only the two Nango paths participate in the public catalog. Unrelated
-// native-provider readiness checks can require network calls of their own.
+func integrationConfiguration(body map[string]any) map[string]string {
+	stored, _ := body["configuration"].(map[string]any)
+	configuration := make(map[string]string, len(stored))
+	for field, value := range stored {
+		configuration[field], _ = value.(string)
+	}
+	return configuration
+}
+
+func usesNangoCloudReference(key string, configuration map[string]string) bool {
+	switch key {
+	case "aws":
+		return configuration["connection_reference"] != ""
+	case "gcp":
+		return strings.HasPrefix(configuration["identity_reference"], "ref:nango/")
+	default:
+		return false
+	}
+}
+
+// Only Nango paths participate in the public catalog.
 func nangoWorkflowManifests(ctx context.Context, capabilities ConnectorCapabilities) []platformintegration.ConnectorManifest {
 	result := make([]platformintegration.ConnectorManifest, 0)
 	if capabilities.ConnectorAvailable(ctx, "slack") {
@@ -1049,6 +1093,13 @@ func nangoWorkflowManifests(ctx context.Context, capabilities ConnectorCapabilit
 			if manifest.Key == "slack" {
 				result = append(result, manifest)
 				break
+			}
+		}
+	}
+	if managed, ok := capabilities.(NangoCatalogCapabilities); ok {
+		for _, key := range []string{"aws", "gcp"} {
+			if manifest, available := managed.nangoCloudManifest(ctx, key); available {
+				result = append(result, manifest)
 			}
 		}
 	}

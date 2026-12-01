@@ -68,6 +68,9 @@ images:
 nango:
   enabled: false
   existingSecret: ""       # Keys: service-key, admin-key, encryption-key (no trailing newline).
+  aws:
+    roleARNs: []           # Additional discovery role ARNs under a named IAM path.
+    externalIDsSecret: ""  # Secret with one exact STS external ID per reference name.
 
 # The identity provider. Stytch B2B is the only one the product supports and
 # it is a hosted service: it cannot run in the cluster.

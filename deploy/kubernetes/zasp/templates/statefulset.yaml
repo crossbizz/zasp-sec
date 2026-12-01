@@ -6,6 +6,8 @@
 {{- $worker := required "images.worker is required: the product worker image (deploy/production/worker.Dockerfile)" $images.worker -}}
 {{- $web := required "images.web is required: the product web image (deploy/production/web.Dockerfile)" $images.web -}}
 {{- $product := .Values.product.enabled -}}
+{{- $aws := .Values.nango.aws | default dict -}}
+{{- $awsExternalIDs := and $product .Values.nango.enabled $aws.roleARNs -}}
 {{- $external := .Values.database.external.enabled -}}
 {{- $dedicated := eq (include "zasp.searchMode" .) "dedicated" -}}
 {{- $dataNode := include "zasp.searchDataEnabled" . -}}
@@ -294,6 +296,9 @@ spec:
           volumeMounts:
             - { name: run, mountPath: /run/zasp }
             - { name: config, mountPath: /etc/localstack/init/ready.d/provision-cloud.sh, subPath: provision-cloud.sh, readOnly: true }
+            {{- if $awsExternalIDs }}
+            - { name: nango-aws-external-ids, mountPath: /var/run/secrets/zasp-aws-external-ids, readOnly: true }
+            {{- end }}
         {{- if $dedicated }}
         {{- include "zasp.searchProxy" (dict "root" . "client" true) | nindent 8 }}
         {{- else }}
@@ -448,6 +453,12 @@ spec:
         # ./zasp bootstrap-admin, status and backup run here.
         {{- include "zasp.process" (dict "root" $root "name" "toolbox" "image" $api "args" (list "toolbox")) | nindent 8 }}
       volumes:
+        {{- if $awsExternalIDs }}
+        - name: nango-aws-external-ids
+          secret:
+            secretName: {{ required "nango.aws.externalIDsSecret is required with nango.aws.roleARNs" $aws.externalIDsSecret | quote }}
+            defaultMode: 0440
+        {{- end }}
         {{- if $dedicated }}
         {{- include "zasp.searchProxyVolumes" (dict "root" . "client" true) | nindent 8 }}
         {{- end }}

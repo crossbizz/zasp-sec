@@ -75,6 +75,25 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "zasp.nangoSecret" -}}{{ .Values.nango.existingSecret | default (include "zasp.nangoName" .) }}{{- end -}}
 {{- define "zasp.nangoURL" -}}{{ printf "http://%s.%s.svc.cluster.local:3003" (include "zasp.nangoName" .) .Release.Namespace }}{{- end -}}
 
+{{- define "zasp.nangoAWSRoles" -}}
+{{- $aws := .Values.nango.aws | default dict -}}
+{{- $roles := list "arn:aws:iam::000000000000:role/zasp-reference/customer-read" -}}
+{{- $prefixes := list "arn:aws:iam::000000000000:role/zasp-reference/" -}}
+{{- range $role := $aws.roleARNs -}}
+{{- $prefix := regexReplaceAll "[^/]+$" (toString $role) "" -}}
+{{- if not (and (kindIs "string" $role) (regexMatch "^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,128}$" (toString $role)) (regexMatch "^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,120}/$" $prefix) (ne $prefix $role)) -}}
+{{- fail "nango.aws.roleARNs must contain IAM role ARNs with a named role path" -}}
+{{- end -}}
+{{- $roles = append $roles $role -}}
+{{- $prefixes = append $prefixes $prefix -}}
+{{- end -}}
+{{- if gt (len $roles) 64 -}}
+{{- fail "nango.aws.roleARNs can contain at most 63 additional roles" -}}
+{{- end -}}
+- { name: ZASP_AWS_CUSTOMER_ROLE_ARNS, value: {{ uniq $roles | toJson | quote }} }
+- { name: ZASP_AWS_CUSTOMER_ROLE_PREFIXES, value: {{ uniq $prefixes | toJson | quote }} }
+{{- end -}}
+
 {{/*
 One container that runs a process of files/entrypoint.sh.
 Arguments: root, name, image, args (list).
@@ -112,6 +131,9 @@ Arguments: root, name, image, args (list).
     - { name: ZASP_NANGO_BASE_URL, value: {{ include "zasp.nangoURL" .root | quote }} }
     - { name: ZASP_NANGO_ENVIRONMENT, value: "prod" }
     - { name: ZASP_NANGO_SERVICE_SECRET_REFERENCE, value: "ref:nango/service-key-0001" }
+    {{- if eq .name "api" }}
+    {{- include "zasp.nangoAWSRoles" .root | nindent 4 }}
+    {{- end }}
     {{- end }}
   {{- end }}
   securityContext:

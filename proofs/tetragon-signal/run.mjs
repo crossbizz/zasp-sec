@@ -34,8 +34,8 @@ const downloadLimit = 134_217_728;
 export const fixtureSettleMilliseconds = 30_000;
 
 export class Failure extends Error {
-  constructor(category = "operation", message = "proof operation failed") {
-    super(message);
+  constructor(category = "operation", message = "proof operation failed", options) {
+    super(message, options);
     this.name = "Failure";
     this.category = FAILURE_CATEGORIES.includes(category) ? category : "operation";
   }
@@ -98,7 +98,7 @@ export function buildEventCaptureArguments(tetragonPod) {
   }
   return [
     "exec", "--namespace", "kube-system", tetragonPod, "--container", "tetragon",
-    "--", "/bin/cat", "/var/run/cilium/tetragon/tetragon.log",
+    "--", "/bin/cat", "/var/log/tetragon/tetragon.log",
   ];
 }
 
@@ -154,6 +154,8 @@ export function validateTetragonHealthPod(pod, expectedNodeName, expectedImage, 
   const statuses = pod.status?.containerStatuses;
   const tetragon = Array.isArray(containers) ? containers.filter((entry) => entry?.name === "tetragon") : [];
   const status = Array.isArray(statuses) ? statuses.filter((entry) => entry?.name === "tetragon") : [];
+  const init = pod.spec?.initContainers;
+  const initStatus = pod.status?.initContainerStatuses;
   const probe = tetragon[0]?.livenessProbe;
   if (
     typeof podName !== "string" || !/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(podName) ||
@@ -163,6 +165,12 @@ export function validateTetragonHealthPod(pod, expectedNodeName, expectedImage, 
     tetragon.length !== 1 || status.length !== 1 || status[0].ready !== true || status[0].restartCount !== 0 ||
     tetragon[0].image !== expectedImage ||
     status[0].imageID !== expectedImage ||
+    tetragon[0].securityContext?.privileged !== false ||
+    !Array.isArray(init) || init.length !== 1 || init[0]?.name !== "mount-bpf-fs" ||
+    init[0].image !== expectedImage || init[0].securityContext?.privileged !== true ||
+    !Array.isArray(initStatus) || initStatus.length !== 1 || initStatus[0]?.name !== "mount-bpf-fs" ||
+    initStatus[0].imageID !== expectedImage || initStatus[0].restartCount !== 0 ||
+    initStatus[0].state?.terminated?.exitCode !== 0 ||
     !isPlainObject(probe) || !isPlainObject(probe.grpc) ||
     probe.grpc.port !== 6789 || probe.grpc.service !== "liveness" || probe.timeoutSeconds !== 60
   ) throw new Failure("capability");
@@ -204,8 +212,9 @@ export function validateWorkloadPod(pod, expected) {
     ) throw new TypeError("workload identity is invalid");
     const specification = pod.spec?.containers;
     const statuses = pod.status?.containerStatuses;
-    const imageId = String(statuses?.[0]?.imageID ?? "")
-      .replace(/^docker-pullable:\/\//, "").replace(/^docker:\/\//, "");
+    const imageName = statuses?.[0]?.image;
+    const pinnedImage = String(statuses?.[0]?.imageID ?? "")
+      .replace(/^(?:docker-pullable|docker):\/\//, "");
     if (
       pod.metadata?.name !== expected.podName || pod.metadata?.namespace !== expected.namespace ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(pod.metadata?.uid ?? "") ||
@@ -214,11 +223,13 @@ export function validateWorkloadPod(pod, expected) {
       !Array.isArray(statuses) || statuses.length !== 1 || statuses[0]?.name !== "workload" ||
       statuses[0]?.ready !== true || statuses[0]?.restartCount !== 0 ||
       !/^containerd:\/\/[0-9a-f]{64}$/.test(statuses[0]?.containerID ?? "") ||
-      imageId !== expected.image
+      pinnedImage !== expected.image || (imageName !== expected.image && !/^sha256:[0-9a-f]{64}$/.test(imageName ?? ""))
     ) throw new TypeError("workload identity does not match");
     return Object.freeze({
       containerId: statuses[0].containerID,
-      imageId,
+      // Tetragon copies both image fields from Kubernetes ContainerStatus verbatim.
+      imageId: statuses[0].imageID,
+      imageName,
       nodeName: pod.spec.nodeName,
       podUid: pod.metadata.uid,
     });
@@ -227,16 +238,32 @@ export function validateWorkloadPod(pod, expected) {
   }
 }
 
+function isHostAddressOnSubnet(address, subnet) {
+  if (typeof address !== "string" || !ipv4Pattern.test(address) || typeof subnet !== "string") return false;
+  const cidr = /^([^/]+)\/([1-9]|[12]\d|30)$/.exec(subnet);
+  if (cidr === null || !ipv4Pattern.test(cidr[1])) return false;
+  const toInteger = (ip) => ip.split(".").reduce((total, octet) => total * 256 + Number(octet), 0);
+  const start = toInteger(cidr[1]);
+  const size = 2 ** (32 - Number(cidr[2]));
+  const host = toInteger(address);
+  return start % size === 0 && host > start && host < start + size - 1;
+}
+
 export function validateKindNodeInspection(document, expected, retained = undefined) {
   try {
     expectExactObject(expected, [
-      "cluster", "imageId", "name", "networkId", "reference", "token",
+      "cluster", "gateway", "imageId", "name", "networkId", "reference", "subnet", "token",
     ], "kind node expectation");
     const node = Array.isArray(document) && document.length === 1 ? document[0] : undefined;
     const config = node?.Config;
     const host = node?.HostConfig;
     const mounts = node?.Mounts;
     const networks = node?.NetworkSettings?.Networks;
+    // kind conditionally passes /dev/mapper through for certain Docker storage drivers.
+    const mapperBind = "/dev/mapper:/dev/mapper";
+    const hasMapper = Array.isArray(host?.Binds) && host.Binds.includes(mapperBind);
+    const binds = ["/lib/modules:/lib/modules:ro", "/proc:/procHost:ro"];
+    if (hasMapper) binds.push(mapperBind);
     if (
       !isPlainObject(node) || node.Id !== expected.token || node.Name !== `/${expected.name}` ||
       node.Image !== expected.imageId || !isPlainObject(config) || config.Image !== expected.reference ||
@@ -250,23 +277,21 @@ export function validateKindNodeInspection(document, expected, retained = undefi
         "KUBECONFIG=/etc/kubernetes/admin.conf",
         "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "container=docker", "HTTP_PROXY=", "HTTPS_PROXY=", "NO_PROXY=",
-      ]) || !isPlainObject(host) || !exactStringSet(host.Binds, [
-        "/lib/modules:/lib/modules:ro", "/dev/mapper:/dev/mapper", "/proc:/procHost:ro",
-      ]) || !isExactStringMap(host.Tmpfs, { "/run": "", "/tmp": "" }) ||
+      ]) || !isPlainObject(host) || !exactStringSet(host.Binds, binds) || !isExactStringMap(host.Tmpfs, { "/run": "", "/tmp": "" }) ||
       host.Privileged !== true || host.CapAdd !== null || host.CapDrop !== null ||
       !Array.isArray(host.Devices) || host.Devices.length !== 0 || host.DeviceRequests !== null ||
       host.PidMode !== "" || host.IpcMode !== "private" || host.UsernsMode !== "" ||
       host.CgroupnsMode !== "private" || host.ReadonlyRootfs !== false ||
       !exactStringSet(host.SecurityOpt, ["seccomp=unconfined", "apparmor=unconfined", "label=disable"]) ||
-      !Array.isArray(mounts) || mounts.length !== 4 || !isPlainObject(networks) ||
+      !Array.isArray(mounts) || mounts.length !== binds.length + 1 || !isPlainObject(networks) ||
       Object.keys(networks).length !== 1 || !Object.hasOwn(networks, expected.cluster)
     ) throw new TypeError("kind node metadata is invalid");
 
     const bindExpectations = [
       ["/lib/modules", "/lib/modules", "ro", false, "rprivate"],
-      ["/dev/mapper", "/dev/mapper", "", true, "rprivate"],
       ["/proc", "/procHost", "ro", false, "rprivate"],
     ];
+    if (hasMapper) bindExpectations.push(["/dev/mapper", "/dev/mapper", "", true, "rprivate"]);
     for (const [source, destination, mode, writable, propagation] of bindExpectations) {
       const matching = mounts.filter((mount) => isPlainObject(mount) &&
         mount.Type === "bind" && mount.Source === source && mount.Destination === destination &&
@@ -287,11 +312,15 @@ export function validateKindNodeInspection(document, expected, retained = undefi
     if (
       !isPlainObject(network) || network.NetworkID !== expected.networkId ||
       network.Aliases !== null || network.DriverOpts !== null ||
-      !ipv4Pattern.test(network.Gateway ?? "") || !ipv4Pattern.test(network.IPAddress ?? "") ||
-      network.IPPrefixLen !== 24 || !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(network.MacAddress ?? "")
+      network.Gateway !== expected.gateway || network.IPAddress === network.Gateway ||
+      !isHostAddressOnSubnet(network.Gateway, expected.subnet) ||
+      !isHostAddressOnSubnet(network.IPAddress, expected.subnet) ||
+      network.IPPrefixLen !== Number(expected.subnet.split("/")[1]) || !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(network.MacAddress ?? "")
     ) throw new TypeError("kind node network is invalid");
     const identity = Object.freeze({
       gateway: network.Gateway,
+      subnet: expected.subnet,
+      hasMapper,
       imageId: expected.imageId,
       ipAddress: network.IPAddress,
       macAddress: network.MacAddress,
@@ -512,6 +541,17 @@ export async function runMain(runtime, options = {}) {
     return 0;
   } catch (error) {
     const failure = normalizeFailure(error);
+    if (options.diagnostics) {
+      // Emit only source locations in the proof. Event data and command output
+      // may contain process arguments and must never be included in CI logs.
+      const locations = [];
+      for (const cause of [failure.cause, failure]) {
+        if (!(cause instanceof Error) || typeof cause.stack !== "string") continue;
+        const frames = cause.stack.matchAll(/^\s*at [^\n]*\/(normalizer\.mjs|run\.mjs):(\d{1,6}):\d+\)?$/gm);
+        for (const [, file, line] of Array.from(frames).slice(0, 4)) locations.push(`${file}:${line}`);
+      }
+      if (locations.length) stderr.write(`Proof check locations: ${locations.join(", ")}\n`);
+    }
     stderr.write(`Tetragon signal proof failed: ${failure.category} rejected.\n`);
     setExitCode(1);
     return 1;
@@ -629,6 +669,7 @@ export class DockerKindSystem {
     this.imageMetadata = new Map();
     this.networkMayHaveApplied = false;
     this.networkToken = undefined;
+    this.networkIPAM = undefined;
     this.clusterMayHaveApplied = false;
     this.nodeToken = undefined;
     this.nodeIdentity = undefined;
@@ -875,7 +916,7 @@ export class DockerKindSystem {
         metricsBefore: this.metricsBefore,
         metricsAfter,
       });
-    } catch { throw new Failure("normalization"); }
+    } catch (cause) { throw new Failure("normalization", "invalid proof evidence", { cause }); }
     return normalized;
   }
 
@@ -1047,7 +1088,7 @@ export class DockerKindSystem {
     if (!objectIdPattern.test(token) || name !== this.fixture.names.prefix) throw new Failure(category);
     const inspected = await this.readCommand("docker", [
       "network", "inspect", "--format",
-      "[{{json .Id}},{{json .Name}},{{json .Driver}},{{json .Internal}},{{json .Labels}},{{json .Containers}},{{json .Options}}]",
+      "[{{json .Id}},{{json .Name}},{{json .Driver}},{{json .Internal}},{{json .Labels}},{{json .Containers}},{{json .Options}},{{json .IPAM.Config}}]",
       token,
     ], category, phase, smallOutputLimit, 15_000);
     if (!successful(inspected) || inspected.stderr !== "") throw new Failure(category);
@@ -1056,8 +1097,14 @@ export class DockerKindSystem {
     const labels = document?.[4];
     const containers = document?.[5];
     const options = document?.[6];
+    const ipam = document?.[7];
     if (
-      !Array.isArray(document) || document.length !== 7 || document[0] !== token ||
+      !Array.isArray(document) || document.length !== 8 || document[0] !== token ||
+      (this.networkToken !== undefined && this.networkToken !== token) ||
+      !Array.isArray(ipam) || ipam.length !== 1 || !isPlainObject(ipam[0]) ||
+      !isHostAddressOnSubnet(ipam[0].Gateway, ipam[0].Subnet) ||
+      (this.networkIPAM !== undefined &&
+        (this.networkIPAM.gateway !== ipam[0].Gateway || this.networkIPAM.subnet !== ipam[0].Subnet)) ||
       document[1] !== name || document[2] !== "bridge" || document[3] !== false ||
       !isExactStringMap(labels, {
         "zasp.dev/proof": "m0-12", "zasp.dev/run": this.input.marker,
@@ -1065,6 +1112,7 @@ export class DockerKindSystem {
       !isExactStringMap(options, {})
     ) throw new Failure(category);
     this.networkToken = token;
+    this.networkIPAM = Object.freeze({ gateway: ipam[0].Gateway, subnet: ipam[0].Subnet });
     return document;
   }
 
@@ -1096,6 +1144,8 @@ export class DockerKindSystem {
     }
     const identity = validateKindNodeInspection(document, {
       cluster: this.fixture.names.cluster,
+      gateway: this.networkIPAM?.gateway,
+      subnet: this.networkIPAM?.subnet,
       imageId,
       name,
       networkId,
@@ -1171,7 +1221,7 @@ export class DockerKindSystem {
       containerName: "workload",
       containerId: workloadIdentity.containerId,
       imageId: workloadIdentity.imageId,
-      imageName: this.imageMetadata.get("busybox")?.id,
+      imageName: workloadIdentity.imageName,
       nodeName: workloadIdentity.nodeName,
       labels: Object.freeze({
         "app.kubernetes.io/name": "zasp-m0-12-workload",
@@ -1187,8 +1237,8 @@ export class DockerKindSystem {
       networkPolicyName: this.fixture.names.networkPolicy,
       sinkAddress: service.spec.clusterIP,
       sinkPort: 18080,
-      sensorVersion: "v1.7.0",
-      sensorCommit: "1de2ed8ebea18e56257dc59597aa13bf8f0e471e",
+      sensorVersion: "v1.8.0",
+      sensorCommit: "a5a667837d4b1ecd9018797994bb4e39b98702e1",
       sensorImageDigest: tetragonMetadata.platformDigest,
       policyCount: 2,
       tetragonPod,
@@ -1702,6 +1752,7 @@ export function exactMissingDockerObject(result, token) {
     !objectIdPattern.test(token)
   ) return false;
   return result.stderr === `error: no such object: ${token}\n` ||
+    result.stderr === `Error: No such object: ${token}\n` ||
     result.stderr === `Error response from daemon: network ${token} not found\n`;
 }
 
@@ -1714,7 +1765,7 @@ export function exactMissingDockerVolume(result, token) {
 export function exactMissingTetragonLog(result) {
   return result !== null && typeof result === "object" &&
     result.status === 1 && result.signal === null && result.stdout === "" &&
-    result.stderr === "cat: can't open '/var/run/cilium/tetragon/tetragon.log': No such file or directory\ncommand terminated with exit code 1\n";
+    result.stderr === "cat: can't open '/var/log/tetragon/tetragon.log': No such file or directory\ncommand terminated with exit code 1\n";
 }
 
 function parseUniqueJson(source) {
@@ -1834,5 +1885,5 @@ function expectExactObject(value, expectedKeys, context) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await runMain();
+  await runMain(undefined, { diagnostics: process.argv.includes("--diagnostics") });
 }

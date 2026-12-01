@@ -20,6 +20,7 @@ import {
 	decodeRuntimeDecisionPage,
   decodeSecurityAgentDefinition,
   decodeWorkflowMutationReceiptPage,
+  isNangoConnectionReference,
   type Decoder,
 } from "../../../apps/web/api/decoders";
 import type {
@@ -287,18 +288,23 @@ export function createPoliciesAPI(client: APIClient) {
 
 export type PoliciesAPI = ReturnType<typeof createPoliciesAPI>;
 
-export function isNangoIntegration(integration: Pick<Integration, "connector_key">): boolean {
-  return integration.connector_key === "saas" || integration.connector_key === "slack";
+export function isNangoIntegration(integration: Integration): boolean {
+  return integration.connector_key === "saas" || integration.connector_key === "slack"
+    || Object.values(integration.configuration).some(isNangoConnectionReference);
 }
 
 export function isNangoManifest(manifest: ConnectorManifest): boolean {
-  return (manifest.platform !== undefined && (manifest.auth_mode === "nango_connection" || manifest.auth_mode === "nango_sign_in"))
+  return manifest.auth_mode === "nango_connection"
+    || (manifest.platform !== undefined && manifest.auth_mode === "nango_sign_in")
     || (manifest.key === "slack" && manifest.auth_mode === "managed_oauth");
 }
 
 export function manifestServes(manifest: ConnectorManifest, integration: Integration): boolean {
-  if (manifest.platform === undefined) return manifest.key === integration.connector_key;
-  return integration.connector_key === "saas" && integration.configuration.platform === manifest.platform;
+  if (manifest.platform !== undefined) {
+    return integration.connector_key === "saas" && integration.configuration.platform === manifest.platform;
+  }
+  return manifest.key === integration.connector_key && (manifest.auth_mode !== "nango_connection"
+    || manifest.setup_schema.some(field => field.type === "connection_reference" && isNangoConnectionReference(integration.configuration[field.key])));
 }
 
 export function createNangoIntegrationsAPI(client: APIClient): IntegrationsAPI {

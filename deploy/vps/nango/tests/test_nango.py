@@ -179,7 +179,8 @@ class NangoRender(unittest.TestCase):
             resources = list(yaml.safe_load_all(result.stdout))
             self.assertEqual(len(resources), 1)
             pol = resources[0]["spec"]
-            self.assertEqual(pol["podSelector"]["matchExpressions"][0]["values"], ["agentsec-api"])
+            self.assertEqual(pol["podSelector"]["matchExpressions"][0]["values"],
+                             ["agentsec-api", "agentsec-discovery-worker"])
             dest = pol["egress"][0]["to"][0]
             self.assertEqual(dest, {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "connectors"}},
                                     "podSelector": {"matchLabels": {"app.kubernetes.io/name": "nango"}}})

@@ -40,6 +40,7 @@ type productionDiscoveryClientConfig struct {
 	SaaSProxy            saasdiscovery.Proxy
 	// GCPCollectorVersion serves Google Cloud. Empty leaves it unregistered.
 	GCPCollectorVersion    string
+	GCPProxy               gcpdiscovery.NangoProxy
 	ParserVersion          string
 	ToolVersion            string
 	KubernetesAllowedCIDRs []string
@@ -219,9 +220,7 @@ func (factory *productionLiveDiscoveryCollectorFactory) collectionFactoryForAuth
 		registrations = append(registrations, registration)
 	}
 	if version := factory.config.GCPCollectorVersion; version != "" {
-		// The scope arrives in the page request subject and the credential
-		// is one short-lived access token.
-		api, err := gcpdiscovery.NewGCPCollectionAPI(gcpdiscovery.CollectionAPIConfig{Timeout: factory.config.ProviderTimeout, Clock: factory.config.Clock})
+		api, err := gcpdiscovery.NewGCPCollectionAPI(gcpdiscovery.CollectionAPIConfig{Timeout: factory.config.ProviderTimeout, Clock: factory.config.Clock, Nango: factory.config.GCPProxy})
 		if err != nil {
 			return nil, errRuntimeUnavailable
 		}

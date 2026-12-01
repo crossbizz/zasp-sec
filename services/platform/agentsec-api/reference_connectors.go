@@ -22,6 +22,7 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/apiserver"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/awsdiscovery"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/kubernetesdiscovery"
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/nango"
 	"github.com/zasp-ai/zasp-sec/services/platform/localcloud"
 )
 
@@ -190,10 +191,14 @@ func containsString(values []string, candidate string) bool {
 	return false
 }
 
-type awsReferenceProbe struct{ adapter *awsdiscovery.Adapter }
+type awsReferenceProbe struct {
+	adapter *awsdiscovery.Adapter
+	managed *awsNangoReferenceProbe
+}
 
 func (probe *awsReferenceProbe) ProbeReferenceAuthorization(ctx context.Context, target apiserver.ReferenceAuthorizationTarget) (apiserver.ReferenceAuthorizationSubject, error) {
 	var config struct {
+		ConnectionReference string `json:"connection_reference,omitempty"`
 		RoleARN             string `json:"role_arn"`
 		ExternalIDReference string `json:"external_id_reference"`
 		Region              string `json:"region"`
@@ -201,11 +206,44 @@ func (probe *awsReferenceProbe) ProbeReferenceAuthorization(ctx context.Context,
 	if probe == nil || probe.adapter == nil || !decodeStrictReferenceJSON(target.Configuration, &config, 4096) {
 		return apiserver.ReferenceAuthorizationSubject{}, errRuntimeUnavailable
 	}
+	if config.ConnectionReference != "" {
+		if config.ConnectionReference != target.ConnectionReference {
+			return apiserver.ReferenceAuthorizationSubject{}, errRuntimeUnavailable
+		}
+		return probe.managed.probe(ctx, config.ConnectionReference, config.RoleARN, config.ExternalIDReference, config.Region)
+	}
 	identity, err := probe.adapter.TestConnection(ctx, awsdiscovery.Config{RoleARN: config.RoleARN, ExternalIDReference: config.ExternalIDReference, Region: config.Region})
 	if err != nil {
 		return apiserver.ReferenceAuthorizationSubject{}, err
 	}
 	return apiserver.ReferenceAuthorizationSubject{Kind: "aws_account", ID: identity.AccountID}, nil
+}
+
+type awsNangoReferenceProbe struct {
+	connection                      *nango.ProductionConnectionClient
+	secrets                         *referenceSecretResolver
+	baseURL, serviceSecretReference string
+	roleARNs                        []string
+}
+
+func (probe *awsNangoReferenceProbe) probe(ctx context.Context, reference, roleARN, externalIDReference, region string) (apiserver.ReferenceAuthorizationSubject, error) {
+	if probe == nil || probe.connection == nil || !containsString(probe.roleARNs, roleARN) {
+		return apiserver.ReferenceAuthorizationSubject{}, errRuntimeUnavailable
+	}
+	externalID, err := probe.secrets.Resolve(ctx, externalIDReference)
+	defer clear(externalID)
+	if err != nil {
+		return apiserver.ReferenceAuthorizationSubject{}, errRuntimeUnavailable
+	}
+	credentials, err := probe.connection.AssumeAWSRole(ctx, nango.AWSRoleRequest{
+		BaseURL: probe.baseURL, ServiceSecretReference: probe.serviceSecretReference, ConnectionReference: reference,
+		RoleARN: roleARN, Region: region, ExternalID: externalID, SessionName: "zasp-reference-authorization",
+	})
+	if err != nil {
+		return apiserver.ReferenceAuthorizationSubject{}, errRuntimeUnavailable
+	}
+	credentials.AccessKeyId, credentials.SecretAccessKey, credentials.SessionToken = nil, nil, nil
+	return apiserver.ReferenceAuthorizationSubject{Kind: "aws_account", ID: strings.SplitN(roleARN, ":", 6)[4]}, nil
 }
 
 type kubernetesReferenceProbe struct {

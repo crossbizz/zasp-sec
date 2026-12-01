@@ -12,12 +12,92 @@ import (
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 	"github.com/zasp-ai/zasp-sec/services/platform/apiserver"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/collection"
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/nango"
 )
 
 type productSecretReader func(context.Context, string) ([]byte, error)
 
 func (f productSecretReader) ResolveDiscoverySecret(ctx context.Context, ref string) ([]byte, error) {
 	return f(ctx, ref)
+}
+
+type productNangoAWSRole func(context.Context, nango.AWSRoleRequest) (*ststypes.Credentials, error)
+
+func (f productNangoAWSRole) AssumeAWSRole(ctx context.Context, request nango.AWSRoleRequest) (*ststypes.Credentials, error) {
+	return f(ctx, request)
+}
+
+func TestProductDiscoveryAWSCredentialUsesNangoConnection(t *testing.T) {
+	const (
+		connectionReference = "ref:nango/connection/11111111-1111-4111-8111-111111111111"
+		externalIDReference = "ref:aws/external-id/customer-0001"
+		roleARN             = "arn:aws:iam::123456789012:role/zasp/discovery"
+	)
+	now := time.Now().UTC().Truncate(time.Second)
+	scope := discoveryCredentialScope(t)
+	input := apiserver.DiscoveryCollectionInput{
+		OrganizationID: scope.OrganizationID().String(), WorkspaceID: scope.WorkspaceID().String(), EnvironmentID: scope.EnvironmentID().String(),
+		JobID: discoveryCredentialID(6).String(), SyncID: discoveryCredentialID(7).String(), IntegrationID: discoveryCredentialID(4).String(), ConnectionID: discoveryCredentialID(5).String(), SnapshotID: discoveryCredentialID(8).String(), Generation: 1, ObservationTime: now,
+		Provider: collection.ProviderAWS, CollectorVersion: "collector_v1", CredentialClass: collection.CredentialAWSAssumeRole, CredentialReference: connectionReference,
+		SubjectKind: "aws_account", SubjectID: "123456789012", ParserVersion: "parser_v1", ToolVersion: "tool_v1",
+		Configuration: []byte(`{"connection_reference":"` + connectionReference + `","external_id_reference":"` + externalIDReference + `","region":"us-east-1","role_arn":"` + roleARN + `"}`),
+		EffectID:      strings.Repeat("a", 64), Deadline: now.Add(time.Hour),
+	}
+	request, err := input.CollectionRequest(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := &discoveryAssumeRoleStub{}
+	nangoCalls := 0
+	var nangoErr error
+	resolver, err := newProductionDiscoveryCredentialResolver(productionDiscoveryCredentialConfig{
+		Clock: func() time.Time { return now },
+		Secrets: productSecretReader(func(_ context.Context, reference string) ([]byte, error) {
+			if reference != externalIDReference {
+				t.Fatal("worker looked for the Nango credential in its secret store")
+			}
+			return []byte("external-id-customer-0001"), nil
+		}), AssumeRole: legacy, GitHub: &discoveryGitHubMintStub{}, Okta: &discoveryOktaExchangeStub{},
+		GitHubAppID: "123456", GitHubPrivateKeyReference: "ref:github/app-private-key-0001", OktaClientID: "0oa1234567890abcdef", OktaClientSecretReference: "ref:okta/client-secret-0001",
+		NangoAWS: discoveryNangoConfig{BaseURL: "http://nango.connector.svc.cluster.local:3003", ServiceSecretReference: "ref:nango/service-key-0001"},
+		NangoAWSRole: productNangoAWSRole(func(_ context.Context, request nango.AWSRoleRequest) (*ststypes.Credentials, error) {
+			nangoCalls++
+			if request.ConnectionReference != connectionReference || request.RoleARN != roleARN || request.Region != "us-east-1" ||
+				string(request.ExternalID) != "external-id-customer-0001" || !strings.HasPrefix(request.SessionName, "zasp-discovery-") {
+				t.Fatal("worker did not pass the bound role and connection to Nango")
+			}
+			if nangoErr != nil {
+				return nil, nangoErr
+			}
+			return &ststypes.Credentials{AccessKeyId: aws.String("ASIAEXAMPLE000001"), SecretAccessKey: aws.String(strings.Repeat("s", 40)), SessionToken: aws.String(strings.Repeat("t", 32)), Expiration: aws.Time(now.Add(15 * time.Minute))}, nil
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := discoveryCredentialMaterialRequest{Scope: scope, Product: &input, CheckCurrent: func(context.Context) error { return nil }, Credential: credentialRequestForJob(request)}
+	material, err := resolver.ResolveDiscoveryCredential(context.Background(), bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := material.Use(bound.Credential, func(value []byte) error {
+		envelope, err := decodeDiscoveryCredentialEnvelope(value)
+		defer envelope.Destroy()
+		if err != nil || !envelope.NangoAWS || envelope.awsCredentials().Source != discoveryAWSNangoCredentialSource {
+			t.Fatal("managed AWS credential lost its live AWS routing")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	material.Destroy()
+	nangoErr = errors.New("Nango unavailable")
+	if material, err := resolver.ResolveDiscoveryCredential(context.Background(), bound); err == nil || material != nil {
+		t.Fatal("Nango failure did not refuse the managed credential")
+	}
+	if nangoCalls != 2 || legacy.input != nil {
+		t.Fatal("managed credential fell back to the legacy AWS signer")
+	}
 }
 
 // Exercise the actual credential resolver with controlled secret/STS IO. Product

@@ -50,7 +50,7 @@ function renderIntegrations(client: APIClient, location = "/connectors", canWrit
 	return render(<APIProvider client={client}><SessionProvider><WorkflowMutationProvider scopeKey="organization/workspace-a/environment-a"><ProductionIntegrationsView canWrite={canWrite} location={location} /></WorkflowMutationProvider></SessionProvider></APIProvider>);
 }
 
-describe("generic SaaS connector", () => {
+describe("Nango integration workflow", () => {
 	it("shows only returned Nango integrations even when an older API supplies native sources", async () => {
 		const native: Integration = { ...created, connector_key: "aws", name: "Legacy AWS",
 			configuration: { role_arn: "arn:aws:iam::123456789012:role/zasp-discovery", external_id_reference: "ref:aws/external-id/customer-0001", region: "us-east-1" } };
@@ -69,6 +69,72 @@ describe("generic SaaS connector", () => {
 		expect(screen.queryByRole("heading", { name: "Slack" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Native connectors" })).toBeNull();
 		expect(screen.queryByText("Kubernetes")).toBeNull();
+	});
+
+	it("creates and verifies a Nango-managed AWS connection while filtering the native configuration", async () => {
+		const user = userEvent.setup();
+		const managed = {
+			...awsManifest, auth_mode: "nango_connection",
+			setup_schema: [
+				{ key: "role_arn", label: "Read role ARN", type: "string", required: true, description: "The role used for discovery." },
+				{ key: "external_id_reference", label: "External ID reference", type: "secret_reference", required: true, description: "Reference for the read role's external ID." },
+				{ key: "region", label: "AWS region", type: "string", required: true, description: "The region where the connection is configured." },
+				{ key: "connection_reference", label: "Nango connection", type: "connection_reference", required: true, description: "Reference for the AWS connection in Nango." },
+			],
+		};
+		const nativeConfig = { role_arn: "arn:aws:iam::123456789012:role/zasp-discovery", external_id_reference: "ref:aws/external-id/customer-0001", region: "us-east-1" };
+		const native: Integration = { ...created, connector_key: "aws", name: "Legacy AWS", configuration: nativeConfig };
+		const managedIntegration: Integration = { ...native, id: "pid_20000002-0000-4000-8000-000000000002", name: managed.provider, configuration: { ...nativeConfig, connection_reference: connection } };
+		let saved: Integration | undefined;
+		const GET = vi.fn(async (path: string) => {
+			if (path === "/api/v1/session/bootstrap") return jsonResult(sessionBootstrap());
+			if (path === "/api/v1/integration-catalog") return jsonResult({ items: [managed] });
+			if (path === "/api/v1/integrations") return jsonResult({ items: [native, ...(saved ? [saved] : [])], page_info: { next_cursor: null, has_more: false } });
+			if (path === "/api/v1/integrations/{id}") return jsonResult(saved, 200, { ETag: '"2"' });
+			if (path === "/api/v1/integrations/{id}/setup-status") return jsonResult({
+				integration_id: managedIntegration.id, connector_key: "aws",
+				authorization: saved?.status === "active" ? { state: "verified", scope_kind: "aws_account", scope_label: "123456789012", repository_selection: null, permissions: [] }
+					: { state: "pending", scope_kind: "none", scope_label: null, repository_selection: null, permissions: [] },
+				runtime_coverage: { state: "not_applicable", reason: "not_applicable", sensor_count: 0, healthy_sensor_count: 0 }, updated_at: managedIntegration.updated_at,
+			}, 200, { "Cache-Control": "no-store" });
+			return jsonResult(null, 404);
+		});
+		const POST = vi.fn(async (path: string) => {
+			if (path === "/api/v1/integrations") {
+				saved = managedIntegration;
+				return jsonResult(saved, 201, receiptHeaders);
+			}
+			saved = { ...managedIntegration, status: "active" };
+			return jsonResult(saved, 200, { ...receiptHeaders, ETag: '"2"', "Cache-Control": "no-store" });
+		});
+		renderIntegrations({ GET, POST } as unknown as APIClient);
+		expect(await screen.findByText("Nango connection")).toBeVisible();
+		await user.click(await screen.findByRole("button", { name: `Configure ${managed.provider}` }));
+		const setup = screen.getByRole("dialog", { name: `Configure ${managed.provider}` });
+		expect(within(setup).getByText("Connect in Nango")).toBeVisible();
+		for (const field of managed.setup_schema) {
+			const value = managedIntegration.configuration[field.key];
+			await user.click(within(setup).getByLabelText(new RegExp(`^${field.label}`)));
+			await user.paste(value);
+		}
+		await user.click(within(setup).getByRole("button", { name: "Save integration" }));
+		const detail = await screen.findByRole("dialog", { name: managed.provider });
+		expect(screen.queryByRole("button", { name: "Open Legacy AWS" })).toBeNull();
+		expect(within(detail).getByLabelText("connection reference")).toHaveValue("Configured reference");
+		await user.click(within(detail).getByRole("button", { name: "Authorize AWS reference" }));
+		expect(await within(detail).findByText("Reference authorization is active.")).toBeVisible();
+		expect(POST).toHaveBeenCalledTimes(2);
+		expect(POST).toHaveBeenNthCalledWith(1, "/api/v1/integrations", expect.objectContaining({
+			body: { connector_key: "aws", name: managed.provider, configuration: managedIntegration.configuration },
+		}));
+		expect(POST).toHaveBeenNthCalledWith(2, "/api/v1/integrations/{id}/reference-authorization", expect.objectContaining({
+			params: expect.objectContaining({ path: { id: managedIntegration.id } }),
+		}));
+		await user.click(within(detail).getByText("Close"));
+		await user.click(await screen.findByRole("button", { name: `Open ${managed.provider}` }));
+		expect(await screen.findByText("Reference authorization is active.")).toBeVisible();
+		expect(await screen.findByText(/AWS account scope/)).toBeVisible();
+		expect(document.body.innerHTML).not.toContain(connection);
 	});
 
 	it("offers Slack discovery once and keeps the saved workspace authorization accessible", async () => {
@@ -113,6 +179,7 @@ describe("generic SaaS connector", () => {
 		renderIntegrations({ GET } as unknown as APIClient);
 		expect(await screen.findByText(/No Nango integrations are available/)).toBeVisible();
 		expect(screen.getByText("./zasp --profile kubernetes nango dashboard")).toBeVisible();
+		expect(screen.getByText("aws-multi-service")).toBeVisible();
 		expect(screen.getByRole("button", { name: "Refresh sources" })).toBeEnabled();
 		expect(await screen.findByText("No integrations")).toBeVisible();
 		expect(screen.queryByRole("button", { name: "Open Acme production" })).toBeNull();

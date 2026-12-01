@@ -219,6 +219,7 @@ func parseReferenceAuthorizationConfiguration(provider string, raw json.RawMessa
 	switch provider {
 	case "aws":
 		var value struct {
+			ConnectionReference string `json:"connection_reference,omitempty"`
 			RoleARN             string `json:"role_arn"`
 			ExternalIDReference string `json:"external_id_reference"`
 			Region              string `json:"region"`
@@ -226,8 +227,15 @@ func parseReferenceAuthorizationConfiguration(provider string, raw json.RawMessa
 		if decodeStrictDiscovery(raw, &value) != nil || !validAWSReferenceConfiguration(value.RoleARN, value.ExternalIDReference, value.Region) {
 			return nil, "", false
 		}
+		reference := value.ExternalIDReference
+		if strings.Contains(string(raw), `"connection_reference"`) {
+			if !saasConnectionReferencePattern.MatchString(value.ConnectionReference) {
+				return nil, "", false
+			}
+			reference = value.ConnectionReference
+		}
 		canonical, _ := json.Marshal(value)
-		return canonical, value.ExternalIDReference, true
+		return canonical, reference, true
 	case "kubernetes":
 		var value struct {
 			ConnectionReference string `json:"connection_reference"`

@@ -154,11 +154,13 @@ For the standard Kubernetes deployment, run `./zasp --profile kubernetes nango d
 
 | Zasp source | Nango integration key | Nango provider template |
 | --- | --- | --- |
+| AWS | `aws` or `aws-multi-service` | `aws-multi-service` |
 | Anthropic | `anthropic-admin` | `anthropic-admin` |
 | Atlassian | `jira-basic` | `jira-basic` |
 | Atlassian organization | `atlassian-admin` | `atlassian-admin` |
 | Databricks | `databricks` | `databricks-workspace` |
 | GitLab | `gitlab` | `gitlab` |
+| Google Cloud | `google-service-account` | `google-service-account` |
 | Google Workspace | `google-workspace-admin` | `google-workspace-admin` |
 | OpenAI organization | `openai-admin` | `openai-admin` |
 | OpenAI project | `openai` | `openai` |
@@ -166,6 +168,8 @@ For the standard Kubernetes deployment, run `./zasp --profile kubernetes nango d
 | Slack AI apps | `slack` | `slack` |
 
 Open **Integrations** in Zasp to check the catalog. The API reads the configured integrations using the Nango environment service key. It lists a source when its integration key, provider template and enabled Zasp adapter match. The separate Slack workspace authorization remains available in deployments that only enable that adapter.
+
+AWS and Google Cloud use dedicated inventory collectors. Create their connections in Nango and enter the connection references in Zasp. [AWS account setup](production-aws-runbook.md#use-a-nango-connection) · [Google Cloud setup](google-cloud-connector.md#setting-it-up)
 
 ## Add a platform
 

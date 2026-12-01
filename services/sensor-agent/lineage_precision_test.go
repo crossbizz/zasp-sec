@@ -28,7 +28,7 @@ func TestLineageConfiguredGenerationPreservesLegacyDefault(t *testing.T) {
 			}
 			boot, _ := fixtureBootReader(t)
 			api := newLineageIdentityAPIFixture()
-			socket, _, _ := startLineageGRPCFixture(t, "v1.7.0")
+			socket, _, _ := startLineageGRPCFixture(t, lineageTetragonVersion)
 			endpoint, err := newLineageSocket(socket, uint32(os.Getuid()))
 			if err != nil {
 				t.Fatal(err)
@@ -53,7 +53,7 @@ func TestLineageConfiguredGenerationPreservesLegacyDefault(t *testing.T) {
 func TestLineagePrecisionOwnedStreamSpoolAndRetry(t *testing.T) {
 	boot, _ := fixtureBootReader(t)
 	api := newLineageIdentityAPIFixture()
-	socket, server, events := startLineageGRPCFixture(t, "v1.7.0")
+	socket, server, events := startLineageGRPCFixture(t, lineageTetragonVersion)
 	endpoint, err := newLineageSocket(socket, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)

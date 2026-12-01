@@ -14,9 +14,7 @@ spec:
         operator: In
         values:
           - agentsec-api
-          {{- if .Values.discovery.saasCollectorVersion }}
           - agentsec-discovery-worker
-          {{- end }}
   policyTypes: [Egress]
   egress:
     - to:
