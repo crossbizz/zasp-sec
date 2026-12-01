@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zasp-ai/zasp-sec/services/platform/migrations"
 )
 
@@ -68,6 +69,9 @@ func (database *PostgresDatabase) WithFence(ctx context.Context, binding Release
 		if !result.CleanupConfirmed && pid != 0 && !backendStart.IsZero() {
 			result.CleanupConfirmed = database.backendGone(cleanup, pid, backendStart)
 		}
+		if operationErr == nil && rollbackErr != nil {
+			operationErr = fenceRollbackFailure(ctx.Err(), rollbackErr)
+		}
 		if !result.CleanupConfirmed {
 			operationErr = errors.Join(operationErr, errRejected)
 		}
@@ -97,7 +101,7 @@ func (database *PostgresDatabase) WithFence(ctx context.Context, binding Release
 	if remaining <= 0 {
 		return result, errRejected
 	}
-	if _, err := tx.Exec(ctx, `SELECT set_config('transaction_timeout',$1,true),set_config('statement_timeout',$2,true)`, strconv.FormatInt(max(1, remaining.Milliseconds()), 10), strconv.FormatInt(max(1, min(remaining, 5*time.Second).Milliseconds()), 10)); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT set_config('transaction_timeout',$1,true),set_config('statement_timeout',$2,true)`, timeoutMillis(remaining), timeoutMillis(min(remaining, 5*time.Second))); err != nil {
 		return result, errRejected
 	}
 	for _, statement := range []string{
@@ -137,9 +141,30 @@ func (database *PostgresDatabase) connect(ctx context.Context) (*pgx.Conn, error
 	if config.RuntimeParams == nil {
 		config.RuntimeParams = map[string]string{}
 	}
-	config.RuntimeParams["transaction_timeout"] = strconv.FormatInt(max(1, remaining.Milliseconds()), 10)
-	config.RuntimeParams["statement_timeout"] = strconv.FormatInt(max(1, min(remaining, 5*time.Second).Milliseconds()), 10)
+	config.RuntimeParams["transaction_timeout"] = timeoutMillis(remaining)
+	config.RuntimeParams["statement_timeout"] = timeoutMillis(min(remaining, 5*time.Second))
 	return pgx.ConnectConfig(ctx, config)
+}
+
+func timeoutMillis(remaining time.Duration) string {
+	if remaining <= 0 {
+		return "1"
+	}
+	return strconv.FormatInt(max(1, int64((remaining+time.Millisecond-1)/time.Millisecond)), 10)
+}
+
+func fenceRollbackFailure(ctxErr, rollbackErr error) error {
+	if rollbackErr == nil {
+		return nil
+	}
+	if ctxErr != nil {
+		return ctxErr
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(rollbackErr, &pgErr) && pgErr.Code == "25P04" {
+		return context.DeadlineExceeded
+	}
+	return errRejected
 }
 
 type rowQuery interface {

@@ -145,6 +145,12 @@ func multistepBudgetWorkerBinary(t *testing.T, ctx context.Context) string {
 		}
 		return binary
 	}
+	if binary := os.Getenv("ZASP_RECONCILE_CLIENT_BINARY"); binary != "" {
+		if err := multistepValidateBudgetWorkerBinary(binary); err != nil {
+			t.Fatalf("invalid prebuilt reconcile worker: %v", err)
+		}
+		return binary
+	}
 	binary := filepath.Join(t.TempDir(), "budget-provider-worker.test")
 	if output, err := runSandboxWorkerCommand(ctx, exec.Command("go", "test", "-race", "-c", "-o", binary, "../agentsec-worker")); err != nil {
 		t.Fatalf("compile owned budget worker: %v\n%s", err, output)

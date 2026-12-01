@@ -34,6 +34,13 @@ func securityAgentBudgetWorkerBinary(t *testing.T, ctx context.Context) string {
 		t.Logf("budget worker binary mode=prebuilt path=%s", binary)
 		return binary
 	}
+	if binary := os.Getenv("ZASP_RECONCILE_CLIENT_BINARY"); binary != "" {
+		if err := validateSecurityAgentBudgetWorkerBinary(binary); err != nil {
+			t.Fatalf("invalid prebuilt reconcile worker: %v", err)
+		}
+		t.Logf("budget worker binary mode=prebuilt path=%s", binary)
+		return binary
+	}
 	binary := filepath.Join(t.TempDir(), "budget-provider-worker.test")
 	t.Log("budget worker binary mode=local-compile")
 	if output, err := runSandboxWorkerCommand(ctx, exec.Command("go", "test", "-race", "-c", "-o", binary, "../agentsec-worker")); err != nil {

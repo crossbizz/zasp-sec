@@ -53,6 +53,26 @@ test("separates colliding PostgreSQL matrices with one exchange and preserves ex
   }
 });
 
+test("places all eight heavy PostgreSQL suites on eight distinct shards with balanced sizes", () => {
+  const heavy = [
+    "TestSecurityAgentRelease61JournalTicksPostgres",
+    "TestSecurityAgentWorker63RecoveryWindowPostgres",
+    "TestSecurityAgentRelease61PartialTicksPostgres",
+    "TestSecurityAgentMultistepPlanningWorkerProcessPostgres",
+    "TestSecurityAgentRelease61ArtifactTicksPostgres",
+    "TestSecurityAgentRelease61OrchestrationPreflightPostgres",
+    "TestSecurityAgentAttackLabRuntimePostgres",
+    "TestSecurityAgentWorker63FinishMatrixPostgres",
+  ];
+  const inventory = [...names, ...heavy];
+  const shards = Array.from({ length: 8 }, (_, i) => durableApiserverShard(list(inventory), i));
+  const sizes = shards.map(s => s.selected.length);
+  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1);
+  assert.deepEqual(shards.flatMap(s => s.selected).sort(), [...inventory].sort());
+  const heavyShards = heavy.map(name => shards.findIndex(s => s.selected.includes(name)));
+  assert.equal(new Set(heavyShards).size, heavy.length);
+});
+
 test("rejects incomplete, duplicate and malformed listings and out-of-range shards", () => {
   for (const invalid of [
     list(names.slice(0, 7)), list([...names, names[0]]), list([...names, "TestSensor.*"]),

@@ -6,6 +6,47 @@ import { runWebhookTests, webhookAuthorityTests } from "../deploy/production/sec
 const shardCount = 8;
 const packageResult = /^ok\s+github\.com\/zasp-ai\/zasp-sec\/services\/platform\/apiserver\s+(?:[0-9.]+s|\(cached\))$/;
 const testName = /^Test[\p{L}\p{Nd}_]*$/u;
+// Multi-database PostgreSQL suites that each take 5-20 minutes under -race.
+// Keep them on distinct shards so no single shard approaches the 75m deadline.
+const heavyPostgresSuites = [
+  "TestSecurityAgentRelease61JournalTicksPostgres",
+  "TestSecurityAgentWorker63RecoveryWindowPostgres",
+  "TestSecurityAgentRelease61PartialTicksPostgres",
+  "TestSecurityAgentMultistepPlanningWorkerProcessPostgres",
+  "TestSecurityAgentRelease61ArtifactTicksPostgres",
+  "TestSecurityAgentRelease61OrchestrationPreflightPostgres",
+  "TestSecurityAgentAttackLabRuntimePostgres",
+  "TestSecurityAgentWorker63FinishMatrixPostgres",
+];
+
+function separateHeavySuites(lines) {
+  const heavySet = new Set(heavyPostgresSuites);
+  const occupied = new Set();
+  const half = shardCount / 2;
+  for (const suite of heavyPostgresSuites) {
+    const index = lines.indexOf(suite);
+    if (index < 0) continue;
+    const currentShard = index % shardCount;
+    if (!occupied.has(currentShard)) {
+      occupied.add(currentShard);
+      continue;
+    }
+    for (let step = 0; step < shardCount; step++) {
+      const delta = (step + half) % shardCount;
+      if (delta === 0) continue;
+      const targetShard = (currentShard + delta) % shardCount;
+      if (occupied.has(targetShard)) continue;
+      const forward = index + delta;
+      const backward = index - (shardCount - delta);
+      const candidate = forward < lines.length ? forward : backward;
+      if (candidate >= 0 && candidate < lines.length && !heavySet.has(lines[candidate])) {
+        [lines[index], lines[candidate]] = [lines[candidate], lines[index]];
+        occupied.add(candidate % shardCount);
+        break;
+      }
+    }
+  }
+}
 
 export function durableApiserverShard(inventory, shard) {
   if (!Number.isInteger(shard) || shard < 0 || shard >= shardCount) {
@@ -21,16 +62,7 @@ export function durableApiserverShard(inventory, shard) {
   // Adjacent tests often build the same expensive PostgreSQL fixture. Spread
   // each family across the runners while keeping each test's subtests together.
   lines.sort();
-  const planning = lines.indexOf("TestSecurityAgentMultistepPlanningWorkerProcessPostgres");
-  const finish = lines.indexOf("TestSecurityAgentWorker63FinishMatrixPostgres");
-  if (planning >= 0 && finish >= 0 && planning % shardCount === finish % shardCount) {
-    // These matrices set up 29 and 10 independent databases. Their shared
-    // shard reached the package deadline. Exchange the smaller matrix with
-    // one nearby test halfway around the rotation, preserving all shard sizes.
-    const half = shardCount / 2;
-    const peer = finish + half < lines.length ? finish + half : finish - half;
-    [lines[finish], lines[peer]] = [lines[peer], lines[finish]];
-  }
+  separateHeavySuites(lines);
   const selected = lines.filter((_, index) => index % shardCount === shard);
   return { total: lines.length, selected, pattern: `^(${selected.join("|")})$` };
 }
