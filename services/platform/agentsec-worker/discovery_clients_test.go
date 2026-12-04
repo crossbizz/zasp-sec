@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,76 @@ func (stub *discoveryCollectionAPIStub) FetchCollectionPage(_ context.Context, c
 
 func (stub *discoveryCollectionAPIStub) CheckCollectionReadiness(context.Context) error {
 	return stub.err
+}
+
+type discoveryDeploymentAPIStub struct {
+	discoveryCollectionAPIStub
+	reads int
+}
+
+func (stub *discoveryDeploymentAPIStub) ReadDeployment(_ context.Context, credential []byte, request kubernetesdiscovery.DeploymentReadbackRequest) (kubernetesdiscovery.DeploymentReadback, error) {
+	stub.reads++
+	if string(credential) != "synthetic-kubernetes-test-token" || request.Namespace != "prod" {
+		return kubernetesdiscovery.DeploymentReadback{}, collection.ErrCredential
+	}
+	return kubernetesdiscovery.DeploymentReadback{ExpectedReplicas: 3}, nil
+}
+
+func TestDiscoveryKubernetesDeploymentReadUsesExactCredentialEffect(t *testing.T) {
+	now := time.Now().UTC()
+	scope := discoveryCredentialScope(t)
+	const reference = "ref:kubernetes/connection/customer-0001"
+	const host = "cluster.example.test"
+	effectID := strings.Repeat("a", 64)
+	credential := collection.CredentialRequest{
+		Scope: scope, EffectID: effectID, IntegrationID: discoveryCredentialID(4).String(), ConnectionID: discoveryCredentialID(5).String(), JobID: discoveryCredentialID(6).String(),
+		Provider: collection.ProviderKubernetes, Class: collection.CredentialKubernetesCluster, Reference: reference,
+		ExpectedSubject: collection.SubjectBinding{Kind: "kubernetes_cluster", ID: host + "/customer"},
+	}
+	envelope := discoveryCredentialEnvelope{
+		Version: discoveryCredentialEnvelopeVersion, Provider: credential.Provider, SubjectKind: credential.ExpectedSubject.Kind, SubjectID: credential.ExpectedSubject.ID,
+		ExpiresAt: now.Add(time.Minute), Endpoint: "https://" + host, Context: "customer", CABundlePEM: []byte(testDiscoveryCACertificatePEM), BearerToken: []byte("synthetic-kubernetes-test-token"),
+	}
+	raw, err := encodeDiscoveryCredentialEnvelope(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(raw)
+	material, err := collection.NewCredentialMaterial(credential, raw, envelope.ExpiresAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer material.Destroy()
+	stub := &discoveryDeploymentAPIStub{}
+	api := newDiscoveryKubernetesCollectionAPI([]string{"203.0.113.0/24"}, func(config kubernetesdiscovery.PinnedCollectionAPIConfig) (kubernetesdiscovery.CollectionAPI, error) {
+		if config.Endpoint != envelope.Endpoint || len(config.AllowedCIDRs) != 1 || config.AllowedCIDRs[0] != "203.0.113.0/24" {
+			t.Fatal("configured endpoint pinning was lost")
+		}
+		return stub, nil
+	})
+	target := kubernetesdiscovery.DeploymentReadbackRequest{Scope: scope, EffectID: effectID, Namespace: "prod"}
+	ctx, cancel, err := collection.WithScopedProductEffect(context.Background(), effectID, scope, now.Add(time.Minute), func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	revoked, cancelRevoked, err := collection.WithScopedProductEffect(context.Background(), effectID, scope, now.Add(time.Minute), func(context.Context) error { return errors.New("revoked") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancelRevoked()
+	foreign := credential
+	foreign.ExpectedSubject.ID = host + "/another"
+	if _, err = api.ReadKubernetesDeployment(ctx, material, foreign, target); !errors.Is(err, collection.ErrCredential) {
+		t.Fatalf("foreign cluster accepted: %v", err)
+	}
+	if _, err = api.ReadKubernetesDeployment(revoked, material, credential, target); err == nil || stub.reads != 0 {
+		t.Fatalf("revoked effect reached Kubernetes: %v", err)
+	}
+	result, err := api.ReadKubernetesDeployment(ctx, material, credential, target)
+	if err != nil || result.ExpectedReplicas != 3 || stub.reads != 1 {
+		t.Fatalf("read-back result=%+v calls=%d err=%v", result, stub.reads, err)
+	}
 }
 
 type discoveryCallerIdentityStub struct {

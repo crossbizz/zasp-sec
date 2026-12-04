@@ -104,7 +104,7 @@ func newDiscoveryGitHubCollectionAPI(api githubdiscovery.CollectionAPI) githubdi
 	return &discoveryBearerCollectionAPI{provider: collection.ProviderGitHub, github: api}
 }
 
-func newDiscoveryKubernetesCollectionAPI(allowedCIDRs []string, factory func(kubernetesdiscovery.PinnedCollectionAPIConfig) (kubernetesdiscovery.CollectionAPI, error)) kubernetesdiscovery.CollectionAPI {
+func newDiscoveryKubernetesCollectionAPI(allowedCIDRs []string, factory func(kubernetesdiscovery.PinnedCollectionAPIConfig) (kubernetesdiscovery.CollectionAPI, error)) *discoveryBearerCollectionAPI {
 	return &discoveryBearerCollectionAPI{provider: collection.ProviderKubernetes, kubernetes: factory, allowedCIDRs: append([]string(nil), allowedCIDRs...), timeout: time.Second}
 }
 
@@ -142,7 +142,7 @@ func (api *discoveryBearerCollectionAPI) FetchCollectionPage(ctx context.Context
 		delegate = api.github
 	case collection.ProviderKubernetes:
 		if api.kubernetes != nil && api.timeout >= 100*time.Millisecond && api.timeout <= 30*time.Second {
-			delegate, err = api.kubernetes(kubernetesdiscovery.PinnedCollectionAPIConfig{Endpoint: envelope.Endpoint, CABundlePEM: bytes.Clone(envelope.CABundlePEM), AllowedCIDRs: append([]string(nil), api.allowedCIDRs...), Timeout: api.timeout})
+			delegate, err = api.newKubernetesReader(envelope)
 		}
 	case collection.ProviderOkta:
 		if api.okta != nil && api.timeout >= 100*time.Millisecond && api.timeout <= 30*time.Second {
@@ -171,6 +171,55 @@ func (api *discoveryBearerCollectionAPI) FetchCollectionPage(ctx context.Context
 		return githubdiscovery.CollectionPage{}, mapDiscoveryProviderClientError(ctx, err)
 	}
 	return page, nil
+}
+
+func (api *discoveryBearerCollectionAPI) newKubernetesReader(envelope discoveryCredentialEnvelope) (kubernetesdiscovery.CollectionAPI, error) {
+	return api.kubernetes(kubernetesdiscovery.PinnedCollectionAPIConfig{
+		Endpoint: envelope.Endpoint, CABundlePEM: bytes.Clone(envelope.CABundlePEM),
+		AllowedCIDRs: append([]string(nil), api.allowedCIDRs...), Timeout: api.timeout,
+	})
+}
+
+type kubernetesDeploymentReader interface {
+	ReadDeployment(context.Context, []byte, kubernetesdiscovery.DeploymentReadbackRequest) (kubernetesdiscovery.DeploymentReadback, error)
+}
+
+// ReadKubernetesDeployment borrows the configured Kubernetes discovery
+// credential for the exact collection effect. The provider never sees a
+// credential from another subject or a remediation writer.
+func (api *discoveryBearerCollectionAPI) ReadKubernetesDeployment(ctx context.Context, material *collection.CredentialMaterial, credential collection.CredentialRequest, target kubernetesdiscovery.DeploymentReadbackRequest) (kubernetesdiscovery.DeploymentReadback, error) {
+	var result kubernetesdiscovery.DeploymentReadback
+	if api == nil || api.provider != collection.ProviderKubernetes || api.kubernetes == nil || credential.Provider != collection.ProviderKubernetes ||
+		credential.Scope != target.Scope || credential.EffectID != target.EffectID {
+		return result, discoveryCredentialFailure(ctx, collection.FailureMalformed)
+	}
+	if err := collection.RequireScopedProductEffect(ctx, target.EffectID, target.Scope); err != nil {
+		return result, err
+	}
+	err := material.Use(credential, func(raw []byte) error {
+		envelope, err := decodeDiscoveryCredentialEnvelope(raw)
+		if err != nil {
+			return discoveryCredentialFailure(ctx, collection.FailureMalformed)
+		}
+		defer envelope.Destroy()
+		if envelope.Provider != collection.ProviderKubernetes || envelope.SubjectKind != credential.ExpectedSubject.Kind || envelope.SubjectID != credential.ExpectedSubject.ID {
+			return discoveryCredentialFailure(ctx, collection.FailureMalformed)
+		}
+		if !envelope.ExpiresAt.After(time.Now()) {
+			return discoveryCredentialFailure(ctx, collection.FailureRetryable)
+		}
+		delegate, err := api.newKubernetesReader(envelope)
+		reader, ok := delegate.(kubernetesDeploymentReader)
+		if err != nil || !ok || nilDiscoveryClientDependency(reader) {
+			return mapDiscoveryProviderClientError(ctx, err)
+		}
+		result, err = reader.ReadDeployment(ctx, envelope.BearerToken, target)
+		return err
+	})
+	if err != nil {
+		return kubernetesdiscovery.DeploymentReadback{}, err
+	}
+	return result, nil
 }
 
 func (api *discoveryBearerCollectionAPI) CheckCollectionReadiness(ctx context.Context) error {

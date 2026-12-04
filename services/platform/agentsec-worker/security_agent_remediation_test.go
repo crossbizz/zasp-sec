@@ -375,7 +375,10 @@ func TestRemediationDetachesThePolicyAndRecordsIt(t *testing.T) {
 		t.Fatalf("detached=%v remaining=%d updates=%d", policies.detached, len(policies.policies), bedrock.updates)
 	}
 	wantPrior := map[string]any{"role_arn": remediationTestRoleARN, "role_name": "support-agent-role", "policy_arn": remediationTestAdmin, "policy_name": "AdministratorAccess", "attached": true}
-	wantObserved := map[string]any{"role_arn": remediationTestRoleARN, "role_name": "support-agent-role", "policy_arn": remediationTestAdmin, "attached": false}
+	wantObserved := map[string]any{
+		"role_arn": remediationTestRoleARN, "role_name": "support-agent-role", "policy_arn": remediationTestAdmin, "attached": false,
+		"verification_scope": "managed_policy_attachment", "effective_administrator_access": "unknown",
+	}
 	if !reflect.DeepEqual(outcome.Prior, wantPrior) || !reflect.DeepEqual(outcome.Observed, wantObserved) {
 		t.Fatalf("rollback record=%#v observed=%#v", outcome.Prior, outcome.Observed)
 	}

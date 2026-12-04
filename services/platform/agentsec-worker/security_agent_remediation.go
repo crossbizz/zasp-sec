@@ -433,7 +433,10 @@ func (executor *securityAgentRemediationExecutor) detachRolePolicy(ctx context.C
 	// The rollback record: attaching this policy to this role again restores
 	// the prior state.
 	prior := map[string]any{"role_arn": roleARN, "role_name": roleName, "policy_arn": policyARN, "policy_name": policyName, "attached": true}
-	observed := map[string]any{"role_arn": roleARN, "role_name": roleName, "policy_arn": policyARN, "attached": false}
+	observed := map[string]any{
+		"role_arn": roleARN, "role_name": roleName, "policy_arn": policyARN, "attached": false,
+		"verification_scope": "managed_policy_attachment", "effective_administrator_access": "unknown",
+	}
 	return apiserver.ProviderRemediationOutcome{State: apiserver.ProviderRemediationVerified, Prior: prior, Observed: observed}, nil
 }
 
