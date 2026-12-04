@@ -59,11 +59,13 @@ type githubAssessmentQueue struct {
 	resolver *productionDiscoveryCredentialResolver
 	feed     *githubdiscovery.PinnedNPMAdvisories
 	scanner  *githubdiscovery.BetterleaksScanner
+	native   *githubdiscovery.NativeScanner
 	key      []byte
 }
 
 func addGitHubAssessmentQueue(ctx context.Context, base workerProcessor, db apiserver.JSONDatabase, config workerRuntimeConfig, dependencies *productionDiscoveryDependencies) (workerProcessor, func(), error) {
-	if config.GitHubAdvisorySnapshotFile == "" && config.GitHubAdvisorySnapshotSHA256 == "" && config.GitHubSecretScannerFile == "" && config.GitHubSecretFingerprintKeyFile == "" {
+	if config.GitHubAdvisorySnapshotFile == "" && config.GitHubAdvisorySnapshotSHA256 == "" && config.GitHubSecretScannerFile == "" && config.GitHubSecretFingerprintKeyFile == "" &&
+		config.GitHubOpenGrepScannerFile == "" && config.GitHubTrivyScannerFile == "" {
 		return base, func() {}, nil
 	}
 	if config.Mode != workerModeDiscovery || !filepath.IsAbs(config.GitHubAdvisorySnapshotFile) || dependencies == nil || db == nil || base == nil || (config.GitHubSecretScannerFile == "") != (config.GitHubSecretFingerprintKeyFile == "") {
@@ -94,6 +96,12 @@ func addGitHubAssessmentQueue(ctx context.Context, base workerProcessor, db apis
 		return nil, nil, errRuntimeUnavailable
 	}
 	queue := &githubAssessmentQueue{base: base, db: db, api: api, resolver: resolver, feed: feed}
+	if config.GitHubOpenGrepScannerFile != "" || config.GitHubTrivyScannerFile != "" {
+		queue.native, err = githubdiscovery.NewNativeScanner(config.GitHubOpenGrepScannerFile, config.GitHubTrivyScannerFile, min(5*time.Second, factory.config.ProviderTimeout))
+		if err != nil {
+			return nil, nil, errRuntimeUnavailable
+		}
+	}
 	if config.GitHubSecretScannerFile != "" {
 		if !filepath.IsAbs(config.GitHubSecretFingerprintKeyFile) {
 			return nil, nil, errRuntimeUnavailable
@@ -178,18 +186,21 @@ func (queue *githubAssessmentQueue) scanOnce(ctx context.Context) error {
 	subject := githubdiscovery.NPMAssessmentSubject{Scope: scope, RepositoryID: job.ProviderRepositoryID, Revision: job.Revision, LockfilePath: job.LockfilePath}
 	target := githubdiscovery.SelectedRepositoryAssessment{NPMAssessmentSubject: subject, InstallationID: job.InstallationID, OwnerID: job.OwnerID, Owner: job.Owner, Repository: job.Repository}
 	result := githubdiscovery.NPMAssessment{Subject: subject, Coverage: "unknown", Reason: "installation_credential_unavailable"}
+	if queue.native != nil {
+		result.NativeAssessment = githubdiscovery.UnavailableNativeAssessment()
+	}
 	if current(bounded) == nil {
 		key, err := queue.resolver.config.Secrets.ResolveDiscoverySecret(bounded, queue.resolver.config.GitHubPrivateKeyReference)
 		if err == nil && current(bounded) == nil {
 			token, err := queue.resolver.config.GitHub.MintDiscoveryInstallationToken(bounded, queue.resolver.config.GitHubAppID, key, job.InstallationID)
 			clear(key)
 			if err == nil && token.InstallationID == job.InstallationID && token.ExpiresAt.After(time.Now()) {
-				result, err = queue.api.AssessSelectedNPMLockAndSecrets(bounded, token.Token, target, func(ctx context.Context, requested githubdiscovery.SelectedRepositoryAssessment) error {
+				result, err = queue.api.AssessSelectedRepository(bounded, token.Token, target, func(ctx context.Context, requested githubdiscovery.SelectedRepositoryAssessment) error {
 					if requested != target {
 						return errWorkerExecution
 					}
 					return current(ctx)
-				}, queue.feed, queue.scanner, queue.key)
+				}, queue.feed, githubdiscovery.SelectedRepositoryChecks{Secrets: queue.scanner, FingerprintKey: queue.key, Native: queue.native})
 				if err != nil && result.Reason == "" {
 					result.Reason = "assessment_unavailable"
 				}
@@ -207,15 +218,19 @@ func (queue *githubAssessmentQueue) scanOnce(ctx context.Context) error {
 }
 
 func githubAssessmentResult(result githubdiscovery.NPMAssessment) (string, json.RawMessage, json.RawMessage) {
-	findings := make([]map[string]string, 0, min(len(result.Occurrences), 1000))
+	findings := make([]map[string]any, 0, min(len(result.Occurrences), 1000))
 	for _, occurrence := range result.Occurrences {
 		group := sha256.Sum256([]byte(result.Subject.LockfilePath + "\x00" + occurrence.Name + "\x00" + occurrence.AdvisoryID))
 		severity := occurrence.Severity
 		if severity == "unknown" {
 			severity = "medium"
 		}
-		findings = append(findings, map[string]string{"group_key": hex.EncodeToString(group[:]), "observation_key": occurrence.ID, "finding_type": "dependencies",
-			"title": "Dependency advisory for " + occurrence.Name, "severity": severity, "original_severity": occurrence.Severity, "location": result.Subject.LockfilePath, "rule": occurrence.AdvisoryID})
+		finding := map[string]any{"group_key": hex.EncodeToString(group[:]), "observation_key": occurrence.ID, "finding_type": "dependencies",
+			"title": "Dependency advisory for " + occurrence.Name, "severity": severity, "original_severity": occurrence.Severity, "location": result.Subject.LockfilePath, "rule": occurrence.AdvisoryID}
+		if patch, qualified := result.QualifiedPatches[occurrence.ID]; result.Coverage == "complete" && qualified {
+			finding["fix_patch"] = patch
+		}
+		findings = append(findings, finding)
 	}
 	if result.SecretAssessment != nil {
 		for _, occurrence := range result.SecretAssessment.Occurrences {
@@ -224,8 +239,18 @@ func githubAssessmentResult(result githubdiscovery.NPMAssessment) (string, json.
 			if location == "" {
 				location = "Location withheld"
 			}
-			findings = append(findings, map[string]string{"group_key": occurrence.Fingerprint, "observation_key": "secret_" + hex.EncodeToString(key[:]), "finding_type": "code",
+			findings = append(findings, map[string]any{"group_key": occurrence.Fingerprint, "observation_key": "secret_" + hex.EncodeToString(key[:]), "finding_type": "code",
 				"title": "Credential pattern detected", "severity": "medium", "original_severity": "unknown", "location": location, "rule": occurrence.RuleID})
+		}
+	}
+	if result.NativeAssessment != nil {
+		for _, occurrence := range result.NativeAssessment.Occurrences {
+			group := sha256.Sum256([]byte(occurrence.Engine + "\x00" + occurrence.Rule))
+			location := fmt.Sprintf("%s:%d", occurrence.Path, occurrence.Line)
+			key := sha256.Sum256([]byte(hex.EncodeToString(group[:]) + "\x00" + location))
+			findings = append(findings, map[string]any{"group_key": "native_" + hex.EncodeToString(group[:]), "observation_key": "native_" + hex.EncodeToString(key[:]),
+				"finding_type": "code", "title": occurrence.Title, "severity": occurrence.Severity, "original_severity": occurrence.OriginalSeverity,
+				"location": location, "rule": occurrence.Rule})
 		}
 	}
 	if len(findings) > 1000 {
@@ -252,11 +277,17 @@ func githubAssessmentResult(result githubdiscovery.NPMAssessment) (string, json.
 			reason = "source_archive_partial"
 		}
 	}
+	if result.NativeAssessment != nil && (result.NativeAssessment.ArchivePartial || result.NativeAssessment.Code.Status == "partial" || result.NativeAssessment.IaC.Status == "partial") {
+		if coverage == "complete" {
+			coverage, reason = "partial", "native_assessment_incomplete"
+		}
+	}
 	receipt, _ := json.Marshal(map[string]any{"scanner_version": result.ScannerVersion, "advisory_snapshot": result.AdvisorySnapshot,
 		"lockfile_digest": result.LockfileDigest, "reason": reason, "package_count": len(result.Packages), "occurrence_count": len(findings),
 		"owner_suggestion": result.OwnerSuggestion,
 		"npm_coverage":     result.Coverage, "secret_coverage": secretCoverage,
-		"secret_scope": "selected_revision_text_files", "secret_status": secretStatus, "secret_rotation": secretRotation, "secret_scanner_version": secretScanner, "secret_reason": result.SecretReason})
+		"secret_scope": "selected_revision_text_files", "secret_status": secretStatus, "secret_rotation": secretRotation, "secret_scanner_version": secretScanner, "secret_reason": result.SecretReason,
+		"native_assessment": result.NativeAssessment})
 	encoded, _ := json.Marshal(findings)
 	return coverage, receipt, encoded
 }

@@ -7,9 +7,11 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+	"github.com/zasp-ai/zasp-sec/services/platform/producttelemetry"
 )
 
 const currentGitHubRepositoriesSQL = `SELECT zasp_authorization80.github_repository_assessments($1,$2,$3,$4)`
@@ -73,13 +75,26 @@ func (repository *DiscoveryRepository) ListGitHubRepositories(ctx context.Contex
 	if err != nil {
 		return nil, discoveryProviderError(err)
 	}
-	var result struct {
-		Items []json.RawMessage `json:"items"`
+	var source struct {
+		Items      []json.RawMessage `json:"items"`
+		Onboarding *struct {
+			From        time.Time                             `json:"from"`
+			Until       time.Time                             `json:"until"`
+			Attempts    []producttelemetry.GitHubSetupAttempt `json:"attempts"`
+			Assessments []producttelemetry.GitHubBaselineScan `json:"assessments"`
+		} `json:"onboarding_sources"`
 	}
-	if decodeStrictDiscovery(payload, &result) != nil || result.Items == nil || len(result.Items) > 1000 {
+	if decodeStrictDiscovery(payload, &source) != nil || source.Items == nil || len(source.Items) > 1000 {
 		return nil, ErrRepositoryUnavailable
 	}
-	return payload, nil
+	result := map[string]any{"items": source.Items}
+	if cohort := source.Onboarding; cohort != nil && cohort.Attempts != nil && cohort.Assessments != nil {
+		onboarding, err := producttelemetry.SummarizeGitHubOnboarding(cohort.From, cohort.Until, cohort.Attempts, cohort.Assessments)
+		if err == nil {
+			result["onboarding"] = onboarding
+		}
+	}
+	return json.Marshal(result)
 }
 
 func (repository *DiscoveryRepository) RequestGitHubRepositoryAssessment(ctx context.Context, identity RequestIdentity, integration, repoID, idem string, input GitHubRepositoryAssessmentRequest) (json.RawMessage, error) {

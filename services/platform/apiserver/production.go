@@ -83,6 +83,7 @@ type CookiePolicy struct {
 	DiscoveryToolVersion    string
 	FindingTickets          FindingTicketCreator
 	FindingFixWriter        fixplan.DraftProvider
+	FindingFixReadOnly      bool
 	IntegrationWebhookTests IntegrationWebhookTester
 	AuditPublicPages        *AuditPublicPageRepository
 	WorkflowTelemetry       WorkflowTelemetry
@@ -284,6 +285,7 @@ func newProductionHandlers(repository, securityAgentRepository *PostgresReposito
 		return Dependencies{}, nil, ErrRepositoryConfiguration
 	}
 	risk.fixWriter = cookie.FindingFixWriter
+	risk.fixReadOnly = cookie.FindingFixReadOnly
 	session := &sessionHTTPHandler{repository: repository, provider: provider, cookie: cookie, deploymentMode: cookie.DeploymentMode, organizationID: pinnedOrganization}
 	version := cookie.BuildVersion
 	if version == "" {

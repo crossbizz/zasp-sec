@@ -628,7 +628,13 @@ func composeDiscoveryWorkerRuntime(config workerRuntimeConfig, database apiserve
 	if err != nil {
 		return workerRuntimeDependencies{}, err
 	}
-	return workerRuntimeDependencies{Processor: readinessGatedWorkerProcessor{delegate: combined, ready: ready}, Ready: ready, Close: func() error {
+	checks, closeChecks, err := addGitHubChecksQueue(assessmentCtx, combined, database, config)
+	if err != nil {
+		closeAssessment()
+		return workerRuntimeDependencies{}, err
+	}
+	return workerRuntimeDependencies{Processor: readinessGatedWorkerProcessor{delegate: checks, ready: ready}, Ready: ready, Close: func() error {
+		closeChecks()
 		closeAssessment()
 		return discovery.Close()
 	}}, nil
@@ -850,6 +856,10 @@ func composeProjectionWorkerRuntime(config workerRuntimeConfig, database apiserv
 	var poller workerProcessor = processor
 	if projector.actionEvidence != nil && config.ProjectionKind == "graph" {
 		poller = discoveryAndActionGraph{discovery: processor, actions: actionEvidenceGraphProcessor{database: database, store: projector.actionEvidence, limit: min(config.BatchSize, 50), leaseSeconds: max(3, min(600, int(config.LeaseDuration/time.Second)))}}
+	}
+	if projector.codeCloud != nil {
+		poller = codeCloudProjectionProcessor{discovery: poller, database: database, write: projector.codeCloud, target: config.ProjectionKind,
+			limit: min(config.BatchSize, 10), leaseSeconds: max(3, min(600, int(config.LeaseDuration/time.Second)))}
 	}
 	return workerRuntimeDependencies{Processor: readinessGatedWorkerProcessor{delegate: poller, ready: ready}, Ready: ready, Close: projector.close, Metrics: metrics.render}, nil
 }

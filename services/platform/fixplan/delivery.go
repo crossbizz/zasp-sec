@@ -12,6 +12,7 @@ import (
 var (
 	ErrWriterUnavailable = errors.New("separate fix writer grant is unavailable")
 	ErrDraftConflict     = errors.New("fix draft no longer matches the reviewed source")
+	ErrDraftNotPresent   = errors.New("no matching fix draft to recover")
 )
 
 // WriterGrant is obtained from the separately installed Fix app. Generation
@@ -65,6 +66,15 @@ type DraftChange struct {
 // Calling with a superset can add explicitly reviewed files to a compatible
 // open draft. Unrelated or unrecorded branch changes are refused.
 func DeliverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant, proposal Proposal, selection Selection, eligible map[string]bool) (DraftLookup, error) {
+	return deliverDraft(ctx, provider, grant, proposal, selection, eligible, false)
+}
+
+// RecoverDraft verifies the receipt of an existing draft during a write pause.
+func RecoverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant, proposal Proposal, selection Selection, eligible map[string]bool) (DraftLookup, error) {
+	return deliverDraft(ctx, provider, grant, proposal, selection, eligible, true)
+}
+
+func deliverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant, proposal Proposal, selection Selection, eligible map[string]bool, recoverOnly bool) (DraftLookup, error) {
 	if ctx == nil || provider == nil || ctx.Err() != nil || grant.Scope.Validate() != nil ||
 		grant.GitHubRepositoryID < 1 || grant.InstallationID < 1 || grant.Generation < 1 ||
 		proposal.Source == nil || proposal.Category == Cloud || grant.RepositoryID != proposal.Source.Source.RepositoryID {
@@ -75,9 +85,12 @@ func DeliverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant
 		return DraftLookup{}, err
 	}
 	branch := "zasp/fix/" + strings.TrimPrefix(proposal.ID, "pid_")
-	base, err := provider.CurrentRevision(ctx, grant)
-	if err != nil {
-		return DraftLookup{}, err
+	var base string
+	if !recoverOnly {
+		base, err = provider.CurrentRevision(ctx, grant)
+		if err != nil {
+			return DraftLookup{}, err
+		}
 	}
 	draft, err := provider.Find(ctx, grant, branch)
 	if err != nil {
@@ -90,6 +103,9 @@ func DeliverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant
 	}
 	if draft.PullRequestID > 0 && allSelectedInDraft(preview.Selection.OccurrenceIDs, draft.AppliedOccurrences) {
 		return draft, nil
+	}
+	if recoverOnly {
+		return DraftLookup{}, ErrDraftNotPresent
 	}
 	if draft.Closed || base != preview.Revision {
 		return DraftLookup{}, ErrStale

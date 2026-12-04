@@ -523,13 +523,76 @@ export function decodeApplicationDetail(value: unknown, expectedID: string): Cod
 }
 
 const gitCommit = /^[a-f0-9]{40}$/;
+const pullCheckStates = ["waiting", "queued", "running", "complete", "partial", "unavailable", "disabled"] as const;
+const pullCheckReasons = ["comparison_unverified", "analysis_deadline", "pull_request_access_unverified", "pull_request_revision_changed",
+  "checks_access_unverified", "publication_pending", "repository_access_unverified"] as const;
+const enforcementStates = ["required", "disabled", "unverified"] as const;
+export type GitHubRepositoryPullChecks = {
+  readonly state: typeof pullCheckStates[number]; readonly head_sha?: string; readonly advisory_run_id?: number;
+  readonly reason?: typeof pullCheckReasons[number];
+  readonly required_branches: readonly { readonly branch: string; readonly check_name: string; readonly status: typeof enforcementStates[number];
+    readonly checked_at?: string; readonly check_run_id?: number }[];
+};
+type GitHubNativeScan = {
+  readonly version: string; readonly coverage: "not_applicable" | "complete" | "partial" | "unknown"; readonly files: number;
+};
+type GitHubNativeAssessment = {
+  readonly rule_pack: string; readonly code: GitHubNativeScan & { readonly engine: "opengrep"; readonly scope: "first_party_go" };
+  readonly iac: GitHubNativeScan & { readonly engine: "trivy"; readonly scope: "first_party_dockerfile" };
+  readonly excluded_files: number; readonly unsupported_files: number; readonly archive_partial: boolean;
+};
+type GitHubCoverage = Omit<GitHubRepositoryCoverageList, "items"> & {
+  readonly items: readonly (GitHubRepositoryCoverageList["items"][number] & {
+    readonly pull_checks?: GitHubRepositoryPullChecks; readonly native_assessment?: GitHubNativeAssessment;
+  })[];
+};
 
-export function decodeGitHubRepositoryCoverage(value: unknown): GitHubRepositoryCoverageList {
-  const page = exactRecord(value, ["items"]);
+function decodeGitHubPullChecks(value: unknown): void {
+  const checks = exactRecord(value, ["state", "required_branches"], ["head_sha", "advisory_run_id", "reason"]);
+  enumValue(checks.state, pullCheckStates);
+  if (checks.head_sha !== undefined && (typeof checks.head_sha !== "string" || !gitCommit.test(checks.head_sha) ||
+    checks.state === "disabled" || checks.state === "waiting")) fail();
+  if (checks.advisory_run_id !== undefined) {
+    positiveInteger(checks.advisory_run_id);
+    if (checks.head_sha === undefined) fail();
+  }
+  if (checks.state === "complete" && checks.advisory_run_id === undefined) fail();
+  if (checks.reason !== undefined) enumValue(checks.reason, pullCheckReasons);
+  const branches = new Set<unknown>();
+  for (const value of array(checks.required_branches, 16)) {
+    const entry = exactRecord(value, ["branch", "check_name", "status"], ["checked_at", "check_run_id"]);
+    printableString(entry.branch, 1, 255);
+    printableString(entry.check_name, 1, 100);
+    enumValue(entry.status, enforcementStates);
+    if (branches.has(entry.branch) || entry.status === "required" && (entry.checked_at === undefined || checks.state === "disabled")) fail();
+    if (entry.checked_at !== undefined) offsetDateTime(entry.checked_at);
+    if (entry.check_run_id !== undefined) {
+      positiveInteger(entry.check_run_id);
+      if (entry.status !== "required") fail();
+    }
+    branches.add(entry.branch);
+  }
+}
+
+export function decodeGitHubRepositoryCoverage(value: unknown): GitHubCoverage {
+  const page = exactRecord(value, ["items"], ["onboarding"]);
+  if (page.onboarding !== undefined) {
+    const setupCounts = ["setup_attempts", "confirmed_grants", "approval_requests", "awaiting_approval", "direct_install_samples", "admin_wait_samples"];
+    const baselineCounts = ["complete_baselines", "partial_baselines", "unknown_baselines", "complete_baseline_samples"];
+    const timings = ["median_direct_install_seconds", "median_admin_wait_seconds", "p90_complete_baseline_seconds"];
+    const summary = exactRecord(page.onboarding, ["from", "until", ...setupCounts, ...baselineCounts, ...timings, "first_owned_finding_at"]);
+    offsetDateTime(summary.from);
+    offsetDateTime(summary.until);
+    if (Date.parse(summary.from) >= Date.parse(summary.until)) fail();
+    for (const key of setupCounts) boundedInteger(summary[key], 0, 256);
+    for (const key of baselineCounts) boundedInteger(summary[key], 0, 2000);
+    for (const key of timings) if (summary[key] !== null) boundedInteger(summary[key], 0, 2592000);
+    if (summary.first_owned_finding_at !== null) offsetDateTime(summary.first_owned_finding_at);
+  }
   let previous = "";
   for (const value of array(page.items, 1000)) {
     const item = exactRecord(value, ["id", "full_name", "scan_enabled", "coverage"],
-      ["provider_repository_id", "default_branch", "reason", "assessment_id", "revision", "last_complete_revision", "last_completed_at", "owner", "owner_suggestion", "application_id"]);
+      ["provider_repository_id", "default_branch", "reason", "assessment_id", "revision", "last_complete_revision", "last_completed_at", "owner", "owner_suggestion", "application_id", "native_assessment", "pull_checks"]);
     productID(item.id);
     if ((item.id as string) <= previous || typeof item.scan_enabled !== "boolean") fail();
     previous = item.id as string;
@@ -539,11 +602,27 @@ export function decodeGitHubRepositoryCoverage(value: unknown): GitHubRepository
     if (item.application_id !== undefined) productID(item.application_id);
     if (item.assessment_id !== undefined) productID(item.assessment_id);
     if (item.last_completed_at !== undefined) offsetDateTime(item.last_completed_at);
+    if (item.pull_checks !== undefined) decodeGitHubPullChecks(item.pull_checks);
     if (item.reason !== undefined && (typeof item.reason !== "string" || !/^[a-z][a-z0-9_]{0,127}$/.test(item.reason))) fail();
+    if (item.native_assessment !== undefined) {
+      if (!item.scan_enabled || item.coverage === "stale") fail();
+      const native = exactRecord(item.native_assessment, ["rule_pack", "code", "iac", "excluded_files", "unsupported_files", "archive_partial"]);
+      if (typeof native.rule_pack !== "string" || !/^zasp-native-rules-[1-9][0-9]{0,3}$/.test(native.rule_pack) || typeof native.archive_partial !== "boolean") fail();
+      boundedInteger(native.excluded_files, 0, 4096); boundedInteger(native.unsupported_files, 0, 4096);
+      for (const [key, engine, scope] of [["code", "opengrep", "first_party_go"], ["iac", "trivy", "first_party_dockerfile"]]) {
+        const scan = exactRecord(native[key], ["engine", "version", "scope", "coverage", "files"]);
+        if (scan.engine !== engine || scan.scope !== scope || typeof scan.version !== "string" || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(scan.version)) fail();
+        enumValue(scan.coverage, ["not_applicable", "complete", "partial", "unknown"]);
+        boundedInteger(scan.files, 0, 256);
+        const files = scan.files as number;
+        if (scan.coverage === "complete" && (native.archive_partial || files === 0) ||
+          (scan.coverage === "not_applicable" || scan.coverage === "unknown") && files !== 0) fail();
+      }
+    }
     for (const key of ["default_branch", "owner", "owner_suggestion"]) if (item[key] !== undefined) printableString(item[key], 1, 256);
     for (const key of ["revision", "last_complete_revision"]) if (item[key] !== undefined && (typeof item[key] !== "string" || !gitCommit.test(item[key]))) fail();
   }
-  return value as GitHubRepositoryCoverageList;
+  return value as GitHubCoverage;
 }
 
 export function decodeGitHubRepositoryAssessment(value: unknown, repositoryID: string, input: GitHubRepositoryAssessmentInput): GitHubRepositoryAssessmentReceipt {

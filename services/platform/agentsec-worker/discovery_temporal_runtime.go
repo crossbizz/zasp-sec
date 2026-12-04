@@ -234,7 +234,14 @@ func buildTemporalDiscoveryRuntime(ctx context.Context, cfg workerRuntimeConfig,
 		if err != nil {
 			return failed()
 		}
+		var closeChecks func()
+		processor, closeChecks, err = addGitHubChecksQueue(ctx, processor, db, cfg)
+		if err != nil {
+			closeAssessment()
+			return failed()
+		}
 		closeProviders = func() error {
+			closeChecks()
 			closeAssessment()
 			return dependencies.Close()
 		}

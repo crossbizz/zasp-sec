@@ -585,6 +585,7 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	catalog := apiserver.NangoCatalogCapabilities{CombinedConnectorCapabilities: capabilities, AllowEmulatedAWSSetup: localcloud.Current().Enabled()}
 	cookie := apiserver.CookiePolicy{Secure: config.CookieSecure, WorkflowSigningKey: []byte(config.WorkflowSigningKey), TokenRevealKey: config.TokenRevealKey, Clock: func() time.Time { return time.Now().UTC().Truncate(time.Second) }, BuildVersion: buildVersion, DeploymentMode: config.DeploymentMode, OrganizationID: config.OrganizationID, DiscoveryParserVersion: config.DiscoveryParserVersion, DiscoveryToolVersion: config.DiscoveryToolVersion, ConnectorCapabilities: catalog, FindingTickets: ticketService, IntegrationWebhookTests: webhookTestService}
 	if config.GitHubFixAppID != "" {
+		cookie.FindingFixReadOnly = config.GitHubFixMode == "reconcile"
 		cookie.FindingFixWriter, err = newRuntimeGitHubFix(ctx, config, providerHTTP, providerSecrets)
 		if err != nil {
 			return RuntimeDependencies{}, markRuntimeDependencyFailure("github-fix-writer", errRuntimeUnavailable)
@@ -700,6 +701,10 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	publicSurface, err := mountPublicSurface(product, stytchWebhook, githubWebhook, ticketClosureWebhook)
 	if err != nil {
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("public-surface", errRuntimeUnavailable)
+	}
+	publicSurface, err = mountGitHubPullRequestWebhook(publicSurface, config, database)
+	if err != nil {
+		return RuntimeDependencies{}, markRuntimeDependencyFailure("github-pull-requests-webhook", errRuntimeUnavailable)
 	}
 	publicSurface, err = mountClaudeProvider(publicSurface, product, config.ClaudeEnterpriseHookFile, currentRequired(database))
 	if err != nil {

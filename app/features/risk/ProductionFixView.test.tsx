@@ -133,6 +133,40 @@ describe("production Fix review", () => {
     expect(verification).toHaveTextContent("Independent production evidence is pending.");
   });
 
+  it("T-F12 reviews the immutable manifest and registry lockfile change before drafting", async () => {
+    const revision = "1".repeat(40);
+    const packageName = "@fixture/request-kit";
+    const edit = (name: string, line: number, before: string, after: string) => ({
+      path: `service/${name}`, start_line: line, before_digest: `sha256:${"a".repeat(64)}`, before: [before], after: [after],
+    });
+    const finding: Finding = { ...base, finding_type: "dependencies", occurrences: [{ ...first, revision, location: "service/package-lock.json" }] };
+    const proposal: FindingFixProposal = {
+      id: id(12), finding_id: finding.id, category: "dependencies", version: 1, confidence: "high", reason: "Compatible pinned npm patch",
+      dependency: { package: packageName, advisory: "FIXTURE-26", current: "2.4.1", replacement: "2.4.2", transitive_changes: [] },
+      source: { source: { repository_id: id(13), revision }, validation: "Confirm same-revision CI and package rescan", targets: [{
+        occurrence_id: first.id, edits: [
+          edit("package-lock.json", 7, `"${packageName}": "2.4.1"`, `"${packageName}": "2.4.2"`),
+          edit("package-lock.json", 12, '"resolved": "https://registry.npmjs.org/@fixture/request-kit/-/request-kit-2.4.1.tgz"', '"resolved": "https://registry.npmjs.org/@fixture/request-kit/-/request-kit-2.4.2.tgz"'),
+          edit("package.json", 4, `"${packageName}": "2.4.1"`, `"${packageName}": "2.4.2"`),
+        ],
+      }] },
+    };
+    const fixAPI = {
+      read: vi.fn<FindingFixAPI["read"]>().mockResolvedValue({ items: [proposal], attempts: [], writable_proposal_ids: [proposal.id] }),
+      submit: vi.fn<FindingFixAPI["submit"]>(), review: vi.fn<FindingFixAPI["review"]>(),
+    };
+    const { user } = fixture(finding, { fixAPI, canWrite: true });
+    await user.click(await screen.findByRole("button", { name: "Review exact diff" }));
+    const diff = screen.getByRole("region", { name: "Selected fix preview" });
+    expect(diff).toHaveTextContent("service/package.json:4");
+    expect(diff).toHaveTextContent("service/package-lock.json:12");
+    expect(diff).toHaveTextContent("request-kit-2.4.1.tgz");
+    expect(diff).toHaveTextContent("request-kit-2.4.2.tgz");
+    expect(screen.getByText("Confirm same-revision CI and package rescan")).toBeVisible();
+    expect(within(diff).getByRole("button", { name: "Request draft pull request" })).toBeEnabled();
+    expect(fixAPI.submit).not.toHaveBeenCalled();
+  });
+
   it("T-F11, T-F14 submits just the previewed path and retains the idempotency key for retry", async () => {
     const revision = "1".repeat(40);
     const digest = `sha256:${"a".repeat(64)}`;

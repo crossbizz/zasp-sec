@@ -18,10 +18,11 @@ import (
 
 func validGitHubFixConfig(config RuntimeConfig) bool {
 	if config.GitHubFixAppID == "" {
-		return config.GitHubFixPrivateKeyReference == "" && config.GitHubFixMarkerKeyReference == ""
+		return config.GitHubFixPrivateKeyReference == "" && config.GitHubFixMarkerKeyReference == "" && config.GitHubFixMode == ""
 	}
 	fixKey, markerKey := config.GitHubFixPrivateKeyReference, config.GitHubFixMarkerKeyReference
-	return githubAppIDPattern.MatchString(config.GitHubFixAppID) && config.GitHubFixAppID != config.GitHubAppID &&
+	return (config.GitHubFixMode == "" || config.GitHubFixMode == "write" || config.GitHubFixMode == "reconcile") &&
+		githubAppIDPattern.MatchString(config.GitHubFixAppID) && config.GitHubFixAppID != config.GitHubAppID &&
 		fixKey != markerKey && fixKey != config.GitHubPrivateKeyReference && markerKey != config.GitHubPrivateKeyReference &&
 		fixKey != config.GitHubSecretReference && markerKey != config.GitHubSecretReference &&
 		connectorReferencePattern.MatchString(fixKey) && connectorReferencePattern.MatchString(markerKey) &&
@@ -45,13 +46,15 @@ func newRuntimeGitHubFix(ctx context.Context, config RuntimeConfig, httpClient *
 	tokenClient := *httpClient
 	tokenClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	exchange := &githubExchangeClient{http: &tokenClient, secrets: secrets, appID: config.GitHubFixAppID, privateKeyReference: config.GitHubFixPrivateKeyReference}
+	readOnly := config.GitHubFixMode == "reconcile"
 	return githubfix.NewProvider(githubfix.Config{AppID: appID, MarkerKey: marker, Transport: httpClient.Transport,
-		Broker: &githubFixCredentialBroker{exchange: exchange, appID: appID}})
+		ReadOnly: readOnly, Broker: &githubFixCredentialBroker{exchange: exchange, appID: appID, readOnly: readOnly}})
 }
 
 type githubFixCredentialBroker struct {
 	exchange *githubExchangeClient
 	appID    int64
+	readOnly bool
 }
 
 func (broker *githubFixCredentialBroker) WithFixCredential(ctx context.Context, grant fixplan.WriterGrant, use func(githubfix.Credential) error) error {
@@ -80,6 +83,9 @@ func (broker *githubFixCredentialBroker) WithFixCredential(ctx context.Context, 
 		installation.AppID != broker.appID || installation.Target != "Organization" || installation.SuspendedAt != nil ||
 		!maps.Equal(installation.Permissions, permissions) {
 		return fixplan.ErrWriterUnavailable
+	}
+	if broker.readOnly {
+		permissions = map[string]string{"contents": "read", "pull_requests": "read", "metadata": "read"}
 	}
 	input := struct {
 		RepositoryIDs []int64           `json:"repository_ids"`
@@ -110,7 +116,7 @@ func (broker *githubFixCredentialBroker) WithFixCredential(ctx context.Context, 
 	token.Token = ""
 	defer clear(secret)
 	return use(githubfix.Credential{Token: secret, AppID: broker.appID, InstallationID: installation.ID, RepositoryID: token.Repositories[0].ID,
-		Generation: grant.Generation, ExpiresAt: token.Expires, ContentsWrite: true, PullRequestsWrite: true})
+		Generation: grant.Generation, ExpiresAt: token.Expires, ContentsWrite: !broker.readOnly, PullRequestsWrite: !broker.readOnly, ReadOnly: broker.readOnly})
 }
 
 func readFixGitHubJSON(client *http.Client, request *http.Request, status int, maximum int64, target any) error {

@@ -1,0 +1,11 @@
+# Authored for Zasp. No upstream Opengrep rule-pack content is included.
+rules:
+  - id: zasp.go.tls-peer-validation-disabled
+    languages: [go]
+    severity: WARNING
+    message: Enable TLS peer verification.
+    patterns:
+      - pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
+      - pattern-inside: |
+          import "crypto/tls"
+          ...

@@ -21,13 +21,14 @@ type Expansion = Readonly<{
   loading: boolean; error?: string;
 }>;
 const words = (value: string) => value.replaceAll("_", " ");
-const providerNames: Record<string, string> = { aws: "AWS", microsoft: "Microsoft", gcp: "Google Cloud", github: "GitHub", mcp: "MCP", saas: "SaaS", kubernetes: "Kubernetes", salesforce: "Salesforce", okta: "Okta" };
+const providerNames: Record<string, string> = { aws: "AWS", code_cloud: "Code to cloud", microsoft: "Microsoft", gcp: "Google Cloud", github: "GitHub", mcp: "MCP", saas: "SaaS", kubernetes: "Kubernetes", salesforce: "Salesforce", okta: "Okta" };
 const providerName = (value: string) => providerNames[value] ?? value;
 const evidenceNames: Record<string, string> = { observed: "Observed activity", configured: "Configured", inventory: "Inventory relationship", runtime: "Observed activity", gateway_decision: "Gateway decision", destination_result: "Observed destination result" };
 
 function statusLabel(edge: RelationshipGraphEdge) {
   if (edge.state === "unknown") return "Currently unknown";
   if (edge.state === "removed") return "Removed";
+  if (edge.coverage === "projection_pending") return "Graph projection pending";
   return evidenceNames[edge.evidence_kind] ?? words(edge.evidence_kind);
 }
 

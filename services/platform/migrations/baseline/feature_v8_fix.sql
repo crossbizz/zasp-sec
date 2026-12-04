@@ -15,6 +15,15 @@ CREATE TABLE IF NOT EXISTS zasp_code_cloud.fix_proposals (
 );
 ALTER TABLE zasp_code_cloud.fix_proposals OWNER TO zasp_discovery_authority;
 REVOKE ALL ON TABLE zasp_code_cloud.fix_proposals FROM PUBLIC;
+ALTER TABLE zasp_code_cloud.fix_proposals ADD COLUMN IF NOT EXISTS producer_assessment_id text;
+DO $fix_assessment_fk$
+BEGIN
+ IF NOT EXISTS(SELECT FROM pg_constraint WHERE conrelid='zasp_code_cloud.fix_proposals'::regclass AND conname='fix_proposal_assessment') THEN
+  ALTER TABLE zasp_code_cloud.fix_proposals ADD CONSTRAINT fix_proposal_assessment
+   FOREIGN KEY (organization_id,workspace_id,environment_id,producer_assessment_id)
+   REFERENCES zasp_code_cloud.github_assessments(organization_id,workspace_id,environment_id,id) ON DELETE RESTRICT;
+ END IF;
+END $fix_assessment_fk$;
 
 -- Published only by a completed read-back of the separate GitHub Fix grant.
 -- Discovery grants and API callers have no table privileges.
@@ -120,6 +129,61 @@ BEGIN
  END LOOP;
 END $fix_ownership$;
 
+-- Called only inside the current assessment worker lease and finding
+-- publication transaction. Provider patches are scoped to an occurrence that
+-- survived the observation's own chronology and scope checks.
+CREATE OR REPLACE FUNCTION zasp_code_cloud.github_assessment_fix_proposals(o text,w text,e text,j text,r text,
+ revision_value text,lock_path text,receipt jsonb,observations jsonb) RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $function$
+DECLARE observed jsonb; patch jsonb; dependency jsonb; edits jsonb; occurrence_id text; finding_id text;
+ proposal_id text; proposal_body jsonb; manifest_path text:=regexp_replace(lock_path,'package-lock[.]json$','package.json');
+BEGIN
+ IF NOT coalesce(receipt->>'npm_coverage'='complete' AND receipt->>'advisory_snapshot'~'^sha256:[0-9a-f]{64}$'
+  AND receipt->>'lockfile_digest'~'^sha256:[0-9a-f]{64}$',false) THEN RETURN; END IF;
+ FOR observed IN SELECT x FROM jsonb_array_elements(observations) AS row(x)
+  WHERE x->>'finding_type'='dependencies' AND x ? 'fix_patch' ORDER BY x->>'observation_key' LIMIT 32 LOOP
+  patch:=observed->'fix_patch'; dependency:=patch->'dependency'; edits:=patch->'edits';
+  IF NOT coalesce(jsonb_typeof(dependency)='object' AND octet_length(dependency::text)<=768
+   AND dependency->>'advisory'=observed->>'rule' AND observed->>'title'='Dependency advisory for '||(dependency->>'package')
+   AND dependency->'transitive_changes'='[]'::jsonb AND jsonb_typeof(edits)='array' AND octet_length(edits::text)<=6000,false)
+  THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='invalid npm fix evidence'; END IF;
+  IF jsonb_array_length(edits)<>5 OR (SELECT count(*) FROM jsonb_array_elements(edits) AS value(edit) WHERE edit->>'path'=manifest_path)<>1
+   OR (SELECT count(*) FROM jsonb_array_elements(edits) AS value(edit)
+       WHERE edit->>'path'=lock_path AND edit->>'before_digest'=receipt->>'lockfile_digest')<>4
+  THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='invalid npm fix scope'; END IF;
+  SELECT c.occurrence_id,c.finding_id INTO occurrence_id,finding_id FROM zasp_code_cloud.finding_occurrences c
+  WHERE (c.organization_id,c.workspace_id,c.environment_id,c.subject_kind,c.subject_id,c.surface,c.location,c.revision,c.evidence_id,c.observation_key)
+   =(o,w,e,'tool',r,'repository',lock_path,revision_value,j,observed->>'observation_key');
+  IF NOT FOUND THEN CONTINUE; END IF;
+  proposal_id:=public.zasp_discovery_canonical_id(o,w,e,'github_npm_fix',concat_ws(chr(31),r,occurrence_id,revision_value,encode(public.digest(patch::text,'sha256'),'hex')));
+  proposal_body:=jsonb_build_object('id',proposal_id,'finding_id',finding_id,'category','dependencies','version',1,'confidence','high',
+   'reason','Compatible pinned npm patch for '||(dependency->>'package'),'dependency',dependency,
+   'source',jsonb_build_object('source',jsonb_build_object('repository_id',r,'revision',revision_value),
+    'targets',jsonb_build_array(jsonb_build_object('occurrence_id',occurrence_id,'edits',edits)),
+    'validation','Review the manifest and npm v3 lockfile, then confirm same-revision CI and package rescan.'));
+  INSERT INTO zasp_code_cloud.fix_proposals AS prior(organization_id,workspace_id,environment_id,finding_id,proposal_id,version,category,body,producer_assessment_id)
+  VALUES(o,w,e,finding_id,proposal_id,1,'dependencies',proposal_body,j)
+  ON CONFLICT ON CONSTRAINT fix_proposals_pkey DO UPDATE SET producer_assessment_id=excluded.producer_assessment_id
+  WHERE prior.body=excluded.body AND prior.producer_assessment_id IS NOT NULL;
+ END LOOP;
+END $function$;
+ALTER FUNCTION zasp_code_cloud.github_assessment_fix_proposals(text,text,text,text,text,text,text,jsonb,jsonb) OWNER TO zasp_discovery_authority;
+REVOKE ALL ON FUNCTION zasp_code_cloud.github_assessment_fix_proposals(text,text,text,text,text,text,text,jsonb,jsonb) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION zasp_code_cloud.fix_proposal_current(p zasp_code_cloud.fix_proposals) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $function$
+ SELECT p.producer_assessment_id IS NULL OR EXISTS (
+  SELECT FROM zasp_code_cloud.github_assessments h
+  WHERE (h.organization_id,h.workspace_id,h.environment_id,h.id)=(p.organization_id,p.workspace_id,p.environment_id,p.producer_assessment_id)
+   AND h.receipt->>'npm_coverage'='complete' AND zasp_code_cloud.github_scan_valid(h)
+   AND NOT EXISTS(SELECT FROM zasp_code_cloud.github_assessments v
+    WHERE (v.organization_id,v.workspace_id,v.environment_id,v.integration_id,v.repository_id,v.lockfile_path)=
+          (h.organization_id,h.workspace_id,h.environment_id,h.integration_id,h.repository_id,h.lockfile_path)
+     AND (v.requested_at,v.id)>(h.requested_at,h.id)))
+$function$;
+ALTER FUNCTION zasp_code_cloud.fix_proposal_current(zasp_code_cloud.fix_proposals) OWNER TO zasp_discovery_authority;
+REVOKE ALL ON FUNCTION zasp_code_cloud.fix_proposal_current(zasp_code_cloud.fix_proposals) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION zasp_code_cloud.fix_occurrences_visible(o text,w text,e text,f text,targets jsonb) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $function$
  SELECT coalesce(jsonb_typeof(targets)='array' AND jsonb_array_length(targets) BETWEEN 1 AND 32 AND NOT EXISTS (
@@ -163,6 +227,7 @@ BEGIN
   ) ELSE a.reviewer_id IS NOT NULL AND a.reviewer_id<>actor END) AS qualified
   FROM zasp_code_cloud.fix_proposals a
   WHERE (a.organization_id,a.workspace_id,a.environment_id,a.finding_id)=(o,w,e,f)
+  AND zasp_code_cloud.fix_proposal_current(a)
   AND zasp_code_cloud.fix_occurrences_visible(o,w,e,f,CASE WHEN a.body ? 'source' THEN (
    SELECT jsonb_agg(t->>'occurrence_id' ORDER BY t->>'occurrence_id') FROM jsonb_array_elements(a.body#>'{source,targets}') entries(t)
   ) ELSE jsonb_build_array(a.body#>>'{cloud,occurrence_id}') END)
@@ -250,6 +315,7 @@ BEGIN
 
  SELECT a.* INTO proposal FROM zasp_code_cloud.fix_proposals a
  WHERE (a.organization_id,a.workspace_id,a.environment_id,a.finding_id,a.proposal_id)=(o,w,e,f,proposal_value)
+ AND zasp_code_cloud.fix_proposal_current(a)
  FOR UPDATE;
  IF NOT FOUND OR (proposal.version,proposal.category) IS DISTINCT FROM (expected,preview_value->>'category')
  THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix proposal changed';END IF;
@@ -416,6 +482,7 @@ BEGIN
  SELECT a.* INTO proposal FROM zasp_code_cloud.fix_proposals a
  WHERE (a.organization_id,a.workspace_id,a.environment_id,a.finding_id,a.proposal_id,a.version)=(o,w,e,f,attempt.proposal_id,attempt.proposal_version)
  AND a.category IN ('dependencies','code','containers')
+ AND zasp_code_cloud.fix_proposal_current(a)
  AND a.body#>>'{source,source,revision}'=attempt.revision
  FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix proposal changed';END IF;

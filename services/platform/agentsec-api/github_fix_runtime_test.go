@@ -67,15 +67,18 @@ func TestT_P13GitHubFixUsesOnlyDedicatedAppAndOneRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	const permissionJSON = `"contents":"write","pull_requests":"write","metadata":"read"`
+	const readPermissionJSON = `"contents":"read","pull_requests":"read","metadata":"read"`
 	for _, test := range []struct {
 		name, appPermissions, tokenPermissions, repositories string
 		calls                                                int
-		allowed                                              bool
+		allowed, readOnly                                    bool
 	}{
-		{"qualified", permissionJSON, permissionJSON, `[{"id":71,"full_name":"test/one"}]`, 2, true},
-		{"broader app", permissionJSON + `,"actions":"write"`, permissionJSON, `[{"id":71}]`, 1, false},
-		{"broader token", permissionJSON, permissionJSON + `,"actions":"write"`, `[{"id":71}]`, 2, false},
-		{"extra repo", permissionJSON, permissionJSON, `[{"id":71},{"id":72}]`, 2, false},
+		{"qualified", permissionJSON, permissionJSON, `[{"id":71,"full_name":"test/one"}]`, 2, true, false},
+		{"broader app", permissionJSON + `,"actions":"write"`, permissionJSON, `[{"id":71}]`, 1, false, false},
+		{"broader token", permissionJSON, permissionJSON + `,"actions":"write"`, `[{"id":71}]`, 2, false, false},
+		{"extra repo", permissionJSON, permissionJSON, `[{"id":71},{"id":72}]`, 2, false, false},
+		{"P06 read-only recovery", permissionJSON, readPermissionJSON, `[{"id":71}]`, 2, true, true},
+		{"P06 refuses writer token during pause", permissionJSON, permissionJSON, `[{"id":71}]`, 2, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
@@ -94,8 +97,12 @@ func TestT_P13GitHubFixUsesOnlyDedicatedAppAndOneRepository(t *testing.T) {
 						RepositoryIDs []int64           `json:"repository_ids"`
 						Permissions   map[string]string `json:"permissions"`
 					}
+					mode := "write"
+					if test.readOnly {
+						mode = "read"
+					}
 					if json.NewDecoder(request.Body).Decode(&input) != nil || !slices.Equal(input.RepositoryIDs, []int64{71}) ||
-						!maps.Equal(input.Permissions, map[string]string{"contents": "write", "pull_requests": "write", "metadata": "read"}) {
+						!maps.Equal(input.Permissions, map[string]string{"contents": mode, "pull_requests": mode, "metadata": "read"}) {
 						t.Fatalf("overbroad provider token request: %#v", input)
 					}
 					status = http.StatusCreated
@@ -105,12 +112,13 @@ func TestT_P13GitHubFixUsesOnlyDedicatedAppAndOneRepository(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json; charset=utf-8"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
-			broker := githubFixCredentialBroker{appID: 79, exchange: &githubExchangeClient{http: client, secrets: secrets, appID: "79", privateKeyReference: config.GitHubFixPrivateKeyReference}}
+			broker := githubFixCredentialBroker{appID: 79, readOnly: test.readOnly, exchange: &githubExchangeClient{http: client, secrets: secrets, appID: "79", privateKeyReference: config.GitHubFixPrivateKeyReference}}
 			used := false
 			err := broker.WithFixCredential(context.Background(), fixplan.WriterGrant{Scope: scope, InstallationID: 23, GitHubRepositoryID: 71, Generation: 2}, func(credential githubfix.Credential) error {
 				used = true
 				if credential.AppID != 79 || credential.InstallationID != 23 || credential.RepositoryID != 71 || credential.Generation != 2 ||
-					!credential.PullRequestsWrite || !credential.ContentsWrite || string(credential.Token) != "synthetic_qualified_fixture" {
+					credential.PullRequestsWrite == test.readOnly || credential.ContentsWrite == test.readOnly || credential.ReadOnly != test.readOnly ||
+					string(credential.Token) != "synthetic_qualified_fixture" {
 					t.Fatal("invalid scoped credential")
 				}
 				return nil

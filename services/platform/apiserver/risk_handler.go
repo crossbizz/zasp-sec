@@ -54,11 +54,12 @@ func (creator FindingTicketCreatorFunc) CreateFindingTicket(ctx context.Context,
 }
 
 type riskHTTPHandler struct {
-	repository riskRepository
-	tickets    FindingTicketCreator
-	fixWriter  fixplan.DraftProvider
-	signingKey []byte
-	now        func() time.Time
+	repository  riskRepository
+	tickets     FindingTicketCreator
+	fixWriter   fixplan.DraftProvider
+	fixReadOnly bool
+	signingKey  []byte
+	now         func() time.Time
 }
 
 func newRiskHTTPHandler(repository riskRepository, signingKey []byte, now func() time.Time, tickets FindingTicketCreator) (*riskHTTPHandler, error) {

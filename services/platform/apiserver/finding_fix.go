@@ -79,7 +79,7 @@ func (h *riskHTTPHandler) findingFix(w http.ResponseWriter, r *http.Request, ide
 	switch route.OperationID {
 	case "getFindingFix":
 		value, err := fixes.ReadFindingFix(r.Context(), identity, id)
-		if err == nil && nilInterface(h.fixWriter) {
+		if err == nil && (h.fixReadOnly || nilInterface(h.fixWriter)) {
 			value.WritableProposalIDs = cloudFixIDs(value)
 		}
 		writeFixResult(w, r, http.StatusOK, value, err)
@@ -126,7 +126,7 @@ func (h *riskHTTPHandler) submitFindingFix(w http.ResponseWriter, r *http.Reques
 		if item.ID != input.ProposalID || item.Version != version {
 			continue
 		}
-		if item.Source != nil && nilInterface(h.fixWriter) {
+		if item.Source != nil && (h.fixReadOnly || nilInterface(h.fixWriter)) {
 			writeFixResult(w, r, 0, nil, ErrRepositoryAuthorization)
 			return
 		}
@@ -164,7 +164,7 @@ func (h *riskHTTPHandler) writeFixSubmission(w http.ResponseWriter, r *http.Requ
 		if !ok {
 			err = ErrRepositoryUnavailable
 		} else {
-			attempt, err = deliverFindingFixDraft(r.Context(), deliveries, h.fixWriter, identity, id, attempt)
+			attempt, err = deliverFindingFixDraft(r.Context(), deliveries, h.fixWriter, identity, id, attempt, h.fixReadOnly)
 		}
 	}
 	writeFixResult(w, r, http.StatusAccepted, attempt, err)

@@ -3,8 +3,8 @@
 import { useCallback, useState } from "react";
 
 import { requireAPIData } from "../../../apps/web/api/client";
-import { decodeGitHubRepositoryCoverage, decodeGitHubRepositoryAssessment } from "../../../apps/web/api/decoders";
-import type { GitHubRepositoryAssessmentInput, GitHubRepositoryAssessmentReceipt, GitHubRepositoryCoverageList } from "../../../apps/web/api/generated";
+import { decodeGitHubRepositoryCoverage, decodeGitHubRepositoryAssessment, type GitHubRepositoryPullChecks } from "../../../apps/web/api/decoders";
+import type { GitHubRepositoryAssessmentInput, GitHubRepositoryAssessmentReceipt } from "../../../apps/web/api/generated";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
 import { Time } from "../../components/time";
@@ -12,12 +12,49 @@ import { Button, Field, MetricGrid } from "../../components/ui";
 import { activityLink, repositoryInventoryPath, type ActivityScope } from "../../domain/activity-links";
 import { useRetainedWorkflowMutation } from "./useRetainedWorkflowMutation";
 
-type Repository = GitHubRepositoryCoverageList["items"][number];
+type Repository = ReturnType<typeof decodeGitHubRepositoryCoverage>["items"][number];
 type AssessmentIntent = { repositoryID: string; body: GitHubRepositoryAssessmentInput };
 const coverageLabels = {
   unassessed: "Unassessed", queued: "Queued", running: "Running", complete: "Complete",
   partial: "Partial", unknown: "Unknown", stale: "Access unconfirmed",
 } as const;
+const checkLabels = { waiting: "Waiting for a pull request", queued: "Queued", running: "Running", complete: "Advisory check published",
+  partial: "Partial coverage", unavailable: "Access unconfirmed", disabled: "Disabled" } as const;
+const enforcementLabels = { required: "Required", disabled: "Disabled", unverified: "Enforcement unverified" } as const;
+const checkReasons = {
+  comparison_unverified: "The base and head could not both be assessed.", analysis_deadline: "The assessment reached its time limit.",
+  pull_request_access_unverified: "Confirm pull request read access.", pull_request_revision_changed: "The pull request revision changed during assessment.",
+  checks_access_unverified: "Confirm access for the Checks App.", publication_pending: "Awaiting confirmation from GitHub.",
+  repository_access_unverified: "Confirm repository access in the GitHub installation.",
+} as const;
+
+function PullCheckCoverage({ checks }: { checks: GitHubRepositoryPullChecks }) {
+  return <details>
+    <summary>PR checks · {checkLabels[checks.state]}</summary>
+    {checks.head_sha && <p>PR head <code>{checks.head_sha}</code></p>}
+    {checks.advisory_run_id !== undefined && <p>Advisory run <code>{checks.advisory_run_id}</code></p>}
+    {checks.reason && <p>{checkReasons[checks.reason]}</p>}
+    {checks.required_branches.length > 0 && <ul>{checks.required_branches.map(branch => <li key={branch.branch}>
+      <p><code>{branch.branch}</code> · {enforcementLabels[branch.status]}</p>
+      <p>{branch.check_name}{branch.checked_at && <> · Reviewed <Time value={branch.checked_at} /></>}
+        {branch.check_run_id !== undefined && <> · Run <code>{branch.check_run_id}</code></>}</p>
+    </li>)}</ul>}
+  </details>;
+}
+const nativeCoverageLabels = { complete: "Complete", partial: "Partial", unknown: "Unknown", not_applicable: "No supported files" } as const;
+
+function NativeAssessmentCoverage({ assessment }: { assessment: NonNullable<Repository["native_assessment"]> }) {
+  return <section aria-label="Native source assessment">
+    <p>Rule pack <code>{assessment.rule_pack}</code></p>
+    <dl className="detail-facts">
+      <div><dt>Go source</dt><dd>{nativeCoverageLabels[assessment.code.coverage]} · Opengrep {assessment.code.version} · {assessment.code.files} files checked</dd></div>
+      <div><dt>Dockerfile IaC</dt><dd>{nativeCoverageLabels[assessment.iac.coverage]} · Trivy {assessment.iac.version} · {assessment.iac.files} files checked</dd></div>
+    </dl>
+    <p>{assessment.excluded_files} excluded · {assessment.unsupported_files} outside the supported checks</p>
+    {assessment.archive_partial && <p>Source archive coverage is incomplete.</p>}
+    <p>IaC findings describe the selected source. Live resource attribution requires matching resource and state evidence.</p>
+  </section>;
+}
 
 function coverageReason(reason: string) {
   if (reason === "repository_access_unverified") return "Confirm repository access in the GitHub installation.";
@@ -83,7 +120,7 @@ export function GitHubRepositoryCoverage({ integrationID, repositoryID, scope, c
       : !query.data ? <p role="status">Loading authorized repositories…</p> : <>
         {!repositoryID && (confirmed.length === 0 ? <p>Authorized repository count unknown.</p> : <MetricGrid columns={3} metrics={[
           { label: "Authorized repositories", value: confirmed.length, note: "Confirmed installation access" },
-          { label: "Scan-enabled", value: enabled.length, note: "Requested npm and secret checks" },
+          { label: "Scan-enabled", value: enabled.length, note: "Selected repository assessments" },
           { label: "Assessed", value: complete.length, note: "Latest request complete" },
         ]} />)}
         {repositories.length === 1000 && <p>Showing the first 1,000 repository records. Counts cover the rows shown.</p>}
@@ -97,6 +134,8 @@ export function GitHubRepositoryCoverage({ integrationID, repositoryID, scope, c
             {item.revision && <p>Requested revision <code>{item.revision}</code></p>}
             {item.last_complete_revision && <p>Last complete revision <code>{item.last_complete_revision}</code></p>}
             {item.last_completed_at && <p>Last completed <Time value={item.last_completed_at} /></p>}
+            {item.pull_checks && <PullCheckCoverage checks={item.pull_checks} />}
+            {item.native_assessment ? <NativeAssessmentCoverage assessment={item.native_assessment} /> : item.scan_enabled && item.coverage !== "stale" && <p>Native check coverage not reported.</p>}
             {item.application_id && <Button type="button" onClick={() => onNavigate(activityLink({ kind: "application", id: item.application_id! }, scope))}>Open application</Button>}
             {canWrite && item.coverage !== "stale" && <div className="button-row">
               <Button type="button" disabled={attempt.isUnresolved} onClick={() => {

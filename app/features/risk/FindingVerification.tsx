@@ -1,5 +1,6 @@
 import type { Finding, FindingVerificationReceipt } from "../../../apps/web/api/generated";
 import { Time } from "../../components/time";
+import { FindingTicketReference } from "./FindingTicketReference";
 
 const changeLabels = {
   open: "Open", pr_linked: "PR linked", merged: "Merged", ticket_closed: "Ticket closed", plan_approved: "Cloud plan approved",
@@ -25,7 +26,7 @@ export function FindingVerification({ finding }: { finding: Finding }) {
   return <section aria-label="Production verification">
     <h3>Production verification</h3>
     {ticketRequest && <section aria-label="Ticket verification request">
-      <h4>Ticket {finding.current_ticket_id} closed</h4>
+      <h4>Ticket {finding.current_ticket_id && <FindingTicketReference id={finding.current_ticket_id} />} closed</h4>
       <p>Ticket closed <Time value={ticketRequest.closed_at} />. Production verification requested <Time value={ticketRequest.requested_at} />.</p>
     </section>}
     {entries.length === 0 ? <p>Independent production evidence is pending.</p> : entries.map(({ occurrence_id, status, history, repository_association }) => {

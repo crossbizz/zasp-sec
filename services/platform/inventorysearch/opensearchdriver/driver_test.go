@@ -507,7 +507,10 @@ func TestSearchRequiresExactActiveSnapshotAndRejectsForeignRequestedKind(t *test
 			return httpResponse(http.StatusOK, markerResponse(activation)), nil
 		}
 		body, _ := io.ReadAll(request.Body)
-		if request.Method != http.MethodPost || request.URL.Path != "/zasp-inventory-v1/_search" || !strings.Contains(string(body), hex.EncodeToString(query.ContentDigest[:])) || !strings.Contains(string(body), `"attributes.value"`) {
+		encoded := string(body)
+		if request.Method != http.MethodPost || request.URL.Path != "/zasp-inventory-v1/_search" || !strings.Contains(encoded, hex.EncodeToString(query.ContentDigest[:])) ||
+			!strings.Contains(encoded, `"match_phrase_prefix":{"display_name":`) || !strings.Contains(encoded, `"prefix":{"kind":`) ||
+			!strings.Contains(encoded, `"nested":{"path":"attributes","query":{"match_phrase_prefix":{"attributes.value":`) {
 			t.Fatalf("search request = %s %s body=%s", request.Method, request.URL, body)
 		}
 		return httpResponse(http.StatusOK, searchResponseBody(stage.Documents)), nil

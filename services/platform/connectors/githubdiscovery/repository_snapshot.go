@@ -18,26 +18,38 @@ const maximumCompressedSnapshot = 16 << 20
 const maximumExpandedSnapshot = 32 << 20
 const maximumSnapshotEntries = 4096
 
-func (api *InstallationCollectionAPI) scanRepositorySnapshot(ctx context.Context, credential []byte, run SelectedRepositoryAssessment, scanner *BetterleaksScanner, key []byte) (SecretAssessment, error) {
+func (api *InstallationCollectionAPI) scanRepositorySnapshot(ctx context.Context, credential []byte, run SelectedRepositoryAssessment, checks SelectedRepositoryChecks) (*SecretAssessment, *NativeAssessment, error) {
 	raw, err := api.fetchRepositorySnapshot(ctx, credential, run)
 	defer clear(raw)
 	if err != nil {
-		return SecretAssessment{}, err
+		return nil, nil, err
 	}
 	scratch, err := os.MkdirTemp("", "zasp-repository-")
 	if err != nil {
-		return SecretAssessment{}, ErrProvider
+		return nil, nil, ErrProvider
 	}
 	defer os.RemoveAll(scratch)
 	source := filepath.Join(scratch, "source")
 	if os.Mkdir(source, 0700) != nil {
-		return SecretAssessment{}, ErrProvider
+		return nil, nil, ErrProvider
 	}
 	staged, partial, err := stageRepositorySnapshot(ctx, bytes.NewReader(raw), source, run)
 	if err != nil {
-		return SecretAssessment{}, err
+		return nil, nil, err
 	}
-	return scanner.scanRepository(ctx, run, key, scratch, source, staged, partial)
+	var secret *SecretAssessment
+	var native *NativeAssessment
+	if checks.Secrets != nil {
+		scanned, err := checks.Secrets.scanRepository(ctx, run, checks.FingerprintKey, scratch, source, staged, partial)
+		if err == nil {
+			secret = &scanned
+		}
+	}
+	if checks.Native != nil {
+		scanned := checks.Native.scanRepository(ctx, scratch, source, staged, partial)
+		native = &scanned
+	}
+	return secret, native, nil
 }
 
 func (api *InstallationCollectionAPI) fetchRepositorySnapshot(ctx context.Context, credential []byte, run SelectedRepositoryAssessment) ([]byte, error) {

@@ -493,6 +493,17 @@ func (handler *connectorHTTPHandler) callback(writer http.ResponseWriter, reques
 		return
 	}
 	if acceptsGitHubSetup && errors.Is(providerErr, ErrConnectorOutcomeNotFound) {
+		if query.Get("setup_action") == "request" {
+			// The provider already checked this attempt's authenticated OAuth
+			// binding. The existing effect audit gives the request a stable
+			// receipt and clock while reconciliation waits for installation.
+			if _, err := handler.repository.ResolveConnectorEffect(request.Context(), identity.Scope, ConnectorEffectResolution{
+				ID: effectID, Status: "unknown", ErrorCode: "installation_approval_pending", Metadata: json.RawMessage(`{}`),
+			}); err != nil {
+				writeProductionError(writer, request, err)
+				return
+			}
+		}
 		http.Redirect(writer, request, consumption.ReturnPath, http.StatusSeeOther)
 		return
 	}

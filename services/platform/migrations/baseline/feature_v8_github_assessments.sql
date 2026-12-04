@@ -91,14 +91,19 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalo
 BEGIN
  PERFORM zasp_authorization80.require_read(o,w,e,ARRAY['listGitHubRepositories'],'view');
  IF zasp_authorization80.context()#>>'{path_parameters,id}' IS DISTINCT FROM i OR NOT zasp_authorization80.allowed(o,w,e,'integration',i) THEN RAISE EXCEPTION USING ERRCODE='42501'; END IF;
- RETURN (SELECT jsonb_build_object('items',coalesce(jsonb_agg(row ORDER BY row->>'id'),'[]'::jsonb)) FROM (
+ RETURN (SELECT jsonb_build_object(
+  'items',coalesce(jsonb_agg(row ORDER BY row->>'id'),'[]'::jsonb),
+  'onboarding_sources',zasp_authorization80.github_onboarding_sources(o,w,e,i)) FROM (
   SELECT jsonb_strip_nulls(jsonb_build_object('id',r.id,'provider_repository_id',r.native_id,'full_name',r.owner_login||'/'||r.repository,'default_branch',r.default_branch,
    'scan_enabled',coalesce(s.enabled,false),'coverage',CASE WHEN r.active IS DISTINCT FROM true THEN 'stale'
     WHEN latest.interrupted THEN 'unknown' ELSE coalesce(latest.status,'unassessed') END,
    'reason',CASE WHEN r.active IS DISTINCT FROM true THEN 'repository_access_unverified'
     WHEN latest.interrupted THEN 'assessment_interrupted' ELSE latest.receipt->>'reason' END,
    'assessment_id',latest.id,'revision',latest.revision,'last_complete_revision',complete.revision,'last_completed_at',complete.finished_at,
-   'owner',s.confirmed_owner,'owner_suggestion',nullif(latest.receipt->>'owner_suggestion',''))) AS row
+   'owner',s.confirmed_owner,'owner_suggestion',nullif(latest.receipt->>'owner_suggestion',''),
+   'pull_checks',zasp_code_cloud.github_check_repository_summary(o,w,e,i,r.id),
+   'native_assessment',CASE WHEN r.active AND s.enabled AND jsonb_typeof(latest.receipt->'native_assessment')='object'
+    THEN (latest.receipt->'native_assessment')-'occurrences' END)) AS row
   FROM zasp_code_cloud.github_repositories(o,w,e,i) r
   LEFT JOIN zasp_code_cloud.github_selections s ON (s.organization_id,s.workspace_id,s.environment_id,s.integration_id,s.repository_id)=(o,w,e,i,r.id)
   LEFT JOIN LATERAL (SELECT h.id,h.status,h.revision,h.receipt,(h.status='running' AND h.lease_expires_at<=statement_timestamp()) AS interrupted
@@ -207,13 +212,16 @@ BEGIN
    'observed_at',job.requested_at,'evidence_id',job.id,'subject_kind','tool','subject_id',job.repository_id,'revision',job.revision,'rule',f->>'rule','owner',assigned))) INTO observations
   FROM jsonb_array_elements(findings) f;
   stored:=zasp_code_cloud.apply_observations(o,w,e,observations);
+  PERFORM zasp_code_cloud.github_assessment_fix_proposals(o,w,e,j,job.repository_id,job.revision,job.lockfile_path,result,findings);
   IF assigned IS NOT NULL THEN
    UPDATE zasp_code_cloud.finding_groups grp SET owner=assigned
    WHERE (grp.organization_id,grp.workspace_id,grp.environment_id)=(o,w,e)
     AND grp.finding_id IN (SELECT f->>'finding_id' FROM jsonb_array_elements(stored) f);
   END IF;
  END IF;
- UPDATE zasp_code_cloud.github_assessments h SET status=coverage_value,receipt=result,finished_at=clock_timestamp(),lease=NULL,lease_expires_at=NULL
+ UPDATE zasp_code_cloud.github_assessments h SET status=coverage_value,
+  receipt=result||jsonb_build_object('entered_owned_queue',assigned IS NOT NULL AND coalesce(jsonb_array_length(stored),0)>0),
+  finished_at=clock_timestamp(),lease=NULL,lease_expires_at=NULL
  WHERE (h.organization_id,h.workspace_id,h.environment_id,h.id)=(o,w,e,j);
  RETURN 'true';
 END $finish$;

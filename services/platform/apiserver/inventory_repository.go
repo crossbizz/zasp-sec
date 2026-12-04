@@ -283,11 +283,21 @@ func NewPostgresInventoryRepository(database JSONDatabase) (*PostgresInventoryRe
 }
 
 func (repository *PostgresInventoryRepository) ListInventoryPage(ctx context.Context, scope domain.Scope, kind InventoryKind, after string, limit int) (InventoryPage, error) {
-	if !validInventoryCall(repository, ctx, scope, kind, after, limit) {
+	canonicalKind := kind
+	if kind == inventoryKindRepositoryPage {
+		canonicalKind = InventoryKindTool
+	}
+	if !validInventoryCall(repository, ctx, scope, canonicalKind, after, limit) {
 		return InventoryPage{}, ErrRepositoryOperation
 	}
 	statement := authorizationReadStatement(ctx, postgresInventoryPageSQL, `SELECT zasp_authorization80.inventory_page($1,$2,$3,$4,NULLIF($5,''),$6)`)
-	payload, err := repository.database.QueryJSON(ctx, statement, scope.OrganizationID().String(), scope.WorkspaceID().String(), scope.EnvironmentID().String(), kind, after, limit)
+	args := []any{scope.OrganizationID().String(), scope.WorkspaceID().String(), scope.EnvironmentID().String()}
+	if kind == inventoryKindRepositoryPage {
+		statement, args = currentRepositoryInventoryPageSQL, append(args, after, limit)
+	} else {
+		args = append(args, kind, after, limit)
+	}
+	payload, err := repository.database.QueryJSON(ctx, statement, args...)
 	if err != nil {
 		return InventoryPage{}, inventoryProviderError(err)
 	}
@@ -300,10 +310,12 @@ func (repository *PostgresInventoryRepository) ListInventoryPage(ctx context.Con
 	}
 	prior := after
 	for index := range envelope.Items {
-		if !validInventorySummary(envelope.Items[index], kind) || prior != "" && envelope.Items[index].ID <= prior {
+		item := envelope.Items[index]
+		if !validInventorySummary(item, canonicalKind) || prior != "" && item.ID <= prior ||
+			kind == inventoryKindRepositoryPage && (item.Provider != "github" || item.SourceKind != "github_repository") {
 			return InventoryPage{}, ErrRepositoryUnavailable
 		}
-		prior = envelope.Items[index].ID
+		prior = item.ID
 	}
 	next := ""
 	if envelope.NextID != nil {

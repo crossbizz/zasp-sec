@@ -1,6 +1,8 @@
 feature_v8_findings.sql
 feature_v8_assessment_intake.sql
 feature_v8_github_assessments.sql
+feature_v8_github_onboarding.sql
+feature_v8_repository_inventory.sql
 feature_v8_github_events.sql
 feature_v8_period_evidence.sql
 feature_v8_applications.sql
@@ -10,3 +12,7 @@ feature_v8_dispositions.sql
 feature_v8_finding_projection.sql
 feature_v8_ticket_closure.sql
 feature_v8_ticket_routing.sql
+feature_v8_evidence_projection.sql
+feature_v8_github_checks.sql
+feature_v8_reliability.sql
+feature_v8_retention.sql

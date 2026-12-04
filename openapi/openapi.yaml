@@ -3651,6 +3651,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/PageCursor'
         - $ref: '#/components/parameters/PageLimit'
+        - { name: class, in: query, schema: { type: string, enum: [repository] }, description: Select GitHub repositories and preserve their canonical Tool IDs. }
       responses:
         '200': { description: Authorized Tool records., content: { application/json: { schema: { $ref: '#/components/schemas/InventoryPage' } } } }
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
@@ -9387,6 +9388,14 @@ components:
         assessed_assets: { type: integer, minimum: 0 }
         unknown_assets: { type: integer, minimum: 0 }
         scoped_exceptions: { type: integer, minimum: 0 }
+        sla_by_owner:
+          type: array
+          maxItems: 4000
+          items: { $ref: '#/components/schemas/CodeCloudPeriodOwnerTotal' }
+        control_review:
+          $ref: '#/components/schemas/CodeCloudPeriodControlReview'
+        remediation_reliability:
+          $ref: '#/components/schemas/CodeCloudPeriodRemediationReliability'
         assets:
           type: array
           maxItems: 1000
@@ -9421,6 +9430,112 @@ components:
               disposition_at_capture: { type: string, enum: [active, auto_ignored, accepted_exception, verified] }
               expires_at: { type: string, format: date-time }
               evidence_id: { $ref: '#/components/schemas/ProductID' }
+              sla_at_start: { $ref: '#/components/schemas/CodeCloudPeriodSLAState' }
+              sla_at_end: { $ref: '#/components/schemas/CodeCloudPeriodSLAState' }
+              owner_history:
+                type: array
+                maxItems: 50
+                items: { $ref: '#/components/schemas/CodeCloudPeriodOwnerEvent' }
+    CodeCloudPeriodSLAState:
+      type: object
+      additionalProperties: false
+      required: [owner_state, sla_state]
+      description: Occurrence state immediately before the requested cutoff, derived from dated history.
+      properties:
+        finding_id: { $ref: '#/components/schemas/ProductID' }
+        owner_state: { type: string, enum: [unknown, unassigned, assigned] }
+        owner: { type: string, minLength: 1, maxLength: 128 }
+        owner_recorded_at: { type: string, format: date-time }
+        sla_state: { type: string, enum: [not_observed, unknown, overdue, within_sla, verified_on_time, verified_late] }
+        disposition: { type: string, enum: [active, auto_ignored, accepted_exception, verified] }
+        disposition_recorded_at: { type: string, format: date-time }
+        evidence_id: { $ref: '#/components/schemas/ProductID' }
+        exception_expires_at: { type: string, format: date-time }
+    CodeCloudPeriodOwnerEvent:
+      type: object
+      additionalProperties: false
+      required: [finding_id, recorded_at, owner_state]
+      properties:
+        finding_id: { $ref: '#/components/schemas/ProductID' }
+        recorded_at: { type: string, format: date-time }
+        owner_state: { type: string, enum: [unassigned, assigned] }
+        owner: { type: string, minLength: 1, maxLength: 128 }
+    CodeCloudPeriodOwnerTotal:
+      type: object
+      additionalProperties: false
+      required: [cutoff, owner_state, occurrences, overdue, within_sla, verified_on_time, verified_late, unknown, scoped_exceptions]
+      properties:
+        cutoff: { type: string, enum: [start, end] }
+        owner_state: { type: string, enum: [unknown, unassigned, assigned] }
+        owner: { type: string, minLength: 1, maxLength: 128 }
+        occurrences: { type: integer, minimum: 1, maximum: 2000 }
+        overdue: { type: integer, minimum: 0, maximum: 2000 }
+        within_sla: { type: integer, minimum: 0, maximum: 2000 }
+        verified_on_time: { type: integer, minimum: 0, maximum: 2000 }
+        verified_late: { type: integer, minimum: 0, maximum: 2000 }
+        unknown: { type: integer, minimum: 0, maximum: 2000 }
+        scoped_exceptions: { type: integer, minimum: 0, maximum: 2000 }
+    CodeCloudPeriodControlReview:
+      type: object
+      additionalProperties: false
+      required: [framework, control_id, label, evidence_scope, as_of]
+      description: Selected period assessment evidence and gaps for the catalog control review.
+      properties:
+        framework: { type: string, enum: [soc2_security] }
+        control_id: { type: string, enum: [soc2_security-findings] }
+        label: { type: string }
+        evidence_scope: { type: string, enum: [assessment_coverage_for_finding_review] }
+        as_of: { type: string, format: date-time }
+    CodeCloudPeriodRemediationReliability:
+      type: object
+      additionalProperties: false
+      required: [draft_links, draft_link_latency_seconds_p95, delivery_claims, delivery_reclaims, attempts_with_delivery_claim, deployment_observations, mixed_rollout_observations, verified_occurrences, reopened_occurrences, time_to_verify_seconds_p95, time_to_verify_samples, deployment_targets_with_evidence, stale_deployment_targets, stale_deployment_age_seconds_p95, fresh_mixed_deployment_targets, mixed_observation_age_seconds_p95, completed_github_assessments, unattributed_github_assessments, github_assessment_turnaround_seconds_p95, assessed_applications, check_publication_samples, check_publication_latency_seconds_p95, required_failure_checks, weekly_rollout_activity, unmeasured]
+      description: Scoped counts, sample sizes and nearest-rank p95 durations from retained authoritative receipts. Timings with no eligible sample are null.
+      properties:
+        draft_links: { type: integer, minimum: 0 }
+        draft_link_latency_seconds_p95: { type: [integer, 'null'], minimum: 0 }
+        delivery_claims: { type: integer, minimum: 0 }
+        delivery_reclaims: { type: integer, minimum: 0 }
+        attempts_with_delivery_claim: { type: integer, minimum: 0 }
+        deployment_observations: { type: integer, minimum: 0 }
+        mixed_rollout_observations: { type: integer, minimum: 0 }
+        verified_occurrences: { type: integer, minimum: 0 }
+        reopened_occurrences: { type: integer, minimum: 0 }
+        time_to_verify_seconds_p95: { type: [integer, 'null'], minimum: 0 }
+        time_to_verify_samples: { type: integer, minimum: 0 }
+        deployment_targets_with_evidence: { type: integer, minimum: 0 }
+        stale_deployment_targets: { type: integer, minimum: 0 }
+        stale_deployment_age_seconds_p95: { type: [integer, 'null'], minimum: 0 }
+        fresh_mixed_deployment_targets: { type: integer, minimum: 0 }
+        mixed_observation_age_seconds_p95: { type: [integer, 'null'], minimum: 0 }
+        completed_github_assessments: { type: integer, minimum: 0 }
+        unattributed_github_assessments: { type: integer, minimum: 0 }
+        github_assessment_turnaround_seconds_p95: { type: [integer, 'null'], minimum: 0 }
+        assessed_applications: { type: integer, minimum: 0 }
+        check_publication_samples: { type: integer, minimum: 0 }
+        check_publication_latency_seconds_p95: { type: [integer, 'null'], minimum: 0 }
+        required_failure_checks: { type: integer, minimum: 0 }
+        weekly_rollout_activity:
+          type: array
+          maxItems: 54
+          items:
+            type: object
+            additionalProperties: false
+            required: [week_start, active_routing_owners, verified, verified_with_owner]
+            properties:
+              week_start: { type: string, format: date-time }
+              active_routing_owners: { type: integer, minimum: 0 }
+              verified: { type: integer, minimum: 0 }
+              verified_with_owner: { type: integer, minimum: 0 }
+        unmeasured:
+          type: object
+          additionalProperties: false
+          required: [pr_merges, false_blocks, cost_per_assessed_application]
+          properties:
+            pr_merges: { type: string, enum: [qualified_merge_receipt_unavailable] }
+            check_latency_p95: { type: string, enum: [qualified_check_sample_unavailable] }
+            false_blocks: { type: string, enum: [independent_block_labels_unavailable] }
+            cost_per_assessed_application: { type: string, enum: [attributed_cost_unavailable] }
     AssessmentReportDigest:
       type: string
       pattern: '^sha256:[0-9a-f]{64}$'
@@ -11021,6 +11136,7 @@ components:
       additionalProperties: false
       required: [items]
       properties:
+        onboarding: { $ref: '#/components/schemas/GitHubOnboardingSummary' }
         items:
           type: array
           maxItems: 1000
@@ -11043,6 +11159,74 @@ components:
               owner_suggestion: { type: string }
               owner: { type: string }
               application_id: { $ref: '#/components/schemas/ProductID' }
+              pull_checks: { $ref: '#/components/schemas/GitHubRepositoryPullChecks' }
+              native_assessment: { $ref: '#/components/schemas/GitHubNativeAssessmentCoverage' }
+    GitHubNativeAssessmentCoverage:
+      type: object
+      additionalProperties: false
+      description: Bounded coverage for the configured repository-native rules. Absent when the latest assessment did not report native rule coverage.
+      required: [rule_pack, code, iac, excluded_files, unsupported_files, archive_partial]
+      properties:
+        rule_pack: { type: string, pattern: '^zasp-native-rules-[1-9][0-9]*$' }
+        code: { $ref: '#/components/schemas/GitHubNativeRuleCoverage' }
+        iac: { $ref: '#/components/schemas/GitHubNativeRuleCoverage' }
+        excluded_files: { type: integer, minimum: 0, maximum: 4096 }
+        unsupported_files: { type: integer, minimum: 0, maximum: 4096 }
+        archive_partial: { type: boolean }
+    GitHubNativeRuleCoverage:
+      type: object
+      additionalProperties: false
+      required: [engine, version, scope, coverage, files]
+      properties:
+        engine: { type: string, enum: [opengrep, trivy] }
+        version: { type: string, pattern: '^[0-9]+[.][0-9]+[.][0-9]+$' }
+        scope: { type: string, enum: [first_party_go, first_party_dockerfile] }
+        coverage: { type: string, enum: [not_applicable, complete, partial, unknown] }
+        files: { type: integer, minimum: 0, maximum: 256 }
+    GitHubRepositoryPullChecks:
+      type: object
+      additionalProperties: false
+      required: [state, required_branches]
+      properties:
+        state: { type: string, enum: [waiting, queued, running, complete, partial, unavailable, disabled] }
+        head_sha: { type: string, pattern: '^[0-9a-f]{40}$' }
+        advisory_run_id: { type: integer, minimum: 1, maximum: 9007199254740991 }
+        reason: { type: string, enum: [comparison_unverified, analysis_deadline, pull_request_access_unverified, pull_request_revision_changed, checks_access_unverified, publication_pending, repository_access_unverified] }
+        required_branches:
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            additionalProperties: false
+            required: [branch, check_name, status]
+            properties:
+              branch: { type: string, minLength: 1, maxLength: 255 }
+              check_name: { type: string, minLength: 1, maxLength: 100 }
+              status: { type: string, enum: [required, disabled, unverified] }
+              checked_at: { type: string, format: date-time }
+              check_run_id: { type: integer, minimum: 1, maximum: 9007199254740991 }
+    GitHubOnboardingSummary:
+      type: object
+      description: Scoped 30-day setup and first-baseline milestones. A missing duration has no eligible sample.
+      additionalProperties: false
+      required: [from, until, setup_attempts, confirmed_grants, approval_requests, awaiting_approval, direct_install_samples, median_direct_install_seconds, admin_wait_samples, median_admin_wait_seconds, complete_baselines, partial_baselines, unknown_baselines, complete_baseline_samples, p90_complete_baseline_seconds, first_owned_finding_at]
+      properties:
+        from: { type: string, format: date-time }
+        until: { type: string, format: date-time }
+        setup_attempts: { type: integer, minimum: 0, maximum: 256 }
+        confirmed_grants: { type: integer, minimum: 0, maximum: 256 }
+        approval_requests: { type: integer, minimum: 0, maximum: 256 }
+        awaiting_approval: { type: integer, minimum: 0, maximum: 256 }
+        direct_install_samples: { type: integer, minimum: 0, maximum: 256 }
+        median_direct_install_seconds: { type: [integer, 'null'], minimum: 0, maximum: 2592000 }
+        admin_wait_samples: { type: integer, minimum: 0, maximum: 256 }
+        median_admin_wait_seconds: { type: [integer, 'null'], minimum: 0, maximum: 2592000 }
+        complete_baselines: { type: integer, minimum: 0, maximum: 2000 }
+        partial_baselines: { type: integer, minimum: 0, maximum: 2000 }
+        unknown_baselines: { type: integer, minimum: 0, maximum: 2000 }
+        complete_baseline_samples: { type: integer, minimum: 0, maximum: 2000 }
+        p90_complete_baseline_seconds: { type: [integer, 'null'], minimum: 0, maximum: 2592000 }
+        first_owned_finding_at: { type: [string, 'null'], format: date-time }
     GitHubRepositoryAssessmentInput:
       type: object
       additionalProperties: false
@@ -11753,7 +11937,7 @@ components:
       required: [name, kind, provider, source_kind]
       properties:
         name: { type: string }
-        kind: { $ref: '#/components/schemas/InventoryKind' }
+        kind: { type: string, enum: [asset, agent, tool, identity, runtime, finding, environment] }
         provider: { type: string }
         source_kind: { type: string }
     RelationshipGraphEdge:

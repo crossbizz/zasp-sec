@@ -5,6 +5,10 @@
 {{- $githubNangoSlug := .Values.nango.githubAppSlug -}}
 {{- $githubWebhookSecret := .Values.connectors.githubInstallationWebhookSecret -}}
 {{- $githubAssessment := .Values.discovery.githubAssessment | default dict -}}
+{{- $githubChecks := .Values.connectors.githubChecks | default dict -}}
+{{- if and (hasKey $githubChecks "enabled") (not (kindIs "bool" $githubChecks.enabled)) -}}
+{{- fail "connectors.githubChecks.enabled must be a boolean" -}}
+{{- end -}}
 {{- if and $githubWebhookSecret (not $githubNangoSlug) -}}
 {{- fail "connectors.githubInstallationWebhookSecret requires nango.githubAppSlug" -}}
 {{- end -}}
@@ -14,6 +18,19 @@
 {{- if or $githubAssessment.advisorySnapshotConfigMap $githubAssessment.advisorySnapshotSHA256 $githubAssessment.fingerprintKeySecret -}}
 {{- if or (not $githubAssessment.advisorySnapshotConfigMap) (not (regexMatch "^[0-9a-f]{64}$" $githubAssessment.advisorySnapshotSHA256)) -}}
 {{- fail "discovery.githubAssessment requires an advisory snapshot ConfigMap and its lowercase SHA-256" -}}
+{{- end -}}
+{{- end -}}
+{{- if $githubChecks.enabled -}}
+{{- $read := toString $githubChecks.readAppID -}}
+{{- $write := toString $githubChecks.writeAppID -}}
+{{- if or (not $githubNangoSlug) (not $githubAssessment.advisorySnapshotConfigMap) (not $githubChecks.webhookSecret) (eq $githubChecks.webhookSecret $githubWebhookSecret) -}}
+{{- fail "connectors.githubChecks requires Nango GitHub discovery, a pinned advisory snapshot, and a separate PR webhook Secret" -}}
+{{- end -}}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,15}$" $read)) (not (regexMatch "^[1-9][0-9]{0,15}$" $write)) (eq $read (toString .Values.connectors.githubAppID)) (eq $write (toString .Values.connectors.githubAppID)) -}}
+{{- fail "connectors.githubChecks requires canonical App IDs distinct from discovery" -}}
+{{- end -}}
+{{- if or (not (hasPrefix "ref:github/checks/" $githubChecks.readKeyReference)) (not (hasPrefix "ref:github/checks/" $githubChecks.writeKeyReference)) (ne (eq $read $write) (eq $githubChecks.readKeyReference $githubChecks.writeKeyReference)) -}}
+{{- fail "connectors.githubChecks key references must be scoped under ref:github/checks/ and match the configured App identities" -}}
 {{- end -}}
 {{- end -}}
 {{- $workloads := list
@@ -187,6 +204,10 @@ spec:
             {{- if $githubWebhookSecret }}
             - { name: ZASP_GITHUB_WEBHOOK_SECRET_FILE, value: /var/run/secrets/zasp-github-webhook/webhook-secret }
             {{- end }}
+            {{- if $githubChecks.enabled }}
+            - { name: ZASP_GITHUB_CHECKS_READ_APP_ID, value: {{ $githubChecks.readAppID | quote }} }
+            - { name: ZASP_GITHUB_CHECKS_WEBHOOK_SECRET_FILE, value: /var/run/secrets/zasp-github-pull-request/webhook-secret }
+            {{- end }}
             - { name: ZASP_OKTA_CLIENT_ID, value: {{ required "connectors.oktaClientID is required" $root.Values.connectors.oktaClientID | quote }} }
             - { name: ZASP_OKTA_CLIENT_SECRET_REFERENCE, value: {{ required "connectors.oktaClientSecretReference is required" $root.Values.connectors.oktaClientSecretReference | quote }} }
             {{- /* The API offers an optional provider only where the discovery worker collects it. */}}
@@ -253,6 +274,9 @@ spec:
             {{- if $githubWebhookSecret }}
             - { name: github-installation-webhook, mountPath: /var/run/secrets/zasp-github-webhook, readOnly: true }
             {{- end }}
+            {{- if $githubChecks.enabled }}
+            - { name: github-pull-request-webhook, mountPath: /var/run/secrets/zasp-github-pull-request, readOnly: true }
+            {{- end }}
           {{- end }}
       {{- if eq .name "agentsec-api" }}
       volumes:
@@ -301,6 +325,14 @@ spec:
         - name: github-installation-webhook
           secret:
             secretName: {{ . | quote }}
+            defaultMode: 288
+            items:
+              - { key: webhook-secret, path: webhook-secret }
+        {{- end }}
+        {{- if $githubChecks.enabled }}
+        - name: github-pull-request-webhook
+          secret:
+            secretName: {{ $githubChecks.webhookSecret | quote }}
             defaultMode: 288
             items:
               - { key: webhook-secret, path: webhook-secret }
@@ -743,6 +775,12 @@ spec:
             - { name: ZASP_KUBERNETES_EGRESS_CIDRS, value: {{ join "," (required "network.connectorEgressCIDRs.kubernetes is required" .Values.network.connectorEgressCIDRs.kubernetes) | quote }} }
             - { name: ZASP_GITHUB_APP_ID, value: {{ required "discovery.githubAppID is required" .Values.discovery.githubAppID | quote }} }
             - { name: ZASP_GITHUB_PRIVATE_KEY_REFERENCE, value: {{ required "discovery.githubPrivateKeyReference is required" .Values.discovery.githubPrivateKeyReference | quote }} }
+            {{- if $githubChecks.enabled }}
+            - { name: ZASP_GITHUB_CHECKS_READ_APP_ID, value: {{ $githubChecks.readAppID | quote }} }
+            - { name: ZASP_GITHUB_CHECKS_READ_KEY_REFERENCE, value: {{ $githubChecks.readKeyReference | quote }} }
+            - { name: ZASP_GITHUB_CHECKS_WRITE_APP_ID, value: {{ $githubChecks.writeAppID | quote }} }
+            - { name: ZASP_GITHUB_CHECKS_WRITE_KEY_REFERENCE, value: {{ $githubChecks.writeKeyReference | quote }} }
+            {{- end }}
             {{- if $githubAssessment.advisorySnapshotConfigMap }}
             - { name: ZASP_GITHUB_ADVISORY_SNAPSHOT_FILE, value: "/var/run/zasp-github-assessment/advisories.json" }
             - { name: ZASP_GITHUB_ADVISORY_SNAPSHOT_SHA256, value: {{ $githubAssessment.advisorySnapshotSHA256 | quote }} }
@@ -750,6 +788,7 @@ spec:
             {{- if $githubAssessment.fingerprintKeySecret }}
             - { name: ZASP_GITHUB_SECRET_SCANNER_FILE, value: "/app/betterleaks" }
             - { name: ZASP_GITHUB_SECRET_FINGERPRINT_KEY_FILE, value: "/var/run/secrets/zasp-github-assessment/fingerprint-key" }
+            - { name: TMPDIR, value: "/var/run/zasp-github-scratch" }
             {{- end }}
             - { name: ZASP_OKTA_CLIENT_ID, value: {{ required "discovery.oktaClientID is required" .Values.discovery.oktaClientID | quote }} }
             - { name: ZASP_OKTA_CLIENT_SECRET_REFERENCE, value: {{ required "discovery.oktaClientSecretReference is required" .Values.discovery.oktaClientSecretReference | quote }} }
@@ -770,6 +809,7 @@ spec:
             {{- end }}
             {{- if $githubAssessment.fingerprintKeySecret }}
             - { name: github-secret-fingerprint, mountPath: /var/run/secrets/zasp-github-assessment, readOnly: true }
+            - { name: github-repository-scratch, mountPath: /var/run/zasp-github-scratch }
             {{- end }}
       volumes:
         {{- if $githubAssessment.advisorySnapshotConfigMap }}
@@ -786,6 +826,8 @@ spec:
             defaultMode: 288
             items:
               - { key: fingerprint-key, path: fingerprint-key }
+        - name: github-repository-scratch
+          emptyDir: { medium: Memory, sizeLimit: 64Mi }
         {{- end }}
         {{- if $connectorBao }}
         {{- include "zasp.openbao.volumes" (dict "role" "discovery") | nindent 8 }}

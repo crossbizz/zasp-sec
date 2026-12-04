@@ -188,6 +188,13 @@ connectors:
   githubAppID: ""
   githubPrivateKeyReference: ""
   githubInstallationWebhookSecret: "" # Optional Secret key webhook-secret.
+  githubChecks:
+    enabled: false
+    readAppID: ""
+    readKeyReference: ""
+    writeAppID: ""
+    writeKeyReference: ""
+    webhookSecret: "" # Existing Secret key webhook-secret for the PR-read App.
   oktaClientID: ""
   oktaClientSecretReference: ""
 nango:

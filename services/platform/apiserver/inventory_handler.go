@@ -137,6 +137,9 @@ func (handler *inventoryHTTPHandler) updateAgent(writer http.ResponseWriter, req
 }
 
 func (handler *inventoryHTTPHandler) inventoryPage(writer http.ResponseWriter, request *http.Request, identity RequestIdentity, routed RoutedOperation, kind InventoryKind) {
+	if kind == InventoryKindTool && request.URL.Query().Get("class") == "repository" {
+		kind = inventoryKindRepositoryPage
+	}
 	after, limit, ok := handler.pageQuery(request, identity.Scope, routed.OperationID, kind, "")
 	if !ok {
 		handler.writePageQueryError(writer, request)
@@ -226,7 +229,11 @@ func (handler *inventoryHTTPHandler) pageQuery(request *http.Request, scope doma
 	if request.Method != http.MethodGet {
 		return "", 0, false
 	}
-	query, ok := exactWorkflowQuery(request.URL.RawQuery, map[string]int{"cursor": 512, "limit": 3})
+	fields := map[string]int{"cursor": 512, "limit": 3}
+	if kind == inventoryKindRepositoryPage {
+		fields["class"] = len("repository")
+	}
+	query, ok := exactWorkflowQuery(request.URL.RawQuery, fields)
 	if !ok {
 		return "", 0, false
 	}

@@ -1164,10 +1164,19 @@ describe("production workflow concurrency contract", () => {
 
   it("publishes typed discovery inventory pages, details, evidence, and freshness", () => {
     for (const path of ["/api/v1/agents", "/api/v1/tools", "/api/v1/identities", "/api/v1/runtimes", "/api/v1/agents/{id}/capabilities", "/api/v1/agents/{id}/relationships", "/api/v1/agents/{id}/sessions"]) {
-      assert.deepEqual(document.paths[path].get.parameters, [
+      const parameters = document.paths[path].get.parameters;
+      assert.deepEqual(parameters.slice(0, 2), [
         { $ref: "#/components/parameters/PageCursor" },
         { $ref: "#/components/parameters/PageLimit" },
       ]);
+      if (path === "/api/v1/tools") {
+        assert.equal(parameters.length, 3);
+        assert.equal(parameters[2].name, "class");
+        assert.equal(parameters[2].in, "query");
+        assert.deepEqual(parameters[2].schema, { type: "string", enum: ["repository"] });
+      } else {
+        assert.equal(parameters.length, 2);
+      }
     }
     for (const name of ["InventoryPage", "CapabilityPage", "RelationshipPage", "AgentSessionPage"]) {
       const page = document.components.schemas[name];

@@ -75,7 +75,7 @@ func (store *Store) Target(ctx context.Context, key Key) (Target, error) {
 }
 
 func (store *Store) ApplyDeployment(ctx context.Context, key Key, value Deployment, now time.Time) (Status, error) {
-	return store.update(ctx, key, now, func(rollout *Rollout) (*Receipt, bool, error) {
+	return store.update(ctx, key, now, nil, func(rollout *Rollout) (*Receipt, bool, error) {
 		before := rollout.deployment.Cursor
 		receipt, err := rollout.RecordDeployment(value, now)
 		return receipt, rollout.deployment.Cursor != before, err
@@ -83,14 +83,14 @@ func (store *Store) ApplyDeployment(ctx context.Context, key Key, value Deployme
 }
 
 func (store *Store) ApplyAssessment(ctx context.Context, key Key, value Assessment, now time.Time) (Status, error) {
-	return store.update(ctx, key, now, func(rollout *Rollout) (*Receipt, bool, error) {
+	return store.update(ctx, key, now, nil, func(rollout *Rollout) (*Receipt, bool, error) {
 		before := rollout.assessment.Cursor
 		receipt, err := rollout.RecordAssessment(value, now)
 		return receipt, rollout.assessment.Cursor != before, err
 	})
 }
 
-func (store *Store) update(ctx context.Context, key Key, now time.Time, advance func(*Rollout) (*Receipt, bool, error)) (Status, error) {
+func (store *Store) update(ctx context.Context, key Key, now time.Time, advisory *advisoryCommitGuard, advance func(*Rollout) (*Receipt, bool, error)) (Status, error) {
 	if now.IsZero() {
 		return Status{}, ErrEvidence
 	}
@@ -127,7 +127,13 @@ func (store *Store) update(ctx context.Context, key Key, now time.Time, advance 
 		if checkpointErr != nil || statusErr != nil || receiptErr != nil {
 			return Status{}, ErrEvidence
 		}
-		updated, err := store.database.QueryJSON(ctx, commitTargetSQL, append(args, state.Version, string(checkpointJSON), string(statusJSON), expiresDeployment, expiresAssessment, string(receiptJSON))...)
+		statement := commitTargetSQL
+		arguments := append(args, state.Version, string(checkpointJSON), string(statusJSON), expiresDeployment, expiresAssessment, string(receiptJSON))
+		if advisory != nil {
+			statement = commitAdvisoryRefreshSQL
+			arguments = append(arguments, advisory.reportReceipt)
+		}
+		updated, err := store.database.QueryJSON(ctx, statement, arguments...)
 		if err != nil {
 			return Status{}, err
 		}

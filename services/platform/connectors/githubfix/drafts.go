@@ -45,6 +45,7 @@ type Credential struct {
 	AppID, InstallationID, RepositoryID, Generation int64
 	ExpiresAt                                       time.Time
 	ContentsWrite, PullRequestsWrite                bool
+	ReadOnly                                        bool
 }
 
 type CredentialBroker interface {
@@ -57,6 +58,7 @@ type Config struct {
 	MarkerKey []byte
 	Transport http.RoundTripper
 	Now       func() time.Time
+	ReadOnly  bool
 }
 
 type Provider struct {
@@ -65,6 +67,7 @@ type Provider struct {
 	markerKey []byte
 	client    *http.Client
 	now       func() time.Time
+	readOnly  bool
 }
 
 func NewProvider(config Config) (*Provider, error) {
@@ -74,7 +77,7 @@ func NewProvider(config Config) (*Provider, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	return &Provider{broker: config.Broker, appID: config.AppID, markerKey: bytes.Clone(config.MarkerKey), now: config.Now,
+	return &Provider{broker: config.Broker, appID: config.AppID, markerKey: bytes.Clone(config.MarkerKey), now: config.Now, readOnly: config.ReadOnly,
 		client: &http.Client{Transport: config.Transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
@@ -159,8 +162,12 @@ func validBaseBranch(branch string) bool {
 func (s session) credentialValid() bool {
 	c, g := s.credential, s.grant
 	now := s.provider.now()
+	permissionMatches := c.ContentsWrite && c.PullRequestsWrite && !c.ReadOnly
+	if s.provider.readOnly {
+		permissionMatches = c.ReadOnly && !c.ContentsWrite && !c.PullRequestsWrite
+	}
 	return c.AppID == s.provider.appID && c.InstallationID == g.InstallationID && c.RepositoryID == g.GitHubRepositoryID && c.Generation == g.Generation &&
-		c.ContentsWrite && c.PullRequestsWrite && tokenPattern.Match(c.Token) && c.ExpiresAt.After(now) && c.ExpiresAt.Before(now.Add(65*time.Minute))
+		permissionMatches && tokenPattern.Match(c.Token) && c.ExpiresAt.After(now) && c.ExpiresAt.Before(now.Add(65*time.Minute))
 }
 
 func escapePath(value string) string {
@@ -176,7 +183,7 @@ type statusError struct{ status int }
 func (err statusError) Error() string { return fmt.Sprintf("GitHub Fix status %d", err.status) }
 
 func (s session) request(ctx context.Context, method, resource string, q url.Values, body, result any, expected int) error {
-	if !s.credentialValid() {
+	if !s.credentialValid() || s.provider.readOnly && method != http.MethodGet {
 		return fixplan.ErrWriterUnavailable
 	}
 	var payload io.Reader
@@ -397,6 +404,9 @@ func (s session) pullURL(number int64) string {
 }
 
 func (p *Provider) Reconcile(ctx context.Context, grant fixplan.WriterGrant, change fixplan.DraftChange) (value fixplan.DraftLookup, err error) {
+	if p == nil || p.readOnly {
+		return value, fixplan.ErrWriterUnavailable
+	}
 	if !fixBranchPattern.MatchString(change.Branch) || !revisionPattern.MatchString(change.BaseRevision) || len(change.Files) < 1 || len(change.Files) > 32 ||
 		!validSelection(change.OccurrenceIDs, change.CandidateID) {
 		return value, fixplan.ErrInvalid

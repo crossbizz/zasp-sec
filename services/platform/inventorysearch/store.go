@@ -46,8 +46,9 @@ var (
 // allowedAttributesByKind is deliberately closed. Projection inputs must add a
 // reviewed, non-secret field here before that field can become searchable.
 var allowedAttributesByKind = map[string]map[string]struct{}{
-	"account":     attributeSet("account_id", "organization_id", "partition"),
-	"application": attributeSet("application_id", "label", "sign_on_mode", "status"),
+	"account":            attributeSet("account_id", "organization_id", "partition"),
+	"application":        attributeSet("application_id", "label", "sign_on_mode", "status"),
+	"code_cloud_finding": attributeSet("coverage", "evidence_id", "observed_at", "subject_id", "surface"),
 	// The aws_*, github_*, kubernetes_* and okta_* rows list, besides the
 	// fields reviewed earlier, exactly the stable fields the product's own
 	// collectors emit for that kind (connectors/*/collection_api.go and

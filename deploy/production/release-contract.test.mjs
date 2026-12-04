@@ -55,6 +55,11 @@ test("T-R02 T-R04 T-R05 T-R06 hosted GitHub App and assessment inputs are opt-in
   assert.deepEqual(worker.volumes.find(volume => volume.name === "github-secret-fingerprint").secret, {
     secretName: "assessment-fingerprint", defaultMode: 288, items: [{ key: "fingerprint-key", path: "fingerprint-key" }],
   });
+  assert.equal(envOf(discovery).TMPDIR, "/var/run/zasp-github-scratch");
+  assert.deepEqual(worker.volumes.find(volume => volume.name === "github-repository-scratch").emptyDir, { medium: "Memory", sizeLimit: "64Mi" });
+  assert.deepEqual(worker.containers[0].volumeMounts.find(mount => mount.name === "github-repository-scratch"), {
+    name: "github-repository-scratch", mountPath: "/var/run/zasp-github-scratch",
+  });
   assert.equal(worker.containers[0].volumeMounts.filter(mount => mount.name.startsWith("github-") && mount.readOnly).length, 2);
   assert.deepEqual(api.spec.template.spec.volumes.filter(volume => volume.name.startsWith("github-")), [{
     name: "github-installation-webhook", secret: {
@@ -65,6 +70,51 @@ test("T-R02 T-R04 T-R05 T-R06 hosted GitHub App and assessment inputs are opt-in
   await assert.rejects(render({ "discovery.githubAssessment.advisorySnapshotConfigMap": "approved-advisories" }), /requires an advisory snapshot ConfigMap and its lowercase SHA-256/);
   await assert.rejects(render({ "nango.githubAppSlug": "reviewed-discovery", "discovery.githubAppID": "123457" }), /requires a canonical slug and the same GitHub App ID/);
   await assert.rejects(render({ "connectors.githubInstallationWebhookSecret": "installation-delivery-key" }), /requires nango\.githubAppSlug/);
+});
+
+test("T-P04 T-P05 hosted GitHub checks keep signing keys and callback limits scoped", async () => {
+  const { set } = hostedReleaseInputs(release);
+  const chart = new URL("../staging/product/", import.meta.url).pathname;
+  const render = async (enabled, overrides = {}) => {
+    const inputs = [...set, ...Object.entries({
+      "nango.githubAppSlug": "reviewed-discovery",
+      "connectors.githubInstallationWebhookSecret": "discovery-webhook-key",
+      "discovery.githubAssessment.advisorySnapshotConfigMap": "approved-advisories",
+      "discovery.githubAssessment.advisorySnapshotSHA256": "a".repeat(64),
+      "connectors.githubChecks.readAppID": "234567",
+      "connectors.githubChecks.writeAppID": "345678",
+      "connectors.githubChecks.readKeyReference": "ref:github/checks/read-key-fixture",
+      "connectors.githubChecks.writeKeyReference": "ref:github/checks/write-key-fixture",
+      "connectors.githubChecks.webhookSecret": "pr-webhook-key",
+      ...overrides,
+    })].flatMap(([key, value]) => ["--set-string", `${key}=${value.replaceAll("\\", "\\\\").replaceAll(",", "\\,")}`]);
+    const { stdout } = await exec("helm", ["template", "zasp", chart, "--namespace", "agentsec", "--show-only", "templates/workloads.yaml", "--show-only", "templates/ingress.yaml", "--set", `connectors.githubChecks.enabled=${enabled}`, ...inputs], { maxBuffer: 4 * 1024 * 1024 });
+    return loadAll(stdout).filter(Boolean);
+  };
+  const disabled = await render(false);
+  assert.equal(disabled.some(({ metadata }) => metadata.name === "zasp-github-pull-request"), false);
+  assert.equal(envOf(one(disabled, "Deployment", "agentsec-api")).ZASP_GITHUB_CHECKS_READ_APP_ID, undefined);
+  const enabled = await render(true);
+  const api = one(enabled, "Deployment", "agentsec-api");
+  const discovery = one(enabled, "Deployment", "agentsec-discovery-worker");
+  assert.equal(envOf(api).ZASP_GITHUB_CHECKS_READ_APP_ID, "234567");
+  assert.equal(envOf(api).ZASP_GITHUB_CHECKS_WEBHOOK_SECRET_FILE, "/var/run/secrets/zasp-github-pull-request/webhook-secret");
+  assert.equal(envOf(api).ZASP_GITHUB_CHECKS_READ_KEY_REFERENCE, undefined);
+  assert.equal(envOf(api).ZASP_GITHUB_CHECKS_WRITE_KEY_REFERENCE, undefined);
+  assert.equal(envOf(discovery).ZASP_GITHUB_CHECKS_WEBHOOK_SECRET_FILE, undefined);
+  assert.equal(envOf(discovery).ZASP_GITHUB_CHECKS_READ_KEY_REFERENCE, "ref:github/checks/read-key-fixture");
+  assert.equal(envOf(discovery).ZASP_GITHUB_CHECKS_WRITE_KEY_REFERENCE, "ref:github/checks/write-key-fixture");
+  assert.equal(envOf(discovery).ZASP_GITHUB_CHECKS_WRITE_APP_ID, "345678");
+  assert.equal(discovery.spec.template.spec.volumes.some(volume => volume.name === "github-pull-request-webhook"), false);
+  assert.deepEqual(api.spec.template.spec.volumes.find(volume => volume.name === "github-pull-request-webhook").secret, {
+    secretName: "pr-webhook-key", defaultMode: 288, items: [{ key: "webhook-secret", path: "webhook-secret" }],
+  });
+  const ingress = one(enabled, "Ingress", "zasp-github-pull-request");
+  assert.equal(ingress.metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"], "256k");
+  assert.deepEqual(ingress.spec.rules[0].http.paths.map(({ path, pathType }) => [path, pathType]), [["/api/v1/webhooks/github-pull-request", "Exact"]]);
+  assert.equal(one(enabled, "Ingress", "zasp-product").metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"], "16k");
+  await assert.rejects(render(true, { "connectors.githubChecks.webhookSecret": "discovery-webhook-key" }), /separate PR webhook Secret/);
+  await assert.rejects(render(true, { "connectors.githubChecks.writeKeyReference": "ref:github/discovery-key-fixture" }), /key references must be scoped/);
 });
 
 test("release removes its owned export values after Helm success or refusal", async () => {

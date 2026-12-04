@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/agentsignals"
+	"github.com/zasp-ai/zasp-sec/services/platform/fixplan"
 )
 
 var gitObjectSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -30,18 +31,35 @@ type SelectedRepositoryAssessment struct {
 	Repository     string
 }
 
+type SelectedRepositoryChecks struct {
+	Secrets        *BetterleaksScanner
+	FingerprintKey []byte
+	Native         *NativeScanner
+}
+
 // AssessSelectedNPMLock reads only the requested snapshot's lockfile. It never
 // checks out source or executes repository code. Selection must re-read the
 // run's current scoped authorization, including whether scanning is enabled.
 // The caller must supply the credential resolved for the selected installation.
 func (api *InstallationCollectionAPI) AssessSelectedNPMLock(ctx context.Context, credential []byte, run SelectedRepositoryAssessment, selection func(context.Context, SelectedRepositoryAssessment) error, advisories NPMAdvisorySnapshot) (NPMAssessment, error) {
-	return api.AssessSelectedNPMLockAndSecrets(ctx, credential, run, selection, advisories, nil, nil)
+	return api.assessSelectedRepository(ctx, credential, run, selection, advisories, SelectedRepositoryChecks{}, false)
 }
 
 // AssessSelectedNPMLockAndSecrets independently assesses credential patterns
 // in a bounded archive of the same queued commit.
 func (api *InstallationCollectionAPI) AssessSelectedNPMLockAndSecrets(ctx context.Context, credential []byte, run SelectedRepositoryAssessment, selection func(context.Context, SelectedRepositoryAssessment) error, advisories NPMAdvisorySnapshot, scanner *BetterleaksScanner, fingerprintKey []byte) (NPMAssessment, error) {
+	return api.AssessSelectedRepository(ctx, credential, run, selection, advisories, SelectedRepositoryChecks{Secrets: scanner, FingerprintKey: fingerprintKey})
+}
+
+func (api *InstallationCollectionAPI) AssessSelectedRepository(ctx context.Context, credential []byte, run SelectedRepositoryAssessment, selection func(context.Context, SelectedRepositoryAssessment) error, advisories NPMAdvisorySnapshot, checks SelectedRepositoryChecks) (NPMAssessment, error) {
+	return api.assessSelectedRepository(ctx, credential, run, selection, advisories, checks, true)
+}
+
+func (api *InstallationCollectionAPI) assessSelectedRepository(ctx context.Context, credential []byte, run SelectedRepositoryAssessment, selection func(context.Context, SelectedRepositoryAssessment) error, advisories NPMAdvisorySnapshot, checks SelectedRepositoryChecks, qualifyPatches bool) (NPMAssessment, error) {
 	failed := NPMAssessment{Subject: run.NPMAssessmentSubject, ScannerVersion: NPMLockScannerVersion, Coverage: "unknown"}
+	if checks.Native != nil {
+		failed.NativeAssessment = UnavailableNativeAssessment()
+	}
 	if api == nil || api.client == nil || ctx == nil || ctx.Err() != nil || !validInstallationCredential(credential) || selection == nil || !run.valid() {
 		failed.Reason = "invalid_scan_request"
 		return failed, ErrInvalid
@@ -58,7 +76,8 @@ func (api *InstallationCollectionAPI) AssessSelectedNPMLockAndSecrets(ctx contex
 		failed.Reason = "repository_access_unverified"
 		return failed, ErrProvider
 	}
-	raw, owner, reason := api.readCommitLockfile(bounded, credential, repositoryURL, run)
+	var manifest checkedSourceBlob
+	raw, owner, reason := api.readCommitLockfile(bounded, credential, repositoryURL, run, &manifest)
 	defer clear(raw)
 	if bounded.Err() != nil {
 		failed.Reason = "assessment_deadline"
@@ -73,17 +92,23 @@ func (api *InstallationCollectionAPI) AssessSelectedNPMLockAndSecrets(ctx contex
 	if reason == "" {
 		assessment = assessNPMLock(bounded, run.NPMAssessmentSubject, raw, advisories)
 		assessment.OwnerSuggestion = owner
+		if feed, pinned := advisories.(*PinnedNPMAdvisories); qualifyPatches && pinned && feed != nil && manifest.sha != "" && assessment.Coverage == "complete" {
+			assessment.QualifiedPatches = api.qualifyNPMPatches(bounded, credential, repositoryURL, manifest, raw, assessment, feed)
+		}
 	}
-	if scanner != nil {
+	if checks.Secrets != nil || checks.Native != nil {
 		if selection(bounded, run) != nil || bounded.Err() != nil {
 			failed.Reason = "scan_selection_unavailable"
 			return failed, ErrProvider
 		}
-		secret, err := api.scanRepositorySnapshot(bounded, credential, run, scanner, fingerprintKey)
-		if err == nil {
-			assessment.SecretAssessment = &secret
-		} else {
+		secret, native, err := api.scanRepositorySnapshot(bounded, credential, run, checks)
+		assessment.SecretAssessment = secret
+		assessment.NativeAssessment = native
+		if checks.Secrets != nil && (err != nil || secret == nil) {
 			assessment.SecretReason = "secret_scan_incomplete"
+		}
+		if checks.Native != nil && native == nil {
+			assessment.NativeAssessment = failed.NativeAssessment
 		}
 	}
 	if selection(bounded, run) != nil || bounded.Err() != nil || !verifyRepository() {
@@ -97,6 +122,42 @@ func (api *InstallationCollectionAPI) AssessSelectedNPMLockAndSecrets(ctx contex
 		return failed, ErrProvider
 	}
 	return assessment, nil
+}
+
+type checkedSourceBlob struct {
+	sha  string
+	size int
+}
+
+func (api *InstallationCollectionAPI) qualifyNPMPatches(ctx context.Context, credential []byte, repositoryURL string, manifest checkedSourceBlob, lock []byte, assessment NPMAssessment, feed *PinnedNPMAdvisories) map[string]fixplan.NPMPatch {
+	const maxProposals = 32
+	var raw []byte
+	defer func() { clear(raw) }()
+	result := make(map[string]fixplan.NPMPatch)
+	for _, occurrence := range assessment.Occurrences {
+		if ctx.Err() != nil {
+			return nil
+		}
+		pair, qualified := feed.patches[npmPatchKey{occurrence.Name, occurrence.Version, occurrence.AdvisoryID}]
+		if !qualified || occurrence.InstallPath != "node_modules/"+occurrence.Name || pair.Replacement != occurrence.FixedVersion {
+			continue
+		}
+		if raw == nil {
+			var reason string
+			raw, reason = api.readAssessmentBlob(ctx, credential, repositoryURL, manifest.sha, manifest.size)
+			if reason != "" || bytes.Contains(raw, credential) {
+				return nil
+			}
+		}
+		patch, err := fixplan.BuildPinnedNPMPatch(assessment.Subject.LockfilePath, raw, lock, pair)
+		if err == nil {
+			result[occurrence.ID] = patch
+			if len(result) == maxProposals {
+				break
+			}
+		}
+	}
+	return result
 }
 
 func (api *InstallationCollectionAPI) hasAssessmentRepository(ctx context.Context, credential []byte, run SelectedRepositoryAssessment) bool {
@@ -161,7 +222,7 @@ func validRepositoryPath(value string) bool {
 	return true
 }
 
-func (api *InstallationCollectionAPI) readCommitLockfile(ctx context.Context, credential []byte, repositoryURL string, run SelectedRepositoryAssessment) ([]byte, string, string) {
+func (api *InstallationCollectionAPI) readCommitLockfile(ctx context.Context, credential []byte, repositoryURL string, run SelectedRepositoryAssessment, manifest *checkedSourceBlob) ([]byte, string, string) {
 	var commit struct {
 		SHA  string `json:"sha"`
 		Tree struct {
@@ -187,7 +248,20 @@ func (api *InstallationCollectionAPI) readCommitLockfile(ctx context.Context, cr
 	}
 	blobSHA := ""
 	blobSize := 0
+	manifestPath := path.Join(path.Dir(run.LockfilePath), "package.json")
+	shrinkwrapPath := path.Join(path.Dir(run.LockfilePath), "npm-shrinkwrap.json")
+	manifestMatches := 0
+	shrinkwrap := false
 	for _, entry := range tree.Entries {
+		if entry.Path == shrinkwrapPath {
+			shrinkwrap = true
+		}
+		if entry.Path == manifestPath {
+			manifestMatches++
+			if entry.Type == "blob" && (entry.Mode == "100644" || entry.Mode == "100755") && gitObjectSHA.MatchString(entry.SHA) && entry.Size > 0 && entry.Size <= maximumNPMLockBytes {
+				*manifest = checkedSourceBlob{sha: entry.SHA, size: entry.Size}
+			}
+		}
 		if entry.Path != run.LockfilePath {
 			continue
 		}
@@ -198,6 +272,9 @@ func (api *InstallationCollectionAPI) readCommitLockfile(ctx context.Context, cr
 			return nil, "", "lockfile_too_large"
 		}
 		blobSHA, blobSize = entry.SHA, entry.Size
+	}
+	if manifestMatches != 1 || shrinkwrap {
+		*manifest = checkedSourceBlob{}
 	}
 	if blobSHA == "" {
 		return nil, "", "missing_lockfile"

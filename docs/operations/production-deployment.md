@@ -242,6 +242,53 @@ When a provider closes a finding ticket, send `POST /api/v1/webhooks/finding-tic
 
 Sign the exact request bytes with the current ticket route's webhook secret. Send `X-Zasp-Signature` in the `sha256=<hex HMAC-SHA256>` format and `X-Zasp-Payload-Digest` in the `sha256:<lowercase hexadecimal SHA-256>` format. Set `X-Zasp-Delivery-ID` to the same `delivery_id` as the signed body. An accepted event and its exact replay return HTTP 204. An unauthorized or mismatched event returns HTTP 401. Retry the same signed bytes after a temporary HTTP 503. A closure records the provider's delivery state. The finding still needs independent production verification.
 
+#### Connect a Linear project for finding tickets
+
+Run the bridge as an operator-managed process for one Zasp Environment and one approved Linear project. Use an Environment whose Generic Webhook destination is dedicated to finding tickets. Use a dedicated Linear OAuth grant that can read the organization, team and project and create issues there. Select the initial Linear assignee for that project. Subsequent reassignment happens on the same Linear issue. The Zasp finding and Linear issue retain their own owner settings.
+
+Build `./cmd/zasp-linear-ticket-bridge` from the `services/platform` module. Start the binary with `-config /etc/zasp/linear-ticket-bridge.json`. It listens on `127.0.0.1:8088` by default and `-port` selects another loopback port. Put it behind an HTTPS reverse proxy. Expose only `POST /zasp/finding-tickets` to the Zasp API and `POST /linear/issue-events` to Linear. The process needs TLS egress to `api.linear.app` and to the configured Zasp origin. Keep provider and product signing files readable only by the service identity. Use the exact signing bytes from each system.
+
+Set these fields in the configuration file.
+
+```json
+{
+  "organization_id": "<Zasp organization ID>",
+  "workspace_id": "<Zasp workspace ID>",
+  "environment_id": "<Zasp environment ID>",
+  "product_origin": "https://zasp.example.com",
+  "linear_workspace": "<workspace URL slug>",
+  "linear_organization_id": "<Linear workspace UUID>",
+  "linear_team_id": "<Linear team UUID>",
+  "linear_project_id": "<Linear project UUID>",
+  "linear_assignee_id": "<Linear assignee UUID>",
+  "linear_access_token_file": "/etc/zasp/secrets/linear-access-token",
+  "linear_webhook_secret_file": "/etc/zasp/secrets/linear-webhook-secret",
+  "product_webhook_secret_file": "/etc/zasp/secrets/zasp-webhook-secret"
+}
+```
+
+Set the Environment's Generic Webhook destination to the bridge's HTTPS `/zasp/finding-tickets` URL. Allow its exact public destination ranges and use the product secret reference that contains the bytes mounted as `product_webhook_secret_file`. Run **Test signed delivery**. In Linear, enroll an Issue webhook for the approved team at the HTTPS `/linear/issue-events` URL and provide its independent signing secret. The bridge checks the signed organization and timestamp and reads current issue status within the configured project before submitting a closure to Zasp.
+
+From Findings, create a ticket and open the retained issue link. Restore a revoked Linear grant with the same organization, team and project and restart the process with the new token. Use the original ticket request when recovering an interrupted delivery. The bridge locates the issue by the canonical delivery UUID and preserves a provider-side reassignment. Confirm that closing the issue records a verification request while independent production evidence is pending.
+
+#### Send a scoped period export to a SIEM
+
+In **Compliance**, capture a Code-to-cloud period snapshot and select **Download evidence JSON**. Use the authorized export for the selected Environment. Build `./cmd/zasp-siem-publish` from the `services/platform` module on the operator-managed Linux delivery host. Run `zasp-siem-publish -config /etc/zasp/siem-publisher.json -snapshot /path/to/export.json` after the SIEM owner authorizes the fixed HTTPS endpoint and signing key. Treat the downloaded export as private evidence.
+
+Set `organization_id`, `workspace_id`, `environment_id`, and `export_actor` to the snapshot's exact scope and requesting principal. Set `product_origin` to the Zasp HTTPS origin, `destination` to the single approved HTTPS intake URL, `signing_key_file` to the file containing the 32–4,096 shared key bytes and `receipt_directory` to a private absolute directory on durable storage. Keep the same endpoint and directory for retries. The publisher projects one versioned event per finding in the export and sends the finding and Environment IDs, event time and permission-checked Zasp link. The original report and provider error bodies stay outside the SIEM event and receipt.
+
+Verify `X-Zasp-Signature` over the exact POST body and deduplicate `Idempotency-Key` against the body's `event_id`. Return HTTP 200 with `application/json` and both `event_id` and `receipt_id` to acknowledge an accepted event. The publisher records HTTP 202 or 204 as sent while awaiting acknowledgement. HTTP 400, 413 or 422 records a failed delivery with the status code. Re-run the command against the same unexpired snapshot to recover pending acknowledgements. The local receipts retain `queued`, `sent`, `acknowledged`, or `failed` state and retry with the same event ID.
+
+#### Send period evidence to a Drata control
+
+Enable this delivery after the buyer selects Drata and approves the destination control. In Drata, create a dedicated Custom Connection with one workspace and one custom resource. Configure a published custom monitoring test for that resource and map the test to the approved control only. The resource schema accepts strings `id`, `schema`, `control_id`, `evidence_scope`, `period_start`, `period_end` and `captured_at`, plus integers `eligible_assets`, `assessed_assets`, `unknown_assets` and `scoped_exceptions`. Limit the dedicated grant to reading the connection and monitoring test and upserting the custom data record. [Drata Custom Connections](https://developers.drata.com/developer-portal/v2/recipes/custom-connections/) [Drata control mapping](https://help.drata.com/en/articles/11825614-part-3-create-run-and-map-a-custom-test)
+
+In **Compliance**, select the period, capture the evidence and select **Download evidence JSON**. Build `./cmd/zasp-drata-evidence` from the `services/platform` module. Run `zasp-drata-evidence -config /etc/zasp/drata-evidence.json -snapshot /path/to/export.json` from the operator-managed delivery host. Keep the export and grant file private.
+
+Set `organization_id`, `workspace_id`, `environment_id` and `export_actor` to the authorized snapshot's exact scope and principal. Set numeric `drata_workspace_id`, `drata_control_id`, `drata_test_id`, `drata_connection_id` and `drata_resource_id` from the approved mapping. Use the workspace-scoped `testId` field for `drata_test_id`. Set `drata_token_file` to the dedicated Drata Bearer credential file. The command checks the resource and current control mapping before sending the SOC 2 Security finding-review coverage counts and selected period to Drata. [Monitoring test reference](https://developers.drata.com/openapi/reference/v2/tag/Monitoring-Tests/) [Drata record upsert](https://developers.drata.com/openapi/reference/v2/tag/Custom-Data-Records/)
+
+Keep the original export and mapping for retry during the snapshot's seven-day window. Restore a revoked grant by replacing the credential file and rerunning the command against that same export. The stable record key lets Drata reconcile repeated delivery to one provider record ID. Save the returned JSON receipt and confirm the record is visible under the approved monitoring test and control in the partner workspace.
+
 ### Configure Red Team
 
 Red Team has three distinct service accounts, PostgreSQL principals, and DSN objects: outbox, Promptfoo worker, and target adapter. Its `agentsec-red-team-tests` queue and DLQ use the isolated Red Team KMS key. Normalized immutable evidence uses the versioned Red Team evidence bucket and the same isolated key. Do not reuse discovery, runtime, API, or migration identities.
@@ -266,9 +313,37 @@ After setting the GitHub App slug, set `connectors.githubInstallationWebhookSecr
 
 Create a ConfigMap in the hosted discovery worker's namespace with key `advisories.json` and the approved npm advisory snapshot. Set `discovery.githubAssessment.advisorySnapshotConfigMap` to its name and `discovery.githubAssessment.advisorySnapshotSHA256` to the 64-character lowercase SHA-256 of the exact bytes. The worker verifies the snapshot before assessing the selected `package-lock.json`.
 
+To qualify a dependency review in Fix, use snapshot format `zasp-npm-advisories-2`. Keep the `matches` array and add a `patches` array. Each patch records `name`, `advisoryId`, `version`, `fixedVersion`, `before` and `after`. Obtain `before` and `after` from approved npm v3 resolution evidence for the exact package index entry, including both registry URLs and SHA-512 integrity values. The worker checks the current entry and the direct dependency pin against the selected Git revision. The proposal covers same-minor patch updates with unchanged dependency metadata. Version 1 snapshots and unsupported changes continue to provide the guided handoff. Drafting requires the separate repository-scoped Fix App grant.
+
+Set `ZASP_GITHUB_FIX_MODE=reconcile` on the API replicas to pause new GitHub drafts while retaining recovery for already submitted attempts. The API mints read-only tokens for the original repository. Retrying the original submission with the same idempotency key can record its existing verified draft. A missing draft leaves the attempt queued. Resume normal draft delivery with `ZASP_GITHUB_FIX_MODE=write` after resolving the incident and verifying the repository grant.
+
 Secret scanning reads a bounded source archive of the selected revision. Approve TLS egress from the discovery worker to `api.github.com` and `codeload.github.com` under the existing connector network policy. Unsupported archive entries leave source coverage partial. Enable scanning with a reviewed worker image carrying pinned Betterleaks v1.10.1 at `/app/betterleaks` and `discovery.githubAssessment.fingerprintKeySecret` set to the Secret containing the 32-byte `fingerprint-key`. This key is mounted only in the discovery worker. [Hosted chart values](../../deploy/staging/product/values.yaml)
 
+An enrolled Linux AMD64 discovery worker can add native checks to its scan-enabled repositories. Provision the reviewed Opengrep 2.1.0 and Trivy 0.77.0 executables on read-only storage, and set the worker's `ZASP_GITHUB_OPENGREP_SCANNER_FILE` and `ZASP_GITHUB_TRIVY_SCANNER_FILE` to the absolute paths. The worker verifies both executable digests and applies the repository selection fence before using its local rule pack. It runs the authored Go TLS rule and the Trivy embedded Dockerfile user policy without provider, module or rule-pack downloads during the scan. The worker stores bounded locations, rule metadata and coverage, including exclusions and unsupported files. Dockerfile findings carry source evidence only. The repository panel reports native coverage when the latest permitted assessment has a receipt. [Opengrep 2.1.0 and LGPL-2.1 license](https://github.com/opengrep/opengrep/tree/v2.1.0) · [Trivy 0.77.0 and Apache-2.0 license](https://github.com/aquasecurity/trivy/tree/v0.77.0)
+
+The repository coverage API includes a scoped `onboarding` summary over the previous 30 days. Setup counts use distinct authorization attempt IDs starting when the installer opens. Direct installation time runs to a confirmed grant. Admin wait uses the verified approval request and the confirmed grant for the same attempt. It reports unresolved requests separately. Baseline outcome counts use each currently authorized repository's first terminal assessment in the cohort. Complete, partial and unknown each have their own count. The p90 complete baseline clock starts at the installation grant used by the job and ends at the first complete assessment of that repository. A clean complete assessment contributes a sample. First owned finding time comes from the commit that records the findings and their confirmed route. The endpoint includes denominators for all timing measures. The summary is unavailable when recorded times are inconsistent or its source window exceeds 256 attempts or 2,000 terminal runs. Evaluate the two-minute median install and ten-minute p90 baseline targets for the agreed repository-size cohort in the partner environment.
+
+Disconnect the exact GitHub integration in **Integrations** to stop queued scans and check publication. After provider revocation is recorded and the Environment's **Data & Retention** policy permits deletion, the installed database owner can call `zasp_code_cloud.purge_retired_github_source` with the Organization, Workspace, Environment and integration IDs. The function checks the elapsed retention window and returns a stable scoped tombstone with the policy version and removed counts. A repeated call returns the same tombstone. Shared findings retain evidence from independent sources. Qualify physical removal from external search and graph storage under the site's retention policy.
+
 For the installed private k3s `zasp` release, review any new GitHub credentials, settings and mounts as part of site chart enrollment. The public evaluation chart uses placeholder GitHub App settings. The site's normal production image handoff reuses its enrolled chart, which keeps the deployment and credential changes under the site's operator approval. [Private site enrollment](https://github.com/crossbizz/zasp-deploy/blob/main/site/provision/README.md) · [Public evaluation entrypoint](../../deploy/kubernetes/zasp/files/entrypoint.sh)
+
+#### Opt in to GitHub pull request checks
+
+After a complete baseline, configure `connectors.githubChecks` for the hosted API and discovery worker. Supply the separately approved read App and Checks App IDs and their `ref:github/checks/` private-key references. The PR-read token is scoped to one repository with Metadata, Contents and Pull requests read permissions. The publication token is scoped to the same repository with Metadata read and Checks write permissions. Branch rule read-back uses a separate token with Administration read. The API mounts only the PR-read App’s signing Secret. Subscribe that App to Pull request events at `/api/v1/webhooks/github-pull-request`. The chart sets a 256 KiB limit for that exact path. [Hosted chart values](../../deploy/staging/product/values.yaml)
+
+With the existing database operator role, register the exact organization, workspace, environment, integration and repository IDs through `zasp_code_cloud.github_set_check_binding`. Supply the read and Checks App IDs and installation IDs. Use an empty branch array and a null budget receipt for advisory operation. Registration requires an active selected repository and its completed baseline. The worker verifies each GitHub installation and each narrowed token again before access. Same-repository pull requests are supported. The repository coverage panel shows pending, complete, partial or unavailable results.
+
+After the partner approves the measured check latency and cost, register the required branch names and the approval receipt ID. Configure the branch rules in GitHub to require the exact app and the check name shown in the repository panel, such as `Zasp required / main`. Zasp posts `Zasp advisory` separately on the head commit. A verified active matching rule marks the branch Required. A denied or stale rule read marks enforcement unverified. Verify through the partner’s normal merge controls that an introduced advisory prevents a regular merge only on the opted-in branch. [GitHub Checks](https://docs.github.com/en/rest/checks/runs) · [GitHub rules for a branch](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch)
+
+To pause checks for one repository, call `zasp_code_cloud.github_set_check_binding` with its scope and `enabled_value=false`. Existing check runs remain on their original commits. Update rules in GitHub separately when disabling a required context.
+
+### Publish a private Slack finding digest
+
+The `zasp-slack-digest` operator command reads an existing code-to-cloud period snapshot through the product API. Enroll one authorized Zasp principal and its verified Slack user in the route. Use a private, unshared Slack channel containing only that user and the digest bot. The bot needs private channel read access and permission to post. The command checks the live workspace, channel and membership and reads the snapshot and each linked finding with that principal's current browser session. Use a separate route and snapshot for each principal. This mode supports up to 12 finding groups in a digest.
+
+Store the route as a private JSON file using format `zasp.slack-private-digest-route.v1`. Set `organization_id`, `workspace_id`, `environment_id`, `export_actor` and `product_origin`. Set `slack_workspace_id`, `slack_channel_id`, `slack_user_id` and `slack_bot_id` to the enrolled IDs. Set `product_session_file`, `slack_bot_token_file` and `receipt_directory` to absolute, private paths. Use `zasp-slack-digest --publish --route <route-file> --snapshot-id <snapshot-id>` for an approved publication. The product session must still belong to the principal who captured the snapshot.
+
+The receipt records the snapshot ID, recipient principal, Slack channel and terminal delivery state. A replay returns the same receipt. If Slack acknowledgement is unavailable, reconcile the unknown receipt in the enrolled private channel before scheduling another publication.
 
 ### Configure the Collector
 

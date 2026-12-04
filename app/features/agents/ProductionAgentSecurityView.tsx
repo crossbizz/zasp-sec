@@ -41,7 +41,7 @@ import { GitHubRepositoryCoverage } from "../workflows/GitHubRepositoryCoverage"
 
 export type ProductionAgentSecurityAPI = {
   listAgents(signal?: AbortSignal): Promise<readonly InventorySummary[]>;
-  listTools(signal?: AbortSignal): Promise<readonly InventorySummary[]>;
+  listTools(signal?: AbortSignal, inventoryClass?: "repository"): Promise<readonly InventorySummary[]>;
   listIdentities(signal?: AbortSignal): Promise<readonly InventorySummary[]>;
   listRuntimes(signal?: AbortSignal): Promise<readonly InventorySummary[]>;
   getAgent(id: string, signal?: AbortSignal): Promise<InventoryDetail>;
@@ -74,7 +74,7 @@ export function createProductionAgentSecurityAPI(client: APIClient = createAPICl
     reviewEvidence: reviewAPI(client),
     getPosture: postureAPI(client),
     async listAgents(signal) { return (await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/agents", { params: { query: { cursor, limit: 100 } }, signal }), decodeInventoryPage), inventoryPageBounds)).items; },
-    async listTools(signal) { return (await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/tools", { params: { query: { cursor, limit: 100 } }, signal }), decodeInventoryPage), inventoryPageBounds)).items; },
+    async listTools(signal, inventoryClass) { return (await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/tools", { params: { query: { cursor, limit: 100, class: inventoryClass } }, signal }), decodeInventoryPage), inventoryPageBounds)).items; },
     async listIdentities(signal) { return (await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/identities", { params: { query: { cursor, limit: 100 } }, signal }), decodeInventoryPage), inventoryPageBounds)).items; },
     async listRuntimes(signal) { return (await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/runtimes", { params: { query: { cursor, limit: 100 } }, signal }), decodeInventoryPage), inventoryPageBounds)).items; },
     async getAgent(id, signal) { return requireAPIData(await client.GET("/api/v1/agents/{id}", { params: { path: { id } }, signal }), decodeInventoryDetail); },
@@ -143,7 +143,7 @@ export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI
     case "/": return { kind: "home", value: await api.getHomeSummary(signal) };
     case "/discovery/assets": return { kind: "inventory", title: "Agents", category: "agent", values: await api.listAgents(signal) };
     case "/inventory/tools": return { kind: "inventory", title: "Tools & MCP", category: "tool", values: (await api.listTools(signal)).filter(item => !isGitHubRepository(item)) };
-    case repositoryInventoryPath: return { kind: "inventory", title: "Repositories", category: "repository", values: (await api.listTools(signal)).filter(isGitHubRepository) };
+    case repositoryInventoryPath: return { kind: "inventory", title: "Repositories", category: "repository", values: (await api.listTools(signal, "repository")).filter(isGitHubRepository) };
     case "/identities": return { kind: "inventory", title: "Identities", category: "identity", values: await api.listIdentities(signal) };
     case "/inventory/runtimes": return { kind: "inventory", title: "Runtimes", category: "runtime", values: await api.listRuntimes(signal) };
     default: throw new Error("Production route unavailable");

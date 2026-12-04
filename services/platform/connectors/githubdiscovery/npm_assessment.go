@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+	"github.com/zasp-ai/zasp-sec/services/platform/fixplan"
 )
 
 const (
@@ -77,6 +78,8 @@ type NPMAssessment struct {
 	SecretAssessment *SecretAssessment
 	SecretReason     string
 	OwnerSuggestion  string
+	QualifiedPatches map[string]fixplan.NPMPatch `json:"-"`
+	NativeAssessment *NativeAssessment           `json:"-"`
 }
 
 func assessNPMLock(ctx context.Context, subject NPMAssessmentSubject, raw []byte, advisories NPMAdvisorySnapshot) NPMAssessment {

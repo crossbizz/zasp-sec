@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { requireAPIData, type APIClient } from "../../../apps/web/api/client";
 import type { CodeCloudPeriodExport as PeriodSnapshot } from "../../../apps/web/api/generated";
+import { readCodeCloudPeriodReport, type CodeCloudPeriodReport as PeriodReport } from "../../../apps/web/api/code-cloud-period";
 import { Button, Card, Field } from "../../components/ui";
 import type { ComplianceBoundary } from "./ComplianceEvidenceView";
+import { CodeCloudPeriodReport } from "./CodeCloudPeriodReport";
 
 const productID = /^pid_[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
@@ -14,7 +16,7 @@ export function CodeCloudPeriodExport({ client, boundary }: { client: APIClient;
   const [end, setEnd] = useState(today);
   const [id, setID] = useState("");
   const [error, setError] = useState("");
-  const [snapshot, setSnapshot] = useState<PeriodSnapshot>();
+  const [snapshot, setSnapshot] = useState<{ result: PeriodSnapshot; report?: PeriodReport }>();
   const [busy, setBusy] = useState(false);
   const retry = useRef<{ key: string; period_start: string; period_end: string } | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -36,9 +38,14 @@ export function CodeCloudPeriodExport({ client, boundary }: { client: APIClient;
           result.eligible_assets !== result.assets.length || result.assessed_assets + result.unknown_assets !== result.eligible_assets) {
         throw new Error("The period receipt did not match this export scope");
       }
+      const report = readCodeCloudPeriodReport(result);
       onSuccess(result);
+      setSnapshot({ result, report });
     } catch {
-      if (!controller.signal.aborted && boundary.isCurrent()) setError("The period export is unavailable. Check the selected dates, scope and export permissions.");
+      if (!controller.signal.aborted && boundary.isCurrent()) {
+        setSnapshot(undefined);
+        setError("The period export is unavailable. Check the selected dates, scope and export permissions.");
+      }
     } finally {
       active.current = null;
       if (!controller.signal.aborted && boundary.isCurrent()) setBusy(false);
@@ -56,7 +63,9 @@ export function CodeCloudPeriodExport({ client, boundary }: { client: APIClient;
     void request(async signal => requireAPIData<PeriodSnapshot>(await client.POST("/api/v1/code-cloud/evidence-exports", {
       params: { header: { "X-CSRF-Token": "", "Idempotency-Key": key } }, body: period, signal,
     })), result => {
-      setSnapshot(result);
+      if (Date.parse(result.period_start) !== Date.parse(period.period_start) || Date.parse(result.period_end) !== Date.parse(period.period_end)) {
+        throw new Error("The export did not match the selected period");
+      }
       setID(result.id);
     });
   }
@@ -68,7 +77,6 @@ export function CodeCloudPeriodExport({ client, boundary }: { client: APIClient;
       params: { path: { id: selected } }, signal,
     })), result => {
       if (result.id !== selected) throw new Error("The export did not match the requested snapshot");
-      setSnapshot(result);
       const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], { type: "application/json" }));
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -89,7 +97,11 @@ export function CodeCloudPeriodExport({ client, boundary }: { client: APIClient;
       </div>
       <Button type="submit" disabled={busy || !boundary.fresh || !start || !end || start >= end}>Capture evidence snapshot</Button>
     </form>
-    {snapshot && <p role="status">{snapshot.assessed_assets} of {snapshot.eligible_assets} eligible assets assessed. {snapshot.unknown_assets} without complete coverage. {snapshot.scoped_exceptions} scoped exceptions.</p>}
+    {snapshot && <>
+      <p role="status">{snapshot.result.assessed_assets} of {snapshot.result.eligible_assets} eligible assets assessed. {snapshot.result.unknown_assets} without complete coverage. {snapshot.result.scoped_exceptions} scoped exceptions at capture.</p>
+      {snapshot.report ? <CodeCloudPeriodReport key={snapshot.result.id} report={snapshot.report} />
+        : <p>This snapshot predates recorded SLA and control-coverage history.</p>}
+    </>}
     <Field label="Evidence snapshot ID" value={id} disabled={busy} onChange={event => setID(event.target.value)} />
     <Button disabled={busy || !productID.test(id.trim())} onClick={download}>Download evidence JSON</Button>
     {error && <p role="alert">{error}</p>}

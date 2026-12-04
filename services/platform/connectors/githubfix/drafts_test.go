@@ -161,6 +161,34 @@ func TestT_F11T_F14DedicatedGitHubDraftRecoversLostAcknowledgement(t *testing.T)
 	if err != nil || found.PullRequestID != 218 || refWrites != 1 || pullWrites != 1 || len(found.AppliedOccurrences) != 1 || found.AppliedOccurrences[0] != occurrence {
 		t.Fatalf("lookup = %#v (%v); provider writes = %d/%d", found, err, refWrites, pullWrites)
 	}
+	recoveryBroker := brokerFunc(func(_ context.Context, requested fixplan.WriterGrant, accept func(Credential) error) error {
+		if requested != grant {
+			t.Fatal("wrong recovery grant")
+		}
+		reduced := credential
+		reduced.ReadOnly, reduced.ContentsWrite, reduced.PullRequestsWrite = true, false, false
+		return accept(reduced)
+	})
+	recovery, err := NewProvider(Config{
+		Broker: recoveryBroker, AppID: 71, MarkerKey: bytes.Repeat([]byte{1}, 32), ReadOnly: true,
+		Now: func() time.Time { return now },
+		Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodGet {
+				t.Fatalf("T-P06 recovery attempted %s %s", r.Method, r.URL.Path)
+			}
+			return transport.RoundTrip(r)
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := recovery.Find(context.Background(), grant, branch)
+	if err != nil || recovered.PullRequestID != found.PullRequestID || recovered.DraftHead != found.DraftHead {
+		t.Fatalf("T-P06 exact draft read-back = %+v, %v", recovered, err)
+	}
+	if _, err := recovery.Reconcile(context.Background(), grant, change); !errors.Is(err, fixplan.ErrWriterUnavailable) {
+		t.Fatalf("T-P06 direct writer call reached recovery mode: %v", err)
+	}
 	createdMessage += " changed"
 	if _, err = p.Find(context.Background(), grant, branch); !errors.Is(err, fixplan.ErrDraftConflict) {
 		t.Fatalf("modified marker: %v", err)

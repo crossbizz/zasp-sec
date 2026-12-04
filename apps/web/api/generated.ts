@@ -5825,6 +5825,18 @@ export type components = {
             readonly items: readonly components["schemas"]["CodeCloudApplication"][];
             readonly page_info: components["schemas"]["PageInfo"];
         };
+        /** @description Selected period assessment evidence and gaps for the catalog control review. */
+        readonly CodeCloudPeriodControlReview: {
+            /** Format: date-time */
+            readonly as_of: string;
+            /** @enum {string} */
+            readonly control_id: "soc2_security-findings";
+            /** @enum {string} */
+            readonly evidence_scope: "assessment_coverage_for_finding_review";
+            /** @enum {string} */
+            readonly framework: "soc2_security";
+            readonly label: string;
+        };
         readonly CodeCloudPeriodExport: {
             readonly assessed_assets: number;
             readonly assets: readonly {
@@ -5845,6 +5857,7 @@ export type components = {
             }[];
             /** Format: date-time */
             readonly captured_at: string;
+            readonly control_review?: components["schemas"]["CodeCloudPeriodControlReview"];
             readonly eligible_assets: number;
             readonly environment_id: components["schemas"]["ProductID"];
             /** Format: date-time */
@@ -5863,6 +5876,9 @@ export type components = {
                 readonly id: components["schemas"]["ProductID"];
                 /** Format: date-time */
                 readonly last_seen: string;
+                readonly owner_history?: readonly components["schemas"]["CodeCloudPeriodOwnerEvent"][];
+                readonly sla_at_end?: components["schemas"]["CodeCloudPeriodSLAState"];
+                readonly sla_at_start?: components["schemas"]["CodeCloudPeriodSLAState"];
                 /** Format: date-time */
                 readonly sla_due: string;
                 readonly surface: string;
@@ -5872,11 +5888,96 @@ export type components = {
             readonly period_end: string;
             /** Format: date-time */
             readonly period_start: string;
+            readonly remediation_reliability?: components["schemas"]["CodeCloudPeriodRemediationReliability"];
             /** @enum {string} */
             readonly schema: "code-cloud-period.v1";
             readonly scoped_exceptions: number;
+            readonly sla_by_owner?: readonly components["schemas"]["CodeCloudPeriodOwnerTotal"][];
             readonly unknown_assets: number;
             readonly workspace_id: components["schemas"]["ProductID"];
+        };
+        readonly CodeCloudPeriodOwnerEvent: {
+            readonly finding_id: components["schemas"]["ProductID"];
+            readonly owner?: string;
+            /** @enum {string} */
+            readonly owner_state: "unassigned" | "assigned";
+            /** Format: date-time */
+            readonly recorded_at: string;
+        };
+        readonly CodeCloudPeriodOwnerTotal: {
+            /** @enum {string} */
+            readonly cutoff: "start" | "end";
+            readonly occurrences: number;
+            readonly overdue: number;
+            readonly owner?: string;
+            /** @enum {string} */
+            readonly owner_state: "unknown" | "unassigned" | "assigned";
+            readonly scoped_exceptions: number;
+            readonly unknown: number;
+            readonly verified_late: number;
+            readonly verified_on_time: number;
+            readonly within_sla: number;
+        };
+        /** @description Scoped counts, sample sizes and nearest-rank p95 durations from retained authoritative receipts. Timings with no eligible sample are null. */
+        readonly CodeCloudPeriodRemediationReliability: {
+            readonly assessed_applications: number;
+            readonly attempts_with_delivery_claim: number;
+            readonly check_publication_latency_seconds_p95: number | null;
+            readonly check_publication_samples: number;
+            readonly completed_github_assessments: number;
+            readonly delivery_claims: number;
+            readonly delivery_reclaims: number;
+            readonly deployment_observations: number;
+            readonly deployment_targets_with_evidence: number;
+            readonly draft_link_latency_seconds_p95: number | null;
+            readonly draft_links: number;
+            readonly fresh_mixed_deployment_targets: number;
+            readonly github_assessment_turnaround_seconds_p95: number | null;
+            readonly mixed_observation_age_seconds_p95: number | null;
+            readonly mixed_rollout_observations: number;
+            readonly reopened_occurrences: number;
+            readonly required_failure_checks: number;
+            readonly stale_deployment_age_seconds_p95: number | null;
+            readonly stale_deployment_targets: number;
+            readonly time_to_verify_samples: number;
+            readonly time_to_verify_seconds_p95: number | null;
+            readonly unattributed_github_assessments: number;
+            readonly unmeasured: {
+                /** @enum {string} */
+                readonly check_latency_p95?: "qualified_check_sample_unavailable";
+                /** @enum {string} */
+                readonly cost_per_assessed_application: "attributed_cost_unavailable";
+                /** @enum {string} */
+                readonly false_blocks: "independent_block_labels_unavailable";
+                /** @enum {string} */
+                readonly pr_merges: "qualified_merge_receipt_unavailable";
+            };
+            readonly verified_occurrences: number;
+            readonly weekly_rollout_activity: readonly {
+                readonly active_routing_owners: number;
+                readonly verified: number;
+                readonly verified_with_owner: number;
+                /** Format: date-time */
+                readonly week_start: string;
+            }[];
+        };
+        /** @description Occurrence state immediately before the requested cutoff, derived from dated history. */
+        readonly CodeCloudPeriodSLAState: {
+            /** @enum {string} */
+            readonly disposition?: "active" | "auto_ignored" | "accepted_exception" | "verified";
+            /** Format: date-time */
+            readonly disposition_recorded_at?: string;
+            readonly evidence_id?: components["schemas"]["ProductID"];
+            /** Format: date-time */
+            readonly exception_expires_at?: string;
+            readonly finding_id?: components["schemas"]["ProductID"];
+            readonly owner?: string;
+            /** Format: date-time */
+            readonly owner_recorded_at?: string;
+            /** @enum {string} */
+            readonly owner_state: "unknown" | "unassigned" | "assigned";
+            /** @enum {string} */
+            readonly sla_state: "not_observed" | "unknown" | "overdue" | "within_sla" | "verified_on_time" | "verified_late";
         };
         /** @enum {string} */
         readonly CollectionFailureCode: "retryable" | "rate_limited" | "denied" | "revoked" | "malformed" | "partial" | "terminal" | "cancelled" | "outcome_unknown";
@@ -6897,6 +6998,47 @@ export type components = {
         };
         /** @description A request or an answer of the model provider's API. Its members are the provider's. */
         readonly GatewayProviderBody: Record<string, never>;
+        /** @description Bounded coverage for the configured repository-native rules. Absent when the latest assessment did not report native rule coverage. */
+        readonly GitHubNativeAssessmentCoverage: {
+            readonly archive_partial: boolean;
+            readonly code: components["schemas"]["GitHubNativeRuleCoverage"];
+            readonly excluded_files: number;
+            readonly iac: components["schemas"]["GitHubNativeRuleCoverage"];
+            readonly rule_pack: string;
+            readonly unsupported_files: number;
+        };
+        readonly GitHubNativeRuleCoverage: {
+            /** @enum {string} */
+            readonly coverage: "not_applicable" | "complete" | "partial" | "unknown";
+            /** @enum {string} */
+            readonly engine: "opengrep" | "trivy";
+            readonly files: number;
+            /** @enum {string} */
+            readonly scope: "first_party_go" | "first_party_dockerfile";
+            readonly version: string;
+        };
+        /** @description Scoped 30-day setup and first-baseline milestones. A missing duration has no eligible sample. */
+        readonly GitHubOnboardingSummary: {
+            readonly admin_wait_samples: number;
+            readonly approval_requests: number;
+            readonly awaiting_approval: number;
+            readonly complete_baseline_samples: number;
+            readonly complete_baselines: number;
+            readonly confirmed_grants: number;
+            readonly direct_install_samples: number;
+            /** Format: date-time */
+            readonly first_owned_finding_at: string | null;
+            /** Format: date-time */
+            readonly from: string;
+            readonly median_admin_wait_seconds: number | null;
+            readonly median_direct_install_seconds: number | null;
+            readonly p90_complete_baseline_seconds: number | null;
+            readonly partial_baselines: number;
+            readonly setup_attempts: number;
+            readonly unknown_baselines: number;
+            /** Format: date-time */
+            readonly until: string;
+        };
         readonly GitHubRepositoryAssessmentInput: {
             readonly lockfile_path?: string;
             readonly owner?: string;
@@ -6922,13 +7064,33 @@ export type components = {
                 readonly last_complete_revision?: string;
                 /** Format: date-time */
                 readonly last_completed_at?: string;
+                readonly native_assessment?: components["schemas"]["GitHubNativeAssessmentCoverage"];
                 readonly owner?: string;
                 readonly owner_suggestion?: string;
                 readonly provider_repository_id?: number;
+                readonly pull_checks?: components["schemas"]["GitHubRepositoryPullChecks"];
                 readonly reason?: string;
                 readonly revision?: string;
                 readonly scan_enabled: boolean;
             }[];
+            readonly onboarding?: components["schemas"]["GitHubOnboardingSummary"];
+        };
+        readonly GitHubRepositoryPullChecks: {
+            readonly advisory_run_id?: number;
+            readonly head_sha?: string;
+            /** @enum {string} */
+            readonly reason?: "comparison_unverified" | "analysis_deadline" | "pull_request_access_unverified" | "pull_request_revision_changed" | "checks_access_unverified" | "publication_pending" | "repository_access_unverified";
+            readonly required_branches: readonly {
+                readonly branch: string;
+                readonly check_name: string;
+                readonly check_run_id?: number;
+                /** Format: date-time */
+                readonly checked_at?: string;
+                /** @enum {string} */
+                readonly status: "required" | "disabled" | "unverified";
+            }[];
+            /** @enum {string} */
+            readonly state: "waiting" | "queued" | "running" | "complete" | "partial" | "unavailable" | "disabled";
         };
         readonly GroupMapping: {
             readonly audit_correlation_id?: components["schemas"]["ProductID"];
@@ -8068,7 +8230,8 @@ export type components = {
             readonly type: string;
         };
         readonly RelationshipGraphNode: {
-            readonly kind: components["schemas"]["InventoryKind"];
+            /** @enum {string} */
+            readonly kind: "asset" | "agent" | "tool" | "identity" | "runtime" | "finding" | "environment";
             readonly name: string;
             readonly provider: string;
             readonly source_kind: string;
@@ -10138,7 +10301,12 @@ export type CodeCloudApplication = components['schemas']['CodeCloudApplication']
 export type CodeCloudApplicationDetail = components['schemas']['CodeCloudApplicationDetail'];
 export type CodeCloudApplicationMember = components['schemas']['CodeCloudApplicationMember'];
 export type CodeCloudApplicationPage = components['schemas']['CodeCloudApplicationPage'];
+export type CodeCloudPeriodControlReview = components['schemas']['CodeCloudPeriodControlReview'];
 export type CodeCloudPeriodExport = components['schemas']['CodeCloudPeriodExport'];
+export type CodeCloudPeriodOwnerEvent = components['schemas']['CodeCloudPeriodOwnerEvent'];
+export type CodeCloudPeriodOwnerTotal = components['schemas']['CodeCloudPeriodOwnerTotal'];
+export type CodeCloudPeriodRemediationReliability = components['schemas']['CodeCloudPeriodRemediationReliability'];
+export type CodeCloudPeriodSlaState = components['schemas']['CodeCloudPeriodSLAState'];
 export type CollectionFailureCode = components['schemas']['CollectionFailureCode'];
 export type ComplianceControl = components['schemas']['ComplianceControl'];
 export type ComplianceControlId = components['schemas']['ComplianceControlID'];
@@ -10251,9 +10419,13 @@ export type GatewayJsonrpcMessage = components['schemas']['GatewayJSONRPCMessage
 export type GatewayPolicy = components['schemas']['GatewayPolicy'];
 export type GatewayPolicyInput = components['schemas']['GatewayPolicyInput'];
 export type GatewayProviderBody = components['schemas']['GatewayProviderBody'];
+export type GitHubNativeAssessmentCoverage = components['schemas']['GitHubNativeAssessmentCoverage'];
+export type GitHubNativeRuleCoverage = components['schemas']['GitHubNativeRuleCoverage'];
+export type GitHubOnboardingSummary = components['schemas']['GitHubOnboardingSummary'];
 export type GitHubRepositoryAssessmentInput = components['schemas']['GitHubRepositoryAssessmentInput'];
 export type GitHubRepositoryAssessmentReceipt = components['schemas']['GitHubRepositoryAssessmentReceipt'];
 export type GitHubRepositoryCoverageList = components['schemas']['GitHubRepositoryCoverageList'];
+export type GitHubRepositoryPullChecks = components['schemas']['GitHubRepositoryPullChecks'];
 export type GroupMapping = components['schemas']['GroupMapping'];
 export type GroupMappingInput = components['schemas']['GroupMappingInput'];
 export type GroupMappingPage = components['schemas']['GroupMappingPage'];
@@ -20492,6 +20664,8 @@ export interface operations {
     readonly listTools: {
         readonly parameters: {
             readonly query?: {
+                /** @description Select GitHub repositories and preserve their canonical Tool IDs. */
+                readonly class?: "repository";
                 /** @description Opaque cursor returned by the preceding page. */
                 readonly cursor?: components["parameters"]["PageCursor"];
                 /** @description Maximum number of records to return. */

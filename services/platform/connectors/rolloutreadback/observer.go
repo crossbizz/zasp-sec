@@ -133,15 +133,22 @@ func (observer Observer) ObserveNPMImage(ctx context.Context, key deploymentveri
 }
 
 func classifyNPMImage(ctx context.Context, inventory ecrdiscovery.NPMInventory, target deploymentverification.Target, feed githubdiscovery.NPMAdvisorySnapshot) ([]string, string, bool) {
+	if inventory.Coverage != "complete" {
+		return nil, "", false
+	}
+	return matchNPMVersions(ctx, inventory.Packages, target, feed)
+}
+
+func matchNPMVersions(ctx context.Context, packages []assessmentreport.Package, target deploymentverification.Target, feed githubdiscovery.NPMAdvisorySnapshot) ([]string, string, bool) {
 	var versions []string
-	for _, component := range inventory.Packages {
+	for _, component := range packages {
 		if component.Ecosystem == target.Ecosystem && component.Name == target.Package {
 			versions = append(versions, component.Version)
 		}
 	}
 	slices.Sort(versions)
 	versions = slices.Compact(versions)
-	if inventory.Coverage != "complete" || feed == nil || ctx.Err() != nil || len(versions) > 1000 {
+	if feed == nil || ctx.Err() != nil || len(versions) > 1000 {
 		return nil, "", false
 	}
 	queries := make([]githubdiscovery.NPMIdentity, 0, len(versions))

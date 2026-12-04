@@ -31,7 +31,7 @@ type fixDraftRepository interface {
 	FinishFindingFixDraft(context.Context, RequestIdentity, string, string, string, *string) (FindingFixAttempt, error)
 }
 
-func deliverFindingFixDraft(ctx context.Context, repository fixDraftRepository, provider fixplan.DraftProvider, identity RequestIdentity, findingID string, attempt FindingFixAttempt) (FindingFixAttempt, error) {
+func deliverFindingFixDraft(ctx context.Context, repository fixDraftRepository, provider fixplan.DraftProvider, identity RequestIdentity, findingID string, attempt FindingFixAttempt, recoverOnly bool) (FindingFixAttempt, error) {
 	lease, err := newWorkflowProductID()
 	if err != nil {
 		return FindingFixAttempt{}, ErrRepositoryUnavailable
@@ -44,7 +44,11 @@ func deliverFindingFixDraft(ctx context.Context, repository fixDraftRepository, 
 	for _, occurrence := range claim.Eligible {
 		eligible[occurrence] = true
 	}
-	draft, deliveryErr := fixplan.DeliverDraft(ctx, provider, fixplan.WriterGrant{
+	deliver := fixplan.DeliverDraft
+	if recoverOnly {
+		deliver = fixplan.RecoverDraft
+	}
+	draft, deliveryErr := deliver(ctx, provider, fixplan.WriterGrant{
 		Scope: identity.Scope, RepositoryID: claim.RepositoryID, GitHubRepositoryID: claim.GitHubRepo,
 		InstallationID: claim.Installation, Generation: claim.Generation,
 	}, claim.Proposal, claim.Selection, eligible)
@@ -63,7 +67,7 @@ func deliverFindingFixDraft(ctx context.Context, repository fixDraftRepository, 
 		return FindingFixAttempt{}, err
 	}
 	switch {
-	case deliveryErr == nil:
+	case deliveryErr == nil || errors.Is(deliveryErr, fixplan.ErrDraftNotPresent):
 		return completed, nil
 	case errors.Is(deliveryErr, fixplan.ErrStale), errors.Is(deliveryErr, fixplan.ErrDraftConflict):
 		return FindingFixAttempt{}, ErrRepositoryConflict

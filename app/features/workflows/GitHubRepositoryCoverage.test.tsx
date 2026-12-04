@@ -22,6 +22,34 @@ function json(value: unknown, status = 200) {
 }
 
 describe("GitHub assessment coverage", () => {
+  it("T-R12 shows qualified native scope and distinguishes unknown coverage from an absent report", async () => {
+    const native = {
+      rule_pack: "zasp-native-rules-1", excluded_files: 2, unsupported_files: 4, archive_partial: false,
+      code: { engine: "opengrep", version: "2.1.0", scope: "first_party_go", coverage: "complete", files: 3 },
+      iac: { engine: "trivy", version: "0.77.0", scope: "first_party_dockerfile", coverage: "not_applicable", files: 0 },
+    };
+    const fetch = vi.fn(async () => json({ items: [
+      { ...repositories[0], native_assessment: native },
+      { ...repositories[1], native_assessment: { ...native, archive_partial: true, code: { ...native.code, coverage: "unknown", files: 0 }, iac: { ...native.iac, coverage: "unknown" } } },
+      { ...repositories[2], scan_enabled: true },
+    ] }));
+    render(<APIProvider client={createAPIClient({ fetch, generateCorrelationID: () => id(30) })}>
+      <GitHubRepositoryCoverage integrationID={integrationID} scope={scope} canWrite={false} onNavigate={vi.fn()} />
+    </APIProvider>);
+    const supportRow = (await screen.findByRole("button", { name: "northstar/support-api" })).closest("li")!;
+    const support = within(supportRow).getByRole("region", { name: "Native source assessment" });
+    expect(support).toHaveTextContent("Complete · Opengrep 2.1.0 · 3 files checked");
+    expect(support).toHaveTextContent("No supported files · Trivy 0.77.0");
+    expect(support).toHaveTextContent("2 excluded · 4 outside the supported checks");
+    expect(support).toHaveTextContent("Live resource attribution requires matching resource and state evidence.");
+    const billingRow = screen.getByRole("button", { name: "northstar/billing-worker" }).closest("li")!;
+    const billing = within(billingRow).getByRole("region", { name: "Native source assessment" });
+    expect(billing).toHaveTextContent("Unknown · Opengrep 2.1.0");
+    expect(billing).toHaveTextContent("Source archive coverage is incomplete.");
+    const absentRow = screen.getByRole("button", { name: "northstar/batch-export" }).closest("li")!;
+    expect(within(absentRow).getByText("Native check coverage not reported.")).toBeVisible();
+  });
+
   it("T-R09/E01 reconciles distinct authorized, enabled and complete counts and preserves partial/unknown states", async () => {
     const user = userEvent.setup();
     let permitted = true;
@@ -123,5 +151,33 @@ describe("GitHub assessment coverage", () => {
       expect(screen.queryByText("northstar/billing-worker")).toBeNull();
       expect(screen.queryByText(id(32))).toBeNull();
     }
+  });
+
+  it("T-P04/T-P05 exposes exact-head advisory receipts and independently observed branch enforcement", async () => {
+    let confirmed = true;
+    const fetch = vi.fn(async (request: Request) => {
+      expect(new URL(request.url).pathname).toBe(listPath);
+      return json({ items: [{ ...repositories[0], pull_checks: {
+        state: "complete", head_sha: revision, advisory_run_id: 100,
+        required_branches: [{ branch: "release/stable", check_name: "Zasp required / release/stable",
+          ...(confirmed ? { status: "required", checked_at: "2026-12-03T16:10:00+00:00", check_run_id: 200 } : { status: "unverified" }) }],
+      } }] });
+    });
+    await act(async () => {
+      render(<APIProvider client={createAPIClient({ fetch, generateCorrelationID: () => id(30) })}>
+        <GitHubRepositoryCoverage integrationID={integrationID} scope={scope} canWrite={false} onNavigate={vi.fn()} />
+      </APIProvider>);
+    });
+    const disclose = () => fireEvent.click(screen.getByText("PR checks · Advisory check published"));
+    disclose();
+    expect(screen.getByText("100", { selector: "code" })).toBeVisible();
+    expect(screen.getByText("200", { selector: "code" })).toBeVisible();
+    expect(screen.getByText(/Reviewed/).querySelector("time")).toHaveAttribute("datetime", "2026-12-03T16:10:00+00:00");
+    confirmed = false;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh assessment coverage" })); });
+    disclose();
+    expect(screen.getByText("100", { selector: "code" })).toBeVisible();
+    expect(screen.getByText(/Enforcement unverified/)).toBeVisible();
+    expect(screen.queryByText("200", { selector: "code" })).toBeNull();
   });
 });

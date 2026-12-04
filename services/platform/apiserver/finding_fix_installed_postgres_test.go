@@ -115,9 +115,18 @@ VALUES($1,$2,$3,$4,23,71,2,$5,true,transaction_timestamp(),transaction_timestamp
 		t.Fatalf("read-only principal gained Fix submission authority: %v", err)
 	}
 	call(requester, request, http.StatusServiceUnavailable)
+	handler.fixReadOnly = true
+	call(requester, "fix-code-paused-new-0001", http.StatusForbidden)
+	accepted := provider.result
+	provider.result = fixplan.DraftLookup{}
+	pending := call(requester, request, http.StatusAccepted)
+	if pending.State != "queued" || pending.ExternalReceipt != nil || len(provider.writes) != 1 {
+		t.Fatalf("T-P06 missing draft recovery should remain queued: %#v, writes %d", pending, len(provider.writes))
+	}
+	provider.result = accepted
 	original := call(requester, request, http.StatusAccepted)
 	replay := call(requester, request, http.StatusAccepted)
-	if original.ID != replay.ID || original.State != "draft_opened" || original.Verification != "pending" || original.ExternalReceipt == nil ||
+	if original.ID != pending.ID || original.ID != replay.ID || original.State != "draft_opened" || original.Verification != "pending" || original.ExternalReceipt == nil ||
 		*original.ExternalReceipt != provider.result.PullRequestURL || len(provider.writes) != 1 || len(provider.writes[0].Files) != 1 ||
 		provider.writes[0].Files[0].Path != "src/first.ts" || string(provider.writes[0].Files[0].Content) != "log(event);\n" {
 		t.Fatalf("unexpected delivery or replay: %#v / %#v, writes %#v", original, replay, provider.writes)
