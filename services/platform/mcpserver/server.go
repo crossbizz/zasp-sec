@@ -28,6 +28,7 @@ type tool struct {
 
 var catalog = []tool{
 	{"list_agents", "listAgents", "List agents in the current environment. Continue with the returned cursor."},
+	{"get_finding", "getFinding", "Read a finding and the evidence visible to the current credential."},
 	{"get_attack_path", "getAttackPath", "Read an authorized attack path for defensive review."},
 	{"inspect_session", "getSessionIntent", "Read observed session evidence and its current outcome."},
 	{"get_addon_drift", "getAddonDeploymentApproval", "Read the deployment review state for an add-on version."},
