@@ -23,6 +23,7 @@ func TestKubernetesDeploymentReadbackDrivesVerificationAndRollback(t *testing.T)
 	policy := deploymentverification.Target{
 		Scope: target.Scope, FindingID: deploymentReadbackID(t, 10), OccurrenceID: deploymentReadbackID(t, 11), WorkloadID: deploymentReadbackID(t, 12),
 		DeploymentReaderID: deploymentReadbackID(t, 13), AssessmentReaderID: deploymentReadbackID(t, 14),
+		ServiceUID: target.ServiceUID, ContainerName: target.ContainerName,
 		AffectedDigest: oldDigest, ReplacementDigest: newDigest, AffectedVersion: "2.4.1", ReplacementVersion: "2.4.2",
 		Ecosystem: "npm", Package: "@northstar/request-kit", Advisory: "ZADV-026", Freshness: 15 * time.Minute,
 	}
@@ -61,7 +62,14 @@ func TestKubernetesDeploymentReadbackDrivesVerificationAndRollback(t *testing.T)
 			Scope: target.Scope, ReaderID: policy.DeploymentReaderID, EvidenceID: deploymentReadbackID(t, 15+index),
 			Cursor: uint64(index), ObservedAt: now, IngestedAt: now,
 		}
-		deployment := deploymentverification.Deployment{Observation: observation, WorkloadID: policy.WorkloadID, Complete: readErr == nil, ExpectedReplicas: read.ExpectedReplicas, Instances: read.Instances}
+		deployment := deploymentverification.Deployment{
+			Observation: observation, WorkloadID: policy.WorkloadID, ServiceUID: read.ServiceUID, ContainerName: read.ContainerName,
+			Complete: readErr == nil, ExpectedReplicas: read.ExpectedReplicas, Instances: read.Instances,
+		}
+		if readErr != nil {
+			deployment.ServiceUID = target.ServiceUID
+			deployment.ContainerName = target.ContainerName
+		}
 		receipt, err := rollout.RecordDeployment(deployment, now)
 		if err != nil || (index == 3) != (readErr != nil) {
 			t.Fatalf("step %d read-back result: %v, %v", index, readErr, err)
@@ -102,7 +110,8 @@ func TestKubernetesDeploymentReadbackIncludesDrainingEndpoint(t *testing.T) {
 	api.clock = func() time.Time { return observedAt }
 	ctx := deploymentReadbackContext(t, target, func(context.Context) error { return nil })
 	value, err := api.ReadDeployment(ctx, []byte("synthetic-kubernetes-test-token"), target)
-	if err != nil || value.ExpectedReplicas != 3 || len(value.Instances) != 3 || !value.ObservedAt.Equal(observedAt) {
+	if err != nil || value.ExpectedReplicas != 3 || len(value.Instances) != 3 || !value.ObservedAt.Equal(observedAt) ||
+		value.DeploymentUID != target.DeploymentUID || value.ServiceUID != target.ServiceUID || value.ContainerName != target.ContainerName {
 		t.Fatalf("read-back: %+v, %v", value, err)
 	}
 	for index, instance := range value.Instances {

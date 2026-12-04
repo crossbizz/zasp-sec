@@ -441,8 +441,8 @@ describe("production scoped activity navigation", () => {
     });
     render(<ZaspProductionApp />);
     await screen.findByText("1 group · 1 occurrence");
-    await user.click(screen.getByRole("button", { name: "Recently discovered", exact: true }));
-    await user.click(screen.getByRole("button", { name: "Occurrences", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Recently discovered" }));
+    await user.click(screen.getByRole("button", { name: "Occurrences" }));
     const row = "Open Linked live finding at support-api/package-lock.json";
     const main = screen.getByRole("main");
     main.scrollTop = 240;
@@ -458,7 +458,7 @@ describe("production scoped activity navigation", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: row })).toHaveFocus());
     expect(main.scrollTop).toBe(240);
     expect(screen.getByRole("button", { name: "Remove Recently discovered filter" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Occurrences", exact: true })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Occurrences" })).toHaveAttribute("aria-pressed", "true");
     expect(requests.filter(request => new URL(request.url).pathname.startsWith("/api/v1/findings"))
       .every(request => request.headers.get("X-Zasp-Expected-Scope") === `${organization}/${workspace}/${environment}`)).toBe(true);
   }, 15_000);

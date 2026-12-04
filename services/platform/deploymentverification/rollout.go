@@ -16,6 +16,7 @@ import (
 var (
 	ErrEvidence             = errors.New("invalid deployment verification evidence")
 	digestPattern           = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	containerNamePattern    = regexp.MustCompile(`^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$`)
 	componentNamePattern    = regexp.MustCompile(`^[A-Za-z0-9@][A-Za-z0-9._/@-]{0,255}$`)
 	componentVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+:-]{0,127}$`)
 )
@@ -50,6 +51,7 @@ type Target struct {
 	Scope                                  domain.Scope
 	FindingID, OccurrenceID, WorkloadID    domain.ProductID
 	DeploymentReaderID, AssessmentReaderID domain.ProductID
+	ServiceUID, ContainerName              string
 	AffectedDigest, ReplacementDigest      string
 	Ecosystem, Package, Advisory           string
 	AffectedVersion, ReplacementVersion    string
@@ -75,10 +77,11 @@ type Instance struct {
 
 type Deployment struct {
 	Observation
-	WorkloadID       domain.ProductID
-	Complete         bool
-	ExpectedReplicas int
-	Instances        []Instance
+	WorkloadID                domain.ProductID
+	ServiceUID, ContainerName string
+	Complete                  bool
+	ExpectedReplicas          int
+	Instances                 []Instance
 }
 
 // Assessment is a digest- and advisory-bound result. Versions lists every
@@ -128,6 +131,7 @@ type Rollout struct {
 func NewRollout(target Target) (*Rollout, error) {
 	if target.Scope.Validate() != nil || target.FindingID.IsZero() || target.OccurrenceID.IsZero() ||
 		target.WorkloadID.IsZero() || target.DeploymentReaderID.IsZero() || target.AssessmentReaderID.IsZero() ||
+		!componentVersionPattern.MatchString(target.ServiceUID) || !containerNamePattern.MatchString(target.ContainerName) ||
 		!digestPattern.MatchString(target.AffectedDigest) || !digestPattern.MatchString(target.ReplacementDigest) || target.AffectedDigest == target.ReplacementDigest ||
 		!componentNamePattern.MatchString(target.Ecosystem) || !componentNamePattern.MatchString(target.Package) || !componentNamePattern.MatchString(target.Advisory) ||
 		!componentVersionPattern.MatchString(target.AffectedVersion) || !componentVersionPattern.MatchString(target.ReplacementVersion) || target.AffectedVersion == target.ReplacementVersion ||
@@ -151,6 +155,7 @@ func (rollout *Rollout) RecordChange(progress ChangeProgress) error {
 // of lost coverage. An accepted snapshot replaces the previous read as a unit.
 func (rollout *Rollout) RecordDeployment(value Deployment, now time.Time) (*Receipt, error) {
 	if !validBoundObservation(value.Observation, rollout.target.Scope, rollout.target.DeploymentReaderID, now) || value.WorkloadID != rollout.target.WorkloadID ||
+		value.ServiceUID != rollout.target.ServiceUID || value.ContainerName != rollout.target.ContainerName ||
 		value.ExpectedReplicas < 0 || value.ExpectedReplicas > 10_000 || len(value.Instances) > 10_000 {
 		return nil, ErrEvidence
 	}
@@ -291,8 +296,8 @@ func (rollout *Rollout) reconcile(now time.Time) *Receipt {
 
 func (rollout *Rollout) receipt(disposition Disposition, digest string, assessment domain.ProductID, now time.Time) Receipt {
 	target, deployment := rollout.target, rollout.deployment
-	key := fmt.Sprintf("deployment-verification-v1\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%d", target.Scope.OrganizationID(), target.Scope.WorkspaceID(),
-		target.Scope.EnvironmentID(), target.FindingID, target.OccurrenceID, target.WorkloadID, disposition, deployment.EvidenceID, assessment, deployment.Cursor)
+	key := fmt.Sprintf("deployment-verification-v1\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%d", target.Scope.OrganizationID(), target.Scope.WorkspaceID(),
+		target.Scope.EnvironmentID(), target.FindingID, target.OccurrenceID, target.WorkloadID, target.ServiceUID, target.ContainerName, disposition, deployment.EvidenceID, assessment, deployment.Cursor)
 	return Receipt{ID: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(key))), DeploymentEvidenceID: deployment.EvidenceID,
 		AssessmentEvidenceID: assessment, Disposition: disposition, Digest: digest, ObservedAt: deployment.ObservedAt, RecordedAt: now}
 }

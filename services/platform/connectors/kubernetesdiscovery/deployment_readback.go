@@ -31,9 +31,10 @@ type DeploymentReadbackRequest struct {
 // The registry reader must independently confirm each digest's manifest and
 // assessment. Endpoint readiness does not measure actual traffic.
 type DeploymentReadback struct {
-	ObservedAt       time.Time
-	ExpectedReplicas int
-	Instances        []deploymentverification.Instance
+	DeploymentUID, ServiceUID, ContainerName string
+	ObservedAt                               time.Time
+	ExpectedReplicas                         int
+	Instances                                []deploymentverification.Instance
 }
 
 // DeploymentReadbackPermission names the exact missing Kubernetes RBAC rule.
@@ -191,7 +192,10 @@ func (api *KubernetesCollectionAPI) ReadDeployment(ctx context.Context, credenti
 		return DeploymentReadback{}, err
 	}
 
-	result := DeploymentReadback{ObservedAt: api.clock().UTC(), ExpectedReplicas: *deployment.Spec.Replicas, Instances: make([]deploymentverification.Instance, 0, len(instances))}
+	result := DeploymentReadback{
+		DeploymentUID: deployment.Metadata.UID, ServiceUID: service.Metadata.UID, ContainerName: target.ContainerName,
+		ObservedAt: api.clock().UTC(), ExpectedReplicas: *deployment.Spec.Replicas, Instances: make([]deploymentverification.Instance, 0, len(instances)),
+	}
 	for _, instance := range instances {
 		result.Instances = append(result.Instances, instance)
 	}

@@ -147,9 +147,9 @@ describe("production findings queue", () => {
     fixture();
     expect(await screen.findByText("5 groups · 11 occurrences")).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "Recently discovered", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Recently discovered" }));
     expect(await screen.findByText("3 groups · 7 occurrences")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "All findings", exact: true }));
+    await user.click(screen.getByRole("button", { name: "All findings" }));
     expect(await screen.findByText("5 groups · 9 occurrences")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Remove Recently discovered filter" }));
     expect(await screen.findByText("8 groups · 14 occurrences")).toBeVisible();
@@ -159,13 +159,13 @@ describe("production findings queue", () => {
     const user = userEvent.setup();
     fixture();
     await screen.findByText("5 groups · 11 occurrences");
-    await user.click(screen.getByRole("button", { name: "All findings", exact: true }));
+    await user.click(screen.getByRole("button", { name: "All findings" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Finding type" }), "dependencies");
     await user.click(screen.getByRole("textbox", { name: "Team" }));
     await user.paste("Support Platform");
     await user.click(screen.getByRole("searchbox", { name: "Filter findings" }));
     await user.paste("Advisory");
-    await user.click(screen.getByRole("button", { name: "Recently discovered", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Recently discovered" }));
     expect(await screen.findByText("2 groups · 4 occurrences")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Zasp refined" }));
     expect(await screen.findByText("1 group · 3 occurrences")).toBeVisible();
