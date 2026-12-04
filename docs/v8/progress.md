@@ -8,6 +8,7 @@ Release pending. Record fixture results and live partner receipts independently.
 - December 3, 2026. Signed report fixtures passed for the exact producer and subject, tampering, retry identity, redacted SARIF and digest-bound CycloneDX. The normal private handoff authorizes the web, API and site-worker images. Durable changes to the sealed PostgreSQL catalog require a separate operator baseline upgrade. GitHub, Slack and Drive searches returned no designated pilot information.
 - December 3, 2026. The release requester confirmed there is no designated partner environment and authorized mocks and LocalStack. Provider fixture results will be reported as such. The exact-SHA production deployment receipt still requires the private Helm workflow.
 - December 3, 2026. Implemented the scoped Findings, Fix and Repositories views, GitHub discovery and selected-commit assessment components, exact-digest ECR and Kubernetes readers, independent rollout and permission models, and the MCP finding read. The original M1 vertical slice still requires durable setup, assessment ingest, group and owner routing. Opened [draft PR #85](https://github.com/crossbizz/zasp-sec/pull/85).
+- December 3, 2026. Local fixtures passed for the pinned Betterleaks engine, Nango OAuth and proxy contracts, scope-aware Findings and Fix, ECR and SBOM digest binding, and Kubernetes rollout verification. The branch was pushed with the pre-merge acceptance marker. A queued acceptance job does not satisfy the release gate.
 
 ## Release gates
 
@@ -32,12 +33,12 @@ Historical production baseline is `90b1c97daf0ac5cfc156108229e41ca6640cca7a`. It
 | **R03** Reconcile authorized repositories | `00ef51c8` | T-R03 | Signed provider delivery and replay identity fixtures pass. Durable repository reconciliation and revocation scheduling pending. | — | Applicable |
 | **R04** Fetch a scoped snapshot | `00ef51c8`, `ebf4d6ee` | T-R04 | Mock selected-commit, file hash, size, deadline and revocation fixtures pass. Archive intake and installed job wiring pending. | — | Applicable |
 | **R05** Scan npm dependencies | `00ef51c8` | T-R05 | Npm lockfile golden tests pass for advisory matches, scoped no-match, unknown and replay. Pinned production feed and persistence pending. | — | Applicable |
-| **R06** Scan and redact secrets | `00ef51c8`, `ebf4d6ee` | T-R06 | Scoped fingerprint and raw-value redaction fixtures pass. Worker image integration, persistence and rotation receipt pending. | — | Applicable |
+| **R06** Scan and redact secrets | `00ef51c8`, `ebf4d6ee` | T-R06 | Pinned Betterleaks v1.10.1 ran offline against a synthetic marker. Scoped fingerprint, raw-value redaction and repeat scan passed. Worker image integration, persistence and rotation receipt pending. | — | Applicable |
 | **R07** Authenticate CI intake | `014313c0` | T-R07 | Component fixtures pass for scoped signing, rejection and retry identity. Private API intake and transactional persistence pending. | No live producer. | Applicable |
 | **R08** Normalize CI results | `014313c0` | T-R08 | Component fixtures pass for SARIF 2.1.0 and digest-bound CycloneDX npm metadata. Product ingestion pending. | No live producer. | Applicable |
 | **R09** Render first-use coverage and ownership | — | T-R09 | Pending | — | Applicable |
 | **R10** Connect the pilot AWS account | `61a0b2d4`, `5a640bae` | T-R10 | ECR exact-manifest and independent Kubernetes read-back fixtures pass. AWS onboarding and production reader binding pending. | Pending. Designated AWS account and region, approved read-only posture, ECR and EKS grants, and scoped reader receipts. | Applicable |
-| **G01** Migrate repository identities | `fc0a4f97` | T-G01-a, T-G01-b | Authorized Repositories view and legacy route compatibility implemented. Forward migration and installed replay pending. | — | Applicable |
+| **G01** Migrate repository identities | `fc0a4f97` | T-G01-a, T-G01-b | Both Repositories browser-component cases passed for route compatibility, rename or replay inputs, and direct denial. Forward migration and installed replay pending. | — | Applicable |
 | **G02** Preserve original severity | `533c9e60` | T-G02-a, T-G02-b | Queue keeps original severity separate from contextual priority. Forward migration and scanner-worker compatibility pending. | — | Applicable |
 | **G03** Bind applications, assets and owners | — | T-G03-a, T-G03-b | Pending | — | Applicable |
 | **G04** Project evidence transactionally | — | T-G04-a, T-G04-b | Pending | — | Applicable |
@@ -46,13 +47,13 @@ Historical production baseline is `90b1c97daf0ac5cfc156108229e41ca6640cca7a`. It
 | **F01** Group observations and keep SLA history | — | T-F01 | Pending | — | Applicable |
 | **F02** Explain priority and refinement | `533c9e60` | T-F02 | Versioned reasons and legacy data handling implemented. Production linkage, evidence quality qualification and owner review pending. | — | Applicable |
 | **F03** Reconcile counts and time windows | `533c9e60`, `fc0a4f97` | T-F03 | Summary and discovery filters implemented with mapped API and UI fixtures. OpenAPI contract suite passed 65 tests. | — | Applicable |
-| **F04** Compose independent filters | `fc0a4f97` | T-F04 | Refined and All, independent date and other filters, grouped and occurrence rows, and scoped empty/search states implemented. Connected source assessment status pending. | — | Applicable |
+| **F04** Compose independent filters | `fc0a4f97`, `23fad256` | T-F04 | Focused browser-component fixtures pass for independent lens, date and other filters, grouped and occurrence rows, and scoped empty/search states. Connected source assessment status pending. | — | Applicable |
 | **F05** Connect Findings and Fix navigation | `fc0a4f97`, `23fad256` | T-F05 | Authenticated shell fixture passed for scoped Finding-to-Fix navigation, Back, and restored filters, scroll and focus. Full installed browser acceptance pending. | — | Applicable |
 | **F06** Restore individual auto-ignored occurrences | — | T-F06 | Pending | — | Applicable |
 | **F07** Review time-bound risk exceptions | — | T-F07 | Pending | — | Applicable |
 | **F08** Copy a scoped developer handoff | `fc0a4f97` | T-F08 | Authorized previews and copy of redacted handoff instructions passed browser-component fixture. Live partner walkthrough pending. | — | Applicable |
 | **F09** Enforce team access and accessible navigation | `533c9e60`, `fc0a4f97` | T-F09 | Direct denial and stale data removal covered in UI and API fixtures. Installed cross-entry-point and export matrix pending. | — | Applicable |
-| **F10** Browse four read-only Fix categories | `fc0a4f97` | T-F10 | Four Fix categories and category-specific review or guided handoff. Scoped API fixtures pass. Installed product candidates pending. | — | Applicable |
+| **F10** Browse four read-only Fix categories | `fc0a4f97`, `23fad256` | T-F10 | Four Fix categories and category-specific review or guided handoff. Scoped API and browser fixtures pass. Installed product candidates pending. | — | Applicable |
 | **E01** Publish coverage by environment | — | T-E01 | Pending | — | Applicable |
 | **E02** Route findings and ticket events | — | T-E02 | Pending | Pending. Authorized ticket destination and owner route for the M1 live handoff. Retain acknowledgement and replay reconciliation. | Applicable |
 | **E03** Export a period evidence pack | — | T-E03 | Pending | — | Applicable |

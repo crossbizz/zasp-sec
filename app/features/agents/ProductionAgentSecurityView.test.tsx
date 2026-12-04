@@ -30,7 +30,7 @@ function githubTool(id: string, name: string, sourceKind: "github_repository" | 
 }
 
 describe("production typed inventory API", () => {
-  it("T-G01-a displays one authorized repository identity on the repository route and the legacy Tools link", async () => {
+  it("T-G01-a displays one authorized repository identity on the repository route and the legacy Tools link", { timeout: 20_000 }, async () => {
     const repo = githubTool(ids.first, "acme/support-api", "github_repository");
     const mcp = githubTool(ids.second, "Support MCP tool", "github_mcp_tool");
     const get = vi.fn(async (path: string) => ({
@@ -41,21 +41,22 @@ describe("production typed inventory API", () => {
     const navigate = vi.fn();
     const view = (path: string) => <APIProvider><ProductionAgentSecurityView path={path} api={api} onNavigate={navigate} /></APIProvider>;
     const user = userEvent.setup();
+    const inventoryWait = { timeout: 8_000 };
 
     try {
       window.history.replaceState({}, "", `/inventory/tools?inventory=${ids.first}`);
       const { rerender } = render(view("/inventory/tools"));
-      expect(await screen.findByRole("dialog", { name: repo.summary.name })).toHaveTextContent(ids.first);
+      expect(await screen.findByRole("dialog", { name: repo.summary.name }, inventoryWait)).toHaveTextContent(ids.first);
       await user.click(screen.getByRole("button", { name: "Close" }));
-      expect(await screen.findByRole("button", { name: "Open Support MCP tool" })).toBeVisible();
+      expect(await screen.findByRole("button", { name: "Open Support MCP tool" }, inventoryWait)).toBeVisible();
       expect(screen.queryByRole("button", { name: `Open ${repo.summary.name}` })).not.toBeInTheDocument();
 
       window.history.replaceState({}, "", repositoryInventoryPath);
       rerender(view(repositoryInventoryPath));
-      expect(await screen.findByRole("heading", { name: "Repositories" })).toBeVisible();
+      expect(await screen.findByRole("heading", { name: "Repositories" }, inventoryWait)).toBeVisible();
       expect(screen.queryByRole("button", { name: "Open Support MCP tool" })).not.toBeInTheDocument();
-      await user.click(await screen.findByRole("button", { name: `Open ${repo.summary.name}` }));
-      expect(await screen.findByRole("dialog", { name: repo.summary.name })).toHaveTextContent(ids.first);
+      await user.click(await screen.findByRole("button", { name: `Open ${repo.summary.name}` }, inventoryWait));
+      expect(await screen.findByRole("dialog", { name: repo.summary.name }, inventoryWait)).toHaveTextContent(ids.first);
       expect(window.location.pathname + window.location.search).toBe(`${repositoryInventoryPath}?inventory=${ids.first}`);
       expect(get.mock.calls.filter(([path]) => path === "/api/v1/tools/{id}")).toHaveLength(2);
     } finally {

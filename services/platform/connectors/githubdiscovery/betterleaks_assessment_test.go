@@ -3,6 +3,8 @@ package githubdiscovery
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"strings"
@@ -62,9 +64,11 @@ func TestBetterleaksTR06PinnedEngineFixture(t *testing.T) {
 	selected := assessmentSubject(t)
 	subject := SecretAssessmentSubject{selected.Scope, selected.RepositoryID, selected.Revision, "src/settings.ts"}
 	key := bytes.Repeat([]byte{12}, 32)
-	// Random-looking fixture text is deliberately unassociated with a provider.
-	const marker = "ZaspSyntheticFixtF7hY2J5qMWpxtbXXRW4G4aTS5u8v"
-	content := []byte(`const api_key = "` + marker + `"`)
+	// Exercise a predefined scanner rule with a deterministic value that
+	// has never been issued by a provider.
+	digest := sha256.Sum256([]byte("betterleaks integration fixture marker"))
+	marker := "ghp_" + hex.EncodeToString(digest[:18])
+	content := []byte(`const fixture = "` + marker + `"`)
 	first, err := scanner.ScanFile(context.Background(), subject, content, key)
 	if err != nil || len(first.Occurrences) == 0 || first.Occurrences[0].Line != 1 || first.Occurrences[0].Path != subject.FilePath {
 		t.Fatalf("pinned scanner = %#v / %v", first, err)
