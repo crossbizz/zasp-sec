@@ -1940,3 +1940,7 @@ b6616aa3dbd4125cbb9ce368e29a93bf918af769:deploy/vps/nango/tests/test_nango.py:ge
 
 # Synthetic canary for testing redaction from historical run details.
 f3b7ecac6368e64de784b96b239107ff2b50f24b:services/platform/apiserver/security_agent_legacy62_upgrade_postgres_test.go:generic-api-key:35
+
+# Fixed PostgreSQL fixture identifiers for a period report and npm occurrence.
+c1b8480b0bd8895fa5c8aa977c535eb1991a3921:services/platform/apiserver/remediation_reliability_postgres_test.go:generic-api-key:191
+c1b8480b0bd8895fa5c8aa977c535eb1991a3921:services/platform/migrations/baseline/github_npm_fix_test.go:generic-api-key:109
