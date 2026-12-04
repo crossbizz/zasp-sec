@@ -15,12 +15,11 @@ import (
 )
 
 const (
-	assessmentCommit  = "1111111111111111111111111111111111111111"
-	assessmentTree    = "2222222222222222222222222222222222222222"
-	assessmentToken   = "ghs_assessment_fixture_value"
-	assessmentInstall = `{"id":9001,"app_id":77,"app_slug":"zasp-security","permissions":{"actions":"read","contents":"read","metadata":"read"},"account":{"id":501,"login":"acme","type":"Organization"}}`
-	assessmentRepos   = `{"total_count":2,"repositories":[{"id":104,"full_name":"acme/excluded","archived":false,"owner":{"id":501}},{"id":101,"full_name":"acme/alpha","archived":false,"owner":{"id":501}}]}`
-	assessmentLock    = `{"lockfileVersion":3,"packages":{"":{},"node_modules/@northstar/request-kit":{"version":"2.4.1"},"node_modules/parent/node_modules/@northstar/request-kit":{"version":"2.4.1"}}}`
+	assessmentCommit = "1111111111111111111111111111111111111111"
+	assessmentTree   = "2222222222222222222222222222222222222222"
+	assessmentToken  = "ghs_assessment_fixture_value"
+	assessmentRepos  = `{"total_count":2,"repositories":[{"id":104,"full_name":"acme/excluded","archived":false,"owner":{"id":501}},{"id":101,"full_name":"acme/alpha","archived":false,"owner":{"id":501}}]}`
+	assessmentLock   = `{"lockfileVersion":3,"packages":{"":{},"node_modules/@northstar/request-kit":{"version":"2.4.1"},"node_modules/parent/node_modules/@northstar/request-kit":{"version":"2.4.1"}}}`
 )
 
 type npmFixtureFeed struct {
@@ -67,12 +66,10 @@ func assessmentSubject(t *testing.T) SelectedRepositoryAssessment {
 func assessmentResponses(run SelectedRepositoryAssessment, lock string) []installationHTTPResponse {
 	blobSHA := gitBlobIdentity([]byte(lock))
 	return []installationHTTPResponse{
-		{status: http.StatusOK, body: assessmentInstall},
 		{status: http.StatusOK, body: assessmentRepos},
 		{status: http.StatusOK, body: fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, run.Revision, assessmentTree)},
 		{status: http.StatusOK, body: fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":%q,"type":"blob","mode":"100644","sha":%q,"size":%d}]}`, assessmentTree, run.LockfilePath, blobSHA, len(lock))},
 		{status: http.StatusOK, body: fmt.Sprintf(`{"sha":%q,"encoding":"base64","size":%d,"content":%q}`, blobSHA, len(lock), base64.StdEncoding.EncodeToString([]byte(lock)))},
-		{status: http.StatusOK, body: assessmentInstall},
 		{status: http.StatusOK, body: assessmentRepos},
 	}
 }
@@ -91,28 +88,28 @@ func TestSelectedAssessmentTR04PinsCommitAndRejectsRevocations(t *testing.T) {
 				}
 				return nil
 			}
-			wantReason, wantCalls, wantError := "", 7, false
+			wantReason, wantCalls, wantError := "", 5, false
 			switch name {
 			case "not selected":
 				wantReason, wantCalls, wantError = "scan_selection_unavailable", 0, true
 			case "removed while scanning":
-				responses[6].body = `{"total_count":1,"repositories":[{"id":104,"full_name":"acme/excluded","archived":false,"owner":{"id":501}}]}`
+				responses[4].body = `{"total_count":1,"repositories":[{"id":104,"full_name":"acme/excluded","archived":false,"owner":{"id":501}}]}`
 				wantReason, wantError = "repository_access_unverified", true
 			case "local revocation after output":
 				wantReason, wantError = "scan_selection_unavailable", true
 			case "repository identity changed":
-				responses[1].body = strings.ReplaceAll(responses[1].body, `"id":101`, `"id":106`)
-				wantReason, wantCalls, wantError = "repository_access_unverified", 2, true
+				responses[0].body = strings.ReplaceAll(responses[0].body, `"id":101`, `"id":106`)
+				wantReason, wantCalls, wantError = "repository_access_unverified", 1, true
 			case "oversized lockfile":
-				responses[3].body = strings.ReplaceAll(responses[3].body, fmt.Sprintf(`"size":%d`, len(assessmentLock)), `"size":1048577`)
-				responses = append(responses[:4], responses[5:]...)
-				wantReason, wantCalls = "lockfile_too_large", 6
+				responses[2].body = strings.ReplaceAll(responses[2].body, fmt.Sprintf(`"size":%d`, len(assessmentLock)), `"size":1048577`)
+				responses = append(responses[:3], responses[4:]...)
+				wantReason, wantCalls = "lockfile_too_large", 4
 			case "untrusted redirect":
-				responses[4] = installationHTTPResponse{status: http.StatusFound, header: http.Header{"Location": {"https://other.invalid/blob"}}}
+				responses[3] = installationHTTPResponse{status: http.StatusFound, header: http.Header{"Location": {"https://other.invalid/blob"}}}
 				wantReason = "lockfile_read_incomplete"
 			case "blob digest mismatch":
 				wrong := strings.ReplaceAll(assessmentLock, "2.4.1", "2.4.2")
-				responses[4].body = strings.ReplaceAll(responses[4].body, base64.StdEncoding.EncodeToString([]byte(assessmentLock)), base64.StdEncoding.EncodeToString([]byte(wrong)))
+				responses[3].body = strings.ReplaceAll(responses[3].body, base64.StdEncoding.EncodeToString([]byte(assessmentLock)), base64.StdEncoding.EncodeToString([]byte(wrong)))
 				wantReason = "lockfile_content_unverified"
 			}
 			transport := &installationRoundTripper{responses: responses}
@@ -131,8 +128,8 @@ func TestSelectedAssessmentTR04PinsCommitAndRejectsRevocations(t *testing.T) {
 			} else if result.Coverage != "unknown" || len(result.Packages) != 0 || len(result.Occurrences) != 0 {
 				t.Fatalf("partial assessment leaked inventory or asserted clean coverage: %#v", result)
 			}
-			if len(transport.requests) >= 3 && transport.requests[2].URL.Path != "/repos/acme/alpha/git/commits/"+assessmentCommit {
-				t.Fatalf("request did not use queued commit: %s", transport.requests[2].URL)
+			if len(transport.requests) >= 2 && transport.requests[1].URL.Path != "/repos/acme/alpha/git/commits/"+assessmentCommit {
+				t.Fatalf("request did not use queued commit: %s", transport.requests[1].URL)
 			}
 			for _, request := range transport.requests {
 				if request.Method != http.MethodGet || request.URL.Host != "api.github.com" || strings.Contains(request.URL.String(), "excluded") {
@@ -180,7 +177,7 @@ func TestNPMBaselineTR05DistinguishesNoMatchFromUnknownAndReplays(t *testing.T) 
 func TestSelectedAssessmentTR04ProviderDeadlineReturnsUnknown(t *testing.T) {
 	t.Parallel()
 	run := assessmentSubject(t)
-	transport := assessmentTimeoutTransport{before: &installationRoundTripper{responses: assessmentResponses(run, assessmentLock)[:2]}}
+	transport := assessmentTimeoutTransport{before: &installationRoundTripper{responses: assessmentResponses(run, assessmentLock)[:1]}}
 	api, err := newInstallationCollectionAPI(transport, 100*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)

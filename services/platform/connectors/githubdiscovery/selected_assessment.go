@@ -30,6 +30,7 @@ type SelectedRepositoryAssessment struct {
 // AssessSelectedNPMLock reads only the requested snapshot's lockfile. It never
 // checks out source or executes repository code. Selection must re-read the
 // run's current scoped authorization, including whether scanning is enabled.
+// The caller must supply the credential resolved for the selected installation.
 func (api *InstallationCollectionAPI) AssessSelectedNPMLock(ctx context.Context, credential []byte, run SelectedRepositoryAssessment, selection func(context.Context, SelectedRepositoryAssessment) error, advisories NPMAdvisorySnapshot) (NPMAssessment, error) {
 	failed := NPMAssessment{Subject: run.NPMAssessmentSubject, ScannerVersion: NPMLockScannerVersion, Coverage: "unknown"}
 	if api == nil || api.client == nil || ctx == nil || ctx.Err() != nil || !validInstallationCredential(credential) || selection == nil || !run.valid() {
@@ -42,14 +43,9 @@ func (api *InstallationCollectionAPI) AssessSelectedNPMLock(ctx context.Context,
 		failed.Reason = "scan_selection_unavailable"
 		return failed, ErrProvider
 	}
-	verifyInstallation := func() bool {
-		var installation installationResponse
-		return api.readAssessmentObject(bounded, credential, githubCollectionEndpoint+"/installation", 64<<10, &installation) &&
-			validGitHubInstallation(installation) && installation.ID == run.InstallationID && installation.Account.ID == run.OwnerID && strings.EqualFold(installation.Account.Login, run.Owner)
-	}
 	repositoryURL := githubCollectionEndpoint + "/repos/" + url.PathEscape(run.Owner) + "/" + url.PathEscape(run.Repository)
 	verifyRepository := func() bool { return api.hasAssessmentRepository(bounded, credential, run) }
-	if !verifyInstallation() || !verifyRepository() {
+	if !verifyRepository() {
 		failed.Reason = "repository_access_unverified"
 		return failed, ErrProvider
 	}
@@ -68,7 +64,7 @@ func (api *InstallationCollectionAPI) AssessSelectedNPMLock(ctx context.Context,
 	if reason == "" {
 		assessment = assessNPMLock(bounded, run.NPMAssessmentSubject, raw, advisories)
 	}
-	if selection(bounded, run) != nil || bounded.Err() != nil || !verifyInstallation() || !verifyRepository() {
+	if selection(bounded, run) != nil || bounded.Err() != nil || !verifyRepository() {
 		failed.Reason = "repository_access_unverified"
 		return failed, ErrProvider
 	}

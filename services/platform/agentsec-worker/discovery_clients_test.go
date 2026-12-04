@@ -53,7 +53,7 @@ func TestDiscoveryKubernetesDeploymentReadUsesExactCredentialEffect(t *testing.T
 	const host = "cluster.example.test"
 	effectID := strings.Repeat("a", 64)
 	credential := collection.CredentialRequest{
-		Scope: scope, EffectID: effectID, IntegrationID: discoveryCredentialID(4).String(), ConnectionID: discoveryCredentialID(5).String(), JobID: discoveryCredentialID(6).String(),
+		Scope: scope, EffectID: effectID, IntegrationID: discoveryCredentialID(4), ConnectionID: discoveryCredentialID(5), JobID: discoveryCredentialID(6),
 		Provider: collection.ProviderKubernetes, Class: collection.CredentialKubernetesCluster, Reference: reference,
 		ExpectedSubject: collection.SubjectBinding{Kind: "kubernetes_cluster", ID: host + "/customer"},
 	}

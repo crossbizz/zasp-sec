@@ -32,7 +32,7 @@ func TestDiscoveryAssessmentTR04RequiresExactGitHubCredentialAndEffect(t *testin
 	scope := discoveryCredentialScope(t)
 	effectID := strings.Repeat("a", 64)
 	credential := collection.CredentialRequest{
-		Scope: scope, EffectID: effectID, IntegrationID: discoveryCredentialID(4).String(), ConnectionID: discoveryCredentialID(5).String(), JobID: discoveryCredentialID(6).String(),
+		Scope: scope, EffectID: effectID, IntegrationID: discoveryCredentialID(4), ConnectionID: discoveryCredentialID(5), JobID: discoveryCredentialID(6),
 		Provider: collection.ProviderGitHub, Class: collection.CredentialGitHubInstallation, Reference: "ref:github/installation/123456",
 		ExpectedSubject: collection.SubjectBinding{Kind: "github_installation", ID: "123456"},
 	}
