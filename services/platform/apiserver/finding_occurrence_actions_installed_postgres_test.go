@@ -21,7 +21,9 @@ func TestV8TF06TF07FindingDispositionOnInstalledBaseline(t *testing.T) {
 	}
 	requester := b.member("security_engineer", "view", "manage_findings", "manage_workflows")
 	reviewer := b.member("security_admin", "view", "manage_findings", "manage_workflows")
+	approvalViewer := b.member("read_only_viewer", "view")
 	finding, first, sibling, e1, e2, siblingSubject := b.id(), b.id(), b.id(), b.id(), b.id(), b.id()
+	hiddenFinding, hiddenOccurrence, hiddenRequest := "pid_00000000-0000-4000-8000-000000000001", b.id(), b.id()
 	b.seed(func() {
 		b.exec(`INSERT INTO public.zasp_inventory_entities(organization_id,workspace_id,environment_id,id,kind,display_name,state,first_seen_at,last_seen_at,product_kind)
 VALUES($1,$2,$3,$4,'repository','Restricted repository','active',now(),now(),'asset')`, b.o, b.w, b.e, siblingSubject)
@@ -33,10 +35,27 @@ VALUES($1,$2,$3,$4,'disposition-fixture','code','environment',$3,now())`, b.o, b
 		b.exec(`INSERT INTO zasp_code_cloud.finding_occurrences(organization_id,workspace_id,environment_id,occurrence_id,finding_id,observation_key,subject_kind,subject_id,severity,original_severity,surface,location,evidence_id,first_seen,last_seen,sla_due,disposition,rule_version,expires_at)
 VALUES($1,$2,$3,$5,$4,'first','environment',$3,'high','high','repository','src/first.ts',$7,now(),now(),now()+interval '7 days','auto_ignored','fixture-rule-v1',now()+interval '2 hours'),
  ($1,$2,$3,$6,$4,'sibling','asset',$9,'high','high','repository','src/sibling.ts',$8,now(),now(),now()+interval '7 days','auto_ignored','fixture-rule-v1',now()+interval '2 hours')`, b.o, b.w, b.e, finding, first, sibling, e1, e2, siblingSubject)
+		// A request on an earlier finding is hidden from the approval viewer.
+		// It must not consume the first position or create a phantom cursor.
+		b.exec(`INSERT INTO public.zasp_risk_findings(organization_id,workspace_id,environment_id,id,source,title,severity,status)
+VALUES($1,$2,$3,$4,'code_cloud','Hidden exception','high','open')`, b.o, b.w, b.e, hiddenFinding)
+		b.exec(`INSERT INTO public.zasp_risk_finding_evidence VALUES($1,$2,$3,$4,1,$5)`, b.o, b.w, b.e, hiddenFinding, e2)
+		b.exec(`INSERT INTO zasp_code_cloud.finding_groups(organization_id,workspace_id,environment_id,finding_id,group_key,finding_type,anchor_kind,anchor_id,first_seen)
+VALUES($1,$2,$3,$4,'hidden-disposition-fixture','code','environment',$3,now())`, b.o, b.w, b.e, hiddenFinding)
+		b.exec(`INSERT INTO zasp_code_cloud.finding_occurrences(organization_id,workspace_id,environment_id,occurrence_id,finding_id,observation_key,subject_kind,subject_id,severity,original_severity,surface,location,evidence_id,first_seen,last_seen,sla_due,disposition)
+VALUES($1,$2,$3,$5,$4,'hidden-first','asset',$6,'high','high','repository','src/hidden.ts',$7,now(),now(),now()+interval '7 days','active')`,
+			b.o, b.w, b.e, hiddenFinding, hiddenOccurrence, siblingSubject, e2)
+		// A visible sibling keeps this group readable even though its only
+		// exception request is on the hidden occurrence.
+		b.exec(`INSERT INTO zasp_code_cloud.finding_occurrences(organization_id,workspace_id,environment_id,occurrence_id,finding_id,observation_key,subject_kind,subject_id,severity,original_severity,surface,location,evidence_id,first_seen,last_seen,sla_due,disposition)
+VALUES($1,$2,$3,$5,$4,'visible-without-request','environment',$3,'high','high','repository','src/without-request.ts',$6,now(),now(),now()+interval '7 days','active')`,
+			b.o, b.w, b.e, hiddenFinding, b.id(), e1)
+		b.exec(`INSERT INTO zasp_code_cloud.finding_exception_requests(organization_id,workspace_id,environment_id,request_id,finding_id,occurrence_id,requester_id,reason,evidence_id,expires_at,state)
+VALUES($1,$2,$3,$4,$5,$6,$7,'Hidden reason',$8,now()+interval '1 hour','pending')`, b.o, b.w, b.e, hiddenRequest, hiddenFinding, hiddenOccurrence, requester.identity.PrincipalID.String(), e2)
 	})
 	checker := b.authorizer.Checker
 	b.authorizer.Checker = authorizationDecisionFunc(func(ctx context.Context, request authorization.CheckRequest) (authorization.Decision, error) {
-		if request.ResourceID == siblingSubject && request.Permission != "view" {
+		if request.ResourceID == siblingSubject && (request.Permission != "view" || request.PrincipalID == approvalViewer.identity.PrincipalID.String()) {
 			return authorization.Decision{Allowed: false, ModelID: installedModel}, nil
 		}
 		return checker.Check(ctx, request)
@@ -104,6 +123,38 @@ VALUES($1,$2,$3,$5,$4,'first','environment',$3,'high','high','repository','src/f
 	if pending.Code != http.StatusOK || json.Unmarshal(pending.Body.Bytes(), &result) != nil || result.ExceptionRequest == nil || result.ExceptionRequest.State != "pending" || result.Disposition != "active" {
 		t.Fatalf("request closed the finding or was not retained: %d %s", pending.Code, pending.Body)
 	}
+
+	assertApprovals := func(state string, reviewActor string) {
+		t.Helper()
+		response := b.serve(handler, approvalViewer, "listFindings", http.MethodGet, "/api/v1/findings?risk_exceptions=true&limit=1", nil, "", nil)
+		var page struct {
+			Items    []RiskFinding `json:"items"`
+			PageInfo struct {
+				NextCursor *string `json:"next_cursor"`
+				HasMore    bool    `json:"has_more"`
+			} `json:"page_info"`
+		}
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil ||
+			len(page.Items) != 1 || page.Items[0].ID != finding || len(page.Items[0].Occurrences) != 1 || page.PageInfo.HasMore || page.PageInfo.NextCursor != nil {
+			_, native := b.fenced("zasp_svc_api", approvalViewer, RoutedOperation{OperationID: "listFindings"}, findingExceptionPageSQL, b.o, b.w, b.e, "", 1)
+			t.Fatalf("filtered approvals page: %d %s (native %v)", response.Code, response.Body, native)
+		}
+		occurrence := page.Items[0].Occurrences[0]
+		if occurrence.ID != first || len(occurrence.EvidenceIDs) != 1 || occurrence.EvidenceIDs[0] != e1 ||
+			occurrence.ExceptionRequest == nil || occurrence.ExceptionRequest.ID != result.ExceptionRequest.ID ||
+			occurrence.ExceptionRequest.State != state || occurrence.ExceptionRequest.ReviewerID != reviewActor {
+			t.Fatalf("approval did not preserve exact occurrence evidence and detail state: %+v", occurrence)
+		}
+	}
+	assertApprovals("pending", "")
+	ordinary := b.serve(handler, approvalViewer, "listFindings", http.MethodGet, "/api/v1/findings?limit=25", nil, "", nil)
+	if ordinary.Code != http.StatusOK || !bytes.Contains(ordinary.Body.Bytes(), []byte(hiddenFinding)) || bytes.Contains(ordinary.Body.Bytes(), []byte("exception_request")) {
+		t.Fatalf("ordinary list unexpectedly projected exception data: %d %s", ordinary.Code, ordinary.Body)
+	}
+	mixed := b.serve(handler, approvalViewer, "listFindings", http.MethodGet, "/api/v1/findings?risk_exceptions=true&view=all", nil, "", nil)
+	if mixed.Code != http.StatusBadRequest {
+		t.Fatalf("approval filter accepted a different page contract: %d %s", mixed.Code, mixed.Body)
+	}
 	approve := findingOccurrenceAction{Action: "approve_exception", Reason: "Reviewed the reduced scope", RequestID: result.ExceptionRequest.ID}
 	if denied := act(requester, result.Version, "self-review-exception-fixture-1", approve); denied.Code != http.StatusForbidden {
 		t.Fatalf("requester authorized own exception: %d %s", denied.Code, denied.Body)
@@ -117,6 +168,7 @@ VALUES($1,$2,$3,$5,$4,'first','environment',$3,'high','high','repository','src/f
 	if firstNow.Disposition != "accepted_exception" || firstNow.ExceptionRequest == nil || firstNow.ExceptionRequest.ReviewerID != reviewer.identity.PrincipalID.String() || getOccurrence(changed, sibling).Disposition != "auto_ignored" {
 		t.Fatal("approved exception escaped its selected occurrence or lost its review")
 	}
+	assertApprovals("approved", reviewer.identity.PrincipalID.String())
 	assigned := act(requester, changed.Version, "route-occurrence-fixture-1", findingOccurrenceAction{
 		Action: "assign_owner", Reason: "Route to the scoped reviewer", Owner: reviewer.identity.PrincipalID.String(),
 	})
@@ -130,6 +182,7 @@ VALUES($1,$2,$3,$5,$4,'first','environment',$3,'high','high','repository','src/f
 	if expired.Disposition != "active" || expired.ExceptionRequest == nil || expired.ExceptionRequest.State != "expired" {
 		t.Fatalf("expiry left the occurrence hidden: %#v", expired)
 	}
+	assertApprovals("expired", reviewer.identity.PrincipalID.String())
 	if count := b.text(`SELECT count(*)::text FROM zasp_code_cloud.occurrence_action_receipts WHERE finding_id=$1 AND operation='restore'`, finding); count != "1" {
 		t.Fatalf("restore replay changed receipt count: %s", count)
 	}

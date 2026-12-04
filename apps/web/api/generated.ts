@@ -14922,6 +14922,8 @@ export interface operations {
                 readonly q?: string;
                 readonly queue?: "open" | "auto_ignored" | "prioritized" | "awaiting_context" | "fully_suppressed" | "verified";
                 readonly recent?: boolean;
+                /** @description Return only findings with visible occurrence exception requests and their current state. Combine with cursor and limit only. */
+                readonly risk_exceptions?: true;
                 readonly surface?: components["schemas"]["FindingSurface"];
                 readonly team?: string;
                 readonly type?: components["schemas"]["FindingType"];

@@ -102,6 +102,7 @@ var productStatementRules = map[string]productStatementRule{
 	postgresSaaSSignInFinishSQL:      {operations: []string{"completeIntegrationOAuthCallback"}, arguments: 7, scope: 1, actor: 4, browserOnly: true},
 
 	advisorySourceLinkReviewSQL: {operations: []string{"reviewAdvisorySourceLink"}, arguments: 10, scope: 1, actor: 4, object: 5, parameter: "workloadId", browserOnly: true, check: advisorySourceLinkStatementAllowed},
+	findingExceptionPageSQL:     {operations: []string{"listFindings"}, arguments: 5, scope: 1, collection: true},
 	currentFindingMutateSQL:     {operations: []string{"updateFinding", "acceptFindingRisk"}, arguments: 13, scope: 3, actor: 6, object: 2, kind: "finding", check: productFindingMutationAllowed},
 }
 

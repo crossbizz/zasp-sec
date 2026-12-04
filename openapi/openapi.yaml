@@ -3841,6 +3841,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/PageCursor'
         - $ref: '#/components/parameters/PageLimit'
+        - { name: risk_exceptions, in: query, description: Return only findings with visible occurrence exception requests and their current state. Combine with cursor and limit only., schema: { type: boolean, const: true } }
         - { name: view, in: query, schema: { type: string, enum: [all, refined] } }
         - { name: queue, in: query, schema: { type: string, enum: [open, auto_ignored, prioritized, awaiting_context, fully_suppressed, verified] } }
         - { name: recent, in: query, schema: { type: boolean } }

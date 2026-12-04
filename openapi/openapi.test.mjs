@@ -1165,9 +1165,18 @@ describe("production workflow concurrency contract", () => {
     assert.deepEqual(schemas.AdvisoryInventoryRow.properties.source_link, { $ref: "#/components/schemas/AdvisorySourceLink" });
   });
 
+  it("T-F07 opts into the scoped exception projection on the existing findings reader", () => {
+    const path = document.paths["/api/v1/findings"].get;
+    const filter = path.parameters.find(parameter => parameter.name === "risk_exceptions");
+    assert.equal(path.operationId, "listFindings");
+    assert.deepEqual(filter.schema, { type: "boolean", const: true });
+    assert.notEqual(filter.required, true);
+    assert.equal(filter.in, "query");
+  });
+
   it("T-F03 publishes independent scoped finding filters and an optional reconciled summary", () => {
     const operation = document.paths["/api/v1/findings"].get;
-    const query = operation.parameters.slice(2);
+    const query = operation.parameters.slice(2).filter(parameter => parameter.name !== "risk_exceptions");
     assert.deepEqual(query.map(({ name }) => name), ["view", "queue", "recent", "verified_recent", "advisory", "q", "team", "application", "type", "surface", "priority"]);
     assert.ok(query.every(parameter => parameter.in === "query" && parameter.required !== true));
     assert.deepEqual(query[0].schema.enum, ["all", "refined"]);

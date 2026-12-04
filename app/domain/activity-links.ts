@@ -13,7 +13,7 @@ export const applicationInventoryPath = "/inventory/applications";
 
 export type ActivityScope = Readonly<{ organizationID: string; workspaceID: string; environmentID: string }>;
 export type ActivityKind = "application" | "finding" | "attack_path" | "session" | "audit" | "run" | "test_run" | "attack_lab_run" | "purpose" | "approval" | "policy_draft";
-export type ActivityTarget = Readonly<{ kind: ActivityKind; id: string }>;
+export type ActivityTarget = Readonly<{ kind: ActivityKind; id: string; occurrenceID?: string }>;
 const linkedFindingQueues = ["open", "prioritized", "awaiting_context", "verified"] as const;
 export type LinkedFindingQueue = typeof linkedFindingQueues[number];
 export type ActivityLinkResult = { state: "none" | "invalid" | "scope_mismatch" } | { state: "selected"; target: ActivityTarget }
@@ -46,7 +46,12 @@ function validScope(scope: ActivityScope): boolean {
 export function activityLink(target: ActivityTarget, scope: ActivityScope): string {
   const path = routes[target.kind];
   if (typeof path !== "string" || !(target.kind === "policy_draft" ? draftID : productID).test(target.id) || !validScope(scope)) throw new TypeError("Invalid scoped activity target");
-  return `${path}?${new URLSearchParams({ [target.kind === "policy_draft" ? "draft_id" : "entity_id"]: target.id, organization_id: scope.organizationID, workspace_id: scope.workspaceID, environment_id: scope.environmentID })}`;
+  const params = new URLSearchParams({ [target.kind === "policy_draft" ? "draft_id" : "entity_id"]: target.id, organization_id: scope.organizationID, workspace_id: scope.workspaceID, environment_id: scope.environmentID });
+  if (target.occurrenceID !== undefined) {
+    if (target.kind !== "finding" || !productID.test(target.occurrenceID)) throw new TypeError("Invalid scoped finding occurrence");
+    params.set("occurrence_id", target.occurrenceID);
+  }
+  return `${path}?${params}`;
 }
 
 export function findingQueueLink(queue: LinkedFindingQueue, scope: ActivityScope): string {
@@ -97,6 +102,8 @@ export function parseActivityLink(location: string, scope: ActivityScope & { pri
   const isFindingQueue = path === routes.finding && entries.some(([key]) => key === "queue");
   const isFindingApplication = path === routes.finding && entries.some(([key]) => key === "application_id");
   if (isFindingQueue && isFindingApplication) return invalid;
+  const hasOccurrence = path === routes.finding && entries.some(([key]) => key === "occurrence_id");
+  if (hasOccurrence && (isFindingQueue || isFindingApplication)) return invalid;
   const kind = isDraft ? "policy_draft" : (Object.keys(routes) as ActivityKind[]).find(value => routes[value] === path);
   if (!kind) return invalid;
   const validEntry = ([key, value, extra]: string[]) => {
@@ -105,13 +112,15 @@ export function parseActivityLink(location: string, scope: ActivityScope & { pri
     if (isFindingQueue && key === "queue") return linkedFindingQueues.includes(value as LinkedFindingQueue);
     if (isFindingApplication && key === "application_id") return productID.test(value);
     if ((isDraft || isFindingQueue || isFindingApplication) && key === "entity_id") return false;
-    return keys.some(allowed => key === allowed) && productID.test(value);
+    return (keys.some(allowed => key === allowed) || (hasOccurrence && key === "occurrence_id")) && productID.test(value);
   };
-  if (entries.length !== keys.length || !entries.every(validEntry)) return invalid;
+  const keyCount = hasOccurrence ? keys.length + 1 : keys.length;
+  if (entries.length !== keyCount || !entries.every(validEntry)) return invalid;
   const values = new Map(entries.map(([key, value]) => [key, value]));
-  if (values.size !== keys.length) return invalid;
+  if (values.size !== keyCount) return invalid;
   if (values.get("organization_id") !== scope.organizationID || values.get("workspace_id") !== scope.workspaceID || values.get("environment_id") !== scope.environmentID) return { state: "scope_mismatch" };
   if (isFindingQueue) return { state: "finding_queue", queue: values.get("queue") as LinkedFindingQueue };
   if (isFindingApplication) return { state: "finding_application", applicationID: values.get("application_id")! };
-  return { state: "selected", target: { kind, id: values.get(isDraft ? "draft_id" : "entity_id")! } };
+  return { state: "selected", target: { kind, id: values.get(isDraft ? "draft_id" : "entity_id")!,
+    ...(hasOccurrence ? { occurrenceID: values.get("occurrence_id")! } : {}) } };
 }

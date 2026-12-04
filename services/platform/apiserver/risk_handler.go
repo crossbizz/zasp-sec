@@ -215,10 +215,14 @@ type riskCursorPayload struct {
 func (handler *riskHTTPHandler) findingPage(writer http.ResponseWriter, request *http.Request, identity RequestIdentity, routed RoutedOperation) {
 	query, ok := exactWorkflowQuery(request.URL.RawQuery, map[string]int{
 		"cursor": 512, "limit": 3, "view": 7, "queue": 16, "q": 256, "team": 128, "application": 128,
-		"type": 12, "surface": 10, "priority": 8, "recent": 5, "verified_recent": 5, "advisory": 64,
+		"type": 12, "surface": 10, "priority": 8, "recent": 5, "verified_recent": 5, "advisory": 64, "risk_exceptions": 4,
 	})
 	if request.Method != http.MethodGet || !ok {
 		writeRiskCursorError(writer, request)
+		return
+	}
+	if query.Has("risk_exceptions") {
+		handler.findingExceptionPage(writer, request, identity.Scope, query)
 		return
 	}
 	if query.Has("view") {

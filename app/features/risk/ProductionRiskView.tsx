@@ -27,7 +27,7 @@ import { FindingTicketReference } from "./FindingTicketReference";
 import { isGroupedFinding, type FindingQueueFilters } from "../../../apps/web/api/finding-queue";
 import { fixLocation } from "./fix-links";
 
-export function ProductionRiskView({ path, canWrite, api: suppliedAPI, remediationAPI: suppliedRemediationAPI, canRemediate = false, onNavigate = navigateInBrowser, selectedID, activityScope, canReadRuns = false, initialFilters }: { path: "/violations" | "/exposure/attack-paths"; canWrite: boolean; canReadRuns?: boolean; api?: ProductionRiskAPI; remediationAPI?: FindingRemediationAPI; canRemediate?: boolean; onNavigate?: (path: string) => void; selectedID?: string; activityScope?: ActivityScope; initialFilters?: FindingQueueFilters }) {
+export function ProductionRiskView({ path, canWrite, api: suppliedAPI, remediationAPI: suppliedRemediationAPI, canRemediate = false, onNavigate = navigateInBrowser, selectedID, selectedOccurrenceID, activityScope, canReadRuns = false, initialFilters }: { path: "/violations" | "/exposure/attack-paths"; canWrite: boolean; canReadRuns?: boolean; api?: ProductionRiskAPI; remediationAPI?: FindingRemediationAPI; canRemediate?: boolean; onNavigate?: (path: string) => void; selectedID?: string; selectedOccurrenceID?: string; activityScope?: ActivityScope; initialFilters?: FindingQueueFilters }) {
   const { client, queryScopeKey, queryGeneration } = useAPI();
   const api = useMemo(() => suppliedAPI ?? createProductionRiskAPI(client), [client, suppliedAPI]);
   const session = useOptionalSession();
@@ -38,10 +38,10 @@ export function ProductionRiskView({ path, canWrite, api: suppliedAPI, remediati
   const detailKey = `${queryScopeKey}/${queryGeneration}/${selectedID ?? "list"}`;
   const queueAuthority = api.listFindingQueue && activityScope && queryScopeKey && session?.status === "authenticated"
     ? `${session.principal.id}/${queryScopeKey}/${queryGeneration}` : undefined;
-  return path === "/violations" ? <ProductionFindingsView key={queueAuthority ?? detailKey} api={api} remediationAPI={remediationAPI} canRemediate={canRemediate} canWrite={canWrite} onNavigate={onNavigate} selectedID={selectedID} activityScope={activityScope} canReadRuns={canReadRuns} queueAuthority={queueAuthority} initialFilters={initialFilters} /> : <ProductionAttackPathsView key={detailKey} api={api} selectedID={selectedID} onNavigate={onNavigate} activityScope={activityScope} canReadRuns={canReadRuns} />;
+  return path === "/violations" ? <ProductionFindingsView key={queueAuthority ?? detailKey} api={api} remediationAPI={remediationAPI} canRemediate={canRemediate} canWrite={canWrite} onNavigate={onNavigate} selectedID={selectedID} selectedOccurrenceID={selectedOccurrenceID} activityScope={activityScope} canReadRuns={canReadRuns} queueAuthority={queueAuthority} initialFilters={initialFilters} /> : <ProductionAttackPathsView key={detailKey} api={api} selectedID={selectedID} onNavigate={onNavigate} activityScope={activityScope} canReadRuns={canReadRuns} />;
 }
 
-function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, onNavigate, selectedID, activityScope, canReadRuns, queueAuthority, initialFilters }: { api: ProductionRiskAPI; remediationAPI: FindingRemediationAPI; canRemediate: boolean; canWrite: boolean; canReadRuns: boolean; onNavigate: (path: string) => void; selectedID?: string; activityScope?: ActivityScope; queueAuthority?: string; initialFilters?: FindingQueueFilters }) {
+function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, onNavigate, selectedID, selectedOccurrenceID, activityScope, canReadRuns, queueAuthority, initialFilters }: { api: ProductionRiskAPI; remediationAPI: FindingRemediationAPI; canRemediate: boolean; canWrite: boolean; canReadRuns: boolean; onNavigate: (path: string) => void; selectedID?: string; selectedOccurrenceID?: string; activityScope?: ActivityScope; queueAuthority?: string; initialFilters?: FindingQueueFilters }) {
   const query = useAPIQuery("risk:findings", useCallback((signal?: AbortSignal) => api.listFindings(signal), [api]), !selectedID && !api.listFindingQueue);
   const session = useOptionalSession();
   const [loadedDetail, setDetail] = useState<VersionedRisk<Finding> | null>(null);
@@ -73,6 +73,9 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
     try {
       const value = await api.getFinding(finding.id, controller.signal);
       if (value.value.id !== finding.id) throw new TypeError("Finding detail identity mismatch");
+      if (occurrenceID && !value.value.occurrences?.some(occurrence => occurrence.id === occurrenceID)) {
+        throw new TypeError("The finding occurrence is unavailable in the selected scope.");
+      }
       if (controller.signal.aborted || detailRequest.current !== controller) return;
 			setDetail(value); setTicketID(value.value.current_ticket_id ?? null); setDetailState("idle");
     } catch (error) {
@@ -90,13 +93,13 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
       if (!active) return;
       if (selectedID) {
         const position = readFindingQueuePosition(queueAuthority);
-        void open({ id: selectedID }, position?.findingID === selectedID ? position.occurrenceID : undefined);
+        void open({ id: selectedID }, selectedOccurrenceID ?? (position?.findingID === selectedID ? position.occurrenceID : undefined));
       } else if (queueAuthority) {
         clear();
       }
     });
     return () => { active = false; detailRequest.current?.abort(); };
-  }, [clear, open, queueAuthority, selectedID]);
+  }, [clear, open, queueAuthority, selectedID, selectedOccurrenceID]);
   const close = () => {
     clear();
     if (!selectedID) return;
@@ -171,7 +174,7 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
   };
 	return <div className="page"><PageHeader title="Findings" description="Review security issues and the evidence behind them in this environment." />{query.status === "stale" && <div role="alert" className="form-error">Showing stale findings. Retry before making decisions.</div>}
     {api.listFindingQueue && (queueOpened || !selectedID) ? <FindingQueueView list={api.listFindingQueue} readAdvisoryInventory={api.readAdvisoryInventory} reviewAdvisorySourceLink={canWrite ? api.reviewAdvisorySourceLink : undefined} describeFinding={describeFinding} onOpen={openFromQueue} onNavigate={onNavigate} authority={queueAuthority} restore={restore} drawerOpen={Boolean(selectedID || detail)} initialFilters={initialFilters} />
-      : query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="findings" onNavigate={onNavigate} /> : <Card>{selectedID ? <><p><span className="label">Linked finding</span> <code>{selectedID}</code></p><div className="button-row"><Button disabled={locked} onClick={() => void open({ id: selectedID })}>Reload linked finding</Button><Button disabled={locked} onClick={() => onNavigate("/violations")}>All findings</Button></div></> : findings.length === 0 ? <p>The last successful refresh returned no findings.</p> : <><TableFilter paged={paged} label="Filter findings" placeholder="Filter by finding, agent, owner or source" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Finding</th><th>Agent</th><th>Owner</th><th>Source</th><th>Location</th><th>Severity</th><th>Status</th><th>Updated</th></tr></thead><tbody>{paged.rows.map((finding) => { const agent = finding.agent_id ? agents[finding.agent_id] : undefined; return <tr key={finding.id}><td><button className="row-title" aria-label={`Open ${findingTitle(finding)}`} onClick={() => void open(finding)}>{findingTitle(finding)}</button></td><td>{agent ? agent.name : <span className="muted">—</span>}</td><td>{agent ? agent.owner || <span className="muted">No owner</span> : <span className="muted">—</span>}</td><td>{agent ? sourceLabel(agent) : <span className="muted">—</span>}</td><td>{agent && locationLabel(agent) || <span className="muted">—</span>}</td><td><Badge tone={finding.severity}>{finding.severity}</Badge></td><td>{finding.status.replace("_", " ")}</td><td><Time value={finding.updated_at} /></td></tr>; })}</tbody></table></div><TablePagination paged={paged} label="Findings" /></>}</Card>}
+      : query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="findings" onNavigate={onNavigate} /> : <Card>{selectedID ? <><p><span className="label">Linked finding</span> <code>{selectedID}</code></p><div className="button-row"><Button disabled={locked} onClick={() => void open({ id: selectedID }, selectedOccurrenceID)}>Reload linked finding</Button><Button disabled={locked} onClick={() => onNavigate("/violations")}>All findings</Button></div></> : findings.length === 0 ? <p>The last successful refresh returned no findings.</p> : <><TableFilter paged={paged} label="Filter findings" placeholder="Filter by finding, agent, owner or source" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Finding</th><th>Agent</th><th>Owner</th><th>Source</th><th>Location</th><th>Severity</th><th>Status</th><th>Updated</th></tr></thead><tbody>{paged.rows.map((finding) => { const agent = finding.agent_id ? agents[finding.agent_id] : undefined; return <tr key={finding.id}><td><button className="row-title" aria-label={`Open ${findingTitle(finding)}`} onClick={() => void open(finding)}>{findingTitle(finding)}</button></td><td>{agent ? agent.name : <span className="muted">—</span>}</td><td>{agent ? agent.owner || <span className="muted">No owner</span> : <span className="muted">—</span>}</td><td>{agent ? sourceLabel(agent) : <span className="muted">—</span>}</td><td>{agent && locationLabel(agent) || <span className="muted">—</span>}</td><td><Badge tone={finding.severity}>{finding.severity}</Badge></td><td>{finding.status.replace("_", " ")}</td><td><Time value={finding.updated_at} /></td></tr>; })}</tbody></table></div><TablePagination paged={paged} label="Findings" /></>}</Card>}
     {detailState === "loading" && <p role="status">Loading finding detail…</p>}{detailState === "error" && <p role="alert">{mutationError}</p>}{detail && <Drawer open title={findingTitle(detail.value)} closeDisabled={locked} onClose={close}>
       {group && <FindingGroupEvidence finding={group} selectedOccurrence={selectedOccurrence} controls={group.source === "code_cloud" && session?.status === "authenticated" ? {
         canWrite,

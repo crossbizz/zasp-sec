@@ -40,6 +40,61 @@ function page(action: string) {
 }
 
 describe("production scoped activity navigation", () => {
+  it.each([false, true])("T-F07 opens the same scoped exception and evidence from Approvals (reviewer %s)", async (reviewer) => {
+    window.history.replaceState({}, "", "/protect/approvals");
+    const findingID = "pid_10000006-0000-4000-8000-000000000006";
+    const occurrenceID = "pid_10000007-0000-4000-8000-000000000007";
+    const evidenceID = "pid_10000008-0000-4000-8000-000000000008";
+    const requestID = "pid_10000009-0000-4000-8000-000000000009";
+    const seen = "2026-12-02T00:00:00Z";
+    const occurrence = { id: occurrenceID, surface: "repository", location: "src/first.ts", severity: "high", disposition: "active",
+      first_seen: seen, last_seen: seen, evidence_ids: [evidenceID],
+      exception_request: { id: requestID, state: "pending", requester_id: otherPrincipal, reason: "Migrate the approved scope", expires_at: "2026-12-13T00:00:00Z" } };
+    const finding = { id: findingID, source: "code_cloud", title: "Scoped dependency finding", severity: "high", status: "open", version: 2,
+      created_at: seen, updated_at: seen, evidence_ids: [evidenceID], risk_factors: [], finding_type: "dependencies", priority: "high",
+      first_seen: seen, sla_due: "2026-12-13T00:00:00Z", refinement: { bucket: "awaiting_context", reason: "Review source", rule_version: "code-cloud-v1",
+        confidence: "unknown", coverage: "source" }, occurrences: [occurrence] };
+    const detailRequests: string[] = [];
+    const empty = { items: [], page_info: { has_more: false, next_cursor: null } };
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal),
+        permissions: reviewer ? ["view", "manage_workflows"] : ["view"], capabilities: ["findings.read"] });
+      if (url.pathname === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
+      if (url.pathname === "/api/v1/agents") return json(empty);
+      expect(request.headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
+      if (url.pathname === "/api/v1/findings") {
+        expect(url.searchParams.get("risk_exceptions")).toBe("true");
+        expect(url.searchParams.get("limit")).toBe("25");
+        if (url.searchParams.get("cursor") === "cGFq") return json(empty);
+        return json({ items: [finding], page_info: { has_more: true, next_cursor: "cGFq" } });
+      }
+      if (url.pathname === `/api/v1/findings/${findingID}`) {
+        detailRequests.push(url.pathname);
+        return new Response(JSON.stringify(finding), { headers: { "Content-Type": "application/json", ETag: '"2"' } });
+      }
+      throw new Error(`Unexpected request ${url.pathname}`);
+    });
+    const view = render(<ZaspProductionApp />);
+    expect(await screen.findByRole("heading", { name: "Risk exception approvals" })).toBeVisible();
+    const row = await screen.findByRole("row", { name: /Scoped dependency finding.*Pending independent review/ });
+    expect(within(row).getByText(evidenceID)).toBeVisible();
+    expect(detailRequests).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Next requests" }));
+    expect(await screen.findByText("No visible risk exception requests.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Previous requests" }));
+    const link = await screen.findByRole("link", { name: reviewer ? "Review in Findings" : "Open finding occurrence" });
+    expect(new URL(link.getAttribute("href") ?? "", window.location.origin).searchParams.get("occurrence_id")).toBe(occurrenceID);
+    await userEvent.click(link);
+    const drawer = await screen.findByRole("dialog", { name: finding.title });
+    expect(within(drawer).getByText(/Migrate the approved scope/)).toBeVisible();
+    expect(Boolean(within(drawer).queryByRole("button", { name: "Approve exception" }))).toBe(reviewer);
+    expect(detailRequests).toEqual([`/api/v1/findings/${findingID}`]);
+    view.unmount();
+    vi.unstubAllGlobals();
+  });
+
+
   it("T-F05 opens an Overview count in the matching authorized Findings queue", async () => {
     window.history.replaceState({}, "", "/");
     const findingPathQueries: URLSearchParams[] = [];
