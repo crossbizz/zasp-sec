@@ -93,6 +93,7 @@ spec:
           args: ['export ZASP_POSTGRES_DSN="$(cat /var/run/secrets/zasp-test-reconciler/postgres-dsn)"; exec /app/agentsec-worker']
           ports: [{ name: internal, containerPort: 8081 }]
           env:
+            {{- include "zasp.database.providerEnv" $ | nindent 12 }}
             - { name: ZASP_WORKER_MODE, value: security-agent-test-reconciler }
             - { name: ZASP_DATABASE_AUTHORITY, value: zasp_security_agent_worker }
             - name: ZASP_WORKER_ID
@@ -108,6 +109,7 @@ spec:
             - { name: ZASP_TEST_RECONCILER_ROLE_ARN, value: {{ $role | quote }} }
             - { name: ZASP_TEST_RECONCILER_WEB_IDENTITY_TOKEN_FILE, value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: database, mountPath: /var/run/secrets/zasp-test-reconciler, readOnly: true }
             - { name: identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
           startupProbe: { httpGet: { path: /healthz, port: internal }, failureThreshold: 30, periodSeconds: 2, timeoutSeconds: 1 }
@@ -116,6 +118,7 @@ spec:
           resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: "1", memory: 1Gi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: database
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: zasp-test-reconciler-secrets } }
         - name: identity

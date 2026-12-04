@@ -24,6 +24,7 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/infraprovider"
 	"github.com/zasp-ai/zasp-sec/services/platform/producttelemetry"
 	runtimeopensearch "github.com/zasp-ai/zasp-sec/services/platform/runtimeindex/opensearchdriver"
+	"github.com/zasp-ai/zasp-sec/services/platform/runtimepostgres"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimeservices"
 )
 
@@ -371,15 +372,22 @@ func validStytchWebhookSecret(value string) bool {
 func validRuntimePostgresAuthorities(coreDSN, securityAgentDSN string) bool {
 	core, coreOK := parseRuntimePostgresDSN(coreDSN)
 	securityAgent, securityAgentOK := parseRuntimePostgresDSN(securityAgentDSN)
-	if !coreOK || !securityAgentOK || core.User.Username() == securityAgent.User.Username() {
+	if !coreOK || !securityAgentOK {
 		return false
 	}
-	return core.Scheme == securityAgent.Scheme && core.Host == securityAgent.Host && core.Path == securityAgent.Path && core.RawQuery == securityAgent.RawQuery
+	return distinctPostgresAuthorities(core, securityAgent)
+}
+
+func distinctPostgresAuthorities(left, right *url.URL) bool {
+	leftRole, leftProject := runtimepostgres.Login(left)
+	rightRole, rightProject := runtimepostgres.Login(right)
+	return leftRole != rightRole && leftProject == rightProject && left.Scheme == right.Scheme && left.Host == right.Host && left.Path == right.Path && left.RawQuery == right.RawQuery
 }
 
 func parseRuntimePostgresDSN(value string) (*url.URL, bool) {
 	parsed, err := url.Parse(value)
-	if err != nil || parsed.Scheme != "postgres" && parsed.Scheme != "postgresql" || parsed.Host == "" || parsed.User == nil || parsed.User.Username() == "" || parsed.Path == "" || strings.TrimSpace(value) != value || parsed.Fragment != "" {
+	role, _ := runtimepostgres.Login(parsed)
+	if err != nil || parsed.Scheme != "postgres" && parsed.Scheme != "postgresql" || parsed.Host == "" || role == "" || parsed.Path == "" || strings.TrimSpace(value) != value || parsed.Fragment != "" {
 		return nil, false
 	}
 	return parsed, true

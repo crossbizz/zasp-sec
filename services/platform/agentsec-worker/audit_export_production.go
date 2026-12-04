@@ -31,6 +31,7 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/jobqueue/sqsdriver"
 	"github.com/zasp-ai/zasp-sec/services/platform/localcloud"
 	"github.com/zasp-ai/zasp-sec/services/platform/migrations"
+	"github.com/zasp-ai/zasp-sec/services/platform/runtimepostgres"
 )
 
 type auditExportProductionClients struct {
@@ -427,7 +428,8 @@ func validAuditExportWorkerConfiguration(config workerRuntimeConfig) bool {
 	// Registered LOGIN identity is deliberately distinct from the fixed NOLOGIN
 	// capability role. Fresh SQL readiness verifies the actual registered binding.
 	database, err := url.Parse(config.PostgresDSN)
-	if err != nil || database.User == nil || !regexp.MustCompile(`^[a-z][a-z0-9_]{2,62}$`).MatchString(database.User.Username()) || database.User.Username() == "zasp_audit_export_worker" || database.User.Username() == "zasp_audit_export_outbox" {
+	login, _ := runtimepostgres.Login(database)
+	if err != nil || !regexp.MustCompile(`^[a-z][a-z0-9_]{2,62}$`).MatchString(login) || login == "zasp_audit_export_worker" || login == "zasp_audit_export_outbox" {
 		return false
 	}
 	role := exports.WriterRoleARN

@@ -8,13 +8,44 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { load } from "js-yaml";
 
-import { inspectContainerBuilds, renderCustomerEdgeRelease, renderRelease, validateRenderedRelease } from "./release-contract.mjs";
-import { customerEdgeReleaseFixture as edgeRelease, productionReleaseFixture as release } from "./release-fixture.mjs";
+import { hostedReleaseInputs, inspectContainerBuilds, renderCustomerEdgeRelease, renderRelease, validateRenderedRelease } from "./release-contract.mjs";
+import { canonicalRuntimeFixture, customerEdgeReleaseFixture as edgeRelease, productionReleaseFixture as release } from "./release-fixture.mjs";
 import { auditExportReleaseFixture } from "./audit-export-release-fixture.mjs";
 
 import { goTestRuntime, requireGoTestVersion } from "./go-test-runtime.mjs";
 
 const exec = promisify(execFile);
+
+test("hosted releases default to Supabase without Neon recovery settings", async () => {
+  const { database, recovery, ...defaults } = release;
+  const baseline = canonicalRuntimeFixture();
+  const defaultInputs = hostedReleaseInputs(defaults, baseline);
+  assert.equal(new Map(defaultInputs.set).get("database.provider"), "supabase");
+  assert.equal(defaultInputs.recoveryEnabled, false);
+  assert.ok(defaultInputs.set.every(([key]) => !key.startsWith("recovery.")));
+
+  const caSecretName = "product-database-ca";
+  const resources = await renderRelease({ ...defaults, database: { caSecretName } }, baseline);
+  assert.ok(resources.every(({ metadata }) => !/^(agentsec|zasp)-recovery-/.test(metadata.name)));
+  for (const resource of [one(resources, "Job", "agentsec-schema-v61"), one(resources, "Deployment", "agentsec-api")]) {
+    assert.equal(envOf(resource).DATABASE_PROVIDER, "supabase");
+    assert.equal(envOf(resource).PGSSLROOTCERT, "/var/run/secrets/zasp-database/ca.crt");
+    const { volumes, containers } = resource.spec.template.spec;
+    assert.deepEqual(volumes.find(({ name }) => name === "database-ca")?.secret, { secretName: caSecretName, items: [{ key: "ca.crt", path: "ca.crt" }] });
+    assert.deepEqual(containers[0].volumeMounts.find(({ name }) => name === "database-ca"), { name: "database-ca", mountPath: "/var/run/secrets/zasp-database", readOnly: true });
+  }
+
+  const postgres = hostedReleaseInputs({ ...defaults, database: { provider: "postgres", egressCIDR: "10.80.0.6/32" }, recovery: { canaryEnabled: false } });
+  assert.equal(new Map(postgres.set).get("database.provider"), "postgres");
+  assert.equal(new Map(postgres.set).get("network.postgresCIDR"), "10.80.0.6/32");
+  assert.equal(postgres.recoveryEnabled, false);
+
+  assert.equal(hostedReleaseInputs({ ...defaults, database, recovery }).recoveryEnabled, true);
+  assert.throws(() => hostedReleaseInputs({ ...defaults, recovery }), /requires database\.provider=neon/);
+  assert.throws(() => hostedReleaseInputs({ ...defaults, database: { provider: "postgres" }, recovery }), /requires database\.provider=neon/);
+  assert.throws(() => hostedReleaseInputs(defaults), /requires the baseline authorizationTemporal profile/);
+  assert.throws(() => hostedReleaseInputs({ ...defaults, database: { caSecretName: "invalid/secret" } }, baseline), /release rejected/);
+});
 
 test("release removes its owned export values after Helm success or refusal", async () => {
   for (const mode of ["success", "failure"]) {
@@ -848,6 +879,7 @@ test("release renders one TLS origin, split ports, private internals, and migrat
   assert.equal(migration.spec.template.spec.containers[0].env.some(({ valueFrom }) => valueFrom?.secretKeyRef), false);
   assert.equal(migration.spec.template.spec.containers[0].volumeMounts[0].mountPath, "/var/run/secrets/zasp-migration");
   assert.deepEqual(Object.fromEntries(migration.spec.template.spec.containers[0].env.map(({ name, value }) => [name, value])), {
+    DATABASE_PROVIDER: "neon",
     ZASP_MIGRATION_TIMEOUT: "10m",
     ZASP_MIGRATION_DB_PRINCIPAL: "zasp_migration",
     ZASP_DISCOVERY_API_DB_PRINCIPAL: "zasp_api_runtime",
@@ -922,6 +954,7 @@ test("release runs the security agent with one exact database authority", async 
   assert.equal(pod.serviceAccountName, "zasp-security-agent");
   assert.equal(one(resources, "ServiceAccount", "zasp-security-agent").metadata.annotations["eks.amazonaws.com/role-arn"], "arn:aws:iam::123456789012:role/zasp-production-security-agent-worker");
   assert.deepEqual(envOf(deployment), {
+    DATABASE_PROVIDER: "neon",
     ZASP_WORKER_MODE: "security-agent",
     ZASP_DATABASE_AUTHORITY: "zasp_security_agent_worker",
     ZASP_WORKER_ID: "fieldRef:metadata.name",
@@ -978,6 +1011,7 @@ test("release runs temporary policy actions with a separate signing identity", a
   assert.equal(pod.serviceAccountName, "zasp-security-agent-action");
   assert.equal(one(resources, "ServiceAccount", "zasp-security-agent-action").metadata.annotations["eks.amazonaws.com/role-arn"], "arn:aws:iam::123456789012:role/zasp-production-security-agent-action-worker");
   assert.deepEqual(envOf(deployment), {
+    DATABASE_PROVIDER: "neon",
     ZASP_WORKER_MODE: "security-agent-action",
     ZASP_DATABASE_AUTHORITY: "zasp_security_agent_action_worker",
     ZASP_WORKER_ID: "fieldRef:metadata.name",
@@ -1014,6 +1048,7 @@ test("release deploys the central policy writer with one exact signing identity"
   assert.equal(pod.serviceAccountName, "zasp-policy-deployment");
   assert.equal(one(resources, "ServiceAccount", "zasp-policy-deployment").metadata.annotations["eks.amazonaws.com/role-arn"], "arn:aws:iam::123456789012:role/zasp-production-policy-deployment-worker");
   assert.deepEqual(envOf(deployment), {
+    DATABASE_PROVIDER: "neon",
     ZASP_WORKER_MODE: "policy-deployment",
     ZASP_DATABASE_AUTHORITY: "zasp_policy_deployment_worker",
     ZASP_WORKER_ID: "fieldRef:metadata.name",
@@ -1082,6 +1117,7 @@ test("release applies non-root rollout, zone and host spread, drain, PDB, and de
   const search = one(resources, "Deployment", "agentsec-projection-search");
   const searchEnv = Object.fromEntries(search.spec.template.spec.containers[0].env.map(({ name, value }) => [name, value]));
   assert.deepEqual(Object.fromEntries(Object.entries(searchEnv).filter(([name]) => name !== "ZASP_WORKER_ID")), {
+    DATABASE_PROVIDER: "neon",
     ZASP_WORKER_MODE: "projection-search", ZASP_DATABASE_AUTHORITY: "zasp_projection_search_worker", ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "30s", ZASP_BATCH_SIZE: "8", ZASP_SHUTDOWN_TIMEOUT: "15s",
     ZASP_AWS_REGION: release.projectionSearch.awsRegion, ZASP_PROJECTION_ROLE_ARN: release.projectionSearch.roleArn, ZASP_PROJECTION_WEB_IDENTITY_TOKEN_FILE: release.projectionSearch.webIdentityTokenFile,
     ZASP_OPENSEARCH_ENDPOINT: release.projectionSearch.endpoint, ZASP_OPENSEARCH_INDEX: release.projectionSearch.index,
@@ -1142,10 +1178,12 @@ test("release ships the complete v15 runtime data plane behind exact workload au
     assert.equal(graphEnv.ZASP_NEO4J_EXPECTED_ROLE, release.projectionGraph.expectedRole);
   }
   assert.deepEqual(envOf(one(resources, "Deployment", "agentsec-gateway-control")), {
+    DATABASE_PROVIDER: "neon",
     ZASP_GATEWAY_CONTROL_MAX_BODY_BYTES: "65536", ZASP_GATEWAY_CONTROL_OPERATION_TIMEOUT: "5s",
     ZASP_GATEWAY_CONTROL_READINESS_TTL: "30s", ZASP_GATEWAY_CONTROL_SHUTDOWN_TIMEOUT: "15s",
   });
   assert.deepEqual(envOf(one(resources, "Deployment", "agentsec-event-ingest")), {
+    DATABASE_PROVIDER: "neon",
     ZASP_AWS_REGION: release.runtime.awsRegion, ZASP_EVENT_INGEST_ROLE_ARN: release.runtime.eventIngestRoleArn,
     ZASP_EVENT_INGEST_WEB_IDENTITY_TOKEN_FILE: release.runtime.webIdentityTokenFile,
     ZASP_RUNTIME_RAW_BUCKET: release.runtime.rawBucket, ZASP_RUNTIME_RAW_BUCKET_OWNER: release.runtime.rawBucketOwner,
@@ -1208,6 +1246,7 @@ test("release mounts distinct risk and graph projections behind exact DB, Neo4j,
   const risk = one(resources, "Deployment", "agentsec-projection-risk");
   const riskEnv = Object.fromEntries(risk.spec.template.spec.containers[0].env.map(({ name, value }) => [name, value]));
   assert.deepEqual(Object.fromEntries(Object.entries(riskEnv).filter(([name]) => name !== "ZASP_WORKER_ID")), {
+    DATABASE_PROVIDER: "neon",
     ZASP_WORKER_MODE: "projection-risk", ZASP_DATABASE_AUTHORITY: "zasp_projection_risk_worker", ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "30s", ZASP_BATCH_SIZE: "8", ZASP_SHUTDOWN_TIMEOUT: "15s",
   });
   assert.equal(risk.spec.template.spec.serviceAccountName, "zasp-projection-risk");
@@ -1217,6 +1256,7 @@ test("release mounts distinct risk and graph projections behind exact DB, Neo4j,
   const graphPod = graph.spec.template.spec;
   const graphEnv = Object.fromEntries(graphPod.containers[0].env.map(({ name, value }) => [name, value]));
   assert.deepEqual(Object.fromEntries(Object.entries(graphEnv).filter(([name]) => name !== "ZASP_WORKER_ID")), {
+    DATABASE_PROVIDER: "neon",
     ZASP_WORKER_MODE: "projection-graph", ZASP_DATABASE_AUTHORITY: "zasp_projection_graph_worker", ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "30s", ZASP_BATCH_SIZE: "8", ZASP_SHUTDOWN_TIMEOUT: "15s",
     ZASP_AWS_REGION: release.projectionGraph.awsRegion, ZASP_PROJECTION_ROLE_ARN: release.projectionGraph.roleArn, ZASP_PROJECTION_WEB_IDENTITY_TOKEN_FILE: release.projectionGraph.webIdentityTokenFile,
     ZASP_PROJECTION_SECRET_PREFIX: release.projectionGraph.secretPrefix, ZASP_NEO4J_URI: release.projectionGraph.endpoint, ZASP_NEO4J_CREDENTIAL_REFERENCE: release.projectionGraph.credentialReference,
@@ -1266,6 +1306,7 @@ test("release isolates the discovery outbox publisher behind exact DB, queue, an
   const container = pod.containers[0];
   const env = Object.fromEntries(container.env.map(({ name, value }) => [name, value]));
   assert.deepEqual(Object.fromEntries(Object.entries(env).filter(([name]) => name !== "ZASP_WORKER_ID")), {
+    DATABASE_PROVIDER: "neon",
     ZASP_WORKER_MODE: "outbox", ZASP_DATABASE_AUTHORITY: "zasp_outbox_worker", ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "30s", ZASP_BATCH_SIZE: "10", ZASP_SHUTDOWN_TIMEOUT: "15s",
     ZASP_DISCOVERY_QUEUE_URL: release.outbox.queueURL, ZASP_AWS_REGION: release.outbox.awsRegion, ZASP_OUTBOX_ROLE_ARN: release.outbox.roleArn, ZASP_OUTBOX_WEB_IDENTITY_TOKEN_FILE: release.outbox.webIdentityTokenFile,
   });
@@ -1290,6 +1331,7 @@ test("release mounts one readiness-gated discovery worker with exact provider an
   const container = pod.containers[0];
   const env = Object.fromEntries(container.env.map(({ name, value }) => [name, value]));
   assert.deepEqual(Object.fromEntries(Object.entries(env).filter(([name]) => name !== "ZASP_WORKER_ID")), {
+    DATABASE_PROVIDER: "neon",
     ZASP_WORKER_MODE: "discovery", ZASP_DATABASE_AUTHORITY: "zasp_discovery_worker", ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "30s", ZASP_BATCH_SIZE: "8", ZASP_SHUTDOWN_TIMEOUT: "15s",
     ZASP_DISCOVERY_QUEUE_URL: release.discovery.queueURL, ZASP_AWS_REGION: release.discovery.awsRegion,
     ZASP_EVIDENCE_BUCKET: release.discovery.evidenceBucket, ZASP_EVIDENCE_BUCKET_OWNER: release.discovery.evidenceBucketOwner, ZASP_EVIDENCE_KMS_KEY_ARN: release.discovery.evidenceKMSKeyArn,

@@ -53,10 +53,14 @@ runtime:
 rollout:
   discoveryScheduleReplayPhase: active
 
+# database.provider follows Terraform's product_database_provider and defaults
+# to supabase. Set database.provider here only when using Helm without Terraform.
+# For Supabase use the direct endpoint or session pooler on port 5432 in the DSN Secrets.
+database:
+  caSecretName: "" # For Supabase, an existing Secret with the dashboard database CA in ca.crt.
 postgres:
-  # "" uses PostgreSQL on port 5432. "websocket" uses port 443 of the DSN host;
-  # event ingest and gateway control do not support it, and the release
-  # contract does not accept it yet.
+  # "" uses TCP on the DSN port. The legacy Neon websocket transport is not
+  # supported by all services or the signed production release contract.
   transport: ""
 
 approvalMaintenance:
@@ -111,13 +115,14 @@ monitoring:
   namespace: monitoring
 
 recovery:
+  # Branch-based recovery canaries require database.provider=neon.
   canaryEnabled: false
-  neonProjectID: ""             # REQUIRED: Neon project ID.
-  neonBranchID: ""              # REQUIRED: Neon branch ID of the production database.
+  neonProjectID: ""             # Neon recovery canary only: project ID.
+  neonBranchID: ""              # Neon recovery canary only: branch ID of the production database.
   kubernetesEndpoint: https://kubernetes.default.svc
-  runnerImage: ""               # REQUIRED: the agentsec-worker ECR reference, pinned by digest.
+  runnerImage: ""               # Neon recovery canary only: digest-pinned agentsec-worker ECR reference.
   runnerServiceAccount: agentsec-recovery-runner
-  neonEgressCIDRs: []           # REQUIRED: Neon API addresses.
+  neonEgressCIDRs: []           # Neon recovery canary only: Neon API addresses.
 
 redTeam:
   runnerTimeout: 10m
@@ -135,7 +140,7 @@ attackLab:
 # D6). They must still be syntactically valid when it does not.
 network:
   ingressNamespace: ingress-nginx
-  postgresCIDR: ""              # REQUIRED: one CIDR containing the product database addresses.
+  postgresCIDR: ""              # REQUIRED: CIDR containing the product DB endpoint addresses on TCP 5432.
   stytchCIDR: ""                # REQUIRED: one CIDR containing the Stytch API addresses.
   canaryCIDR: ""                # REQUIRED: one CIDR the read-only canary reaches the public origin on.
   securityAgentPlannerEgressCIDRs: []   # REQUIRED: OpenRouter API addresses.

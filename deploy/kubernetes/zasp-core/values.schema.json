@@ -25,6 +25,15 @@
       "type": "string",
       "pattern": "^[a-f0-9]{40}$"
     },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "enum": ["supabase", "neon", "postgres"]
+        }
+      }
+    },
     "replicas": {
       "additionalProperties": false,
       "properties": {

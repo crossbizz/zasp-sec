@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	postgresDSNEnvironment                  = "ZASP_POSTGRES_DSN"
+	postgresDSNEnvironment                  = runtimepostgres.OperatorDSNSetting
 	migrationTimeoutEnvironment             = "ZASP_MIGRATION_TIMEOUT"
 	migrationPrincipalEnvironment           = "ZASP_MIGRATION_DB_PRINCIPAL"
 	discoveryAPIPrincipalEnvironment        = "ZASP_DISCOVERY_API_DB_PRINCIPAL"
@@ -333,8 +333,8 @@ func main() {
 			log.Fatal("release migration configuration rejected")
 		}
 	}
-	dsn := os.Getenv(postgresDSNEnvironment)
-	if dsn == "" {
+	dsn, err := runtimepostgres.OperatorDSN(os.Getenv)
+	if err != nil {
 		log.Fatal("release migration configuration rejected")
 	}
 	connection, err := runtimepostgres.Connect(ctx, dsn)

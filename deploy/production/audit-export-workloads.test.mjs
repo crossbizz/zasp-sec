@@ -27,6 +27,7 @@ async function render(values, api = false) {
     await mkdir(path.join(directory, "templates"));
     await writeFile(path.join(directory, "Chart.yaml"), "apiVersion: v2\nname: owned-export-chart\nversion: 0.1.0\n");
     await writeFile(path.join(directory, "templates/audit-exports.yaml"), await readFile(template));
+    await writeFile(path.join(directory, "templates/_baseline-schema.tpl"), await readFile(new URL("../staging/product/templates/_baseline-schema.tpl", import.meta.url)));
     await writeFile(path.join(directory, "templates/audit-export-network.yaml"), await readFile(new URL("../staging/product/templates/audit-export-network.yaml", import.meta.url)));
     await writeFile(path.join(directory, "templates/audit-export-operations.yaml"), await readFile(new URL("../staging/product/templates/audit-export-operations.yaml", import.meta.url)));
     await writeFile(path.join(directory, "templates/_audit-exports-api.tpl"), await readFile(new URL("../staging/product/templates/_audit-exports-api.tpl", import.meta.url)));

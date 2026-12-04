@@ -10,8 +10,12 @@ See docs/operations/baseline-schema-install.md.
 {{- end -}}
 
 {{- define "zasp.schema.validate" -}}
+{{- $provider := include "zasp.database.provider" . -}}
 {{- if not (has (toString .Values.schema.install) (list "baseline" "chain")) -}}{{ fail "schema.install must be baseline or chain" }}{{- end -}}
 {{- if not (has (toString (.Values.postgres.transport | default "")) (list "" "tcp" "websocket")) -}}{{ fail "postgres.transport must be empty, tcp or websocket" }}{{- end -}}
+{{- if and (eq (toString .Values.postgres.transport) "websocket") (ne $provider "neon") -}}{{ fail "postgres.transport=websocket requires database.provider=neon" }}{{- end -}}
+{{- if and .Values.recovery.canaryEnabled (ne $provider "neon") -}}{{ fail "recovery.canaryEnabled requires database.provider=neon" }}{{- end -}}
+{{- if and (eq $provider "supabase") (eq (toString .Values.schema.install) "chain") -}}{{ fail "database.provider=supabase requires schema.install=baseline" }}{{- end -}}
 {{- if not (kindIs "bool" .Values.schema.registerIdentityVerifiers) -}}{{ fail "schema.registerIdentityVerifiers must be boolean" }}{{- end -}}
 {{- if include "zasp.schema.baseline" . -}}
 {{- if not .Values.authorizationTemporal.profile -}}{{ fail "the baseline schema requires authorizationTemporal.profile (runtime services, worker keys and the permission projector)" }}{{- end -}}
@@ -72,12 +76,38 @@ symbolic links, so the key is copied into memory first, as the worker keys are.
 {{- end -}}
 
 {{- /*
-Unset is TCP on the DSN's port. "websocket" carries PostgreSQL inside TLS on
-port 443 of the DSN's host. Only the binaries that open PostgreSQL through the
-platform connector read it.
+The provider selects connection compatibility settings. Each service obtains
+its role, credentials and endpoint from its existing PostgreSQL Secret.
 */ -}}
+{{- define "zasp.database.provider" -}}
+{{- $provider := (.Values.database | default dict).provider | default "supabase" -}}
+{{- if not (has $provider (list "supabase" "neon" "postgres")) -}}{{ fail "database.provider must be supabase, neon or postgres" }}{{- end -}}
+{{- $provider -}}
+{{- end -}}
+
+{{- define "zasp.database.providerEnv" -}}
+- { name: DATABASE_PROVIDER, value: {{ include "zasp.database.provider" . | quote }} }
+{{- if (.Values.database | default dict).caSecretName }}
+- { name: PGSSLROOTCERT, value: /var/run/secrets/zasp-database/ca.crt }
+{{- end -}}
+{{- end -}}
+
+{{- define "zasp.database.caMount" -}}
+{{- if (.Values.database | default dict).caSecretName -}}
+- { name: database-ca, mountPath: /var/run/secrets/zasp-database, readOnly: true }
+{{- end -}}
+{{- end -}}
+
+{{- define "zasp.database.caVolume" -}}
+{{- with (.Values.database | default dict).caSecretName -}}
+- name: database-ca
+  secret: { secretName: {{ . | quote }}, items: [{ key: ca.crt, path: ca.crt }] }
+{{- end -}}
+{{- end -}}
+
 {{- define "zasp.postgres.transportEnv" -}}
-{{- if .Values.postgres.transport -}}
+{{- include "zasp.database.providerEnv" . }}
+{{- if .Values.postgres.transport }}
 - { name: ZASP_POSTGRES_TRANSPORT, value: {{ .Values.postgres.transport | quote }} }
 {{- end -}}
 {{- end -}}

@@ -42,9 +42,11 @@ spec:
               securityContext: { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
               resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 256Mi } }
               volumeMounts:
+                {{- include "zasp.database.caMount" $ | nindent 16 }}
                 {{- include "zasp.runtimeServices.mount" . | nindent 16 }}
                 - { name: projector-database-source, mountPath: /var/run/zasp-projector-source, readOnly: true }
           volumes:
+            {{- include "zasp.database.caVolume" $ | nindent 12 }}
             {{- include "zasp.runtimeServices.volume" . | nindent 12 }}
             - name: projector-database-source
               csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: zasp-authorization-projector } }

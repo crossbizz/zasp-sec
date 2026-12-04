@@ -881,6 +881,15 @@ func TestAuditExportProductionConfigSelectsOnlyExplicitModeAuthority(t *testing.
 			if mode == "audit-export-outbox" && len(config.AuditExports.Policies) != 0 {
 				t.Fatal("publisher acquired storage policy")
 			}
+			const pooler = ".projectref@aws-0-us-west-2.pooler.supabase.com:5432"
+			values["ZASP_POSTGRES_DSN"] = strings.Replace(values["ZASP_POSTGRES_DSN"], "@postgres.internal", pooler, 1)
+			if _, err := loadWorkerRuntimeConfig(mapLookup(values)); err != nil {
+				t.Fatalf("Supabase session-pooler role refused: %v", err)
+			}
+			values["ZASP_POSTGRES_DSN"] = "postgres://" + values["ZASP_DATABASE_AUTHORITY"] + pooler + "/zasp?sslmode=verify-full"
+			if _, err := loadWorkerRuntimeConfig(mapLookup(values)); err == nil {
+				t.Fatal("fixed authority role accepted as a Supabase login")
+			}
 		})
 	}
 }

@@ -2,7 +2,7 @@
 
 `stack.sh` runs the unmodified product API binary on one machine against real dependencies:
 
-- PostgreSQL 18.3 with the baseline schema installed by `agentsec-migrate install-baseline`, as a non-superuser operator, the way managed PostgreSQL requires
+- Supabase PostgreSQL with the sealed schema installed by `agentsec-migrate ensure-baseline`. Set `DATABASE_PROVIDER=postgres` to run the bundled PostgreSQL 18.3 server.
 - the pinned Temporal 1.32.0 and OpenFGA 1.21.0 servers from `../temporal-openfga.compose.yaml`
 - the product authorization model published to that OpenFGA
 - a real Stytch B2B project, through its API credentials
@@ -45,7 +45,7 @@ Nothing is skipped: role assumption with the external ID, the caller identity ch
 
 `./zasp doctor` in the repository root checks everything in this section and prints the command that fixes each missing item.
 
-Docker (or the programs under [Native dependencies](#native-dependencies-no-docker)), Go (the toolchain in `services/platform/go.mod`), `curl` and `openssl`. The web application needs Node.js (the version in `package.json`) and `npm ci`. `psql` is used when installed; otherwise the script runs the one inside the database container. The script is written for bash 3.2, the macOS system bash, as well as current bash; it has not been run on macOS. Stytch credentials in the environment:
+Docker (or the programs under [Native dependencies](#native-dependencies-no-docker)), Go (the toolchain in `services/platform/go.mod`), `curl` and `openssl`. Configure a [product database](#product-database) before installing. The web application needs Node.js (the version in `package.json`) and `npm ci`. For bundled PostgreSQL, the script uses `psql` from the host or the container. The script is written for bash 3.2, the macOS system bash, as well as current bash; it has not been run on macOS. Stytch credentials in the environment:
 
 ```bash
 export STYTCH_PROJECT_ID=... STYTCH_SECRET=... STYTCH_PUBLIC_TOKEN=...
@@ -120,6 +120,7 @@ For a fresh local evaluation, run `./zasp --profile local config init` from the 
 ## Native dependencies (no Docker)
 
 ```bash
+export DATABASE_PROVIDER=postgres
 export ZASP_REAL_STACK_DEPENDENCIES=native
 ```
 
@@ -136,7 +137,7 @@ It is a reduced stack:
 
 - OpenSearch and Neo4j have no native mode. The search and graph schema jobs and the `projection-search` and `projection-graph` workers are not run, and the API's `/readyz` answers `503` with the check `policy-history`. `status` reports the API as ready when `/healthz` answers.
 - The `outbox`, `discovery` and `security-agent` workers are not started. Started by hand against moto on 2026-11-14 they refused: `outbox` with `stage=dependencies:compose:outbox` (it requires the queue's redrive count as a string; moto returns a number), `discovery` with `stage=dependencies:discovery-readiness-cloud`, and `security-agent` with `stage=dependencies:security-agent-temporal-worker`, whose cause was not investigated. So nothing can be synced.
-- An external database (`ZASP_REAL_STACK_DATABASE_HOST`) is refused in this mode.
+- Native mode uses bundled PostgreSQL for the product and the separate `openfga` database.
 
 Run on 2026-11-14 on Linux as root, with PostgreSQL 18.3, OpenFGA 1.21.0 and the Temporal command line 1.10.1 (server 1.32.2) built from source, moto 5.1.0, and a loopback stand-in for Stytch (`deploy/zasp/testing/fake-identity-provider.mjs`, accepted because the stack runs with `ZASP_ENVIRONMENT=test`): `up`, `bootstrap` and `start` completed; the API answered `/healthz` with `200` and `/api/v1/session/bootstrap` through the front with `401 authentication_required`; `/sign-in` answered `200`; sign-in start answered `302` to the identity provider; the scheduler, risk projection and Security Agent action workers reported ready. No sign-in was completed.
 
@@ -166,7 +167,7 @@ Runs `zasp-authorization-reconcile -mode reconcile -limit 20` every 5 seconds (`
 deploy/local/real-stack/stack.sh up
 ```
 
-Starts Temporal, OpenFGA, LocalStack, OpenSearch, Neo4j and the product database, runs the production search-schema job (`projection-search-init`) against the local search node and the production graph-schema job (`projection-graph-init`) against the local Neo4j, creates the AWS resources described under [The emulated AWS account](#the-emulated-aws-account), creates the `zasp_operator` role (no superuser) and its database, installs the baseline schema with its 31 least-privilege service logins, registers the worker, authorization and approval-delivery verifiers, and publishes the authorization model. With the images present, a clean run took about 15 seconds before it created the AWS resources; creating them adds about 30 seconds.
+Starts Temporal, OpenFGA, LocalStack, OpenSearch and Neo4j, initializes the search and graph schemas, creates the [emulated AWS resources](#the-emulated-aws-account), installs the product schema, registers its verifiers, and publishes the authorization model. The bundled PostgreSQL setup also starts the database and creates the `zasp_operator` role and database. For Supabase or another managed provider, create those before running `up`.
 
 ```bash
 deploy/local/real-stack/stack.sh bootstrap "Acme Security" acme.example admin@acme.example
@@ -347,18 +348,19 @@ The holder is recorded in `~/.local/state/zasp-real-stack.owner` (`ZASP_REAL_STA
 
 `node --test deploy/local/real-stack/stack-owner.test.mjs` checks the refusal, and what `reset` removes and keeps, with a stand-in for `docker`.
 
-## Using an external PostgreSQL (for example a Neon development branch)
+## Product database
 
-Set these before any `stack.sh` command to use a managed database instead of the local container:
+Supabase is the default for new installs. Provision the `zasp` database and its `zasp_operator` owner, then set these values in `zasp.env` for `./zasp` or in the shell for `stack.sh`. Run `./zasp install` to create the service roles, set their passwords using the schema guide, then run `./zasp up` to bootstrap and start the product. [Baseline installation guide](../../../docs/operations/baseline-schema-install.md)
 
 | Setting | Value |
 | --- | --- |
-| `ZASP_REAL_STACK_DATABASE_HOST` | The database host. The database must be named `zasp`. |
-| `ZASP_REAL_STACK_OPERATOR_DSN_FILE` | A file holding the `zasp_operator` DSN. |
-| `ZASP_REAL_STACK_DATABASE_PASSWORD_FILE` | A file holding the one password set on every `zasp_svc_*` login of that database. |
-| `ZASP_POSTGRES_TRANSPORT=websocket` | Only where port 5432 is not reachable. See [baseline-schema-install.md](../../../docs/operations/baseline-schema-install.md). |
+| `DATABASE_PROVIDER` | Defaults to `supabase`. Use `neon` for Neon or `postgres` for another PostgreSQL server. With `postgres` and an empty host, the stack uses bundled PostgreSQL. |
+| `ZASP_REAL_STACK_DATABASE_HOST` | The direct or session-pooler hostname and optional port. Supabase uses port 5432. |
+| `ZASP_REAL_STACK_DATABASE_PROJECT_REF` | Required for a shared Supabase session-pooler host. The stack uses `<login>.<project-ref>` in service DSNs. |
+| `ZASP_REAL_STACK_OPERATOR_DSN_FILE` | A private file holding the migration DSN to `/zasp` as `zasp_operator`, using `sslmode=require` or stricter. Add the project reference to the username in a shared session-pooler DSN. |
+| `ZASP_REAL_STACK_DATABASE_PASSWORD_FILE` | A private file holding the raw shared password configured for this evaluation stack's `zasp_svc_*` database logins. |
 
-Only PostgreSQL is replaced. `up` does not start the local database container; it installs the baseline in the external database when it is not installed and intact there, and registers this state directory's verification keys in it. Everything else is the machine's one stack: LocalStack, Neo4j, OpenSearch, Temporal, OpenFGA and every port. Never point the stack at a production database. It writes development data: LocalStack resource names and a local OpenFGA store.
+`up` installs or verifies the schema on the configured provider and registers this state directory's verification keys. Use a dedicated development database for this stack because it writes LocalStack resource names and a local OpenFGA store. Existing bundled installs retain their provider. Use your database provider's backup and restore tools for an external database.
 
 Because of [one stack per machine](#one-stack-per-machine), an external database cannot run beside a stack on the local container:
 

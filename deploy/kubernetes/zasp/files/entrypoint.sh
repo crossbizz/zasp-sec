@@ -25,6 +25,10 @@ NEO4J_WORKER_ROLE=zasp_graph_writer
 PROJECTION_SECRET_PREFIX=zasp-real-stack/projection
 OPERATOR=zasp_operator
 
+if [ -s "$SECRETS/postgres-ca.crt" ]; then
+  export PGSSLROOTCERT="$SECRETS/postgres-ca.crt"
+fi
+
 fail() { echo "zasp: $*" >&2; exit 1; }
 
 # The DSN of a database login. The in-pod PostgreSQL listens on loopback only
@@ -36,7 +40,17 @@ dsn() {
     if [ "$1" = "$OPERATOR" ]; then
       cat "$SECRETS/operator-dsn"
     else
-      printf 'postgres://%s:%s@%s/zasp?sslmode=require' "$1" "$(cat "$SECRETS/service-password")" "$ZASP_DATABASE_HOST"
+      login="$1"
+      if [ "${DATABASE_PROVIDER:-postgres}" = supabase ] && [ -n "${ZASP_DATABASE_PROJECT_REF:-}" ]; then
+        login="$login.$ZASP_DATABASE_PROJECT_REF"
+      fi
+      password="$(cat "$SECRETS/service-password")"
+      case "$password" in
+        ''|*[!A-Za-z0-9._~-]*) fail "the external database service password must contain URL-safe characters" ;;
+      esac
+      sslmode=require
+      [ ! -s "$SECRETS/postgres-ca.crt" ] || sslmode=verify-full
+      printf 'postgres://%s:%s@%s/zasp?sslmode=%s' "$login" "$password" "$ZASP_DATABASE_HOST" "$sslmode"
     fi
   else
     printf 'postgres://%s@127.0.0.1:5432/zasp?sslmode=disable' "$1"
@@ -131,6 +145,10 @@ cmd_prepare() {
   if [ "${ZASP_DATABASE_MODE:-pod}" = external ]; then
     copy_secret operator-dsn
     copy_secret service-password
+    if [ -s /zasp/database-ca/ca.crt ]; then
+      cp /zasp/database-ca/ca.crt "$SECRETS/postgres-ca.crt"
+      chmod 0400 "$SECRETS/postgres-ca.crt"
+    fi
   fi
   rm -f /var/run/secrets/zasp-security-agent-action/gateway-signing-private-key /var/run/zasp-policy-verifier/policy-keys.json \
     /var/run/secrets/zasp-security-agent/openrouter-api-token

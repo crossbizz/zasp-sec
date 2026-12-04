@@ -61,6 +61,7 @@ Options
   --dry-run          Preview the selected VPS operation without changing the host or cluster.
   --yes              Confirm a destructive command.
 
+Set DATABASE_PROVIDER in the configuration file to choose supabase (default), neon, or postgres.
 VPS first deployment: docs/operations/vps-first-deployment.md
 Guide: docs/getting-started/administrator.md
 EOF

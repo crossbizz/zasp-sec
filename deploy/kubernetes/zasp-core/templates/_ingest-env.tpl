@@ -1,4 +1,5 @@
 {{- define "core.ingestEnv" -}}
+{{ include "core.databaseProviderEnv" . }}
 {{- if .Values.ingress.enabled }}
 - name: ZASP_EVENT_INGEST_PROXY_CIDRS
   valueFrom: { secretKeyRef: { name: zasp-core-api-runtime, key: ZASP_TRUSTED_PROXY_CIDRS } }

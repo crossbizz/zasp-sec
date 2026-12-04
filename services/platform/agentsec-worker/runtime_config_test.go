@@ -433,6 +433,16 @@ func TestRecoveryModesRequireSeparateExactQueueArtifactAndSigningAuthority(t *te
 		if err != nil || config.Mode != workerMode(mode) || config.DatabaseAuthority != authority {
 			t.Fatalf("mode=%s config=%#v error=%v", mode, config, err)
 		}
+		values["DATABASE_PROVIDER"] = "neon"
+		if _, err := loadWorkerRuntimeConfig(mapLookup(values)); err != nil {
+			t.Fatalf("mode=%s explicit Neon error=%v", mode, err)
+		}
+		for _, provider := range []string{"supabase", "postgres"} {
+			values["DATABASE_PROVIDER"] = provider
+			if _, err := loadWorkerRuntimeConfig(mapLookup(values)); !errors.Is(err, errRecoveryDatabaseProvider) {
+				t.Fatalf("mode=%s provider=%s error=%v", mode, provider, err)
+			}
+		}
 	}
 	restore := cloneStringMap(base)
 	restore["ZASP_WORKER_MODE"], restore["ZASP_DATABASE_AUTHORITY"], restore["ZASP_RECOVERY_OPERATION_KIND"] = "recovery", "zasp_recovery_worker", "restore"
