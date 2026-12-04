@@ -149,6 +149,9 @@ navigation:
           - page: How Zasp Firewall works
             path: ./docs/pages/firewall/how-it-works.mdx
             slug: how-it-works
+          - page: Zasp Firewall in practice
+            path: ./docs/pages/firewall/in-practice.mdx
+            slug: in-practice
           - section: Installing Zasp Firewall
             slug: installing
             collapsed: true
