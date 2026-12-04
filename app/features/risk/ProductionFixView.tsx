@@ -87,6 +87,8 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
   const [codeSource, setCodeSource] = useState("");
   const finding = detail.data;
   const category = finding ? categoryOf(finding) : selectedCategory;
+  const loadingProposals = planReadEnabled && (planQuery.status === "idle" || planQuery.status === "loading");
+  const needsContainerLinkage = category === "containers" && !loadingProposals && !planQuery.data?.items.some((proposal) => proposal.category === "containers");
   const groups = list.data ?? [];
   const tabs = categories.map((entry) => ({
     ...entry,
@@ -103,7 +105,8 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
       <Button onClick={() => onNavigate(fixPath)}>Back to Fix</Button>
       {detail.status === "loading" || detail.status === "idle" ? <LoadingState label="Loading Fix review…" /> : finding && category ?
         <FixReview key={`${finding.id}/${finding.version}`} finding={finding} category={category} scope={scope} canRemediate={canRemediate && (!planReadEnabled || Boolean(planQuery.data))} canReadRuns={canReadRuns} remediationAPI={remediationAPI} onNavigate={onNavigate}
-          proposedWork={planReadEnabled && (planQuery.status === "idle" || planQuery.status === "loading")
+          needsContainerLinkage={needsContainerLinkage}
+          proposedWork={loadingProposals
             ? <LoadingState label="Loading fix proposals…" />
             : planQuery.data && (planQuery.data.items.length > 0 || planQuery.data.attempts.length > 0)
               ? <FindingFixProposals work={planQuery.data} finding={finding} api={fixAPI} mayWrite={canWrite && isOpen(finding)} reload={planQuery.retry} /> : undefined}
@@ -154,7 +157,7 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
 const reviewCopy: Record<Category, { heading: string; instruction: string; check: string }> = {
   dependencies: { heading: "Dependency and lockfile review", instruction: "Review the advisory and the affected package version. Choose a compatible fixed version and review both the manifest and lockfile changes.", check: "Rescan the resulting lockfile. For affected production workloads, confirm they run an assessed replacement image." },
   code: { heading: "Code locations", instruction: "Review the rule and the selected locations on the recorded revision. Limit the change to the locations in scope.", check: "Rerun the originating rule against the changed revision. Confirm any linked production workload is running the corrected artifact." },
-  containers: { heading: "Base image review", instruction: "Confirm the Dockerfile and current base digest. Compare candidate replacement digests for fixed, remaining and introduced findings.", check: "Build the image, assess its replacement digest, then confirm the eligible production workload runs that digest." },
+  containers: { heading: "Base image review", instruction: "Confirm the repository owner and Dockerfile at an exact revision. Link the current base digest to build evidence and the affected workloads before reviewing a replacement.", check: "Build the image, assess its replacement digest, then confirm the eligible production workload runs that digest." },
   cloud: { heading: "Cloud change plan", instruction: "Confirm the account, resource and change scope with the resource owner. Record the intended state and the rollback plan for independent review.", check: "Obtain a fresh provider read-back of the affected scope. Track the original condition separately from approval." },
 };
 
@@ -162,9 +165,9 @@ function canSelect(occurrence: FindingOccurrence) {
   return occurrence.disposition === "active" && (occurrence.surface === "repository" || occurrence.surface === "ci") && Boolean(occurrence.revision);
 }
 
-function FixReview({ finding, category, scope, canRemediate, canReadRuns, remediationAPI, onNavigate, reload, validateReview, proposedWork }: {
+function FixReview({ finding, category, scope, canRemediate, canReadRuns, remediationAPI, onNavigate, reload, validateReview, needsContainerLinkage, proposedWork }: {
   finding: Finding; category: Category; scope: ActivityScope; canRemediate: boolean; canReadRuns: boolean; remediationAPI: FindingRemediationAPI;
-  onNavigate(path: string): void; reload(): void; validateReview(): Promise<void>; proposedWork?: ReactNode;
+  onNavigate(path: string): void; reload(): void; validateReview(): Promise<void>; needsContainerLinkage: boolean; proposedWork?: ReactNode;
 }) {
   const [selectedIDs, setSelectedIDs] = useState<readonly string[]>([]);
   const [preview, setPreview] = useState(false);
@@ -217,8 +220,9 @@ function FixReview({ finding, category, scope, canRemediate, canReadRuns, remedi
         <Button onClick={() => onNavigate(activityLink({ kind: "finding", id: finding.id }, scope))}>Open finding</Button>
         <Button onClick={reload}>Reload finding</Button>
       </div>
-      {proposedWork ?? <section aria-label={docs.heading}>
+      {(!proposedWork || needsContainerLinkage) && <section aria-label={docs.heading}>
         <h3>{docs.heading}</h3>
+        {needsContainerLinkage && <h4>Link Dockerfile source and build evidence</h4>}
         <p>{docs.instruction}</p>
         {occurrences.length ? <ul aria-label="Affected locations" className="fix-review__locations">{occurrences.map((occurrence) => {
           const locationEligible = eligible.includes(occurrence);
@@ -239,6 +243,7 @@ function FixReview({ finding, category, scope, canRemediate, canReadRuns, remedi
             {preview && <section aria-label="Handoff preview" className="fix-review__handoff"><h4>Handoff preview</h4><pre>{instructions}</pre><Button onClick={() => void copyInstructions()}>Copy instructions</Button>{copyStatus && <p role="status">{copyStatus}</p>}</section>}
           </>}
       </section>}
+      {proposedWork}
       {finding.production_verification?.length || finding.ticket_verification_request ? <FindingVerification finding={finding} /> :
         <section aria-label="Production verification"><h3>Production verification</h3><p>{docs.check}</p></section>}
     </div>

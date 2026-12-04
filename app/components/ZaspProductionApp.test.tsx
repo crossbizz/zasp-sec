@@ -447,14 +447,14 @@ describe("production scoped activity navigation", () => {
     expect(new Set(methods)).toEqual(new Set(["GET"]));
   });
 
-  it("T-F05 restores the finding queue and focused row after returning from Fix", async () => {
+  it("T-F05/T-F15 opens a scoped container linkage task and restores the finding queue on return", async () => {
     window.history.replaceState({}, "", "/violations");
     const user = userEvent.setup();
     const grouped = {
       ...finding, agent_id: undefined, path_id: undefined, first_seen: finding.created_at, owner: "Support Platform",
-      finding_type: "dependencies", priority: "high", location: "support-api/package-lock.json",
+      finding_type: "containers", priority: "high", location: "support-api/Dockerfile:1",
       refinement: { bucket: "prioritized", reason: "Matching production evidence", rule_version: "code-cloud-v1", confidence: "high", coverage: "production" },
-      occurrences: [{ id: otherPrincipal, surface: "repository", location: "support-api/package-lock.json",
+      occurrences: [{ id: otherPrincipal, surface: "repository", location: "support-api/Dockerfile:1", revision: "b".repeat(40),
         first_seen: finding.created_at, last_seen: finding.updated_at, severity: "high", disposition: "active", evidence_ids: [principal] }],
     };
     const requests: Request[] = [];
@@ -475,13 +475,14 @@ describe("production scoped activity navigation", () => {
       if (path === `/api/v1/findings/${findingID}`) return new Response(JSON.stringify(grouped), {
         headers: { "Content-Type": "application/json", ETag: '"1"' },
       });
+      if (path === `/api/v1/findings/${findingID}/fix`) return json({ items: [], attempts: [], writable_proposal_ids: [] });
       throw new Error(`Unexpected finding queue request ${path}`);
     });
     render(<ZaspProductionApp />);
     await screen.findByText("1 group · 1 occurrence");
     await user.click(screen.getByRole("button", { name: "Recently discovered" }));
     await user.click(screen.getByRole("button", { name: "Occurrences" }));
-    const row = "Open Linked live finding at support-api/package-lock.json";
+    const row = "Open Linked live finding at support-api/Dockerfile:1";
     const main = screen.getByRole("main");
     main.scrollTop = 240;
     await user.click(await screen.findByRole("button", { name: row }));
@@ -490,6 +491,12 @@ describe("production scoped activity navigation", () => {
     await user.click(screen.getByRole("button", { name: "Open in Fix" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Fix" })).toBeVisible();
     expect(window.location.pathname).toBe("/risk/fix");
+    expect(await screen.findByRole("heading", { name: "Link Dockerfile source and build evidence" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Review handoff" }));
+    const handoff = screen.getByRole("region", { name: "Handoff preview" });
+    expect(handoff).toHaveTextContent("support-api/Dockerfile:1");
+    expect(handoff).toHaveTextContent("Link the current base digest to build evidence and the affected workloads");
+    expect(screen.queryByRole("button", { name: "Request draft pull request" })).toBeNull();
     await act(async () => window.history.back());
     expect(await screen.findByRole("dialog", { name: finding.title })).toHaveTextContent("Support Platform");
     await user.keyboard("{Escape}");
@@ -497,8 +504,10 @@ describe("production scoped activity navigation", () => {
     expect(main.scrollTop).toBe(240);
     expect(screen.getByRole("button", { name: "Remove Recently discovered filter" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Occurrences" })).toHaveAttribute("aria-pressed", "true");
+    expect(requests.some(request => new URL(request.url).pathname === `/api/v1/findings/${findingID}/fix`)).toBe(true);
     expect(requests.filter(request => new URL(request.url).pathname.startsWith("/api/v1/findings"))
       .every(request => request.headers.get("X-Zasp-Expected-Scope") === `${organization}/${workspace}/${environment}`)).toBe(true);
+    expect(requests.every(request => request.method === "GET")).toBe(true);
   }, 15_000);
 
   it("loads exact records through the real client and preserves scope when following a finding's path", async () => {

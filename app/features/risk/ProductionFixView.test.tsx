@@ -208,7 +208,7 @@ describe("production Fix review", () => {
     expect(fixAPI.submit.mock.calls[1]).toEqual(fixAPI.submit.mock.calls[0]);
   });
 
-  it("T-F15 compares two base images and previews only the chosen digest while the writer is unavailable", async () => {
+  it("T-F15 reviews the exact selected digest and requires fresh source and write eligibility", async () => {
     const revision = "1".repeat(40);
     const current = `sha256:${"a".repeat(64)}`;
     const patch = `sha256:${"b".repeat(64)}`;
@@ -217,7 +217,10 @@ describe("production Fix review", () => {
       path: "Dockerfile", start_line: 1, before_digest: `sha256:${"d".repeat(64)}`,
       before: [`FROM fixture/image@${current}`], after: [`FROM fixture/image@${digest}`],
     });
-    const finding: Finding = { ...base, finding_type: "containers", occurrences: [{ ...first, revision, location: "Dockerfile:1" }] };
+    const finding: Finding = { ...base, finding_type: "containers", occurrences: [
+      { ...first, revision, location: "Dockerfile:1" },
+      { ...second, surface: "runtime", location: "Production support workload" },
+    ] };
     const proposal: FindingFixProposal = {
       id: id(12), finding_id: finding.id, category: "containers", version: 1, confidence: "high", reason: "Compare qualified base images",
       source: { source: { repository_id: id(13), revision }, validation: "Run image checks", targets: [{ occurrence_id: first.id, edits: [] }] },
@@ -226,21 +229,54 @@ describe("production Fix review", () => {
         { id: "minor", label: "Minor image", replacement_digest: minor, fixed: 5, remaining: 0, introduced: 1, compatibility: "Compatibility checks needed", edit: editFor(minor) },
       ] },
     };
-    const fixAPI = {
-      read: vi.fn<FindingFixAPI["read"]>().mockResolvedValue({ items: [proposal], attempts: [], writable_proposal_ids: [] }),
-      submit: vi.fn<FindingFixAPI["submit"]>(), review: vi.fn<FindingFixAPI["review"]>(),
+    const initial: FindingFixWork = { items: [proposal], attempts: [], writable_proposal_ids: [] };
+    const receipt: FindingFixAttempt = {
+      id: id(15), finding_id: finding.id, proposal_id: proposal.id, proposal_version: 1, version: 2, actor_id: id(16), revision,
+      selection: { occurrence_ids: [first.id], candidate_id: "minor" }, state: "draft_opened", verification: "pending", available_actions: [],
+      external_receipt: "https://github.com/fixture/image/pull/23", created_at: now, updated_at: now,
     };
-    const { user } = fixture(finding, { fixAPI, canWrite: true });
+    const fixAPI = {
+      read: vi.fn<FindingFixAPI["read"]>().mockResolvedValue(initial),
+      submit: vi.fn<FindingFixAPI["submit"]>().mockResolvedValue(receipt), review: vi.fn<FindingFixAPI["review"]>(),
+    };
+    const { user, api } = fixture(finding, { fixAPI, canWrite: true });
+    const clipboard = vi.spyOn(navigator.clipboard, "writeText");
     const candidate = await screen.findByRole("combobox", { name: "Replacement image" });
+    expect(screen.getByText("Production support workload")).toBeVisible();
     expect(screen.getByText(/4 fixed · 1 remaining · 0 introduced/)).toHaveTextContent(patch);
+    await user.click(screen.getByRole("button", { name: "Review exact diff" }));
+    expect(screen.getByRole("region", { name: "Selected fix preview" })).toHaveTextContent(`Dockerfile:1 - FROM fixture/image@${current} + FROM fixture/image@${patch}`);
     await user.selectOptions(candidate, "minor");
+    expect(screen.queryByRole("region", { name: "Selected fix preview" })).toBeNull();
     expect(screen.getByText(/5 fixed · 0 remaining · 1 introduced/)).toHaveTextContent(minor);
     await user.click(screen.getByRole("button", { name: "Review exact diff" }));
     const preview = screen.getByRole("region", { name: "Selected fix preview" });
     expect(preview).toHaveTextContent(`+ FROM fixture/image@${minor}`);
     expect(preview).not.toHaveTextContent(patch);
-    expect(within(preview).getByRole("button", { name: "Copy instructions" })).toBeVisible();
+    await user.click(within(preview).getByRole("button", { name: "Copy instructions" }));
+    expect(clipboard).toHaveBeenCalledWith(expect.stringContaining(`Replacement base digest ${minor}`));
+    expect(clipboard.mock.lastCall?.[0]).toContain("confirm that the affected production workload runs that digest");
+    expect(clipboard.mock.lastCall?.[0]).not.toContain(patch);
     expect(within(preview).queryByRole("button", { name: "Request draft pull request" })).toBeNull();
     expect(fixAPI.submit).not.toHaveBeenCalled();
+
+    fixAPI.read.mockResolvedValue({ ...initial, writable_proposal_ids: [proposal.id] });
+    await user.click(screen.getByRole("button", { name: "Reload finding" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Replacement image" }), "minor");
+    await user.click(screen.getByRole("button", { name: "Review exact diff" }));
+    fixAPI.read.mockResolvedValue({ ...initial, attempts: [receipt], writable_proposal_ids: [proposal.id] });
+    await user.click(screen.getByRole("button", { name: "Request draft pull request" }));
+    const history = await screen.findByRole("region", { name: "Fix attempt history" });
+    expect(history).toHaveTextContent("Production verification pending");
+    expect(fixAPI.submit).toHaveBeenCalledExactlyOnceWith(finding.id, 1, {
+      proposal_id: proposal.id, revision, occurrence_ids: [first.id], candidate_id: "minor",
+    }, { idempotencyKey: expect.any(String) });
+
+    api.getFinding.mockResolvedValue({ value: { ...finding, version: 2, occurrences: [{ ...first, revision: "2".repeat(40) }] }, version: '"2"' });
+    await user.click(screen.getByRole("button", { name: "Reload finding" }));
+    expect(await screen.findByText(/confirm the Dockerfile revision and build evidence for the current occurrence/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Review exact diff" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Request draft pull request" })).toBeNull();
+    clipboard.mockRestore();
   });
 });

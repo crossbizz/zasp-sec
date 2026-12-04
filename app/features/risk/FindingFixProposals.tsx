@@ -65,6 +65,7 @@ function ProposalReview({ proposal, finding, writable, api, reload }: {
   const selected = targets.filter((target) => eligible.has(target.occurrence_id) &&
     (proposal.category !== "code" || selectedIDs.includes(target.occurrence_id)));
   const candidate = proposal.container?.candidates.find((choice) => choice.id === candidateID);
+  const workloads = proposal.container ? finding.occurrences?.filter((item) => item.surface === "runtime") ?? [] : [];
   const edits = candidate ? [candidate.edit] : selected.flatMap((target) => target.edits);
   const ready = selected.length > 0 && (!proposal.container || Boolean(candidate));
   const disabled = busy || mutation.isUnresolved;
@@ -95,6 +96,11 @@ function ProposalReview({ proposal, finding, writable, api, reload }: {
         `Finding ${finding.id}`, `Proposal ${proposal.id}`, `Revision ${revision}`,
         ...edits.map((edit) => `${edit.path}:${edit.start_line}`),
         ...selected.map((target) => `Occurrence ${target.occurrence_id}`),
+        ...(proposal.container && candidate ? [
+          `Current base digest ${proposal.container.current_digest}`,
+          `Replacement base digest ${candidate.replacement_digest}`,
+          "Build the image, assess its replacement digest, then confirm that the affected production workload runs that digest.",
+        ] : []),
       ].join("\n"));
       setCopyState("Instructions copied.");
     } catch {
@@ -113,7 +119,13 @@ function ProposalReview({ proposal, finding, writable, api, reload }: {
         <div><dt>Update</dt><dd>{proposal.dependency.current} → {proposal.dependency.replacement}</dd></div>
         <div><dt>Transitive changes</dt><dd>{proposal.dependency.transitive_changes.join(", ") || "None"}</dd></div>
       </>}
-      {proposal.container && <div><dt>Current base image</dt><dd>{proposal.container.current_digest}</dd></div>}
+      {proposal.container && <>
+        <div><dt>Current base image</dt><dd><code>{proposal.container.current_digest}</code></dd></div>
+        <div><dt>Repository ID</dt><dd><code>{proposal.source?.source.repository_id}</code></dd></div>
+        {candidate && <div><dt>Dockerfile location</dt><dd>{candidate.edit.path}:{candidate.edit.start_line}</dd></div>}
+        <div><dt>Workload evidence in this finding</dt><dd>{workloads.length ? <ul>{workloads.map((workload) =>
+          <li key={workload.id}>{workload.location}</li>)}</ul> : "No workload evidence is available in this scope."}</dd></div>
+      </>}
       {proposal.cloud && <>
         <div><dt>AWS account</dt><dd>{proposal.cloud.account_id}</dd></div>
         <div><dt>Resource</dt><dd>{proposal.cloud.resource_id}</dd></div>
@@ -137,10 +149,16 @@ function ProposalReview({ proposal, finding, writable, api, reload }: {
         {eligible.get(target.occurrence_id)?.location ?? target.edits.map((edit) => `${edit.path}:${edit.start_line}`).join(", ")}
       </label>)}
     </fieldset>}
-    {proposal.container && <Select label="Replacement image" disabled={disabled} value={candidateID} onChange={(event) => { setCandidate(event.target.value); setShowPreview(false); }}>
+    {proposal.container && <Select label="Replacement image" disabled={disabled} value={candidateID} onChange={(event) => {
+      setCandidate(event.target.value);
+      setShowPreview(false);
+      setCopyState("");
+    }}>
       {proposal.container.candidates.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
     </Select>}
     {candidate && <p>{candidate.fixed} fixed · {candidate.remaining} remaining · {candidate.introduced} introduced. {candidate.compatibility} <code>{candidate.replacement_digest}</code></p>}
+    {proposal.container && !ready && <p>Reload the finding and confirm the Dockerfile revision and build evidence for the current occurrence before reviewing this change.</p>}
+    {proposal.container && ready && !writable && <p>Draft submission is unavailable. Review the source and draft permissions with the repository owner or share the selected change.</p>}
     <Button disabled={!ready || disabled} onClick={() => setShowPreview(true)}>{proposal.source ? "Review exact diff" : "Review planned scope"}</Button>
     {showPreview && ready && <section aria-label="Selected fix preview" className="fix-review__handoff">
       <h4>Selected fix preview</h4>
