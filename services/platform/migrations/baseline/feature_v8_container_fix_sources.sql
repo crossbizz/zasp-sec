@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS zasp_code_cloud.container_fix_sources (
  binding_id text NOT NULL CHECK(public.zasp_valid_product_id(binding_id)),
  finding_id text NOT NULL, occurrence_id text NOT NULL, repository_id text NOT NULL,
  revision text NOT NULL CHECK(revision~'^[0-9a-f]{40}$'),
- dockerfile_path text NOT NULL CHECK(octet_length(dockerfile_path) BETWEEN 1 AND 512
+ dockerfile_path text NOT NULL CHECK(octet_length(dockerfile_path)>=1 AND octet_length(dockerfile_path)<=512
   AND dockerfile_path~*'(^|/)Dockerfile$' AND dockerfile_path!~'(^/|//|(^|/)[.]{1,2}(/|$)|[[:cntrl:]]|\\|:)'),
  before_digest text NOT NULL CHECK(before_digest~'^sha256:[0-9a-f]{64}$'),
  base_digest text NOT NULL CHECK(base_digest~'^sha256:[0-9a-f]{64}$'),
