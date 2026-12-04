@@ -18,18 +18,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/cmd/internal/periodsnapshot"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
 
 const (
-	apiOrigin = "https://public-api.drata.com/public/v2"
+	drataHost = "https://public-api.drata.com"
+	apiOrigin = drataHost + "/public/v2"
 	framework = "soc2_security"
 	control   = "soc2_security-findings"
 	purpose   = "assessment_coverage_for_finding_review"
 )
 
 var (
-	errSnapshot = errors.New("use the original unexpired Zasp export for the configured Environment, actor and control")
+	errSnapshot = errors.New("restore current Zasp access to the original unexpired snapshot for the configured Environment, actor and control")
 	errMapping  = errors.New("restore the approved Drata workspace, control, monitored test, connection and resource mapping")
 	errGrant    = errors.New("restore the approved Drata grant and retry the original Zasp export")
 	errReceipt  = errors.New("Drata record acknowledgement unavailable or invalid; retry the original Zasp export")
@@ -37,16 +39,18 @@ var (
 )
 
 type config struct {
-	Organization   string `json:"organization_id"`
-	Workspace      string `json:"workspace_id"`
-	Environment    string `json:"environment_id"`
-	Actor          string `json:"export_actor"`
-	DrataWorkspace int64  `json:"drata_workspace_id"`
-	DrataControl   int64  `json:"drata_control_id"`
-	DrataTest      int64  `json:"drata_test_id"`
-	Connection     int64  `json:"drata_connection_id"`
-	Resource       int64  `json:"drata_resource_id"`
-	TokenFile      string `json:"drata_token_file"`
+	Organization       string `json:"organization_id"`
+	Workspace          string `json:"workspace_id"`
+	Environment        string `json:"environment_id"`
+	Actor              string `json:"export_actor"`
+	ProductOrigin      string `json:"product_origin"`
+	ProductSessionFile string `json:"product_session_file"`
+	DrataWorkspace     int64  `json:"drata_workspace_id"`
+	DrataControl       int64  `json:"drata_control_id"`
+	DrataTest          int64  `json:"drata_test_id"`
+	Connection         int64  `json:"drata_connection_id"`
+	Resource           int64  `json:"drata_resource_id"`
+	TokenFile          string `json:"drata_token_file"`
 }
 
 type counts struct {
@@ -101,22 +105,19 @@ type drata struct {
 	config
 	token  string
 	client *http.Client
+	source periodsnapshot.Source
 }
 
 func main() {
-	path := flag.String("config", "", "approved Zasp-to-Drata scope and token file")
-	export := flag.String("snapshot", "", "downloaded Zasp Code-to-cloud period evidence JSON")
+	path := flag.String("config", "", "approved Zasp scope and session, Drata mapping and token file")
+	export := flag.String("snapshot-id", "", "authorized Zasp Code-to-cloud period evidence snapshot ID")
 	flag.Parse()
-	if flag.NArg() != 0 {
-		log.Fatal("invalid arguments")
+	if _, err := domain.ParseProductID(*export); flag.NArg() != 0 || err != nil {
+		log.Fatal("a valid period evidence snapshot ID is required")
 	}
 	var settings config
-	if decodeFile(*path, 8192, &settings, true) != nil || !settings.valid() {
+	if decodeFile(*path, 8192, &settings) != nil || !settings.valid() {
 		log.Fatal(errMapping)
-	}
-	var report snapshot
-	if decodeFile(*export, 4<<20, &report, false) != nil {
-		log.Fatal(errSnapshot)
 	}
 	token, err := readFile(settings.TokenFile, 4096)
 	if err != nil {
@@ -129,11 +130,17 @@ func main() {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	publisher := drata{config: settings, token: secret, client: &http.Client{
+	client := &http.Client{
 		Transport: transport, Timeout: 10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
-	result, err := publisher.publish(context.Background(), report, time.Now())
+	}
+	source, err := settings.snapshotSource(client)
+	if err != nil {
+		log.Fatal(errSnapshot)
+	}
+	defer source.Close()
+	publisher := drata{config: settings, token: secret, client: client, source: source}
+	result, err := publisher.publish(context.Background(), *export, time.Now())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -151,11 +158,28 @@ func (c config) valid() bool {
 	return c.DrataWorkspace > 0 && c.DrataControl > 0 && c.DrataTest > 0 && c.Connection > 0 && c.Resource > 0
 }
 
-func (d drata) publish(ctx context.Context, s snapshot, now time.Time) (receipt, error) {
-	_, idErr := domain.ParseProductID(s.ID)
-	if !d.valid() || idErr != nil || s.Schema != "code-cloud-period.v1" || s.Organization != d.Organization ||
-		s.Workspace != d.Workspace || s.Environment != d.Environment || s.Actor != d.Actor ||
-		s.Start.IsZero() || !s.End.After(s.Start) || s.End.Sub(s.Start) > 366*24*time.Hour ||
+func (c config) snapshotSource(client *http.Client) (periodsnapshot.Source, error) {
+	organization, orgErr := domain.ParseProductID(c.Organization)
+	workspace, workErr := domain.ParseProductID(c.Workspace)
+	environment, envErr := domain.ParseProductID(c.Environment)
+	scope, err := domain.NewScope(organization, workspace, environment)
+	if orgErr != nil || workErr != nil || envErr != nil || err != nil || c.ProductOrigin == drataHost {
+		return periodsnapshot.Source{}, errSnapshot
+	}
+	return periodsnapshot.Open(c.ProductOrigin, c.Actor, c.ProductSessionFile, scope, client)
+}
+
+func (d drata) publish(ctx context.Context, id string, now time.Time) (receipt, error) {
+	if !d.valid() {
+		return receipt{}, errMapping
+	}
+	raw, err := d.source.Read(ctx, id)
+	if err != nil {
+		return receipt{}, errSnapshot
+	}
+	defer clear(raw)
+	var s snapshot
+	if json.Unmarshal(raw, &s) != nil || s.Start.IsZero() || !s.End.After(s.Start) || s.End.Sub(s.Start) > 366*24*time.Hour ||
 		s.Captured.Before(s.End) || s.Captured.After(now) || !s.Expires.After(now) || s.Expires.Sub(s.Captured) != 7*24*time.Hour ||
 		s.Control.Framework != framework || s.Control.ID != control || s.Control.Purpose != purpose || !s.Control.AsOf.Equal(s.End) ||
 		s.Eligible < 0 || s.Eligible > 1000 || s.Assessed < 0 || s.Assessed > s.Eligible || s.Unknown != s.Eligible-s.Assessed ||
@@ -182,6 +206,12 @@ func (d drata) publish(ctx context.Context, s snapshot, now time.Time) (receipt,
 		ID     string   `json:"id"`
 		Status int      `json:"statusCode"`
 		Data   evidence `json:"data"`
+	}
+	// The mapping checks are separate provider reads. Revalidate the exact export after them, before the write.
+	current, err := d.source.Read(ctx, id)
+	defer clear(current)
+	if err != nil || !bytes.Equal(current, raw) {
+		return receipt{}, errSnapshot
 	}
 	status, err := d.request(ctx, http.MethodPost, fmt.Sprintf("%s/resources/%d/records", base, d.Resource), body, &response)
 	if err != nil {
@@ -276,15 +306,14 @@ func readFile(path string, maxSize int64) ([]byte, error) {
 	return raw, nil
 }
 
-func decodeFile(path string, maxSize int64, destination any, strict bool) error {
+func decodeFile(path string, maxSize int64, destination any) error {
 	raw, err := readFile(path, maxSize)
 	if err != nil {
 		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
-	if strict {
-		decoder.DisallowUnknownFields()
-	}
+	defer clear(raw)
+	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {
 		return err
 	}

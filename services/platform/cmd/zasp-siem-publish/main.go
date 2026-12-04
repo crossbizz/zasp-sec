@@ -18,48 +18,46 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/cmd/internal/periodsnapshot"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
 
 type config struct {
-	OrganizationID string `json:"organization_id"`
-	WorkspaceID    string `json:"workspace_id"`
-	EnvironmentID  string `json:"environment_id"`
-	ExportActor    string `json:"export_actor"`
-	ProductOrigin  string `json:"product_origin"`
-	Destination    string `json:"destination"`
-	SigningKeyFile string `json:"signing_key_file"`
-	ReceiptDir     string `json:"receipt_directory"`
+	OrganizationID     string `json:"organization_id"`
+	WorkspaceID        string `json:"workspace_id"`
+	EnvironmentID      string `json:"environment_id"`
+	ExportActor        string `json:"export_actor"`
+	ProductOrigin      string `json:"product_origin"`
+	ProductSessionFile string `json:"product_session_file"`
+	Destination        string `json:"destination"`
+	SigningKeyFile     string `json:"signing_key_file"`
+	ReceiptDir         string `json:"receipt_directory"`
 }
 
 func main() {
-	settings := flag.String("config", "", "scope, destination, signing key and receipt directory")
-	snapshot := flag.String("snapshot", "", "downloaded Zasp Code-to-cloud period evidence JSON")
+	settings := flag.String("config", "", "product scope and session, destination, signing key and receipt directory")
+	snapshot := flag.String("snapshot-id", "", "authorized Zasp Code-to-cloud period evidence snapshot ID")
 	flag.Parse()
-	if flag.NArg() != 0 {
-		log.Fatal("invalid arguments")
+	if flag.NArg() != 0 || !isProductID(*snapshot) {
+		log.Fatal("a valid period evidence snapshot ID is required")
 	}
 	p, directory, err := configure(*settings)
 	if err != nil {
 		log.Fatal("SIEM publisher configuration rejected")
 	}
 	defer clear(p.Key)
-	raw, err := readBounded(*snapshot, 8<<20)
+	defer p.Source.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	entries, err := p.currentSnapshot(ctx, *snapshot, time.Now())
 	if err != nil {
-		log.Fatal("evidence snapshot unavailable")
-	}
-	entries, err := p.readSnapshot(raw, time.Now())
-	clear(raw)
-	if err != nil {
-		log.Fatal("evidence snapshot rejected")
+		log.Fatal("authorized period evidence snapshot unavailable")
 	}
 	lock, err := lockDirectory(directory)
 	if err != nil {
 		log.Fatal("private receipt directory unavailable or busy")
 	}
 	defer lock.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	output := json.NewEncoder(os.Stdout)
 	allAcknowledged := true
 	for _, entry := range entries {
@@ -85,8 +83,8 @@ func configure(path string) (publisher, string, error) {
 	var c config
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&c) != nil || decoder.Decode(new(any)) != io.EOF || !validHTTPS(c.ProductOrigin, true) ||
-		!validHTTPS(c.Destination, false) || !filepath.IsAbs(c.ReceiptDir) || !isProductID(c.ExportActor) {
+	if decoder.Decode(&c) != nil || decoder.Decode(new(any)) != io.EOF ||
+		!validDestination(c.Destination, c.ProductOrigin) || !filepath.IsAbs(c.ReceiptDir) || !isProductID(c.ExportActor) {
 		return publisher{}, "", errInvalid
 	}
 	organization, orgErr := domain.ParseProductID(c.OrganizationID)
@@ -111,20 +109,22 @@ func configure(path string) (publisher, string, error) {
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	return publisher{Scope: scope, ExportActor: c.ExportActor, Origin: c.ProductOrigin, Destination: c.Destination, Key: key, Client: client}, c.ReceiptDir, nil
+	source, err := periodsnapshot.Open(c.ProductOrigin, c.ExportActor, c.ProductSessionFile, scope, client)
+	if err != nil {
+		clear(key)
+		return publisher{}, "", err
+	}
+	return publisher{Scope: scope, ExportActor: c.ExportActor, Origin: c.ProductOrigin, Destination: c.Destination, Key: key, Client: client, Source: source}, c.ReceiptDir, nil
 }
 
-func validHTTPS(raw string, origin bool) bool {
+func validDestination(raw, productOrigin string) bool {
 	parsed, err := url.Parse(raw)
 	if err != nil || len(raw) > 2048 || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Port() != "" ||
 		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawPath != "" || net.ParseIP(parsed.Hostname()) != nil ||
 		!strings.Contains(parsed.Hostname(), ".") || parsed.Hostname() != strings.ToLower(parsed.Hostname()) {
 		return false
 	}
-	if origin {
-		return raw == "https://"+parsed.Hostname()
-	}
-	return parsed.Path != "" && parsed.Path == filepath.ToSlash(filepath.Clean(parsed.Path))
+	return "https://"+parsed.Hostname() != productOrigin && parsed.Path != "" && parsed.Path == filepath.ToSlash(filepath.Clean(parsed.Path))
 }
 
 func lockDirectory(directory string) (*os.File, error) {
@@ -170,6 +170,10 @@ func (p publisher) run(ctx context.Context, directory string, initial receipt, n
 	}
 	if !current.ExpiresAt.After(now) || current.Attempts >= 100 {
 		current.State, current.Error = "failed", "delivery_window_closed"
+		return current, writeReceipt(path, current)
+	}
+	if err := p.Source.CheckFinding(ctx, current.Event.FindingID); err != nil {
+		current.Error = "source_access_unconfirmed"
 		return current, writeReceipt(path, current)
 	}
 	current.Attempts++

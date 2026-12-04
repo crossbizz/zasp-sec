@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/cmd/internal/periodsnapshot"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
 
@@ -51,18 +52,6 @@ func TestTE08RedactedFindingEventsRetainExactReceiptsAcrossLostAcknowledgement(t
 		"export_actor": testActor, "captured_at": now.Add(-time.Minute), "expires_at": now.Add(time.Hour), "occurrences": rows,
 	}
 	data, _ := json.Marshal(snapshot)
-	entries, err := p.readSnapshot(data, now)
-	if err != nil || len(entries) != 2 {
-		t.Fatalf("snapshot groups = %d, %v", len(entries), err)
-	}
-	var good, rejected receipt
-	for _, entry := range entries {
-		if entry.Event.FindingID == testFinding {
-			good = entry
-		} else {
-			rejected = entry
-		}
-	}
 	spool := filepath.Join(t.TempDir(), "private")
 	lock, err := lockDirectory(spool)
 	if err != nil {
@@ -75,7 +64,30 @@ func TestTE08RedactedFindingEventsRetainExactReceiptsAcrossLostAcknowledgement(t
 	}
 	accepted := map[string][]byte{}
 	requests := map[string]int{}
+	const fixtureSession = "fixture-current-product-session"
+	snapshotStatus, findingStatus := http.StatusOK, http.StatusOK
+	productCalls := 0
 	p.Client = &http.Client{Transport: transportFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Host == "zasp.example.test" {
+			productCalls++
+			if request.Method != http.MethodGet || request.Header.Get("X-Zasp-Expected-Scope") != testOrg+"/"+testWS+"/"+testEnv ||
+				request.Header.Get("Cookie") != "__Host-zasp_session="+fixtureSession || request.Header.Get("X-Zasp-Signature") != "" {
+				t.Fatal("evidence read did not use exact current product session and scope")
+			}
+			status, body := 0, ""
+			switch request.URL.Path {
+			case "/api/v1/code-cloud/evidence-exports/" + testExport:
+				status, body = snapshotStatus, string(data)
+			case "/api/v1/findings/" + testFinding, "/api/v1/findings/" + badFinding:
+				status, body = findingStatus, `{"id":"`+strings.TrimPrefix(request.URL.Path, "/api/v1/findings/")+`"}`
+			default:
+				t.Fatalf("unexpected product read %s", request.URL.Path)
+			}
+			return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}
+		if request.Header.Get("Cookie") != "" || request.Header.Get("X-Zasp-Expected-Scope") != "" {
+			t.Fatal("product credential or scope header reached provider")
+		}
 		body, err := io.ReadAll(request.Body)
 		if err != nil {
 			t.Fatal(err)
@@ -109,6 +121,38 @@ func TestTE08RedactedFindingEventsRetainExactReceiptsAcrossLostAcknowledgement(t
 		}
 		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(answer))}, nil
 	})}
+	sessionFile := filepath.Join(t.TempDir(), "private-session")
+	if err := os.WriteFile(sessionFile, []byte(fixtureSession), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p.Source, err = periodsnapshot.Open(p.Origin, p.ExportActor, sessionFile, scope, p.Client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Source.Close()
+	snapshotStatus = http.StatusNotFound
+	if entries, err := p.currentSnapshot(t.Context(), testExport, now); err == nil || len(entries) != 0 || len(requests) != 0 {
+		t.Fatalf("revoked snapshot produced events: %v, %v", entries, err)
+	}
+	snapshotStatus = http.StatusOK
+	entries, err := p.currentSnapshot(t.Context(), testExport, now)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("snapshot groups = %d, %v", len(entries), err)
+	}
+	var good, rejected receipt
+	for _, entry := range entries {
+		if entry.Event.FindingID == testFinding {
+			good = entry
+		} else {
+			rejected = entry
+		}
+	}
+	findingStatus = http.StatusForbidden
+	current, err := p.run(t.Context(), spool, good, now)
+	if err != nil || current.State != "queued" || current.Attempts != 0 || current.Error != "source_access_unconfirmed" || len(requests) != 0 {
+		t.Fatalf("revoked finding reached provider: %+v, %v", current, err)
+	}
+	findingStatus = http.StatusOK
 	for index, state := range []string{"queued", "sent", "acknowledged", "acknowledged"} {
 		current, err := p.run(context.Background(), spool, good, now)
 		if err != nil || current.State != state || (index >= 2) != (current.Ack == "fixture-siem-42") {
@@ -124,7 +168,7 @@ func TestTE08RedactedFindingEventsRetainExactReceiptsAcrossLostAcknowledgement(t
 			t.Fatalf("permanent outcome = %+v, %v", current, err)
 		}
 	}
-	if requests[rejected.Event.EventID] != 1 {
+	if requests[rejected.Event.EventID] != 1 || productCalls != 7 {
 		t.Fatal("permanently rejected payload retried")
 	}
 	retained, err := os.ReadFile(filepath.Join(spool, rejected.Event.EventID+".json"))
@@ -139,5 +183,15 @@ func TestTE08RedactedFindingEventsRetainExactReceiptsAcrossLostAcknowledgement(t
 	}
 	if _, err := p.readSnapshot(data, now.Add(2*time.Hour)); err == nil {
 		t.Fatal("expired snapshot admitted")
+	}
+}
+
+func TestTE08ProductSessionAndProviderEndpointHaveDistinctOrigins(t *testing.T) {
+	const origin = "https://zasp.example.test"
+	if validDestination(origin+"/intake", origin) {
+		t.Fatal("SIEM intake must have a distinct origin from the product session")
+	}
+	if !validDestination("https://siem.example.test/intake", origin) {
+		t.Fatal("approved distinct provider endpoint rejected")
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/cmd/internal/periodsnapshot"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
 
@@ -56,6 +57,16 @@ type publisher struct {
 	Destination string
 	Key         []byte
 	Client      *http.Client
+	Source      periodsnapshot.Source
+}
+
+func (p publisher) currentSnapshot(ctx context.Context, id string, now time.Time) ([]receipt, error) {
+	raw, err := p.Source.Read(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(raw)
+	return p.readSnapshot(raw, now)
 }
 
 func (p publisher) readSnapshot(raw []byte, now time.Time) ([]receipt, error) {
