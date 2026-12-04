@@ -111,6 +111,7 @@ const expectedMap: MapDocument = {
       actions: [
         { id: "view_findings", operation_id: "listFindings", availability: "available" },
         { id: "view_advisory_workload_impact", operation_id: "listAdvisoryImpact", availability: "available" },
+        { id: "review_advisory_source_link", operation_id: "reviewAdvisorySourceLink", availability: "available" },
         { id: "view_finding", operation_id: "getFinding", availability: "available" },
         { id: "update_finding", operation_id: "updateFinding", availability: "available" },
         { id: "accept_finding_risk", operation_id: "acceptFindingRisk", availability: "available" },
@@ -653,6 +654,7 @@ describe("M1-25 UI API map seed", () => {
       "globalSearch",
       "listFindings",
       "listAdvisoryImpact",
+      "reviewAdvisorySourceLink",
       "getFinding",
       "updateFinding",
       "acceptFindingRisk",
