@@ -150,6 +150,7 @@ spec:
             - { name: ZASP_RUNTIME_PROJECTION_DB_PRINCIPAL, value: {{ required "databasePrincipals.runtimeProjection is required" .Values.databasePrincipals.runtimeProjection | quote }} }
             - { name: ZASP_GATEWAY_CONTROL_DB_PRINCIPAL, value: {{ required "databasePrincipals.gatewayControl is required" .Values.databasePrincipals.gatewayControl | quote }} }
           volumeMounts:
+            {{- include "zasp.database.caMount" . | nindent 12 }}
             - { name: migration-secrets, mountPath: /var/run/secrets/zasp-migration, readOnly: true }
             {{- if .Values.authorizationTemporal.profile }}
             {{- include "zasp.workerKeys.mount" . | nindent 12 }}
@@ -160,6 +161,7 @@ spec:
           resources: { requests: { cpu: 100m, memory: 64Mi }, limits: { cpu: "1", memory: 256Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 }
       volumes:
+        {{- include "zasp.database.caVolume" . | nindent 8 }}
         {{- if .Values.authorizationTemporal.profile }}
         {{- include "zasp.workerKeys.volumes" . | nindent 8 }}
         {{- end }}

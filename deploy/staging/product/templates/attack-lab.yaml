@@ -215,9 +215,11 @@ spec:
             - { name: ZASP_OUTBOX_ROLE_ARN, value: {{ .Values.attackLab.outboxRoleArn | quote }} }
             - { name: ZASP_OUTBOX_WEB_IDENTITY_TOKEN_FILE, value: {{ .Values.attackLab.webIdentityTokenFile | quote }} }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: attack-lab-outbox-secrets, mountPath: /var/run/secrets/zasp-attack-lab-outbox, readOnly: true }
             - { name: aws-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: attack-lab-outbox-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.attackLabOutboxProviderClassName | quote }} } }
         - name: aws-identity
@@ -289,6 +291,7 @@ spec:
             - { name: ZASP_ATTACK_LAB_EGRESS_SIGNING_KEY_FILE, value: /var/run/secrets/zasp-attack-lab/egress-signing-key }
             - { name: ZASP_ATTACK_LAB_OPERATION_TIMEOUT, value: {{ .Values.attackLab.operationTimeout | quote }} }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: attack-lab-controller-secrets, mountPath: /var/run/secrets/zasp-attack-lab-controller, readOnly: true }
             - { name: attack-lab-runtime, mountPath: /var/run/secrets/zasp-attack-lab, readOnly: true }
             - { name: proxy-ca, mountPath: /var/run/secrets/zasp-attack-lab/proxy-ca.crt, subPath: proxy-ca.crt, readOnly: true }
@@ -296,6 +299,7 @@ spec:
             - { name: aws-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
             - { name: kubernetes-api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: attack-lab-controller-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.attackLabControllerProviderClassName | quote }} } }
         - { name: attack-lab-runtime, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
@@ -361,6 +365,7 @@ spec:
             - { name: ZASP_ATTACK_LAB_PROXY_WEB_IDENTITY_TOKEN_FILE, value: {{ .Values.attackLab.webIdentityTokenFile | quote }} }
             - { name: ZASP_ATTACK_LAB_READINESS_CREDENTIAL_REFERENCE, value: {{ .Values.attackLab.readinessCredentialReference | quote }} }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: attack-lab-proxy-secrets, mountPath: /var/run/secrets/zasp-attack-lab-proxy, readOnly: true }
             - { name: attack-lab-signing, mountPath: /var/run/secrets/zasp-attack-lab, readOnly: true }
             - { name: attack-lab-proxy-secrets, mountPath: /var/run/secrets/zasp-attack-lab/egress-signing-key, subPath: egress-signing-key, readOnly: true }
@@ -369,6 +374,7 @@ spec:
             - { name: attack-lab-proxy-secrets, mountPath: /var/run/secrets/zasp-attack-lab-proxy-tls/tls.key, subPath: tls.key, readOnly: true }
             - { name: aws-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: attack-lab-proxy-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.attackLabProxyProviderClassName | quote }} } }
         - { name: attack-lab-signing, emptyDir: { medium: Memory, sizeLimit: 1Mi } }

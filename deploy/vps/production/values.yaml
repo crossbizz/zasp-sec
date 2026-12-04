@@ -4,6 +4,7 @@ profile: control_plane
 global:
   environment: production
   deploymentMode: saas
+# The hosted chart defaults to Supabase. Site values can override database.provider.
 network:
   scopeDefaultDenyToProduct: true
 nango:

@@ -4,6 +4,7 @@ import { load } from "js-yaml";
 import { validAuditExportCIDRs } from "./audit-export-network.mjs";
 import { validateComplianceExportNetwork } from "./compliance-export-network.mjs";
 import { validateAPIStartup } from "./api-startup.mjs";
+import { databaseWorkerSettings } from "./database-rollout.mjs";
 
 const keys = ["enabled", "awsRegion", "bucket", "bucketOwner", "kmsKeyArn", "readerRoleArn", "writerRoleArn", "cleanupRoleArn", "workerDSNSecretArn", "cleanupDSNSecretArn", "workerPrincipal", "cleanupPrincipal", "databaseCIDRs", "stsCIDRs", "s3CIDRs"];
 const prefix = "ZASP_COMPLIANCE_";
@@ -69,7 +70,7 @@ function objects(provider) {
   requireValue(provider.spec?.provider === "aws" && typeof provider.spec?.parameters?.objects === "string");
   try { const values = load(provider.spec.parameters.objects); requireValue(Array.isArray(values)); return values; } catch { throw new Error("release rejected"); }
 }
-export function validateComplianceExportResources(resources, config, schemaVersion, attackLabReconciler, evidenceExportWorkflow = false) {
+export function validateComplianceExportResources(resources, config, schemaVersion, attackLabReconciler, evidenceExportWorkflow = false, database) {
   requireValue(Array.isArray(resources));
   const marker = /ZASP_COMPLIANCE_|zasp_compliance_|zasp-compliance-/;
   if (!config) {
@@ -83,6 +84,8 @@ export function validateComplianceExportResources(resources, config, schemaVersi
     return rows[0];
   };
   const trusted = validateComplianceExportNetwork(resources, config, evidenceExportWorkflow);
+  const databaseWorker = databaseWorkerSettings(database);
+  const databaseEnv = Object.fromEntries(databaseWorker.env.map(({ name, value }) => [name, value]));
   const common = { ZASP_COMPLIANCE_EXPORT_BUCKET: config.bucket, ZASP_COMPLIANCE_EXPORT_BUCKET_OWNER: config.bucketOwner, ZASP_COMPLIANCE_EXPORT_KMS_KEY_ARN: config.kmsKeyArn, ZASP_COMPLIANCE_EXPORT_WEB_IDENTITY_TOKEN_FILE: `${tokenPath}/token` };
   for (const [i, name] of names.entries()) {
     const role = i === 0 ? config.writerRoleArn : config.cleanupRoleArn;
@@ -98,9 +101,9 @@ export function validateComplianceExportResources(resources, config, schemaVersi
     equal(c.image, one("Deployment", "agentsec-discovery-worker").spec.template.spec.containers[0].image);
     equal(c.command, ["/bin/sh", "-ec"]);
     equal(c.args, ['ZASP_POSTGRES_DSN="$(cat /var/run/secrets/zasp-compliance/postgres-dsn)" && export ZASP_POSTGRES_DSN && exec /app/agentsec-worker']);
-    environment(c, { ...common, ZASP_WORKER_MODE: i === 0 ? "compliance-export" : "compliance-export-cleanup", ZASP_DATABASE_AUTHORITY: i === 0 ? "zasp_compliance_worker" : "zasp_compliance_cleanup", ZASP_WORKER_ID: { fieldRef: { fieldPath: "metadata.name" } }, ZASP_AWS_REGION: config.awsRegion, ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "60s", ZASP_BATCH_SIZE: "1", ZASP_SHUTDOWN_TIMEOUT: "20s", ZASP_PROVIDER_TIMEOUT: "5s", ZASP_COMPLIANCE_EXPORT_ROLE_ARN: role }, true);
-    equal(c.volumeMounts, [{ name: "database", mountPath: "/var/run/secrets/zasp-compliance", readOnly: true }, { name: "identity", mountPath: tokenPath, readOnly: true }]);
-    equal(pod.volumes, [{ name: "database", csi: { driver: "secrets-store.csi.k8s.io", readOnly: true, volumeAttributes: { secretProviderClass: `${name}-secrets` } } }, { name: "identity", projected: { sources: [{ serviceAccountToken: { audience: "sts.amazonaws.com", expirationSeconds: 3600, path: "token" } }] } }]);
+    environment(c, { ...databaseEnv, ...common, ZASP_WORKER_MODE: i === 0 ? "compliance-export" : "compliance-export-cleanup", ZASP_DATABASE_AUTHORITY: i === 0 ? "zasp_compliance_worker" : "zasp_compliance_cleanup", ZASP_WORKER_ID: { fieldRef: { fieldPath: "metadata.name" } }, ZASP_AWS_REGION: config.awsRegion, ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "60s", ZASP_BATCH_SIZE: "1", ZASP_SHUTDOWN_TIMEOUT: "20s", ZASP_PROVIDER_TIMEOUT: "5s", ZASP_COMPLIANCE_EXPORT_ROLE_ARN: role }, true);
+    equal(c.volumeMounts, [...databaseWorker.volumeMounts, { name: "database", mountPath: "/var/run/secrets/zasp-compliance", readOnly: true }, { name: "identity", mountPath: tokenPath, readOnly: true }]);
+    equal(pod.volumes, [...databaseWorker.volumes, { name: "database", csi: { driver: "secrets-store.csi.k8s.io", readOnly: true, volumeAttributes: { secretProviderClass: `${name}-secrets` } } }, { name: "identity", projected: { sources: [{ serviceAccountToken: { audience: "sts.amazonaws.com", expirationSeconds: 3600, path: "token" } }] } }]);
     equal(c.securityContext, { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 });
     equal(c.ports, [{ name: "internal", containerPort: 8081 }]);
     equal(c.resources, { requests: { cpu: "100m", memory: "128Mi" }, limits: { cpu: "1", memory: "1Gi" } });

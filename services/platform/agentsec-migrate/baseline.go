@@ -60,8 +60,8 @@ func runBaselineCommand(ctx context.Context, arguments []string, getenv func(str
 	if arguments[0] == "baseline-script" {
 		return writeBaselineScript(getenv, stdout, stderr)
 	}
-	dsn := getenv(postgresDSNEnvironment)
-	if dsn == "" {
+	dsn, err := runtimepostgres.OperatorDSN(getenv)
+	if err != nil {
 		_, _ = io.WriteString(stderr, "baseline refused: stage=configuration\n")
 		return 1
 	}

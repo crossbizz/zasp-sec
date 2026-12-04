@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the product API against real dependencies on one machine: PostgreSQL 18,
+# Runs the product API against real dependencies: Supabase or PostgreSQL 18,
 # the pinned Temporal and OpenFGA servers, and a real Stytch project.
 # The repository's entry point, ./zasp (profile 'local'), drives this script.
 # See README.md in this directory for what this does and does not establish.
@@ -42,7 +42,7 @@ if [ -f "$STATE/provider.env" ]; then
   set +a
 fi
 
-# PostgreSQL 18 is the reference major (the production Neon project runs 18).
+# PostgreSQL 18 is the reference major for the bundled database.
 # The digest is the ECR Public mirror of the official image.
 PG_IMAGE="${ZASP_REAL_STACK_PG_IMAGE:-public.ecr.aws/docker/library/postgres:18.3@sha256:7e32e9833a6fb1c92c32552794cb6ed569d51b445a54907d35fc112ef39684db}"
 PG_CONTAINER="zasp-real-stack-pg"
@@ -216,20 +216,30 @@ run_psql() {
   for argument in "$@"; do arguments+=("${argument/@127.0.0.1:$PG_PORT\//@127.0.0.1:5432/}"); done
   docker exec -i "$PG_CONTAINER" psql "${arguments[@]}"
 }
-# An external PostgreSQL (for example a Neon development branch) replaces the
-# local container when ZASP_REAL_STACK_DATABASE_HOST is set. The baseline must
-# be installable or installed there, every zasp_svc_* login must share the
-# password in ZASP_REAL_STACK_DATABASE_PASSWORD_FILE, and
-# ZASP_REAL_STACK_OPERATOR_DSN_FILE must hold the zasp_operator DSN. Never
-# point this at a production database: the stack writes development data.
+# shellcheck source=deploy/local/real-stack/database.sh
+. "$HERE/database.sh"
+DATABASE_PROVIDER="$(real_stack_database_provider "$STATE")"
+export DATABASE_PROVIDER
 EXTERNAL_HOST="${ZASP_REAL_STACK_DATABASE_HOST:-}"
+require_database_configuration() {
+  local problem
+  problem="$(real_stack_database_error "$DATABASE_PROVIDER" "$DEPENDENCIES")"
+  [ -z "$problem" ] || fail "$problem"
+}
+record_database_provider() {
+  printf '%s\n' "$DATABASE_PROVIDER" > "$STATE/database-provider.$$" &&
+    mv "$STATE/database-provider.$$" "$STATE/database-provider"
+}
 dsn() {
   if [ -z "$EXTERNAL_HOST" ]; then
-    echo "postgres://$1@127.0.0.1:$PG_PORT/$PG_DATABASE?sslmode=disable"
+    printf 'postgres://%s@127.0.0.1:%s/%s?sslmode=disable' "$1" "$PG_PORT" "$PG_DATABASE"
   elif [ "$1" = "$OPERATOR" ]; then
-    cat "${ZASP_REAL_STACK_OPERATOR_DSN_FILE:?set ZASP_REAL_STACK_OPERATOR_DSN_FILE}"
+    cat "$ZASP_REAL_STACK_OPERATOR_DSN_FILE"
   else
-    echo "postgres://$1:$(cat "${ZASP_REAL_STACK_DATABASE_PASSWORD_FILE:?set ZASP_REAL_STACK_DATABASE_PASSWORD_FILE}")@$EXTERNAL_HOST/$PG_DATABASE?sslmode=require"
+    local password user
+    password="$(cat "$ZASP_REAL_STACK_DATABASE_PASSWORD_FILE")" || return 1
+    user="$(real_stack_database_user "$1")"
+    printf 'postgres://%s:%s@%s/%s?sslmode=require' "$user" "$(real_stack_urlencode_password "$password")" "$EXTERNAL_HOST" "$PG_DATABASE"
   fi
 }
 
@@ -274,6 +284,7 @@ require_provider() {
 
 # Exports the settings shared by the operator commands and the API.
 load_environment() {
+  require_database_configuration
   [ -f "$SECRETS/keys.env" ] || fail "run '$0 up' first"
   set -a
   # shellcheck disable=SC1091
@@ -587,9 +598,13 @@ init_graph() {
     ZASP_LOCAL_NEO4J_CA_FILE="$TLS/neo4j/ca.crt" "$BIN/agentsec-worker" || fail "graph schema initialization refused"
 }
 
-migrate() { ZASP_POSTGRES_DSN="$(dsn "$OPERATOR")" "$BIN/agentsec-migrate" "$1" || fail "agentsec-migrate $1 refused"; }
+migrate() {
+  require_database_configuration
+  ZASP_POSTGRES_DSN="$(dsn "$OPERATOR")" "$BIN/agentsec-migrate" "$1" || fail "agentsec-migrate $1 refused"
+}
 
 cmd_up() {
+  require_database_configuration
   claim_machine
   if native; then
     start_database
@@ -614,6 +629,7 @@ cmd_up() {
     migrate "$command"
   done
   # 'start' repeats 'up' until one has completed.
+  record_database_provider
   : > "$STATE/up.done"
   if [ -f "$STATE/organization.env" ]; then
     echo "real-stack: dependencies and schema are ready"
@@ -1256,7 +1272,7 @@ needs_up() {
 }
 
 dependency_names() {
-  [ -n "$EXTERNAL_HOST" ] || echo postgres
+  if [ "$DATABASE_PROVIDER" = postgres ] && [ -z "$EXTERNAL_HOST" ]; then echo postgres; fi
   if native; then
     echo aws-emulator temporal openfga
   else
@@ -1287,6 +1303,7 @@ dependency_running() {
 # the web application behind its TLS front. Safe to repeat.
 cmd_start() {
   [ "$#" -eq 0 ] || fail "usage: $0 start"
+  require_database_configuration
   claim_machine
   require_provider
   command -v node >/dev/null 2>&1 || fail "Node.js is required for the web application (see package.json for the version)"
@@ -1482,7 +1499,7 @@ cmd_keys() {
 # came from this checkout's baseline artifact ("current").
 cmd_verify() {
   [ -x "$BIN/agentsec-migrate" ] || fail "run '$0 up' first"
-  ZASP_POSTGRES_DSN="$(dsn "$OPERATOR")" "$BIN/agentsec-migrate" verify-baseline
+  migrate verify-baseline
 }
 
 # Writes a logical dump of the product database cluster (every database and
@@ -1490,7 +1507,7 @@ cmd_verify() {
 # server. The dumps hold no service password: the local logins have none.
 cmd_dump() {
   [ "$#" -eq 1 ] && [ -d "$1" ] || fail "usage: $0 dump <directory>"
-  [ -z "$EXTERNAL_HOST" ] || fail "an external database is backed up with its provider's snapshots, not by this script"
+  [ "$DATABASE_PROVIDER" = postgres ] && [ -z "$EXTERNAL_HOST" ] || fail "use the external database provider's backup tools"
   dependency_running postgres || fail "the product database is not running; run '$0 up' first"
   if native; then
     resolve_pg_bin
@@ -1505,7 +1522,7 @@ cmd_dump() {
 # product processes are stopped first; 'start' brings them back.
 cmd_load() {
   [ "$#" -eq 1 ] && [ -f "$1/postgres.sql" ] || fail "usage: $0 load <directory holding postgres.sql>"
-  [ -z "$EXTERNAL_HOST" ] || fail "an external database is restored with its provider's snapshots, not by this script"
+  [ "$DATABASE_PROVIDER" = postgres ] && [ -z "$EXTERNAL_HOST" ] || fail "loading a bundled PostgreSQL dump requires DATABASE_PROVIDER=postgres and an empty ZASP_REAL_STACK_DATABASE_HOST"
   claim_machine
   cmd_stop
   local super="postgres://$PG_SUPERUSER@127.0.0.1:$PG_PORT/postgres?sslmode=disable"
@@ -1525,6 +1542,7 @@ cmd_load() {
   fi
   [ -x "$BIN/agentsec-migrate" ] || build_binaries
   ZASP_POSTGRES_DSN="$(dsn "$OPERATOR")" "$BIN/agentsec-migrate" verify-baseline || fail "the restored schema did not verify; see $STATE/restore.log"
+  record_database_provider
 }
 
 case "${1:-}" in
@@ -1532,7 +1550,7 @@ case "${1:-}" in
   keys) shift; cmd_keys "$@" ;;
   build) shift; build_binaries ;;
   verify) shift; cmd_verify "$@" ;;
-  upgrade-schema) shift; migrate upgrade-feature-v5 ;;
+  upgrade-schema) shift; migrate upgrade-feature-v5; record_database_provider ;;
   dump) shift; cmd_dump "$@" ;;
   load) shift; cmd_load "$@" ;;
   bootstrap) shift; cmd_bootstrap "$@" ;;

@@ -69,6 +69,28 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- .Values.secrets.existingSecret | default (printf "%s-secrets" (include "zasp.name" .)) -}}
 {{- end -}}
 
+{{- define "zasp.databaseProvider" -}}
+{{- $provider := .Values.database.provider -}}
+{{- if and (not $provider) (kindIs "bool" .Values.database.external.enabled) -}}
+{{- $provider = "postgres" -}}
+{{- end -}}
+{{- $provider = default "supabase" $provider -}}
+{{- if not (has $provider (list "supabase" "neon" "postgres")) -}}
+{{- fail "database.provider must be supabase, neon or postgres" -}}
+{{- end -}}
+{{- $provider -}}
+{{- end -}}
+
+{{- define "zasp.databaseMode" -}}
+{{- if and (not .Values.database.provider) (kindIs "bool" .Values.database.external.enabled) -}}
+{{- ternary "external" "pod" .Values.database.external.enabled -}}
+{{- else if or (ne (include "zasp.databaseProvider" .) "postgres") .Values.database.external.enabled .Values.database.external.host -}}
+external
+{{- else -}}
+pod
+{{- end -}}
+{{- end -}}
+
 {{- define "zasp.consoleSecret" -}}{{ .Values.deploymentAdmin.existingSecret | default (printf "%s-deployment-admin" (include "zasp.name" .)) }}{{- end -}}
 
 {{- define "zasp.nangoName" -}}{{ printf "%s-nango" (include "zasp.name" .) }}{{- end -}}

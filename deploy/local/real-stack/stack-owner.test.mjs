@@ -13,6 +13,50 @@ import { fileURLToPath } from "node:url";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "stack.sh");
 
+test("a fresh local install expects a Supabase endpoint and keeps complete operator credentials", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "zasp-stack-database-")));
+  const state = join(root, "state");
+  const env = { PATH: process.env.PATH, HOME: root, ZASP_REAL_STACK_STATE: state, ZASP_REAL_STACK_OWNER_FILE: join(root, "owner") };
+  const run = (command, settings = {}) => spawnSync("bash", [script, command], { encoding: "utf8", env: { ...env, ...settings } });
+  try {
+    const missing = run("up");
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /ZASP_REAL_STACK_DATABASE_HOST/);
+    assert.equal(existsSync(join(root, "owner")), false);
+
+    mkdirSync(join(state, "bin"), { recursive: true });
+    writeFileSync(join(state, "bin", "agentsec-migrate"), '#!/bin/sh\nprintf "%s %s %s\\n" "$1" "$DATABASE_PROVIDER" "$ZASP_POSTGRES_DSN"\n', { mode: 0o700 });
+    const operator = "postgres://zasp_operator.exampleproject:fixture@region.pooler.supabase.com:5432/zasp?sslmode=require";
+    writeFileSync(join(root, "operator"), `${operator}\n`, { mode: 0o600 });
+    writeFileSync(join(root, "password"), "fake-p@ss:/ %雪\n", { mode: 0o600 });
+    const settings = {
+      ZASP_REAL_STACK_DATABASE_HOST: "region.pooler.supabase.com:5432",
+      ZASP_REAL_STACK_OPERATOR_DSN_FILE: join(root, "operator"),
+      ZASP_REAL_STACK_DATABASE_PASSWORD_FILE: join(root, "password"),
+    };
+    assert.match(run("verify", settings).stderr, /ZASP_REAL_STACK_DATABASE_PROJECT_REF/);
+    settings.ZASP_REAL_STACK_DATABASE_PROJECT_REF = "exampleproject";
+    const managed = run("verify", settings);
+    assert.equal(managed.status, 0, managed.stderr);
+    assert.equal(managed.stdout, `verify-baseline supabase ${operator}\n`);
+    assert.match(run("verify", { ...settings, ZASP_REAL_STACK_DATABASE_HOST: "region.pooler.supabase.com:6543" }).stderr, /session-pooler endpoint/);
+
+    const helpers = join(dirname(script), "database.sh");
+    const service = spawnSync("bash", ["-c", '. "$1"; real_stack_database_user zasp_svc_api; real_stack_urlencode_password "$(cat "$ZASP_REAL_STACK_DATABASE_PASSWORD_FILE")"', "bash", helpers], {
+      encoding: "utf8", env: { ...env, ...settings },
+    });
+    assert.equal(service.status, 0, service.stderr);
+    assert.equal(service.stdout, "zasp_svc_api.exampleproject\nfake-p%40ss%3A%2F%20%25%E9%9B%AA");
+
+    writeFileSync(join(state, "up.done"), "");
+    const bundled = run("verify");
+    assert.equal(bundled.status, 0, bundled.stderr);
+    assert.match(bundled.stdout, /verify-baseline postgres postgres:\/\/zasp_operator@127\.0\.0\.1/);
+    writeFileSync(join(state, "database-provider"), "supabase\n");
+    assert.match(run("verify").stderr, /ZASP_REAL_STACK_DATABASE_HOST/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 function sandbox(mount = "") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "zasp-stack-owner-")));
   const bin = join(root, "bin");

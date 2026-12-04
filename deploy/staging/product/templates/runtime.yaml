@@ -81,6 +81,7 @@ spec:
           resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: "1", memory: 512Mi, ephemeral-storage: 256Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 }
           env:
+            {{- include "zasp.database.providerEnv" . | nindent 12 }}
             {{- if .Values.authorizationTemporal.profile }}
             - { name: ZASP_RUNTIME_DATABASE_PROFILE, value: "canonical61-temporal78-authorization79-80-runtime-v1" }
             {{- end }}
@@ -100,9 +101,11 @@ spec:
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - { name: ZASP_EVENT_INGEST_RECONCILIATION_INTERVAL, value: "1s" }
           volumeMounts:
+            {{- include "zasp.database.caMount" . | nindent 12 }}
             - { name: database, mountPath: /var/run/secrets/zasp-runtime-ingest, readOnly: true }
             - { name: web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" . | nindent 8 }}
         - name: database
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.runtimeIngestProviderClassName | quote }} } }
         - name: web-identity
@@ -144,12 +147,16 @@ spec:
           resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: "1", memory: 512Mi, ephemeral-storage: 256Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 }
           env:
+            {{- include "zasp.database.providerEnv" . | nindent 12 }}
             - { name: ZASP_GATEWAY_CONTROL_MAX_BODY_BYTES, value: "65536" }
             - { name: ZASP_GATEWAY_CONTROL_OPERATION_TIMEOUT, value: "5s" }
             - { name: ZASP_GATEWAY_CONTROL_READINESS_TTL, value: "30s" }
             - { name: ZASP_GATEWAY_CONTROL_SHUTDOWN_TIMEOUT, value: "15s" }
-          volumeMounts: [{ name: database, mountPath: /var/run/secrets/zasp-gateway-control, readOnly: true }]
+          volumeMounts:
+            {{- include "zasp.database.caMount" . | nindent 12 }}
+            - { name: database, mountPath: /var/run/secrets/zasp-gateway-control, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" . | nindent 8 }}
         - name: database
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.gatewayControlProviderClassName | quote }} } }
 {{- $workers := list
@@ -256,12 +263,14 @@ spec:
             {{- end }}
             {{- end }}
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             {{- if and $root.Values.searchTLS.enabled (eq $worker.kind "index") }}
             {{- include "zasp.searchTLS.mount" . | nindent 12 }}
             {{- end }}
             - { name: database, mountPath: /var/run/secrets/{{ $worker.mount }}, readOnly: true }
             - { name: web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         {{- if and $root.Values.searchTLS.enabled (eq $worker.kind "index") }}
         {{- include "zasp.searchTLS.volume" "runtime" | nindent 8 }}
         {{- end }}

@@ -46,8 +46,8 @@ func runApprovalMaintenanceCommand(ctx context.Context, arguments []string, gete
 		_, _ = io.WriteString(stdout, migrations.ApprovalMaintenanceProfileChecksum()+"\n")
 		return 0
 	}
-	dsn := getenv(postgresDSNEnvironment)
-	if dsn == "" {
+	dsn, err := runtimepostgres.OperatorDSN(getenv)
+	if err != nil {
 		return refuse("configuration")
 	}
 	var key []byte

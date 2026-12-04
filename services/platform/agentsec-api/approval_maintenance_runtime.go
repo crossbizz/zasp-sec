@@ -26,11 +26,11 @@ func validApprovalMaintenanceRuntimeConfig(c RuntimeConfig) bool {
 	}
 	original, ok := parseRuntimePostgresDSN(c.SecurityAgentPostgresDSN)
 	maintenance, valid := parseRuntimePostgresDSN(c.ApprovalMaintenancePostgresDSN)
-	if !ok || !valid || maintenance.User.Username() == original.User.Username() {
+	if !ok || !valid || !distinctPostgresAuthorities(maintenance, original) {
 		return false
 	}
 	core, coreOK := parseRuntimePostgresDSN(c.PostgresDSN)
-	return coreOK && maintenance.User.Username() != core.User.Username() && maintenance.Scheme == original.Scheme && maintenance.Host == original.Host && maintenance.Path == original.Path && maintenance.RawQuery == original.RawQuery
+	return coreOK && distinctPostgresAuthorities(maintenance, core)
 }
 
 // A replacement symlink/FIFO cannot block startup or supply the verifier seed.

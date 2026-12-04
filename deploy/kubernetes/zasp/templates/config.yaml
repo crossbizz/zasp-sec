@@ -3,8 +3,24 @@
 {{- if and (gt (len $given) 0) (lt (len $given) 3) -}}
 {{- fail "bootstrap.organizationName, bootstrap.organizationDomain and bootstrap.adminEmail must be set together" -}}
 {{- end -}}
-{{- if and .Values.database.external.enabled (not .Values.database.external.host) -}}
-{{- fail "database.external.host is required when database.external.enabled is true" -}}
+{{- $provider := include "zasp.databaseProvider" . -}}
+{{- $mode := include "zasp.databaseMode" . -}}
+{{- $host := .Values.database.external.host -}}
+{{- $projectRef := (.Values.database.supabase | default dict).projectRef | default "" -}}
+{{- $sessionPooler := and (eq $provider "supabase") (regexMatch "(?i)\\.pooler\\.supabase\\.com\\.?(:5432)?$" $host) -}}
+{{- if and .Values.product.enabled (eq $mode "external") (not $host) -}}
+{{- fail "database.external.host is required for an external database (Supabase by default)" -}}
+{{- end -}}
+{{- if eq $provider "supabase" -}}
+{{- if and $host (not (regexMatch "^([A-Za-z0-9.-]+|\\[[0-9A-Fa-f:]+\\])(:5432)?$" $host)) -}}
+{{- fail "database.external.host must use a Supabase direct or session pooler endpoint on port 5432" -}}
+{{- end -}}
+{{- if and $projectRef (not (regexMatch "^[a-z0-9]+$" $projectRef)) -}}
+{{- fail "database.supabase.projectRef must be a Supabase project reference" -}}
+{{- end -}}
+{{- if and $sessionPooler (not $projectRef) -}}
+{{- fail "database.supabase.projectRef is required with the Supabase session pooler" -}}
+{{- end -}}
 {{- end -}}
 {{- if not (has .Values.identity.oauthProvider (list "google" "microsoft" "github" "slack" "hubspot")) -}}
 {{- fail "identity.oauthProvider must be google, microsoft, github, slack or hubspot" -}}
@@ -18,8 +34,10 @@ data:
   ZASP_PUBLIC_ORIGIN: {{ include "zasp.origin" . | quote }}
   ZASP_STYTCH_BASE_URL: {{ required "identity.stytchBaseUrl is required" .Values.identity.stytchBaseUrl | quote }}
   ZASP_OAUTH_PROVIDER: {{ .Values.identity.oauthProvider | quote }}
-  ZASP_DATABASE_MODE: {{ ternary "external" "pod" .Values.database.external.enabled | quote }}
-  ZASP_DATABASE_HOST: {{ .Values.database.external.host | quote }}
+  DATABASE_PROVIDER: {{ $provider | quote }}
+  ZASP_DATABASE_MODE: {{ $mode | quote }}
+  ZASP_DATABASE_HOST: {{ $host | quote }}
+  ZASP_DATABASE_PROJECT_REF: {{ ternary $projectRef "" $sessionPooler | quote }}
   ZASP_BOOTSTRAP_ORGANIZATION_NAME: {{ $bootstrap.organizationName | quote }}
   ZASP_BOOTSTRAP_ORGANIZATION_DOMAIN: {{ $bootstrap.organizationDomain | quote }}
   ZASP_BOOTSTRAP_ADMIN_EMAIL: {{ $bootstrap.adminEmail | quote }}

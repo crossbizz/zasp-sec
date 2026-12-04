@@ -16,6 +16,7 @@ const (
 	KeySingleTenantOrganizationID = "AGENTSEC_SINGLE_TENANT_ORGANIZATION_ID"
 	KeyStytchProjectID            = "AGENTSEC_STYTCH_PROJECT_ID"
 	KeyStytchSecretRef            = "AGENTSEC_STYTCH_SECRET_REF"
+	KeyDatabaseDSNSecretRef       = "AGENTSEC_DATABASE_DSN_SECRET_REF"
 	KeyNeonDSNSecretRef           = "AGENTSEC_NEON_DSN_SECRET_REF"
 	KeyAWSRegion                  = "AGENTSEC_AWS_REGION"
 	KeyOTelCollectorEndpoint      = "AGENTSEC_OTEL_COLLECTOR_ENDPOINT"
@@ -39,6 +40,7 @@ var allKeys = [...]string{
 	KeySingleTenantOrganizationID,
 	KeyStytchProjectID,
 	KeyStytchSecretRef,
+	KeyDatabaseDSNSecretRef,
 	KeyNeonDSNSecretRef,
 	KeyAWSRegion,
 	KeyOTelCollectorEndpoint,
@@ -54,7 +56,6 @@ var requiredKeys = [...]string{
 	KeyDeploymentMode,
 	KeyStytchProjectID,
 	KeyStytchSecretRef,
-	KeyNeonDSNSecretRef,
 	KeyAWSRegion,
 	KeyOTelCollectorEndpoint,
 }
@@ -325,7 +326,7 @@ func (value DependencyEndpoint) secureOrInternal() bool {
 type RequiredDependencies struct {
 	stytchProjectID       StytchProjectID
 	stytchSecretReference SecretReference
-	neonDSNReference      SecretReference
+	databaseDSNReference  SecretReference
 	awsRegion             AWSRegion
 	otelCollectorEndpoint DependencyEndpoint
 }
@@ -338,8 +339,13 @@ func (dependencies RequiredDependencies) StytchSecretReference() SecretReference
 	return dependencies.stytchSecretReference
 }
 
+func (dependencies RequiredDependencies) DatabaseDSNReference() SecretReference {
+	return dependencies.databaseDSNReference
+}
+
+// Deprecated: use DatabaseDSNReference.
 func (dependencies RequiredDependencies) NeonDSNReference() SecretReference {
-	return dependencies.neonDSNReference
+	return dependencies.DatabaseDSNReference()
 }
 
 func (dependencies RequiredDependencies) AWSRegion() AWSRegion {
@@ -353,7 +359,7 @@ func (dependencies RequiredDependencies) OTelCollectorEndpoint() DependencyEndpo
 func (dependencies RequiredDependencies) valid() bool {
 	return dependencies.stytchProjectID.valid() &&
 		dependencies.stytchSecretReference.valid() &&
-		dependencies.neonDSNReference.valid() &&
+		dependencies.databaseDSNReference.valid() &&
 		dependencies.awsRegion.valid() &&
 		dependencies.otelCollectorEndpoint.valid()
 }
@@ -439,6 +445,13 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			return Config{}, ErrMissingRequiredConfiguration
 		}
 	}
+	databaseDSNValue := values[KeyDatabaseDSNSecretRef]
+	if databaseDSNValue == "" {
+		databaseDSNValue = values[KeyNeonDSNSecretRef]
+	}
+	if databaseDSNValue == "" {
+		return Config{}, ErrMissingRequiredConfiguration
+	}
 
 	deployment, err := loadDeployment(values, present)
 	if err != nil {
@@ -453,7 +466,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	if err != nil {
 		return Config{}, ErrInvalidConfiguration
 	}
-	neonDSNReference, err := ParseSecretReference(values[KeyNeonDSNSecretRef])
+	databaseDSNReference, err := ParseSecretReference(databaseDSNValue)
 	if err != nil {
 		return Config{}, ErrInvalidConfiguration
 	}
@@ -475,7 +488,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		required: RequiredDependencies{
 			stytchProjectID:       stytchProjectID,
 			stytchSecretReference: stytchSecretReference,
-			neonDSNReference:      neonDSNReference,
+			databaseDSNReference:  databaseDSNReference,
 			awsRegion:             awsRegion,
 			otelCollectorEndpoint: otelCollectorEndpoint,
 		},

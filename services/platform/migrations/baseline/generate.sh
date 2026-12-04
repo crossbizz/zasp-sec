@@ -2,7 +2,7 @@
 # Rebuilds the baseline schema artifact (baseline.sql.gz, roles.sql,
 # baseline.sha256) from the historical migration chain.
 #
-# The historical chain needs a PostgreSQL superuser. Managed PostgreSQL (Neon,
+# The historical chain needs a PostgreSQL superuser. Managed PostgreSQL (Supabase, Neon,
 # RDS, Cloud SQL) gives the owner CREATEROLE but not SUPERUSER, so the chain
 # cannot run there. This script runs the chain once on a throwaway superuser
 # database, replays the result as a non-superuser owner, rewrites the
@@ -19,6 +19,8 @@
 # directories. PostgreSQL refuses to run as root, so a root caller must also
 # name an unprivileged account in ZASP_BASELINE_PG_USER (default: postgres).
 set -euo pipefail
+
+export DATABASE_PROVIDER=postgres
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PLATFORM="$(cd "$HERE/../.." && pwd)"

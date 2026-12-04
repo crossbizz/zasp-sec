@@ -93,11 +93,14 @@ func main() {
 		}
 		return
 	}
-	// A refused start names its stage from this fixed list. The stage never
-	// carries a setting, credential or provider error.
+	// A refused start reports a fixed stage without exposing provider details.
 	config, err := loadWorkerRuntimeConfig(os.Getenv)
 	if err != nil {
-		_, _ = io.WriteString(os.Stderr, "agentsec-worker startup refused: stage=configuration\n")
+		stage := "configuration"
+		if errors.Is(err, errRecoveryDatabaseProvider) {
+			stage = "configuration:recovery-requires-neon"
+		}
+		_, _ = io.WriteString(os.Stderr, "agentsec-worker startup refused: stage="+stage+"\n")
 		os.Exit(1)
 	}
 	dependencies, err := buildWorkerRuntime(ctx, config)

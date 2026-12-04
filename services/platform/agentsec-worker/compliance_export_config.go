@@ -1,11 +1,13 @@
 package main
 
 import (
-	"github.com/zasp-ai/zasp-sec/services/platform/runtimepath"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/runtimepath"
+	"github.com/zasp-ai/zasp-sec/services/platform/runtimepostgres"
 )
 
 type complianceExportConfiguration struct{ Bucket, Owner, KMSKey, RoleARN, TokenFile string }
@@ -35,14 +37,15 @@ func validComplianceExportConfiguration(c workerRuntimeConfig) bool {
 		return false
 	}
 	u, err := url.Parse(c.PostgresDSN)
-	if err != nil || u.User == nil || !regexp.MustCompile(`^[a-z][a-z0-9_]{2,62}$`).MatchString(u.User.Username()) {
+	login, _ := runtimepostgres.Login(u)
+	if err != nil || !regexp.MustCompile(`^[a-z][a-z0-9_]{2,62}$`).MatchString(login) {
 		return false
 	}
 	installedLogin := "zasp_svc_compliance_worker"
 	if c.Mode == workerModeComplianceCleanup {
 		installedLogin = "zasp_svc_compliance_cleanup"
 	}
-	if login := u.User.Username(); strings.HasPrefix(login, "zasp_") && login != installedLogin {
+	if strings.HasPrefix(login, "zasp_") && login != installedLogin {
 		return false
 	}
 	for _, s := range []string{c.DiscoveryQueueURL, c.RuntimeQueueURL, c.RedTeamQueueURL, c.AttackLabQueueURL, c.RecoveryQueueURL, c.RecoveryRoleARN, c.RecoveryTokenFile, c.RuntimeRoleARN, c.RuntimeTokenFile, c.RuntimeStageRoleARN, c.RuntimeStageTokenFile, c.DiscoveryRoleARN, c.DiscoveryTokenFile, c.ProjectionRoleARN, c.ProjectionTokenFile, c.OutboxRoleARN, c.OutboxTokenFile, c.RedTeamRoleARN, c.RedTeamTokenFile, c.AttackLabRoleARN, c.AttackLabTokenFile, c.EvidenceBucket, c.EvidenceOwner, c.EvidenceKMSKeyARN, c.GatewaySigningPrivateFile, c.SecurityAgentPlannerToken, c.RecoveryKubernetesToken, c.AttackLabKubernetesToken, c.TestReconcilerRoleARN, c.TestReconcilerTokenFile} {

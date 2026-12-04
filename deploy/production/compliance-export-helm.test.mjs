@@ -13,7 +13,7 @@ test("direct Helm rejects malformed compliance authority without the JS normaliz
   try {
     await mkdir(path.join(directory, "templates"));
     await writeFile(path.join(directory, "Chart.yaml"), "apiVersion: v2\nname: compliance-owned\nversion: 0.1.0\n");
-    for (const file of ["_compliance-exports.tpl", "compliance-exports.yaml", "compliance-export-network.yaml", "compliance-export-operations.yaml"]) await writeFile(path.join(directory, "templates", file), await readFile(new URL(`../staging/product/templates/${file}`, import.meta.url)));
+    for (const file of ["_baseline-schema.tpl", "_compliance-exports.tpl", "compliance-exports.yaml", "compliance-export-network.yaml", "compliance-export-operations.yaml"]) await writeFile(path.join(directory, "templates", file), await readFile(new URL(`../staging/product/templates/${file}`, import.meta.url)));
     const fixture = () => ({ profile: "control_plane", schema: { expectedVersion: 56 }, runtime: { sessionSearchPhase: "precision-intake" }, global: { terminationGracePeriodSeconds: 30, productImages: { agentsecWorker: `registry.example/worker@sha256:${"a".repeat(64)}` } }, monitoring: { enabled: true, namespace: "monitoring" }, serviceAccounts: { api: { roleArn: "arn:aws:iam::123456789012:role/api" } }, complianceExports: complianceExportReleaseFixture() });
     const render = async value => {
       await writeFile(path.join(directory, "values.json"), JSON.stringify(value));

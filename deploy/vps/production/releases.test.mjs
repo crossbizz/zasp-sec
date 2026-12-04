@@ -120,6 +120,7 @@ test('agentsec coexists with the evaluation release and leaves its service, pods
     renderVpsFixture(),
     renderChart('zasp', 'deploy/kubernetes/zasp', 'zasp', [
       '--set-string', 'publicOrigin=https://zasp.example.test:8443',
+      '--set-string', 'database.provider=postgres',
       '--set-string', 'images.api=fixture/api,images.web=fixture/web,images.worker=fixture/worker',
       '--set-string', 'secrets.existingSecret=zasp-secrets,nango.existingSecret=zasp-nango',
       '--set', 'nango.enabled=true,ingress.enabled=true', '--set-string', 'ingress.tlsSecretName=zasp-front-tls',

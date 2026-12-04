@@ -59,6 +59,7 @@ spec:
           args: ['ZASP_POSTGRES_DSN="$(cat /var/run/secrets/zasp-compliance/postgres-dsn)" && export ZASP_POSTGRES_DSN && exec /app/agentsec-worker']
           ports: [{ name: internal, containerPort: 8081 }]
           env:
+            {{- include "zasp.database.providerEnv" $ | nindent 12 }}
             - { name: ZASP_WORKER_MODE, value: {{ $worker.mode | quote }} }
             - { name: ZASP_DATABASE_AUTHORITY, value: {{ $worker.authority | quote }} }
             - name: ZASP_WORKER_ID
@@ -75,6 +76,7 @@ spec:
             - { name: ZASP_COMPLIANCE_EXPORT_ROLE_ARN, value: {{ $worker.role | quote }} }
             - { name: ZASP_COMPLIANCE_EXPORT_WEB_IDENTITY_TOKEN_FILE, value: "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: database, mountPath: /var/run/secrets/zasp-compliance, readOnly: true }
             - { name: identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
           startupProbe: { httpGet: { path: /healthz, port: internal }, failureThreshold: 30, periodSeconds: 2, timeoutSeconds: 1 }
@@ -83,6 +85,7 @@ spec:
           resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: "1", memory: 1Gi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: database
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ printf "%s-secrets" $name | quote }} } }
         - name: identity

@@ -136,12 +136,14 @@ spec:
             - { name: ZASP_RED_TEAM_RUNNER_IMAGE, value: {{ $worker.image | quote }} }
             {{- end }}
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: secrets, mountPath: {{ $worker.mount }}, readOnly: true }
             {{- if and $root.Values.authorizationTemporal.profile (eq $worker.mode "red-team") }}
             {{- include "zasp.runtimeServices.mount" $root | nindent 12 }}
             {{- end }}
             - { name: web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         {{- if and $root.Values.authorizationTemporal.profile (eq $worker.mode "red-team") }}
         {{- include "zasp.runtimeServices.volume" $root | nindent 8 }}
         {{- end }}
@@ -231,6 +233,7 @@ spec:
             - { name: ZASP_RED_TEAM_ADAPTER_REQUEST_TIMEOUT, value: {{ .Values.redTeam.adapterRequestTimeout | quote }} }
             - { name: ZASP_RED_TEAM_ADAPTER_SHUTDOWN_TIMEOUT, value: {{ .Values.redTeam.adapterShutdownTimeout | quote }} }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: secrets, mountPath: /var/run/secrets/zasp-red-team-adapter-db, readOnly: true }
             {{- if .Values.authorizationTemporal.profile }}
             {{- include "zasp.runtimeServices.mount" . | nindent 12 }}
@@ -241,6 +244,7 @@ spec:
             - { name: secrets, mountPath: /var/run/secrets/zasp/red-team-adapter-tls/tls.key, subPath: tls.key, readOnly: true }
             - { name: web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         {{- if .Values.authorizationTemporal.profile }}
         {{- include "zasp.runtimeServices.volume" . | nindent 8 }}
         {{- include "zasp.workerKeys.volumes" . | nindent 8 }}

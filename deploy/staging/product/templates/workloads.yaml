@@ -214,6 +214,7 @@ spec:
               {{- end }}
               exec /app/agentsec-api
           volumeMounts:
+            {{- include "zasp.database.caMount" $root | nindent 12 }}
             {{- if $root.Values.deploymentAdmin.enabled }}
             - { name: deployment-admin, mountPath: /var/run/secrets/zasp-deployment-admin, readOnly: true }
             {{- end }}
@@ -233,6 +234,7 @@ spec:
           {{- end }}
       {{- if eq .name "agentsec-api" }}
       volumes:
+        {{- include "zasp.database.caVolume" $root | nindent 8 }}
         {{- if $root.Values.deploymentAdmin.enabled }}
         - name: deployment-admin
           secret:
@@ -332,9 +334,11 @@ spec:
             - { name: ZASP_DISCOVERY_TOOL_VERSION, value: {{ required "discovery.toolVersion is required" .Values.discovery.toolVersion | quote }} }
             - { name: ZASP_GATEWAY_DECISION_RETENTION_DAYS, value: {{ int (required "hostedGateway.decisionRetentionDays is required" .Values.hostedGateway.decisionRetentionDays) | quote }} }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: scheduler-secrets, mountPath: /var/run/secrets/zasp-scheduler, readOnly: true }
             {{- include "zasp.runtimeServices.mount" . | nindent 12 }}
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         {{- include "zasp.runtimeServices.volume" . | nindent 8 }}
         - name: scheduler-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.schedulerProviderClassName | quote }} } }
@@ -444,6 +448,7 @@ spec:
             - { name: ZASP_SECURITY_AGENT_PLANNER_MAX_TOKENS, value: "512" }
             - { name: ZASP_SECURITY_AGENT_PLANNER_POLICY_VERSION, value: "security-agent-planner-v1" }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: security-agent-secrets, mountPath: /var/run/secrets/zasp-security-agent, readOnly: true }
             {{- if .Values.authorizationTemporal.profile }}
             {{- include "zasp.runtimeServices.mount" . | nindent 12 }}
@@ -455,6 +460,7 @@ spec:
             - { name: runner-temp, mountPath: /tmp }
             {{- end }}
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         {{- if .Values.authorizationTemporal.profile }}
         {{- include "zasp.runtimeServices.volume" . | nindent 8 }}
         {{- include "zasp.workerKeys.volumes" . | nindent 8 }}
@@ -532,11 +538,13 @@ spec:
             - { name: ZASP_SECURITY_AGENT_REMEDIATION_SECRET_PREFIX, value: {{ required "securityAgentRemediation.secretPrefix is required" .Values.securityAgentRemediation.secretPrefix | quote }} }
             {{- end }}
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: security-agent-action-secrets, mountPath: /var/run/secrets/zasp-security-agent-action, readOnly: true }
             {{- if .Values.securityAgentRemediation.enabled }}
             - { name: remediation-web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
             {{- end }}
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: security-agent-action-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.securityAgentActionProviderClassName | quote }} } }
         {{- if .Values.securityAgentRemediation.enabled }}
@@ -596,8 +604,11 @@ spec:
             - { name: ZASP_SHUTDOWN_TIMEOUT, value: "20s" }
             - { name: ZASP_GATEWAY_SIGNING_KEY_ID, value: {{ required "gatewayPolicy.signingKeyID is required" .Values.gatewayPolicy.signingKeyID | quote }} }
             - { name: ZASP_GATEWAY_SIGNING_PRIVATE_KEY_FILE, value: /var/run/secrets/zasp-policy-deployment/gateway-signing-private-key }
-          volumeMounts: [{ name: policy-deployment-secrets, mountPath: /var/run/secrets/zasp-policy-deployment, readOnly: true }]
+          volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
+            - { name: policy-deployment-secrets, mountPath: /var/run/secrets/zasp-policy-deployment, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: policy-deployment-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.policyDeploymentProviderClassName | quote }} } }
 ---
@@ -717,6 +728,7 @@ spec:
             - { name: ZASP_PROVIDER_TIMEOUT, value: {{ required "discovery.providerTimeout is required" .Values.discovery.providerTimeout | quote }} }
             - { name: ZASP_DISCOVERY_READINESS_TIMEOUT, value: {{ required "discovery.readinessTimeout is required" .Values.discovery.readinessTimeout | quote }} }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             {{- if $connectorBao }}
             {{- include "zasp.openbao.mount" . | nindent 12 }}
             {{- end }}
@@ -727,6 +739,7 @@ spec:
             - { name: discovery-web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
             - { name: nango-service-key, mountPath: /var/run/secrets/zasp-nango, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         {{- if $connectorBao }}
         {{- include "zasp.openbao.volumes" (dict "role" "discovery") | nindent 8 }}
         {{- end }}
@@ -797,8 +810,11 @@ spec:
             - { name: ZASP_LEASE_DURATION, value: "30s" }
             - { name: ZASP_BATCH_SIZE, value: "8" }
             - { name: ZASP_SHUTDOWN_TIMEOUT, value: "15s" }
-          volumeMounts: [{ name: projection-risk-secrets, mountPath: /var/run/secrets/zasp-projection-risk, readOnly: true }]
+          volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
+            - { name: projection-risk-secrets, mountPath: /var/run/secrets/zasp-projection-risk, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: projection-risk-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.projectionRiskProviderClassName | quote }} } }
 ---
@@ -858,9 +874,11 @@ spec:
             - { name: ZASP_NEO4J_EXPECTED_PRINCIPAL, value: {{ required "projectionGraph.expectedPrincipal is required" .Values.projectionGraph.expectedPrincipal | quote }} }
             - { name: ZASP_NEO4J_EXPECTED_ROLE, value: {{ required "projectionGraph.expectedRole is required" .Values.projectionGraph.expectedRole | quote }} }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: projection-graph-secrets, mountPath: /var/run/secrets/zasp-projection-graph, readOnly: true }
             - { name: projection-graph-web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: projection-graph-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.projectionGraphProviderClassName | quote }} } }
         - name: projection-graph-web-identity
@@ -925,12 +943,14 @@ spec:
             - { name: ZASP_OPENSEARCH_ENDPOINT, value: {{ required "projectionSearch.endpoint is required" .Values.projectionSearch.endpoint | quote }} }
             - { name: ZASP_OPENSEARCH_INDEX, value: {{ required "projectionSearch.index is required" .Values.projectionSearch.index | quote }} }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             {{- if .Values.searchTLS.enabled }}
             {{- include "zasp.searchTLS.mount" . | nindent 12 }}
             {{- end }}
             - { name: projection-search-secrets, mountPath: /var/run/secrets/zasp-projection-search, readOnly: true }
             - { name: projection-web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         {{- if .Values.searchTLS.enabled }}
         {{- include "zasp.searchTLS.volume" "inventory" | nindent 8 }}
         {{- end }}
@@ -994,9 +1014,11 @@ spec:
             - { name: ZASP_OUTBOX_ROLE_ARN, value: {{ required "outbox.roleArn is required" .Values.outbox.roleArn | quote }} }
             - { name: ZASP_OUTBOX_WEB_IDENTITY_TOKEN_FILE, value: {{ required "outbox.webIdentityTokenFile is required" .Values.outbox.webIdentityTokenFile | quote }} }
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: outbox-secrets, mountPath: /var/run/secrets/zasp-outbox, readOnly: true }
             - { name: outbox-web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: outbox-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.outboxProviderClassName | quote }} } }
         - name: outbox-web-identity
@@ -1101,6 +1123,7 @@ spec:
           {{- end }}
           {{- end }}
           volumeMounts:
+            {{- include "zasp.database.caMount" $ | nindent 12 }}
             {{- if $recoveryBao }}
             {{- include "zasp.openbao.mount" . | nindent 12 }}
             {{- end }}
@@ -1110,6 +1133,7 @@ spec:
             - { name: kubernetes-api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
           {{- end }}
       volumes:
+        {{- include "zasp.database.caVolume" $ | nindent 8 }}
         {{- if $recoveryBao }}
         {{- include "zasp.openbao.volumes" (dict "role" $workload.operation) | nindent 8 }}
         {{- end }}

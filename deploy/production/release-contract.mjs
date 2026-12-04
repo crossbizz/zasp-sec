@@ -24,6 +24,7 @@ const root = path.resolve(here, "../..");
 const digestPattern = /^[a-z0-9][a-z0-9./_-]*(?::[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$/;
 const hostPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const namePattern = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
+const secretNamePattern = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
 const productIDPattern = /^pid_[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const imageNames = Object.freeze(["web", "agentsecApi", "agentsecWorker", "attackLabRunner", "redTeamWorker", "eventIngest", "gatewayControl", "runtimeGateway", "sensorAgent"]);
 const tetragonChartDigest = "38a10bca4bffd3efac7cbcc7f99b24dbcd3ef76402aa7bbb72c0b2e2dc0c8111";
@@ -78,11 +79,14 @@ export async function inspectContainerBuilds() {
 }
 
 export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
+  const databaseProvider = value?.database?.provider ?? "supabase";
+  if (value?.recovery?.canaryEnabled === true && databaseProvider !== "neon") throw new Error("release rejected: recovery.canaryEnabled requires database.provider=neon");
   if (!validRelease(value, options?.openbaoClients) || !options || Object.keys(options).some(key => !["schemaVersion", "sessionSearchPhase", "auditExports", "testReconciler", "complianceExports", "attackLabReconciler", "evidenceExportWorkflow", "discoveryScheduleReplayPhase", "runtimeServices", "authorizationTemporal", "openbaoClients"].includes(key))) throw new Error("release rejected");
   if (options.openbaoClients !== undefined && (!options.openbaoClients || typeof options.openbaoClients !== "object" || Array.isArray(options.openbaoClients) ||
     Object.entries(options.openbaoClients).some(([key, val]) => !["namespace", "connectorSecretsProvider", "recoverySigningProvider", "kvMount", "transitKey"].includes(key) || typeof val !== "string" || !/^[a-zA-Z0-9._-]{0,127}$/.test(val)))) throw new Error("release rejected");
   const platformAccountID = value.discovery.roleArn.match(/^arn:aws:iam::([0-9]{12}):role\//)[1];
   const authorizationTemporal = normalizeAuthorizationTemporalProfile(options.authorizationTemporal, options, platformAccountID);
+  if (databaseProvider === "supabase" && !authorizationTemporal) throw new Error("release rejected: database.provider=supabase requires the baseline authorizationTemporal profile");
   const runtimeServices = options.runtimeServices ? structuredClone(options.runtimeServices) : undefined;
   if (authorizationTemporal) {
     const roles = Object.values(value).flatMap(section => section && typeof section === "object" ? Object.entries(section).filter(([key]) => /rolearn$/i.test(key)).map(([, role]) => role) : []);
@@ -99,7 +103,10 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
   validateComplianceExportCollisions(value, complianceExports, auditExports, testReconciler);
   const attackLabReconciler = normalizeAttackLabReconciler(options.attackLabReconciler, platformAccountID, schemaVersion, sessionSearchPhase);
   validateAttackLabReconcilerCollisions(value, attackLabReconciler, auditExports, testReconciler, complianceExports);
+  const recovery = value.recovery?.canaryEnabled ? value.recovery : undefined;
   const set = [
+    ["database.provider", databaseProvider],
+    ...(value.database?.caSecretName ? [["database.caSecretName", value.database.caSecretName]] : []),
     ["schema.expectedVersion", String(schemaVersion)],
     ...Object.entries(options.openbaoClients ?? {}).map(([name, setting]) => [`openbaoClients.${name}`, setting]),
     // The named current profile is installed from the baseline schema. Every
@@ -123,10 +130,6 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
     ["serviceAccounts.projectionSearch.roleArn", value.projectionSearch.roleArn],
     ["serviceAccounts.projectionSearchInit.roleArn", value.projectionSearch.initRoleArn],
     ["serviceAccounts.outbox.roleArn", value.outbox.roleArn],
-    ["serviceAccounts.recoveryBackupOutbox.roleArn", value.recovery.backupOutboxRoleArn],
-    ["serviceAccounts.recoveryRestoreOutbox.roleArn", value.recovery.restoreOutboxRoleArn],
-    ["serviceAccounts.recoveryBackup.roleArn", value.recovery.backupRoleArn],
-    ["serviceAccounts.recoveryRestore.roleArn", value.recovery.restoreRoleArn],
     ["serviceAccounts.redTeamOutbox.roleArn", value.redTeam.outboxRoleArn],
     ["serviceAccounts.redTeamWorker.roleArn", value.redTeam.workerRoleArn],
     ["serviceAccounts.redTeamAdapter.roleArn", value.redTeam.adapterRoleArn],
@@ -158,10 +161,6 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
     ["secrets.projectionGraphPostgresDSNObjectName", "zasp/production/postgres-projection-graph-dsn"],
     ["secrets.projectionSearchPostgresDSNObjectName", "zasp/production/postgres-projection-search-dsn"],
     ["secrets.outboxPostgresDSNObjectName", "zasp/production/postgres-outbox-worker-dsn"],
-    ["secrets.recoveryBackupOutboxPostgresDSNObjectName", "zasp/production/postgres-recovery-outbox-worker-dsn"],
-    ["secrets.recoveryRestoreOutboxPostgresDSNObjectName", "zasp/production/postgres-recovery-outbox-worker-dsn"],
-    ["secrets.recoveryBackupPostgresDSNObjectName", "zasp/production/postgres-recovery-worker-dsn"],
-    ["secrets.recoveryRestorePostgresDSNObjectName", "zasp/production/postgres-recovery-worker-dsn"],
     ["secrets.redTeamOutboxPostgresDSNObjectName", "zasp/production/postgres-red-team-outbox-dsn"],
     ["secrets.redTeamWorkerPostgresDSNObjectName", "zasp/production/postgres-red-team-worker-dsn"],
     ["secrets.redTeamAdapterPostgresDSNObjectName", "zasp/production/postgres-red-team-adapter-dsn"],
@@ -263,29 +262,6 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
     ["outbox.roleArn", value.outbox.roleArn],
     ["outbox.webIdentityTokenFile", value.outbox.webIdentityTokenFile],
     ...value.outbox.egressCIDRs.map((cidr, index) => [`network.outboxEgressCIDRs[${index}]`, cidr]),
-    ["recovery.canaryEnabled", String(value.recovery.canaryEnabled)],
-    ["recovery.awsRegion", value.recovery.awsRegion],
-    ["recovery.backupQueueURL", value.recovery.backupQueueURL],
-    ["recovery.restoreQueueURL", value.recovery.restoreQueueURL],
-    ["recovery.evidenceBucket", value.recovery.evidenceBucket],
-    ["recovery.evidenceBucketOwner", value.recovery.evidenceBucketOwner],
-    ["recovery.evidenceKMSKeyArn", value.recovery.evidenceKMSKeyArn],
-    ["recovery.evidenceEncryption", value.recovery.evidenceEncryption ?? "aws-kms"],
-    ["recovery.signingKMSKeyArn", value.recovery.signingKMSKeyArn],
-    ["recovery.backupOutboxRoleArn", value.recovery.backupOutboxRoleArn],
-    ["recovery.restoreOutboxRoleArn", value.recovery.restoreOutboxRoleArn],
-    ["recovery.backupRoleArn", value.recovery.backupRoleArn],
-    ["recovery.restoreRoleArn", value.recovery.restoreRoleArn],
-    ["recovery.webIdentityTokenFile", value.recovery.webIdentityTokenFile],
-    ["recovery.neonProjectID", value.recovery.neonProjectID],
-    ["recovery.neonBranchID", value.recovery.neonBranchID],
-    ["recovery.neonSecretReference", value.recovery.neonSecretReference],
-    ["recovery.kubernetesEndpoint", value.recovery.kubernetesEndpoint],
-    ["recovery.runnerImage", value.recovery.runnerImage],
-    ["recovery.runnerServiceAccount", value.recovery.runnerServiceAccount],
-    ...value.recovery.egressCIDRs.map((cidr, index) => [`network.recoveryEgressCIDRs[${index}]`, cidr]),
-    ...value.recovery.neonEgressCIDRs.map((cidr, index) => [`recovery.neonEgressCIDRs[${index}]`, cidr]),
-    ...value.recovery.kubernetesAPICIDRs.map((cidr, index) => [`network.recoveryKubernetesAPICIDRs[${index}]`, cidr]),
     ["redTeam.awsRegion", value.redTeam.awsRegion],
     ["redTeam.queueURL", value.redTeam.queueURL],
     ["redTeam.evidenceBucket", value.redTeam.evidenceBucket],
@@ -338,7 +314,7 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
     ["runtime.projectionRoleArn", value.runtime.projectionRoleArn],
     ["runtime.completeRoleArn", value.runtime.completeRoleArn],
     ...value.runtime.egressCIDRs.map((cidr, index) => [`network.runtimeEgressCIDRs[${index}]`, cidr]),
-    ["network.postgresCIDR", "10.30.0.0/24"], ["network.stytchCIDR", "10.40.0.0/24"], ["network.opensearchCIDR", "10.50.0.0/24"],
+    ["network.postgresCIDR", value.database?.egressCIDR ?? "10.30.0.0/24"], ["network.stytchCIDR", "10.40.0.0/24"], ["network.opensearchCIDR", "10.50.0.0/24"],
     ["network.neo4jCIDR", value.projectionGraph.endpointCIDR],
     ["network.canaryCIDR", "10.60.0.0/24"],
     ["connectors.awsRegion", value.connectors.awsRegion],
@@ -366,6 +342,22 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
     ...value.telemetry.egressCIDRs.map((cidr, index) => [`telemetry.egressCIDRs[${index}]`, cidr]),
     ...imageNames.map((name) => [`global.productImages.${name}`, value.images[name]]),
   ];
+  if (recovery) set.push(
+    ["serviceAccounts.recoveryBackupOutbox.roleArn", recovery.backupOutboxRoleArn],
+    ["serviceAccounts.recoveryRestoreOutbox.roleArn", recovery.restoreOutboxRoleArn],
+    ["serviceAccounts.recoveryBackup.roleArn", recovery.backupRoleArn],
+    ["serviceAccounts.recoveryRestore.roleArn", recovery.restoreRoleArn],
+    ["secrets.recoveryBackupOutboxPostgresDSNObjectName", "zasp/production/postgres-recovery-outbox-worker-dsn"],
+    ["secrets.recoveryRestoreOutboxPostgresDSNObjectName", "zasp/production/postgres-recovery-outbox-worker-dsn"],
+    ["secrets.recoveryBackupPostgresDSNObjectName", "zasp/production/postgres-recovery-worker-dsn"],
+    ["secrets.recoveryRestorePostgresDSNObjectName", "zasp/production/postgres-recovery-worker-dsn"],
+    ["recovery.canaryEnabled", "true"],
+    ["recovery.evidenceEncryption", recovery.evidenceEncryption ?? "aws-kms"],
+    ...recoveryKeys.filter((key) => key !== "canaryEnabled" && !Array.isArray(recovery[key])).map((key) => [`recovery.${key}`, recovery[key]]),
+    ...recovery.egressCIDRs.map((cidr, index) => [`network.recoveryEgressCIDRs[${index}]`, cidr]),
+    ...recovery.neonEgressCIDRs.map((cidr, index) => [`recovery.neonEgressCIDRs[${index}]`, cidr]),
+    ...recovery.kubernetesAPICIDRs.map((cidr, index) => [`network.recoveryKubernetesAPICIDRs[${index}]`, cidr]),
+  );
   // The baseline schema fixes the operator and service login names; the chart
   // defaults carry them, so the historical names are not sent.
   if (authorizationTemporal) for (let index = set.length - 1; index >= 0; index--) if (set[index][0].startsWith("databasePrincipals.")) set.splice(index, 1);
@@ -381,11 +373,12 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
   if (authorizationTemporal) for (const entry of set) {
     if (entry[0].startsWith("secrets.") && entry[0].endsWith("ObjectName") && entry[1].startsWith("zasp/production/")) entry[1] = "zasp-production/" + entry[1].slice("zasp/production/".length).replaceAll("/", "-");
   }
-  return {set, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices};
+  const database = { provider: databaseProvider, caSecretName: value.database?.caSecretName };
+  return {set, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices, recoveryEnabled: Boolean(recovery), database};
 }
 
 export async function renderRelease(value, options = { schemaVersion: 49 }) {
-  const {set, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices} = hostedReleaseInputs(value, options);
+  const {set, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices, recoveryEnabled, database} = hostedReleaseInputs(value, options);
   const chart = path.join(root, "deploy/staging/product");
   const valueArgs = [];
   for (const [key, entry] of set) valueArgs.push("--set-string", `${key}=${entry.replaceAll("\\", "\\\\").replaceAll(",", "\\,")}`);
@@ -413,7 +406,7 @@ export async function renderRelease(value, options = { schemaVersion: 49 }) {
     throw new Error("release rejected");
   }
   if (resources.length < 20 || resources.some((resource) => !resource?.apiVersion || !resource?.kind || !resource?.metadata?.name)) throw new Error("release rejected");
-  validateRenderedRelease(resources, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal);
+  validateRenderedRelease(resources, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, recoveryEnabled, database);
   return Object.freeze(resources);
 }
 
@@ -490,8 +483,35 @@ function validCustomerEdgeRelease(value) {
   return secretNames.every((name) => namePattern.test(name)) && new Set(secretNames).size === secretNames.length && namePattern.test(value.storageClassName) && value.stateHostPath === "/var/lib/zasp-sensor-lineage" && validCIDRList(value.controlPlaneCIDRs) && validGatewayProxyCIDRList(value.proxyAllowedCIDRs) && validCIDRList(value.kubernetesAPICIDRs) && validCIDRList(value.nodeCIDRs);
 }
 
+function validRecoveryRelease(recovery, discovery, platformAccountID, openbaoClients) {
+  if (recovery === undefined) return true;
+  if (!recovery || typeof recovery !== "object" || Array.isArray(recovery)) return false;
+  if (recovery.canaryEnabled === false) return Object.keys(recovery).every((key) => recoveryKeys.includes(key) || key === "evidenceEncryption");
+  if (!validEvidenceReleaseKeys(recovery, recoveryKeys) || recovery.canaryEnabled !== true) return false;
+  const recoveryBackupQueue = /^https:\/\/sqs\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/([0-9]{12})\/agentsec-recovery-backup-jobs$/.exec(recovery.backupQueueURL);
+  const recoveryRestoreQueue = /^https:\/\/sqs\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/([0-9]{12})\/agentsec-recovery-restore-jobs$/.exec(recovery.restoreQueueURL);
+
+  const recoverySigning = /^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key\/[0-9a-f-]{36}$/.exec(recovery.signingKMSKeyArn);
+  const recoveryRoles = ["backupOutbox", "restoreOutbox", "backup", "restore"].map((name) => new RegExp(`^arn:aws:iam::([0-9]{12}):role/zasp-production-recovery-${name.replace(/[A-Z]/g, (character) => `-${character.toLowerCase()}`)}$`).exec(recovery[`${name}RoleArn`]));
+  const recoveryRunner = /^([0-9]{12})\.dkr\.ecr\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/zasp\/agentsec-worker@sha256:[0-9a-f]{64}$/.exec(recovery.runnerImage);
+  const hasTransitOnly = openbaoClients?.recoverySigningProvider === "openbao" && recovery.signingKMSKeyArn === "";
+  if (!hasTransitOnly && (!recoverySigning || recoverySigning[1] !== recovery.awsRegion || recoverySigning[2] !== platformAccountID)) return false;
+  if (!recoveryBackupQueue || !recoveryRestoreQueue || !recoveryRunner || recoveryRoles.some((role) => !role) || recoveryRoles.some((role) => role[1] !== platformAccountID)) return false;
+  if (recovery.awsRegion !== recoveryBackupQueue[1] || recovery.awsRegion !== recoveryRestoreQueue[1] || recovery.awsRegion !== recoveryRunner[2] || recoveryBackupQueue[2] !== platformAccountID || recoveryRestoreQueue[2] !== platformAccountID || recoveryRunner[1] !== platformAccountID || recovery.evidenceBucketOwner !== platformAccountID) return false;
+  if ((recovery.evidenceEncryption ?? "aws-kms") !== (discovery.evidenceEncryption ?? "aws-kms") || recovery.evidenceBucket !== discovery.evidenceBucket || recovery.evidenceKMSKeyArn !== discovery.evidenceKMSKeyArn || (!hasTransitOnly && recovery.signingKMSKeyArn === recovery.evidenceKMSKeyArn) || recovery.webIdentityTokenFile !== "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" || recovery.neonSecretReference !== "ref:neon/project-api-key" || recovery.kubernetesEndpoint !== "https://kubernetes.default.svc" || recovery.runnerServiceAccount !== "agentsec-recovery-runner") return false;
+  if (!/^[a-z][a-z0-9-]{2,62}$/.test(recovery.neonProjectID) || !/^br-[a-z0-9][a-z0-9-]{1,62}$/.test(recovery.neonBranchID) || !validPrivateCIDRList(recovery.egressCIDRs) || !validProviderCIDRList(recovery.neonEgressCIDRs) || !validPrivateCIDRList(recovery.kubernetesAPICIDRs) || hasCIDROverlap([...recovery.egressCIDRs, ...recovery.neonEgressCIDRs, ...recovery.kubernetesAPICIDRs])) return false;
+  return true;
+}
+
 function validRelease(value, openbaoClients) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).sort().join("\0") !== ["attackLab", "awsS3CIDRs", "connectorEgressCIDRs", "connectors", "discovery", "findingTicketEgressCIDRs", "securityAgentPlanner", "projectionGraph", "projectionRisk", "projectionSearch", "outbox", "recovery", "redTeam", "runtime", "nango", "telemetry", "host", "images", "secretProviderClass", "tlsSecretName"].sort().join("\0")) return false;
+  const requiredKeys = ["attackLab", "awsS3CIDRs", "connectorEgressCIDRs", "connectors", "discovery", "findingTicketEgressCIDRs", "securityAgentPlanner", "projectionGraph", "projectionRisk", "projectionSearch", "outbox", "redTeam", "runtime", "nango", "telemetry", "host", "images", "secretProviderClass", "tlsSecretName"];
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).filter((key) => key !== "database" && key !== "recovery").sort().join("\0") !== requiredKeys.sort().join("\0")) return false;
+  if (value.database !== undefined) {
+    if (!value.database || typeof value.database !== "object" || Array.isArray(value.database) || Object.keys(value.database).some((key) => !["provider", "egressCIDR", "caSecretName"].includes(key))) return false;
+    if (Object.hasOwn(value.database, "provider") && !["supabase", "neon", "postgres"].includes(value.database.provider)) return false;
+    if (Object.hasOwn(value.database, "egressCIDR") && !validDatabaseEgressCIDR(value.database.egressCIDR)) return false;
+    if (Object.hasOwn(value.database, "caSecretName") && (typeof value.database.caSecretName !== "string" || value.database.caSecretName !== "" && !secretNamePattern.test(value.database.caSecretName))) return false;
+  }
   if (!hostPattern.test(value.host) || !namePattern.test(value.tlsSecretName) || !namePattern.test(value.secretProviderClass)) return false;
   if (!validS3CIDRList(value.awsS3CIDRs)) return false;
   if (!value.images || typeof value.images !== "object" || Array.isArray(value.images) || Object.keys(value.images).sort().join("\0") !== [...imageNames].sort().join("\0")) return false;
@@ -523,19 +543,7 @@ function validRelease(value, openbaoClients) {
   const outboxRole = /^arn:aws:iam::([0-9]{12}):role\/zasp-production-outbox$/.exec(value.outbox.roleArn);
   const outboxQueue = /^https:\/\/sqs\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/([0-9]{12})\/agentsec-discovery-jobs$/.exec(value.outbox.queueURL);
   if (!outboxRole || !outboxQueue || value.outbox.awsRegion !== outboxQueue[1] || outboxRole[1] !== outboxQueue[2] || outboxRole[1] !== discoveryRole[1] || value.outbox.webIdentityTokenFile !== "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" || !validCIDRList(value.outbox.egressCIDRs)) return false;
-  if (!validEvidenceReleaseKeys(value.recovery, recoveryKeys) || value.recovery.canaryEnabled !== true) return false;
-  const recoveryBackupQueue = /^https:\/\/sqs\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/([0-9]{12})\/agentsec-recovery-backup-jobs$/.exec(value.recovery.backupQueueURL);
-  const recoveryRestoreQueue = /^https:\/\/sqs\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/([0-9]{12})\/agentsec-recovery-restore-jobs$/.exec(value.recovery.restoreQueueURL);
-
-  const recoverySigning = /^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key\/[0-9a-f-]{36}$/.exec(value.recovery.signingKMSKeyArn);
-  const recoveryRoles = ["backupOutbox", "restoreOutbox", "backup", "restore"].map((name) => new RegExp(`^arn:aws:iam::([0-9]{12}):role/zasp-production-recovery-${name.replace(/[A-Z]/g, (character) => `-${character.toLowerCase()}`)}$`).exec(value.recovery[`${name}RoleArn`]));
-  const recoveryRunner = /^([0-9]{12})\.dkr\.ecr\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/zasp\/agentsec-worker@sha256:[0-9a-f]{64}$/.exec(value.recovery.runnerImage);
-  const hasTransitOnly = openbaoClients?.recoverySigningProvider === "openbao" && value.recovery.signingKMSKeyArn === "";
-  if (!hasTransitOnly && (!recoverySigning || recoverySigning[1] !== value.recovery.awsRegion || recoverySigning[2] !== discoveryRole[1])) return false;
-  if (!recoveryBackupQueue || !recoveryRestoreQueue || !recoveryRunner || recoveryRoles.some((role) => !role) || recoveryRoles.some((role) => role[1] !== discoveryRole[1])) return false;
-  if (value.recovery.awsRegion !== recoveryBackupQueue[1] || value.recovery.awsRegion !== recoveryRestoreQueue[1] || value.recovery.awsRegion !== recoveryRunner[2] || recoveryBackupQueue[2] !== discoveryRole[1] || recoveryRestoreQueue[2] !== discoveryRole[1] || recoveryRunner[1] !== discoveryRole[1] || value.recovery.evidenceBucketOwner !== discoveryRole[1]) return false;
-  if ((value.recovery.evidenceEncryption ?? "aws-kms") !== (value.discovery.evidenceEncryption ?? "aws-kms") || value.recovery.evidenceBucket !== value.discovery.evidenceBucket || value.recovery.evidenceKMSKeyArn !== value.discovery.evidenceKMSKeyArn || (!hasTransitOnly && value.recovery.signingKMSKeyArn === value.recovery.evidenceKMSKeyArn) || value.recovery.webIdentityTokenFile !== "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" || value.recovery.neonSecretReference !== "ref:neon/project-api-key" || value.recovery.kubernetesEndpoint !== "https://kubernetes.default.svc" || value.recovery.runnerServiceAccount !== "agentsec-recovery-runner") return false;
-  if (!/^[a-z][a-z0-9-]{2,62}$/.test(value.recovery.neonProjectID) || !/^br-[a-z0-9][a-z0-9-]{1,62}$/.test(value.recovery.neonBranchID) || !validPrivateCIDRList(value.recovery.egressCIDRs) || !validProviderCIDRList(value.recovery.neonEgressCIDRs) || !validPrivateCIDRList(value.recovery.kubernetesAPICIDRs) || hasCIDROverlap([...value.recovery.egressCIDRs, ...value.recovery.neonEgressCIDRs, ...value.recovery.kubernetesAPICIDRs])) return false;
+  if (!validRecoveryRelease(value.recovery, value.discovery, discoveryRole[1], openbaoClients)) return false;
   if (!value.redTeam || typeof value.redTeam !== "object" || Array.isArray(value.redTeam) || Object.keys(value.redTeam).sort().join("\0") !== [...redTeamKeys].sort().join("\0")) return false;
   const redTeamQueue = /^https:\/\/sqs\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/([0-9]{12})\/agentsec-red-team-tests$/.exec(value.redTeam.queueURL);
   const redTeamKMS = /^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.exec(value.redTeam.evidenceKMSKeyArn);
@@ -587,7 +595,7 @@ function validRelease(value, openbaoClients) {
   return value.telemetry.backend === "newrelic" && value.telemetry.endpoint === "https://otlp.nr-data.net";
 }
 
-export function validateRenderedRelease(resources, platformAccountID, schemaVersion = 49, sessionSearchPhase = "compatibility", expectedAuditExports, expectedTestReconciler, expectedComplianceExports, expectedAttackLabReconciler, expectedEvidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal) {
+export function validateRenderedRelease(resources, platformAccountID, schemaVersion = 49, sessionSearchPhase = "compatibility", expectedAuditExports, expectedTestReconciler, expectedComplianceExports, expectedAttackLabReconciler, expectedEvidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, recoveryEnabled = true, database) {
   const accountPattern = /^[0-9]{12}$/;
   if (!Array.isArray(resources) || !accountPattern.test(platformAccountID) || platformAccountID === "000000000000" || (authorizationTemporal ? schemaVersion !== 61 || sessionSearchPhase !== "precision-intake" || discoveryScheduleReplayPhase !== "active" : !validSessionSearchPhase(schemaVersion, sessionSearchPhase) || !validDiscoveryScheduleReplayPhase(schemaVersion, discoveryScheduleReplayPhase))) throw new Error("release rejected");
   const auditExports = normalizeAuditExports(expectedAuditExports, platformAccountID, schemaVersion, sessionSearchPhase);
@@ -596,11 +604,11 @@ export function validateRenderedRelease(resources, platformAccountID, schemaVers
   const attackLabReconciler = normalizeAttackLabReconciler(expectedAttackLabReconciler, platformAccountID, schemaVersion, sessionSearchPhase);
   validateAttackLabWorkflowReadiness(resources, Boolean(attackLabReconciler));
   validateExportWorkflowReadiness(resources, Boolean(evidenceExportWorkflow));
-  validateAttackLabReconcilerResources(resources, attackLabReconciler, schemaVersion);
-  validateComplianceExportResources(resources, complianceExports, schemaVersion, attackLabReconciler, Boolean(evidenceExportWorkflow));
-  validateAuditExportResources(resources, auditExports, schemaVersion, complianceExports, attackLabReconciler);
+  validateAttackLabReconcilerResources(resources, attackLabReconciler, schemaVersion, database);
+  validateComplianceExportResources(resources, complianceExports, schemaVersion, attackLabReconciler, Boolean(evidenceExportWorkflow), database);
+  validateAuditExportResources(resources, auditExports, schemaVersion, complianceExports, attackLabReconciler, database);
   const testReconciler = normalizeTestReconciler(expectedTestReconciler, platformAccountID, schemaVersion, sessionSearchPhase);
-  validateTestReconcilerResources(resources, testReconciler, schemaVersion);
+  validateTestReconcilerResources(resources, testReconciler, schemaVersion, database);
   const deployments = new Map(resources.filter(({ kind }) => kind === "Deployment").map((resource) => [resource.metadata?.name, resource]));
   const deploymentIdentities = new Map([
     ["web", "agentsec-web"],
@@ -611,10 +619,6 @@ export function validateRenderedRelease(resources, platformAccountID, schemaVers
     ["agentsec-security-agent-action", "zasp-security-agent-action"],
     ["agentsec-policy-deployment", "zasp-policy-deployment"],
     ["agentsec-outbox-publisher", "zasp-outbox-publisher"],
-    ["agentsec-recovery-backup-outbox", "zasp-recovery-backup-outbox"],
-    ["agentsec-recovery-restore-outbox", "zasp-recovery-restore-outbox"],
-    ["agentsec-recovery-backup", "zasp-recovery-backup"],
-    ["agentsec-recovery-restore", "zasp-recovery-restore"],
     ["agentsec-red-team-outbox", "zasp-red-team-outbox"],
     ["agentsec-red-team-worker", "zasp-red-team-worker"],
     ["agentsec-red-team-adapter", "zasp-red-team-adapter"],
@@ -636,6 +640,8 @@ export function validateRenderedRelease(resources, platformAccountID, schemaVers
     ["nango", "nango"],
     ["otel-collector", "otel-collector"],
   ]);
+  const recoveryRoles = ["backup-outbox", "restore-outbox", "backup", "restore"];
+  if (recoveryEnabled) for (const role of recoveryRoles) deploymentIdentities.set(`agentsec-recovery-${role}`, `zasp-recovery-${role}`);
   if (sessionSearchPhase !== "compatibility") deploymentIdentities.set("agentsec-runtime-session-index-v2", "zasp-runtime-index");
   if (attackLabReconciler) deploymentIdentities.set("security-agent-attack-lab-reconciler", "security-agent-attack-lab-reconciler");
   if (testReconciler) deploymentIdentities.set("zasp-test-reconciler", "zasp-test-reconciler");
@@ -662,10 +668,6 @@ export function validateRenderedRelease(resources, platformAccountID, schemaVers
     ["zasp-security-agent-action", "security-agent-action-worker"],
     ["zasp-policy-deployment", "policy-deployment-worker"],
     ["zasp-outbox-publisher", "outbox"],
-    ["zasp-recovery-backup-outbox", "recovery-backup-outbox"],
-    ["zasp-recovery-restore-outbox", "recovery-restore-outbox"],
-    ["zasp-recovery-backup", "recovery-backup"],
-    ["zasp-recovery-restore", "recovery-restore"],
     ["zasp-red-team-outbox", "red-team-outbox"],
     ["zasp-red-team-worker", "red-team-worker"],
     ["zasp-red-team-adapter", "red-team-adapter"],
@@ -694,6 +696,7 @@ export function validateRenderedRelease(resources, platformAccountID, schemaVers
     ["agentsec-canary", null],
     ["agentsec-canary-secret-sync", "canary-secret-sync"],
   ]);
+  if (recoveryEnabled) for (const role of recoveryRoles) identityContracts.set(`zasp-recovery-${role}`, `recovery-${role}`);
   if (auditExports) {
     identityContracts.set("zasp-audit-export-worker", auditExports.writerRoleArn);
     identityContracts.set("zasp-audit-export-outbox", auditExports.publisherRoleArn);
@@ -772,6 +775,13 @@ function validCABundle(value) {
 function validCIDRList(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 16 || new Set(value).size !== value.length) return false;
   return value.every((cidr) => cidrRange(cidr) !== undefined);
+}
+
+function validDatabaseEgressCIDR(value) {
+  if (cidrRange(value)) return true;
+  if (typeof value !== "string") return false;
+  const match = /^([a-fA-F0-9:]+)\/([1-9][0-9]{0,2})$/.exec(value);
+  return match !== null && isIP(match[1]) === 6 && Number(match[2]) <= 128;
 }
 
 function validGatewayProxyCIDRList(value) {

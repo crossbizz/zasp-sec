@@ -8,7 +8,7 @@
 {{- $product := .Values.product.enabled -}}
 {{- $aws := .Values.nango.aws | default dict -}}
 {{- $awsExternalIDs := and $product .Values.nango.enabled $aws.roleARNs -}}
-{{- $external := .Values.database.external.enabled -}}
+{{- $external := eq (include "zasp.databaseMode" .) "external" -}}
 {{- $dedicated := eq (include "zasp.searchMode" .) "dedicated" -}}
 {{- $dataNode := include "zasp.searchDataEnabled" . -}}
 {{- if $dataNode -}}
@@ -208,6 +208,9 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /zasp/config, readOnly: true }
             - { name: secret, mountPath: /zasp/secret, readOnly: true }
+            {{- if and $external .Values.database.caSecretName }}
+            - { name: database-ca, mountPath: /zasp/database-ca, readOnly: true }
+            {{- end }}
             - { name: run, mountPath: /run/zasp }
             - { name: identity-token, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
             - { name: security-agent, mountPath: /var/run/secrets/zasp-security-agent }
@@ -453,6 +456,10 @@ spec:
         # ./zasp bootstrap-admin, status and backup run here.
         {{- include "zasp.process" (dict "root" $root "name" "toolbox" "image" $api "args" (list "toolbox")) | nindent 8 }}
       volumes:
+        {{- if and $product $external .Values.database.caSecretName }}
+        - name: database-ca
+          secret: { secretName: {{ .Values.database.caSecretName | quote }}, items: [{ key: ca.crt, path: ca.crt }] }
+        {{- end }}
         {{- if $awsExternalIDs }}
         - name: nango-aws-external-ids
           secret:

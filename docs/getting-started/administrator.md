@@ -93,7 +93,7 @@ Prepare the k3s host, persistent storage, workload identities and independent re
 
 ### Profile `aws`
 
-Production. Read [the AWS runbook](../operations/production-aws-runbook.md) first: it lists eleven decisions you must make (region, internet path, graph database, TLS) and what each costs. In short you need an AWS account with administrator access, a domain, a PostgreSQL database you manage (the runbook uses Neon), a live Stytch project, an OpenRouter key, and on your machine Terraform 1.15.8 exactly, Helm, `kubectl`, the AWS CLI v2, Docker with buildx, `psql`, `openssl` and `jq`.
+Production requires an AWS account with administrator access, a domain, a Supabase PostgreSQL project or another configured PostgreSQL provider, a live Stytch project, and an OpenRouter key. Install Terraform 1.15.8, Helm, `kubectl`, the AWS CLI v2, Docker with buildx, `psql`, `openssl` and `jq` on the operator machine. [AWS runbook](../operations/production-aws-runbook.md)
 
 ## Quick start: local
 
@@ -117,7 +117,7 @@ cd zasp-sec
 ./zasp --profile local config init
 ```
 
-4. Open `zasp.env` in an editor. Fill in the three `STYTCH_` values, and the first organization: `ZASP_ORGANIZATION_NAME`, `ZASP_ORGANIZATION_DOMAIN` and `ZASP_ADMIN_EMAIL`. Everything else has a working default.
+4. Fill in the three `STYTCH_` values and the settings for the first organization (`ZASP_ORGANIZATION_NAME`, `ZASP_ORGANIZATION_DOMAIN` and `ZASP_ADMIN_EMAIL`). Configure a dedicated Supabase database, or set `DATABASE_PROVIDER=postgres` to run PostgreSQL locally. [Local database settings](../../deploy/local/real-stack/README.md#product-database)
 
 5. Ask what is missing.
 
@@ -140,7 +140,7 @@ Fix every `MISSING` line and run it again until it ends with `0 missing`.
 ./zasp secrets init
 ```
 
-7. Install, create the first administrator, and start.
+7. Install, create the first administrator, and start. With Supabase, run `./zasp install` and set the service role passwords before starting the stack. [Local database settings](../../deploy/local/real-stack/README.md#product-database)
 
 ```bash
 ./zasp up
@@ -167,7 +167,7 @@ What to do next in the product, starting with connecting the emulated AWS accoun
 
 ### Without Docker
 
-Set `ZASP_DEPENDENCIES=native` in `zasp.env`. PostgreSQL, OpenFGA, the Temporal development server and moto (an AWS emulator) then run as ordinary processes that you install yourself; `./zasp doctor` names each one and how to get it. This is a **reduced stack**:
+Set `ZASP_DEPENDENCIES=native` and `DATABASE_PROVIDER=postgres` in `zasp.env`. PostgreSQL, OpenFGA, the Temporal development server and moto (an AWS emulator) then run as ordinary processes that you install yourself. Run `./zasp doctor` for the native prerequisites. This is a **reduced stack**:
 
 - Nothing can be synced. The outbox and discovery workers are not started, because they verify details of SQS, S3 and KMS that moto answers differently from AWS and LocalStack.
 - There is no search and no graph: OpenSearch and Neo4j have no native mode here.
@@ -199,6 +199,8 @@ The chart is `deploy/kubernetes/zasp`. It is an evaluation chart: one StatefulSe
 **The chart was rendered with Helm 3.16.4 and checked as text. It was never installed on a cluster.** Expect to fix things on a first install, and please report them.
 
 1. On a new evaluation installation run `./zasp --profile kubernetes config init`. In its `zasp.env`, set `ZASP_ORIGIN` (for example `https://zasp.example.test:8443`), the `STYTCH_` values, the first organization, and `ZASP_IMAGE_REGISTRY` (a registry you can push to and the cluster can pull from).
+
+   Use `ZASP_KUBE_DATABASE_HOST`, `ZASP_KUBE_OPERATOR_DSN_FILE` and `ZASP_KUBE_SERVICE_PASSWORD_FILE` for the Supabase product database. Set `ZASP_KUBE_DATABASE_PROJECT_REF` when using the shared Session pooler and `ZASP_KUBE_DATABASE_CA_SECRET` to the Secret containing the database CA under `ca.crt`. For an evaluation with an embedded product database, set `DATABASE_PROVIDER=postgres`. [Database provisioning](../operations/baseline-schema-install.md) · [Chart settings](../../deploy/kubernetes/zasp/README.md)
 
 2. Generate the values file. This writes `zasp-values.yaml`, readable by you only, with every generated key and certificate, and `zasp-values.ca.crt`, the authority your browser must trust.
 
@@ -259,7 +261,7 @@ For AWS discovery in the evaluation chart, add the real read role ARN under `nan
 
 | Dependency | In the pod by default | To use your own |
 | --- | --- | --- |
-| PostgreSQL (product database) | Yes, on loopback, with a persistent volume | `database.external.enabled: true`, `database.external.host`, `secrets.operatorDsn`, `secrets.servicePassword`. Prepare it as [the schema guide](../operations/baseline-schema-install.md) describes. |
+| PostgreSQL (product database) | With `database.provider: postgres` and an empty external host | Supabase is the default. Set `database.external.host`, the operator DSN and the service password. Set `database.supabase.projectRef` for the shared Session pooler. [Chart settings](../../deploy/kubernetes/zasp/README.md) |
 | Temporal | Yes: the development server with a SQLite file | Not possible in this chart. Outside development mode the programs require Temporal over mutual TLS. Use the `aws` profile. |
 | OpenFGA | Yes, with a database in the pod's PostgreSQL | Not possible in this chart, for the same reason: plaintext is accepted on loopback only. |
 | OpenSearch, Neo4j | Yes, without persistence. The next sync rebuilds them. | Not possible in this chart. |
@@ -281,7 +283,7 @@ Two files hold your configuration. Copy them outside the repository and edit the
 | `ZASP_AWS_TFVARS` | `deploy/production/example.tfvars` | Account, region, network, sizing. Replace every `REPLACE`. |
 | `ZASP_AWS_VALUES` | `deploy/production/values-production.example.yaml` | Public origin, images, what Terraform cannot know. Replace every `REQUIRED`. |
 
-For a fresh EKS installation run `./zasp --profile aws config init`, then set the `ZASP_AWS_` settings in that installation’s `zasp.env`.
+For a fresh EKS installation run `./zasp --profile aws config init`, then set the `ZASP_AWS_` settings in that installation’s `zasp.env`. Set `ZASP_AWS_DATABASE_PROJECT_REF` with the shared Supabase Session pooler and set `PGSSLROOTCERT` to the provider CA for database commands on the operator machine. For a Neon or another PostgreSQL installation, set `product_database_provider` in the Terraform variables or `DATABASE_PROVIDER` in the installer configuration. [AWS database setup](../operations/production-aws-runbook.md#1-prepare-the-product-database)
 
 ```bash
 ./zasp doctor
