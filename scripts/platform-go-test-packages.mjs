@@ -54,6 +54,7 @@ export const apiserverFeatureTestFiles = [
   "endpoint_fleet_test.go",
   "finding_verification_test.go",
   "github_assessment_test.go",
+  "github_installation_webhook_test.go",
   "guardrail_handler_test.go",
   "guardrail_postgres_test.go",
   "integration_remediation_role_test.go",
