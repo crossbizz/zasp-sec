@@ -160,6 +160,10 @@ func NewProductMiddleware(security ProductSecurity, next http.Handler) (http.Han
 			return
 		}
 		identity, err := security.Authenticate(request.Context(), credential)
+		if browser && errors.Is(err, ErrRepositoryUnavailable) {
+			writeProductionError(writer, request, ErrRepositoryUnavailable)
+			return
+		}
 		if err != nil || !validRequestIdentity(identity, browser) {
 			writeProductError(writer, http.StatusUnauthorized, "authentication_required", "Authentication required", correlationID)
 			return
