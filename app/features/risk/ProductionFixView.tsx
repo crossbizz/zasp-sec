@@ -229,7 +229,7 @@ function FixReview({ finding, category, scope, canRemediate, canReadRuns, remedi
       <section aria-label="Production verification"><h3>Production verification</h3><p>{docs.check}</p></section>
     </div>
     {history && canReadRuns && <Drawer open title="Fix history" onClose={() => setHistory(false)}>
-      <SecurityAgentActivityPanel direction="runs" kind="finding" entityID={finding.id} scope={scope} permitted={canReadRuns} onNavigate={onNavigate} />
+      <SecurityAgentActivityPanel direction="runs" kind="finding" entityID={finding.id} scope={scope} permitted={canReadRuns} onNavigate={onNavigate} showRunState />
     </Drawer>}
   </Card>;
 }
