@@ -90,7 +90,8 @@ func TestT_F11T_F14DedicatedGitHubDraftRecoversLostAcknowledgement(t *testing.T)
 			if r.URL.Query().Get("head") != "fixture:"+branch || r.URL.Query().Get("state") != "all" {
 				t.Fatal("unbound PR lookup")
 			}
-			if createdPull {
+			requestedBase := r.URL.Query().Get("base")
+			if createdPull && (requestedBase == "" || requestedBase == "main") {
 				return jsonResponse(t, 200, []any{pullResponse()})
 			}
 			return jsonResponse(t, 200, []any{})
@@ -189,6 +190,20 @@ func TestT_F11T_F14DedicatedGitHubDraftRecoversLostAcknowledgement(t *testing.T)
 	if _, err := recovery.Reconcile(context.Background(), grant, change); !errors.Is(err, fixplan.ErrWriterUnavailable) {
 		t.Fatalf("T-P06 direct writer call reached recovery mode: %v", err)
 	}
+	t.Run("default branch change at same revision leaves the original draft in place", func(t *testing.T) {
+		repo.Branch = "release"
+		defer func() { repo.Branch = "main" }()
+		if _, err := p.Find(context.Background(), grant, branch); !errors.Is(err, fixplan.ErrDraftConflict) {
+			t.Fatalf("lookup must reject the draft on the old base: %v", err)
+		}
+		change.ExpectedHead = head
+		if _, err := p.Reconcile(context.Background(), grant, change); !errors.Is(err, fixplan.ErrDraftConflict) {
+			t.Fatalf("a stale draft base must block a new PR: %v", err)
+		}
+		if refWrites != 1 || pullWrites != 1 {
+			t.Fatalf("stale-base attempt repeated provider writes: %d/%d", refWrites, pullWrites)
+		}
+	})
 	createdMessage += " changed"
 	if _, err = p.Find(context.Background(), grant, branch); !errors.Is(err, fixplan.ErrDraftConflict) {
 		t.Fatalf("modified marker: %v", err)

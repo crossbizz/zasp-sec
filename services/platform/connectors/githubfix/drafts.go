@@ -352,7 +352,9 @@ func (s session) commit(ctx context.Context, sha string) (commit, error) {
 func (s session) find(ctx context.Context, branch string) (fixplan.DraftLookup, error) {
 	var pulls []pull
 	owner, _, _ := strings.Cut(s.repository.Name, "/")
-	err := s.requestRepo(ctx, http.MethodGet, "/pulls", url.Values{"head": {owner + ":" + branch}, "base": {s.repository.Branch}, "state": {"all"}, "per_page": {"2"}}, nil, &pulls, http.StatusOK)
+	// A default-branch change must not hide a prior PR on this fix branch.
+	// Validate the base of every match before allowing a provider write.
+	err := s.requestRepo(ctx, http.MethodGet, "/pulls", url.Values{"head": {owner + ":" + branch}, "state": {"all"}, "per_page": {"2"}}, nil, &pulls, http.StatusOK)
 	if err != nil {
 		return fixplan.DraftLookup{}, err
 	}
