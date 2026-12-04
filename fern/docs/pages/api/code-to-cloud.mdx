@@ -56,5 +56,5 @@ These operations require period export support in the deployment. [Compliance ev
 - `GET /api/v1/findings` accepts `view=all` or `view=refined` to include a triage summary. Filter with `queue`, `recent`, `verified_recent`, `advisory`, `q`, `team`, `application`, `type`, `surface` and `priority`. Discovery and verification dates use seven UTC calendar days including today. Use `risk_exceptions=true` on a separate request with optional `cursor` and `limit` to list exceptions for review.
 - Findings responses can include code-to-cloud occurrences, refinement evidence and production verification. The triage summary reports counts for the authorized scope and selected filters.
 - `GET /api/v1/tools` accepts `class=repository` to return authorized repository records.
-- `GET /api/v1/relationship-graph` can return nodes of kind `finding` and `environment`.
+- `GET /api/v1/relationship-graph` can return nodes of kind `finding` and `environment`. A `verified_build_lineage` edge connects a repository to a workload while matching build and deployment evidence stays current. Both endpoints must be visible before the edge contributes to results or counts.
 - MCP discovery and calls use `/mcp`. Code-to-cloud includes three read-only tools. [MCP governance](/concepts/mcp-governance)
