@@ -272,6 +272,7 @@ const OPERATIONS = {
   getHomeSummary: ["home", "getSummary"],
 
   listFindings: ["findings", "list"],
+  listAdvisoryImpact: ["findings", "listAdvisoryImpact"],
   getFinding: ["findings", "get"],
   updateFinding: ["findings", "update"],
   acceptFindingRisk: ["findings", "acceptRisk"],
