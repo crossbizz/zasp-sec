@@ -68,7 +68,7 @@ describe("production Fix review", () => {
 
   it.each([
     ["dependencies", "Dependency and lockfile review", "package-lock.json", "assessed replacement image"],
-    ["containers", "Base image review", "Dockerfile:1", "assess its replacement digest"],
+    ["containers", "Base image review", "Dockerfile:1", "assess the new workload image digest"],
     ["cloud", "Cloud change plan", "AWS / billing-worker-role", "fresh provider read-back"],
   ] as const)("T-F10, T-F12, T-F15, T-F16 guides review and verification for %s", async (finding_type, heading, location, evidence) => {
     const affected: FindingOccurrence = { ...first, location };
@@ -255,7 +255,7 @@ describe("production Fix review", () => {
     expect(preview).not.toHaveTextContent(patch);
     await user.click(within(preview).getByRole("button", { name: "Copy instructions" }));
     expect(clipboard).toHaveBeenCalledWith(expect.stringContaining(`Replacement base digest ${minor}`));
-    expect(clipboard.mock.lastCall?.[0]).toContain("confirm that the affected production workload runs that digest");
+    expect(clipboard.mock.lastCall?.[0]).toContain("assess the new workload image digest, then confirm the affected production workload runs that exact image");
     expect(clipboard.mock.lastCall?.[0]).not.toContain(patch);
     expect(within(preview).queryByRole("button", { name: "Request draft pull request" })).toBeNull();
     expect(fixAPI.submit).not.toHaveBeenCalled();

@@ -99,7 +99,7 @@ function ProposalReview({ proposal, finding, writable, api, reload }: {
         ...(proposal.container && candidate ? [
           `Current base digest ${proposal.container.current_digest}`,
           `Replacement base digest ${candidate.replacement_digest}`,
-          "Build the image, assess its replacement digest, then confirm that the affected production workload runs that digest.",
+          "Build the workload image, assess the new workload image digest, then confirm the affected production workload runs that exact image.",
         ] : []),
       ].join("\n"));
       setCopyState("Instructions copied.");
