@@ -15,7 +15,7 @@ export const inventory = (kind = 'agent') => names.map((name, index) => ({ id: i
 const finding = { id: id(300), source: 'posture', rule: 'unapproved_tool', title: 'Public tool access', severity: 'high', status: 'open', agent_id: id(100), path_id: id(310), evidence_ids: [id(200)], risk_factors: [{ name: 'Public input', evidence_id: id(200) }], version: 1, created_at: at, updated_at: at };
 const findings = [
   finding,
-  { ...finding, id: id(301), rule: 'supported_dependency_upgrade', title: 'Upgrade the production request library', severity: 'critical' },
+  { ...finding, id: id(301), source: 'code_cloud', rule: 'supported_dependency_upgrade', title: 'Upgrade the production request library', severity: 'critical' },
   { ...finding, id: id(302), title: 'Model invocation needs ownership review', severity: 'medium' },
 ];
 const findingWindow = { window_start: '2026-11-10T00:00:00Z', window_end: '2026-11-17T00:00:00Z', timezone: 'UTC' };
@@ -37,6 +37,19 @@ const findingGroups = findings.map((record, index) => {
     }],
   };
 });
+const riskExceptionFinding = {
+  ...findingGroups[1],
+  occurrences: [{
+    ...findingGroups[1].occurrences[0],
+    exception_request: {
+      id: id(350),
+      state: 'pending',
+      requester_id: id(5),
+      reason: 'Allow time to validate the dependency upgrade in staging.',
+      expires_at: '2027-01-15T12:00:00Z',
+    },
+  }],
+};
 const attackPath = { id: id(310), entry_id: id(100), sink_id: id(101), node_ids: [id(100), id(101)], state: 'verified', evidence_ids: [id(200)], blocked_edge: -1, version: 1, created_at: at, updated_at: at };
 const reviewDevice = {
   id: id(701), cohort: 'Support-pilot', state: 'active', version: 1, credential_generation: 1,
@@ -168,7 +181,11 @@ export function fixture(url, fallback) {
   if (path === `agents/${id(100)}/sessions`) return pageOf([{id:id(211),agent_id:id(100),started_at:at}]);
   if (path === `agents/${id(100)}/purpose`) return { agent_id: id(100), revision: 2, allowed_tool_ids: [inventory('tool')[0].id], updated_at: at };
   if (path === `agents/${id(100)}/suggestions`) return { agent_id: id(100), purpose_revision: 2, items: [], more: false, last_scan: null };
-  if (path === 'findings') return url.searchParams.has('view') ? reviewFindingQueue(url.searchParams) : pageOf(findings);
+  if (path === 'findings') {
+    if (url.searchParams.get('risk_exceptions') === 'true') return pageOf([riskExceptionFinding]);
+    return url.searchParams.has('view') ? reviewFindingQueue(url.searchParams) : pageOf(findings);
+  }
+  if (path === `findings/${riskExceptionFinding.id}`) return riskExceptionFinding;
   const findingGroup = findingGroups.find(group => path === `findings/${group.id}`);
   if (findingGroup) return findingGroup;
   if (path === 'attack-paths') return pageOf([attackPath]);

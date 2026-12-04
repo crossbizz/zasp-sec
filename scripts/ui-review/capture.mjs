@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { bootstrap, fixture, fixtureStatus } from './fixtures.mjs';
+import { bootstrap, fixture, fixtureStatus, id } from './fixtures.mjs';
 import { captureViewport } from './viewport-capture.mjs';
 import { inspectLayout, inspectDrawer, inspectSignOutFailure, visitTabs } from './shell-audit.mjs';
 import { captureWorkflows } from './workflows.mjs';
@@ -29,11 +29,13 @@ const viewports = [{ width: 1920, height: 1080 }, { width: 1440, height: 1000 },
 const slides = [], failures = [], consoleErrors = [], assertions = [];
 const audit = [], fallbackReads = new Set();
 let mode = 'normal';
+let riskExceptionRead;
 const context = await browser.newContext();
 await context.route('**/*', async route => {
   const request = route.request(), url = new URL(request.url());
   if (url.origin !== new URL(origin).origin) return route.abort();
   if (!url.pathname.startsWith('/api/v1/')) return route.continue();
+  if (url.pathname === '/api/v1/findings' && url.searchParams.has('risk_exceptions')) riskExceptionRead = url;
   // Review never changes a real backend, even if a control is activated accidentally.
   if (request.method() === 'POST' && /^\/api\/v1\/security-agents\/chat\/threads\/[^/]+\/stream$/.test(url.pathname)) return investigationStream(route);
   if (request.method() !== 'GET') return route.fulfill({ status: 405, json: { code: 'review_read_only', message: 'Visual review does not submit mutations.' } });
@@ -47,6 +49,7 @@ let theme = 'light', viewport = viewports[0];
 
 async function open(route) {
   fallbackReads.clear();
+  riskExceptionRead = undefined;
   await context.addCookies([{ name: 'zasp.theme', value: theme, url: origin }]);
   const response = await page.goto(origin + route, { waitUntil: 'networkidle' });
   assert(response?.ok(), `Route ${route} returned HTTP ${response?.status()}`);
@@ -111,7 +114,22 @@ for (viewport of viewports) {
           assert(await menu.evaluate(e=>document.activeElement===e),'Mobile menu must return focus on every route');
         }
         if ([1440,390].includes(viewport.width)) {
-          await visitTabs(page, (name, tab) => capture(name, item.route, 'Tab', tab));
+          await visitTabs(page, async (name, tab) => {
+            if (item.route === '/protect/approvals' && name === 'Risk exceptions') {
+              const table = page.getByRole('table', { name: 'Risk exception requests', exact: true });
+              const request = table.getByRole('row', { name: /Upgrade the production request library.*Pending independent review/ });
+              await request.getByText(id(200), { exact: true }).waitFor();
+              assert.deepEqual([...(riskExceptionRead?.searchParams ?? [])].sort(), [['limit', '25'], ['risk_exceptions', 'true']]);
+              const reviewLink = await request.getByRole('link', { name: 'Review in Findings', exact: true }).getAttribute('href');
+              const expected = new URLSearchParams({
+                entity_id: id(301), organization_id: bootstrap.organization_id, workspace_id: bootstrap.workspace_id,
+                environment_id: bootstrap.environment_id, occurrence_id: id(321),
+              });
+              assert.equal(reviewLink, `/violations?${expected}`);
+              assertions.push(`${theme} ${viewport.width}px: scoped risk exception evidence and exact Findings link`);
+            }
+            await capture(name, item.route, 'Tab', tab);
+          });
           if (item.route === '/violations') {
             await page.getByText('2 groups · 2 occurrences', { exact: true }).waitFor();
             const why = page.getByRole('button', { name: 'Why refined?', exact: true });
