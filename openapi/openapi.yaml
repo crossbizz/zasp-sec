@@ -1977,6 +1977,51 @@ paths:
         '404': { $ref: '#/components/responses/ProductErrorResponse' }
         '503': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/integrations/{id}/repositories:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    get:
+      operationId: listGitHubRepositories
+      summary: List authorized GitHub repositories and assessment coverage
+      responses:
+        '200':
+          description: Repository assessment coverage in the authorized scope.
+          headers: { Cache-Control: { schema: { type: string, const: no-store } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/GitHubRepositoryCoverageList' } } }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/integrations/{id}/repositories/{repositoryId}/assessments:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+      - { name: repositoryId, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    post:
+      operationId: requestGitHubRepositoryAssessment
+      summary: Request an immutable GitHub repository assessment or disable scanning
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/GitHubRepositoryAssessmentInput' } } }
+      responses:
+        '200':
+          description: Scoped assessment receipt or disabled selection.
+          headers: { Cache-Control: { schema: { type: string, const: no-store } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/GitHubRepositoryAssessmentReceipt' } } }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/runtime/workload-bindings/{id}/containments/{runId}:
     parameters:
       - { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
@@ -2350,6 +2395,55 @@ paths:
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
         '403': { $ref: '#/components/responses/ProductErrorResponse' }
         '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/assessment-reports:
+    post:
+      operationId: submitAssessmentReport
+      summary: Submit a signed CI assessment
+      description: >-
+        A token scoped to submit_assessment_reports and an active producer grant are required.
+        The Ed25519 signature binds the original report bytes to the tenant, Environment, producer,
+        application, run and immutable source revision or image digest. Repeating the same
+        assessment returns its original receipt. The service retains normalized evidence.
+      security:
+        - ProductAPIToken: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AssessmentReportInput' } } }
+      responses:
+        '200':
+          description: Recorded assessment receipt.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AssessmentReportReceipt' } } }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '413': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/assessment-producer-grants/{id}:
+    put:
+      operationId: putAssessmentProducerGrant
+      summary: Create, update or revoke a CI assessment producer grant
+      description: An administrator binds a signing key and report subject to a dedicated credential in the active Environment.
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AssessmentProducerGrantInput' } } }
+      responses:
+        '200':
+          description: Current producer grant version.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AssessmentProducerGrantReceipt' } } }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
         '409': { $ref: '#/components/responses/ProductErrorResponse' }
         '503': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
@@ -3239,6 +3333,54 @@ paths:
         '404': { $ref: '#/components/responses/ProductErrorResponse' }
         '409': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/applications:
+    get:
+      operationId: listApplications
+      summary: List applications with authorized inventory or assessment evidence
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+        - ProductAPIToken: []
+      parameters:
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+      responses:
+        '200':
+          description: A page of applications and caller-visible member counts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CodeCloudApplicationPage' }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/applications/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/ProductID' }
+    get:
+      operationId: getApplication
+      summary: Read an application and its authorized inventory memberships
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+        - ProductAPIToken: []
+      responses:
+        '200':
+          description: The scoped application and its bounded, authorized membership evidence.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CodeCloudApplicationDetail' }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/agents:
     get:
       operationId: listAgents
@@ -3640,6 +3782,7 @@ paths:
         - { name: queue, in: query, schema: { type: string, enum: [open, auto_ignored, prioritized, awaiting_context, fully_suppressed, verified] } }
         - { name: recent, in: query, schema: { type: boolean } }
         - { name: verified_recent, in: query, schema: { type: boolean } }
+        - { name: advisory, in: query, description: Filter authorized dependency findings by the exact advisory identifier. Requires view., schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' } }
         - { name: q, in: query, schema: { type: string, maxLength: 256 } }
         - { name: team, in: query, schema: { type: string, maxLength: 128 } }
         - { name: application, in: query, schema: { type: string, maxLength: 128 } }
@@ -3683,6 +3826,60 @@ paths:
         '200': { description: Updated finding., headers: { ETag: { $ref: '#/components/headers/WorkflowETag' }, X-Audit-ID: { $ref: '#/components/headers/WorkflowAuditID' }, X-Mutation-Receipt-ID: { $ref: '#/components/headers/WorkflowMutationReceiptID' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Finding' } } } }
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/findings/{id}/fix:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    get:
+      operationId: getFindingFix
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+        - ProductAPIToken: []
+      summary: Read authorized fix proposals and attempts
+      responses:
+        '200': { description: Scoped fix work., content: { application/json: { schema: { $ref: '#/components/schemas/FindingFixWork' } } } }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+    post:
+      operationId: submitFindingFix
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+        - ProductAPIToken: []
+      summary: Reserve one replay-safe attempt for the reviewed revision and locations
+      description: If-Match contains the proposal version. BrowserSession requests require the shared CSRF header and a same-origin Origin. ProductAPIToken requests omit the browser-only header at transport time.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ResourceVersion'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/FindingFixSubmission' } } }
+      responses:
+        '202': { description: Persisted attempt or exact replay., content: { application/json: { schema: { $ref: '#/components/schemas/FindingFixAttempt' } } } }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+    patch:
+      operationId: reviewFindingFix
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+        - ProductAPIToken: []
+      summary: Record an authorized Cloud plan review or resubmission
+      description: If-Match contains the attempt version. BrowserSession requests require the shared CSRF header and a same-origin Origin. ProductAPIToken requests omit the browser-only header at transport time. Approval keeps production verification pending.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ResourceVersion'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/FindingFixReview' } } }
+      responses:
+        '200': { description: Persisted review state or exact replay., content: { application/json: { schema: { $ref: '#/components/schemas/FindingFixAttempt' } } } }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/findings/{id}/accept-risk:
     parameters:
       - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
@@ -3704,6 +3901,46 @@ paths:
       responses:
         '200': { description: Accepted finding., headers: { ETag: { $ref: '#/components/headers/WorkflowETag' }, X-Audit-ID: { $ref: '#/components/headers/WorkflowAuditID' }, X-Mutation-Receipt-ID: { $ref: '#/components/headers/WorkflowMutationReceiptID' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Finding' } } } }
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/findings/{id}/occurrences/{occurrenceId}/disposition:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+      - { name: occurrenceId, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    post:
+      operationId: mutateFindingOccurrence
+      security: [{ BrowserSession: [], BrowserExpectedScope: [] }]
+      summary: Restore an occurrence, request an exception, or route its finding
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ResourceVersion'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/FindingOccurrenceActionInput' } } }
+      responses:
+        '200': { description: Committed scoped action., headers: { ETag: { $ref: '#/components/headers/WorkflowETag' } }, content: { application/json: { schema: { $ref: '#/components/schemas/FindingOccurrenceActionReceipt' } } } }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/findings/{id}/occurrences/{occurrenceId}/disposition/review:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+      - { name: occurrenceId, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    post:
+      operationId: reviewFindingOccurrence
+      security: [{ BrowserSession: [], BrowserExpectedScope: [] }]
+      summary: Approve or decline a scoped exception as an independent reviewer
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ResourceVersion'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/FindingOccurrenceActionInput' } } }
+      responses:
+        '200': { description: Committed scoped review., headers: { ETag: { $ref: '#/components/headers/WorkflowETag' } }, content: { application/json: { schema: { $ref: '#/components/schemas/FindingOccurrenceActionReceipt' } } } }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/findings/{id}/ticket:
     parameters:
@@ -4726,6 +4963,52 @@ paths:
         '200': { description: Current safe source metadata; source_changed means the linked version changed., content: { application/json: { schema: { $ref: '#/components/schemas/ComplianceEvidenceDetail' } } } }
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/code-cloud/evidence-exports:
+    post:
+      operationId: createCodeCloudPeriodExport
+      summary: Capture a scoped code-to-cloud evidence period
+      description: Captures immutable asset and occurrence rows using a half-open UTC interval. The response is retained for seven days and access is rechecked for every saved row.
+      security: [{ BrowserSession: [], BrowserExpectedScope: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [period_start, period_end]
+              properties:
+                period_start: { type: string, format: date-time }
+                period_end: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Captured evidence and its snapshot ID.
+          content: { application/json: { schema: { $ref: '#/components/schemas/CodeCloudPeriodExport' } } }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '422': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/code-cloud/evidence-exports/{id}:
+    get:
+      operationId: getCodeCloudPeriodExport
+      summary: Retrieve a retained code-to-cloud evidence snapshot
+      security: [{ BrowserSession: [], BrowserExpectedScope: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+      responses:
+        '200':
+          description: Original snapshot and evidence rows.
+          content: { application/json: { schema: { $ref: '#/components/schemas/CodeCloudPeriodExport' } } }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/compliance/exports:
     post:
       operationId: createComplianceExport
@@ -9080,10 +9363,155 @@ components:
         - run_tests
         - decide_actions
         - submit_addon_scans
+        - submit_assessment_reports
         - sync_endpoint
         - report_browser_usage
         - decide_guardrails
         - use_gateway
+    CodeCloudPeriodExport:
+      type: object
+      additionalProperties: false
+      required: [schema, id, organization_id, workspace_id, environment_id, export_actor, period_start, period_end, captured_at, expires_at, eligible_assets, assessed_assets, unknown_assets, scoped_exceptions, assets, occurrences]
+      properties:
+        schema: { type: string, enum: [code-cloud-period.v1] }
+        id: { $ref: '#/components/schemas/ProductID' }
+        organization_id: { $ref: '#/components/schemas/ProductID' }
+        workspace_id: { $ref: '#/components/schemas/ProductID' }
+        environment_id: { $ref: '#/components/schemas/ProductID' }
+        export_actor: { $ref: '#/components/schemas/ProductID' }
+        period_start: { type: string, format: date-time }
+        period_end: { type: string, format: date-time }
+        captured_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        eligible_assets: { type: integer, minimum: 0 }
+        assessed_assets: { type: integer, minimum: 0 }
+        unknown_assets: { type: integer, minimum: 0 }
+        scoped_exceptions: { type: integer, minimum: 0 }
+        assets:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, resource_kind, kind, name, first_seen, assessment_status]
+            properties:
+              id: { $ref: '#/components/schemas/ProductID' }
+              resource_kind: { type: string, enum: [asset, tool, runtime, agent] }
+              kind: { type: string, enum: [repository, image, workload, agent, cloud] }
+              name: { type: string }
+              first_seen: { type: string, format: date-time }
+              assessment_status: { type: string, enum: [complete, partial, unknown] }
+              assessment_id: { $ref: '#/components/schemas/ProductID' }
+              assessed_at: { type: string, format: date-time }
+              revision: { type: string }
+        occurrences:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, finding_id, first_seen, last_seen, sla_due, surface, disposition_at_capture, evidence_id]
+            properties:
+              id: { $ref: '#/components/schemas/ProductID' }
+              finding_id: { $ref: '#/components/schemas/ProductID' }
+              first_seen: { type: string, format: date-time }
+              last_seen: { type: string, format: date-time }
+              sla_due: { type: string, format: date-time }
+              surface: { type: string }
+              disposition_at_capture: { type: string, enum: [active, auto_ignored, accepted_exception, verified] }
+              expires_at: { type: string, format: date-time }
+              evidence_id: { $ref: '#/components/schemas/ProductID' }
+    AssessmentReportDigest:
+      type: string
+      pattern: '^sha256:[0-9a-f]{64}$'
+    AssessmentReportSubject:
+      type: object
+      additionalProperties: false
+      properties:
+        repository_id: { $ref: '#/components/schemas/ProductID' }
+        commit: { type: string, pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' }
+        image_digest: { $ref: '#/components/schemas/AssessmentReportDigest' }
+      description: A repository subject requires its commit on submission. Image subjects use the exact image digest.
+    AssessmentReportEnvelope:
+      type: object
+      additionalProperties: false
+      required: [organization_id, workspace_id, environment_id, producer_id, application_id, run_id, subject, format, report_digest, coverage, observed_at]
+      properties:
+        organization_id: { $ref: '#/components/schemas/ProductID' }
+        workspace_id: { $ref: '#/components/schemas/ProductID' }
+        environment_id: { $ref: '#/components/schemas/ProductID' }
+        producer_id: { $ref: '#/components/schemas/ProductID' }
+        application_id: { $ref: '#/components/schemas/ProductID' }
+        run_id: { type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_.:/+-]{0,127}$' }
+        subject: { $ref: '#/components/schemas/AssessmentReportSubject' }
+        format: { type: string, enum: [sarif, cyclonedx] }
+        report_digest: { $ref: '#/components/schemas/AssessmentReportDigest' }
+        coverage: { type: string, enum: [complete, partial] }
+        observed_at: { type: string, format: date-time }
+        assessment_boundary:
+          type: object
+          description: Optional redacted scope for an independent SARIF assessment. An omitted role list leaves role coverage unknown.
+          additionalProperties: false
+          required: [method, route_template]
+          properties:
+            method: { type: string, enum: [GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE] }
+            route_template: { type: string, minLength: 1, maxLength: 256 }
+            covered_roles:
+              type: array
+              maxItems: 20
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/ProductID' }
+    AssessmentReportInput:
+      type: object
+      additionalProperties: false
+      required: [envelope, report, signature]
+      properties:
+        envelope: { $ref: '#/components/schemas/AssessmentReportEnvelope' }
+        report: { type: string, format: byte, minLength: 4, maxLength: 5592408, description: Base64-encoded original SARIF or CycloneDX JSON. }
+        signature: { type: string, format: byte, minLength: 88, maxLength: 88, description: Base64-encoded Ed25519 signature. }
+    AssessmentReportReceipt:
+      type: object
+      additionalProperties: false
+      required: [receipt, replay_key, format, coverage, finding_count, component_count]
+      properties:
+        receipt: { $ref: '#/components/schemas/AssessmentReportDigest' }
+        replay_key: { $ref: '#/components/schemas/AssessmentReportDigest' }
+        format: { type: string, enum: [sarif, cyclonedx] }
+        coverage: { type: string, enum: [complete, partial] }
+        finding_count: { type: integer, minimum: 0, maximum: 10000 }
+        component_count: { type: integer, minimum: 0, maximum: 10000 }
+    AssessmentProducerGrantInput:
+      type: object
+      additionalProperties: false
+      required: [expected_version, grant]
+      properties:
+        expected_version: { type: integer, minimum: 0, maximum: 2147483647 }
+        grant:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [credential_id, application_id, public_key, subject, expires_at]
+              properties:
+                credential_id: { $ref: '#/components/schemas/ProductID' }
+                application_id: { $ref: '#/components/schemas/ProductID' }
+                application_name: { type: string, minLength: 1, maxLength: 128, description: Display name for a new declared CI application. }
+                owner: { $ref: '#/components/schemas/ProductID' }
+                public_key: { type: string, pattern: '^[0-9a-f]{64}$' }
+                subject: { $ref: '#/components/schemas/AssessmentReportSubject' }
+                expires_at: { type: string, format: date-time }
+            - type: object
+              additionalProperties: false
+              required: [revoke]
+              properties:
+                revoke: { type: boolean, const: true }
+    AssessmentProducerGrantReceipt:
+      type: object
+      additionalProperties: false
+      required: [producer_id, version, status]
+      properties:
+        producer_id: { $ref: '#/components/schemas/ProductID' }
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [active, revoked] }
     BuiltInRole:
       type: object
       additionalProperties: false
@@ -10588,6 +11016,51 @@ components:
     AWSRoleARN:
       type: string
       pattern: '^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,128}$'
+    GitHubRepositoryCoverageList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, full_name, scan_enabled, coverage]
+            properties:
+              id: { $ref: '#/components/schemas/ProductID' }
+              provider_repository_id: { type: integer, minimum: 1, maximum: 9007199254740991 }
+              full_name: { type: string }
+              default_branch: { type: string }
+              scan_enabled: { type: boolean }
+              coverage: { type: string, enum: [unassessed, queued, running, complete, partial, unknown, stale] }
+              reason: { type: string }
+              assessment_id: { $ref: '#/components/schemas/ProductID' }
+              revision: { type: string, pattern: '^[0-9a-f]{40}$' }
+              last_complete_revision: { type: string, pattern: '^[0-9a-f]{40}$' }
+              last_completed_at: { type: string, format: date-time }
+              owner_suggestion: { type: string }
+              owner: { type: string }
+              application_id: { $ref: '#/components/schemas/ProductID' }
+    GitHubRepositoryAssessmentInput:
+      type: object
+      additionalProperties: false
+      required: [scan_enabled]
+      properties:
+        scan_enabled: { type: boolean }
+        revision: { type: string, pattern: '^[0-9a-f]{40}$' }
+        lockfile_path: { type: string, maxLength: 512 }
+        owner: { type: string, minLength: 1, maxLength: 128 }
+    GitHubRepositoryAssessmentReceipt:
+      type: object
+      additionalProperties: false
+      required: [repository_id, status]
+      properties:
+        id: { $ref: '#/components/schemas/ProductID' }
+        repository_id: { $ref: '#/components/schemas/ProductID' }
+        status: { type: string, enum: [queued, running, complete, partial, unknown, disabled] }
+        revision: { type: string, pattern: '^[0-9a-f]{40}$' }
     IntegrationSetupStatus:
       type: object
       additionalProperties: false
@@ -10707,6 +11180,42 @@ components:
     InventoryFreshnessState:
       type: string
       enum: [fresh, stale]
+    CodeCloudApplication:
+      type: object
+      additionalProperties: false
+      required: [id, name, owner, version, updated_at, asset_count]
+      properties:
+        id: { $ref: '#/components/schemas/ProductID' }
+        name: { type: string, minLength: 1, maxLength: 256 }
+        owner: { type: string, maxLength: 256, description: Owning team when assigned. }
+        version: { type: integer, minimum: 1 }
+        updated_at: { type: string, format: date-time }
+        asset_count: { type: integer, minimum: 0, description: Count of distinct active inventory members the caller may read. }
+    CodeCloudApplicationMember:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name, evidence_id, observed_at]
+      properties:
+        id: { $ref: '#/components/schemas/ProductID' }
+        kind: { type: string, enum: [repository, workload, image, agent, asset, tool] }
+        name: { type: string, minLength: 1, maxLength: 256 }
+        evidence_id: { $ref: '#/components/schemas/ProductID' }
+        observed_at: { type: string, format: date-time }
+    CodeCloudApplicationDetail:
+      type: object
+      additionalProperties: false
+      required: [application, members, complete]
+      properties:
+        application: { $ref: '#/components/schemas/CodeCloudApplication' }
+        members: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/CodeCloudApplicationMember' } }
+        complete: { type: boolean, description: Every caller-visible member fits in this response. }
+    CodeCloudApplicationPage:
+      type: object
+      additionalProperties: false
+      required: [items, page_info]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/CodeCloudApplication' } }
+        page_info: { $ref: '#/components/schemas/PageInfo' }
     InventorySummary:
       type: object
       additionalProperties: false
@@ -11918,12 +12427,92 @@ components:
         first_seen: { type: string, format: date-time }
         last_seen: { type: string, format: date-time }
         severity: { $ref: '#/components/schemas/FindingSeverity' }
+        original_severity: { type: string, minLength: 1, maxLength: 32 }
         disposition: { type: string, enum: [active, auto_ignored, accepted_exception, verified] }
         evidence_ids: { type: array, items: { $ref: '#/components/schemas/ProductID' } }
         revision: { type: string }
         rule_version: { type: string }
         expires_at: { type: string, format: date-time }
         verified_at: { type: string, format: date-time }
+        exception_request: { $ref: '#/components/schemas/FindingExceptionRequest' }
+    FindingExceptionRequest:
+      type: object
+      additionalProperties: false
+      required: [id, state, requester_id, reason, expires_at]
+      properties:
+        id: { $ref: '#/components/schemas/ProductID' }
+        state: { type: string, enum: [pending, approved, declined, expired] }
+        requester_id: { $ref: '#/components/schemas/ProductID' }
+        reason: { type: string, minLength: 1, maxLength: 512 }
+        expires_at: { type: string, format: date-time }
+        reviewer_id: { $ref: '#/components/schemas/ProductID' }
+        review_reason: { type: string, minLength: 1, maxLength: 512 }
+    FindingOccurrenceActionInput:
+      type: object
+      additionalProperties: false
+      required: [action, reason]
+      properties:
+        action: { type: string, enum: [restore, request_exception, assign_owner, approve_exception, decline_exception] }
+        reason: { type: string, minLength: 1, maxLength: 512 }
+        expires_at: { type: string, format: date-time }
+        request_id: { $ref: '#/components/schemas/ProductID' }
+        owner: { $ref: '#/components/schemas/ProductID' }
+    FindingOccurrenceActionReceipt:
+      type: object
+      additionalProperties: false
+      required: [finding_id, occurrence_id, version, disposition, receipt_id]
+      properties:
+        finding_id: { $ref: '#/components/schemas/ProductID' }
+        occurrence_id: { $ref: '#/components/schemas/ProductID' }
+        version: { type: integer, minimum: 1 }
+        disposition: { type: string, enum: [active, auto_ignored, accepted_exception, verified] }
+        receipt_id: { $ref: '#/components/schemas/ProductID' }
+        exception_request: { $ref: '#/components/schemas/FindingExceptionRequest' }
+    FindingVerificationReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, deployment_evidence_id, disposition, digest, observed_at, recorded_at]
+      properties:
+        id: { $ref: '#/components/schemas/AssessmentReportDigest' }
+        deployment_evidence_id: { $ref: '#/components/schemas/ProductID' }
+        assessment_evidence_id: { $ref: '#/components/schemas/ProductID' }
+        disposition: { type: string, enum: [verified, reopened] }
+        digest: { $ref: '#/components/schemas/AssessmentReportDigest' }
+        observed_at: { type: string, format: date-time }
+        recorded_at: { type: string, format: date-time }
+    FindingVerificationStatus:
+      type: object
+      additionalProperties: false
+      required: [change_progress, coverage, disposition, currently_verified, eligible, on_replacement]
+      properties:
+        change_progress: { type: string, enum: [open, pr_linked, merged, ticket_closed, plan_approved] }
+        coverage: { type: string, enum: [unknown, partial, current] }
+        coverage_reason: { type: string, enum: [deployment_evidence_missing, deployment_evidence_stale, deployment_read_incomplete, no_eligible_replicas, running_digest_unknown, rollout_incomplete, assessment_evidence_missing, assessment_evidence_stale, assessment_incomplete, replacement_version_unconfirmed] }
+        disposition: { type: string, enum: [open, verified, reopened] }
+        currently_verified: { type: boolean, description: Indicates that the independent deployment and assessment evidence currently supports closure. }
+        eligible: { type: integer, minimum: 0, maximum: 10000 }
+        on_replacement: { type: integer, minimum: 0, maximum: 10000 }
+        on_affected: { type: integer, minimum: 0, maximum: 10000, description: Eligible replicas observed on the exact affected digest while the workload evidence is current. }
+        advisory_impact: { type: string, enum: [affected, assessed_without_match, unknown], description: Impact established by the scoped running digest and current package evidence. }
+        observed_at: { type: string, format: date-time }
+        last_complete_at: { type: string, format: date-time }
+        last_verification: { $ref: '#/components/schemas/FindingVerificationReceipt' }
+    FindingVerification:
+      type: object
+      additionalProperties: false
+      required: [occurrence_id, status, history]
+      properties:
+        occurrence_id: { $ref: '#/components/schemas/ProductID' }
+        status: { $ref: '#/components/schemas/FindingVerificationStatus' }
+        history: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/FindingVerificationReceipt' } }
+        repository_association: { $ref: '#/components/schemas/FindingRepositoryAssociation' }
+    FindingRepositoryAssociation:
+      type: object
+      additionalProperties: false
+      required: [repository_id, kind]
+      properties:
+        repository_id: { $ref: '#/components/schemas/ProductID' }
+        kind: { type: string, const: finding_group_anchor, description: The repository anchoring the finding group. Build origin requires separately trusted attestation. }
     RiskFactor:
       type: object
       additionalProperties: false
@@ -11937,7 +12526,7 @@ components:
       required: [id, source, title, severity, status, evidence_ids, risk_factors, version, created_at, updated_at]
       properties:
         id: { $ref: '#/components/schemas/ProductID' }
-        source: { type: string, enum: [posture, prowler] }
+        source: { type: string, enum: [posture, prowler, code_cloud] }
         rule: { type: string, minLength: 1, maxLength: 64 }
         title: { type: string, minLength: 1, maxLength: 256 }
         severity: { $ref: '#/components/schemas/FindingSeverity' }
@@ -11949,6 +12538,15 @@ components:
         risk_factors: { type: array, maxItems: 16, items: { $ref: '#/components/schemas/RiskFactor' } }
         current_ticket_id: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$', description: Completed ticket for this principal and finding version. }
         pending_ticket_key: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$', description: Existing request key for a pending ticket for this principal and finding version. }
+        ticket_verification_request:
+          type: object
+          description: Signed closure of the current ticket that requested independent production verification.
+          additionalProperties: false
+          required: [delivery_id, closed_at, requested_at]
+          properties:
+            delivery_id: { $ref: '#/components/schemas/ProductID' }
+            closed_at: { type: string, format: date-time }
+            requested_at: { type: string, format: date-time }
         acceptance_reason: { type: string, minLength: 1, maxLength: 512 }
         frameworks:
           type: array
@@ -11968,6 +12566,10 @@ components:
         verified_at: { type: string, format: date-time }
         refinement: { $ref: '#/components/schemas/FindingRefinement' }
         occurrences: { type: array, items: { $ref: '#/components/schemas/FindingOccurrence' } }
+        production_verification:
+          type: array
+          items: { $ref: '#/components/schemas/FindingVerification' }
+          description: Independent verification evidence for workload occurrences visible in this finding.
     FindingFrameworkReference:
       type: object
       additionalProperties: false
@@ -12009,6 +12611,150 @@ components:
       required: [status]
       properties:
         status: { type: string, enum: [open, under_review, resolved] }
+    FindingFixEdit:
+      type: object
+      additionalProperties: false
+      required: [path, start_line, before_digest, before, after]
+      properties:
+        path: { type: string, minLength: 1, maxLength: 512 }
+        start_line: { type: integer, minimum: 1 }
+        before_digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        before: { type: array, minItems: 1, maxItems: 120, items: { type: string, maxLength: 2048 } }
+        after: { type: array, maxItems: 120, items: { type: string, maxLength: 2048 } }
+    FindingFixProposal:
+      type: object
+      additionalProperties: false
+      required: [id, finding_id, category, version, confidence, reason]
+      properties:
+        id: { $ref: '#/components/schemas/ProductID' }
+        finding_id: { $ref: '#/components/schemas/ProductID' }
+        category: { type: string, enum: [dependencies, code, containers, cloud] }
+        version: { type: integer, minimum: 1, maximum: 1000000 }
+        confidence: { type: string, enum: [high, moderate, owner_review] }
+        reason: { type: string, minLength: 1, maxLength: 1024 }
+        source:
+          type: object
+          additionalProperties: false
+          required: [source, targets, validation]
+          properties:
+            source:
+              type: object
+              additionalProperties: false
+              required: [repository_id, revision]
+              properties:
+                repository_id: { $ref: '#/components/schemas/ProductID' }
+                revision: { type: string, pattern: '^[0-9a-f]{40}$' }
+            targets:
+              type: array
+              minItems: 1
+              maxItems: 32
+              items:
+                type: object
+                additionalProperties: false
+                required: [occurrence_id, edits]
+                properties:
+                  occurrence_id: { $ref: '#/components/schemas/ProductID' }
+                  edits: { type: array, maxItems: 32, items: { $ref: '#/components/schemas/FindingFixEdit' } }
+            validation: { type: string, minLength: 1, maxLength: 1024 }
+        dependency:
+          type: object
+          additionalProperties: false
+          required: [package, advisory, current, replacement, transitive_changes]
+          properties:
+            package: { type: string, minLength: 1, maxLength: 214 }
+            advisory: { type: string, minLength: 1, maxLength: 128 }
+            current: { type: string, minLength: 1, maxLength: 32 }
+            replacement: { type: string, minLength: 1, maxLength: 32 }
+            transitive_changes: { type: array, maxItems: 32, items: { type: string, minLength: 1, maxLength: 512 } }
+        container:
+          type: object
+          additionalProperties: false
+          required: [current_digest, occurrence_id, source_binding_id, candidates]
+          properties:
+            current_digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+            occurrence_id: { $ref: '#/components/schemas/ProductID' }
+            source_binding_id: { $ref: '#/components/schemas/ProductID' }
+            candidates:
+              type: array
+              minItems: 1
+              maxItems: 8
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, label, replacement_digest, fixed, remaining, introduced, compatibility, edit]
+                properties:
+                  id: { type: string, minLength: 1, maxLength: 64 }
+                  label: { type: string, minLength: 1, maxLength: 128 }
+                  replacement_digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+                  fixed: { type: integer, minimum: 1 }
+                  remaining: { type: integer, minimum: 0 }
+                  introduced: { type: integer, minimum: 0 }
+                  compatibility: { type: string, minLength: 1, maxLength: 512 }
+                  edit: { $ref: '#/components/schemas/FindingFixEdit' }
+        cloud:
+          type: object
+          additionalProperties: false
+          required: [occurrence_id, account_id, resource_id, revision, current_state, desired_state, rollback, read_back]
+          properties:
+            occurrence_id: { $ref: '#/components/schemas/ProductID' }
+            account_id: { type: string, pattern: '^[0-9]{12}$' }
+            resource_id: { type: string, minLength: 1, maxLength: 512 }
+            revision: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+            current_state: { type: string, minLength: 1, maxLength: 512 }
+            desired_state: { type: string, minLength: 1, maxLength: 512 }
+            rollback: { type: string, minLength: 1, maxLength: 512 }
+            read_back: { type: string, minLength: 1, maxLength: 512 }
+    FindingFixSelection:
+      type: object
+      additionalProperties: false
+      required: [occurrence_ids]
+      properties:
+        occurrence_ids: { type: array, minItems: 1, maxItems: 32, uniqueItems: true, items: { $ref: '#/components/schemas/ProductID' } }
+        candidate_id: { type: string, minLength: 1, maxLength: 64 }
+    FindingFixSubmission:
+      type: object
+      additionalProperties: false
+      required: [proposal_id, revision, occurrence_ids]
+      properties:
+        proposal_id: { $ref: '#/components/schemas/ProductID' }
+        revision: { type: string, pattern: '^([0-9a-f]{40}|sha256:[0-9a-f]{64})$' }
+        occurrence_ids: { type: array, minItems: 1, maxItems: 32, uniqueItems: true, items: { $ref: '#/components/schemas/ProductID' } }
+        candidate_id: { type: string, minLength: 1, maxLength: 64 }
+    FindingFixReview:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, decision, reason]
+      properties:
+        attempt_id: { $ref: '#/components/schemas/ProductID' }
+        decision: { type: string, enum: [request_changes, resubmit, approve] }
+        reason: { type: string, minLength: 1, maxLength: 512 }
+    FindingFixAttempt:
+      type: object
+      additionalProperties: false
+      required: [id, finding_id, proposal_id, proposal_version, version, actor_id, state, revision, selection, external_receipt, verification, available_actions, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/ProductID' }
+        finding_id: { $ref: '#/components/schemas/ProductID' }
+        proposal_id: { $ref: '#/components/schemas/ProductID' }
+        actor_id: { $ref: '#/components/schemas/ProductID' }
+        proposal_version: { type: integer, minimum: 1, maximum: 1000000 }
+        version: { type: integer, minimum: 1, maximum: 1000000 }
+        state: { type: string, enum: [queued, awaiting_owner, changes_requested, approved, draft_opened, failed] }
+        revision: { type: string, pattern: '^([0-9a-f]{40}|sha256:[0-9a-f]{64})$' }
+        selection: { $ref: '#/components/schemas/FindingFixSelection' }
+        external_receipt: { type: [string, 'null'], maxLength: 256 }
+        verification: { type: string, const: pending }
+        available_actions: { type: array, maxItems: 2, uniqueItems: true, items: { type: string, enum: [request_changes, resubmit, approve] } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    FindingFixWork:
+      type: object
+      additionalProperties: false
+      required: [items, attempts, writable_proposal_ids]
+      properties:
+        items: { type: array, maxItems: 32, items: { $ref: '#/components/schemas/FindingFixProposal' } }
+        attempts: { type: array, maxItems: 64, items: { $ref: '#/components/schemas/FindingFixAttempt' } }
+        writable_proposal_ids: { type: array, maxItems: 32, uniqueItems: true, items: { $ref: '#/components/schemas/ProductID' } }
     FindingAcceptanceInput:
       type: object
       additionalProperties: false

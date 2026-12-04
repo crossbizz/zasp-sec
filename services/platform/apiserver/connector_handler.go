@@ -71,6 +71,8 @@ type ConnectorAuthorizationCompletion struct {
 	PrincipalID, IntegrationID, AttemptID string
 	ConnectorKey, AuthorityProvider       string
 	State, Code                           string
+	EffectID                              string
+	GitHubInstallationID                  int64
 	Verifier                              []byte
 }
 
@@ -113,6 +115,7 @@ type ConnectorAuthorizationRevoker interface {
 }
 
 var ErrConnectorOutcomeNotFound = errors.New("connector outcome not found")
+var ErrConnectorBindingMismatch = errors.New("connector binding mismatch")
 
 type ConnectorOAuthProviderFactory interface {
 	Provider(map[string]string) (ConnectorOAuthProvider, error)
@@ -382,7 +385,7 @@ func (handler *connectorHTTPHandler) callback(writer http.ResponseWriter, reques
 	stateDigest := sha256.Sum256([]byte(state))
 	sessionDigest := sha256.Sum256([]byte(cookie.Value))
 	// A state that belongs to a saas sign-in is served by the sign-in.
-	if handler.callbackSaaS(writer, request, identity, query, providerDenial, stateDigest[:], sessionDigest[:]) {
+	if len(query) == 2 && handler.callbackSaaS(writer, request, identity, query, providerDenial, stateDigest[:], sessionDigest[:]) {
 		return
 	}
 	consumption, err := handler.repository.ConsumeOAuth(request.Context(), identity, stateDigest[:], sessionDigest[:])
@@ -420,12 +423,22 @@ func (handler *connectorHTTPHandler) callback(writer http.ResponseWriter, reques
 	workflow, workflowErr := handler.workflows.GetWorkflow(request.Context(), identity.Scope, "integration", consumption.IntegrationID)
 	workflowProviderKey, providerConfiguration, integrationOK := authorizedOAuthIntegration(workflow, consumption.IntegrationID)
 	provider, providerConfigErr := connectorOAuthProvider(definition, providerConfiguration)
+	githubInstallationID, _ := strconv.ParseInt(query.Get("installation_id"), 10, 64)
+	_, acceptsGitHubSetup := provider.(interface{ AcceptsGitHubSetupCallback() })
 	if workflowErr != nil || !integrationOK || workflowProviderKey != providerKey || definition.AuthorityProvider != consumption.Provider || providerConfigErr != nil {
 		if err := rejectConsumed("authorization_intent_changed"); err != nil {
 			writeProductionError(writer, request, err)
 			return
 		}
 		writeProductionError(writer, request, ErrRepositoryConflict)
+		return
+	}
+	if len(query) > 2 && (providerKey != "github" || !acceptsGitHubSetup) {
+		if err := rejectConsumed("authorization_intent_changed"); err != nil {
+			writeProductionError(writer, request, err)
+			return
+		}
+		writeProductionError(writer, request, ErrRepositoryOperation)
 		return
 	}
 	expectedDigest := connectorAuthorizationIntentDigest(identity, workflow, consumption.IntegrationID, consumption.ID, definition.AuthorityProvider, providerConfiguration, definition.RequestedScopes)
@@ -465,12 +478,24 @@ func (handler *connectorHTTPHandler) callback(writer http.ResponseWriter, reques
 	if completer, ok := provider.(ConnectorAuthorizationCompleter); ok {
 		grant, providerErr = completer.CompleteAuthorization(request.Context(), ConnectorAuthorizationCompletion{
 			Scope: identity.Scope, PrincipalID: identity.PrincipalID.String(), IntegrationID: consumption.IntegrationID, AttemptID: consumption.ID,
-			ConnectorKey: providerKey, AuthorityProvider: definition.AuthorityProvider, State: state, Code: query.Get("code"), Verifier: verifier,
+			ConnectorKey: providerKey, AuthorityProvider: definition.AuthorityProvider, State: state, Code: query.Get("code"), EffectID: effectID, GitHubInstallationID: githubInstallationID, Verifier: verifier,
 		})
 	} else {
 		grant, providerErr = provider.Complete(request.Context(), effectID, query.Get("code"), verifier)
 	}
 	clear(verifier)
+	if acceptsGitHubSetup && errors.Is(providerErr, ErrConnectorBindingMismatch) {
+		if _, err := handler.repository.ResolveConnectorEffect(request.Context(), identity.Scope, ConnectorEffectResolution{ID: effectID, Status: "failed", ErrorCode: "installer_binding_mismatch", Metadata: json.RawMessage(`{}`)}); err != nil {
+			writeProductionError(writer, request, err)
+			return
+		}
+		writeProductionError(writer, request, ErrRepositoryAuthorization)
+		return
+	}
+	if acceptsGitHubSetup && errors.Is(providerErr, ErrConnectorOutcomeNotFound) {
+		http.Redirect(writer, request, consumption.ReturnPath, http.StatusSeeOther)
+		return
+	}
 	if providerErr != nil || !validConnectorOAuthGrant(grant, definition.CredentialClass) {
 		writeProductionError(writer, request, ErrRepositoryUnavailable)
 		return
@@ -553,13 +578,20 @@ func connectorOAuthProvider(definition ConnectorOAuthProviderDefinition, configu
 
 func exactConnectorCallbackQuery(raw string) (url.Values, string, bool) {
 	query, err := url.ParseQuery(raw)
-	if err != nil || len(query) != 2 || len(query["state"]) != 1 || !connectorOAuthValuePattern.MatchString(query["state"][0]) {
+	if err != nil || len(query) < 2 || len(query) > 4 || len(query["state"]) != 1 || !connectorOAuthValuePattern.MatchString(query["state"][0]) {
 		return nil, "", false
 	}
 	if len(query["code"]) == 1 && connectorOAuthValuePattern.MatchString(query["code"][0]) {
-		return query, "", true
+		if len(query) == 2 || len(query) == 3 && len(query["setup_action"]) == 1 && query.Get("setup_action") == "request" {
+			return query, "", true
+		}
+		installationID, err := strconv.ParseInt(query.Get("installation_id"), 10, 64)
+		if len(query) == 4 && len(query["installation_id"]) == 1 && err == nil && installationID >= 1 && installationID <= 1<<53 && strconv.FormatInt(installationID, 10) == query.Get("installation_id") &&
+			len(query["setup_action"]) == 1 && stringIn(query.Get("setup_action"), "install", "update") {
+			return query, "", true
+		}
 	}
-	if len(query["error"]) == 1 && stringIn(query["error"][0], "invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope", "server_error", "temporarily_unavailable") {
+	if len(query) == 2 && len(query["error"]) == 1 && stringIn(query["error"][0], "invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope", "server_error", "temporarily_unavailable") {
 		return query, query["error"][0], true
 	}
 	return nil, "", false

@@ -7,9 +7,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
-const maximumInstallationDeliveryBytes = 1 << 20
+const MaximumInstallationDeliveryBytes = 1 << 20
+
+const InstallationDeliveryWindow = 15 * time.Minute
 
 var githubDeliveryID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
@@ -20,13 +23,15 @@ type InstallationDelivery struct {
 	DeliveryID, BodyDigest  string
 	InstallationID, OwnerID int64
 	RemovedRepositoryIDs    []int64
+	Action                  string
+	ObservedAt              time.Time
 }
 
 // VerifyInstallationDelivery accepts notifications for one configured App.
 // The key is the App's GitHub webhook secret. Treat the delivery header as an
 // additional replay identifier because the GitHub signature covers the body.
 func VerifyInstallationDelivery(secret []byte, appID int64, event, deliveryID, signature string, body []byte) (InstallationDelivery, error) {
-	if len(secret) < 16 || len(secret) > 512 || !validGitHubNumericID(appID) || !githubDeliveryID.MatchString(deliveryID) || len(body) == 0 || len(body) > maximumInstallationDeliveryBytes || len(signature) != len("sha256=")+2*sha256.Size {
+	if len(secret) < 16 || len(secret) > 512 || !validGitHubNumericID(appID) || !githubDeliveryID.MatchString(deliveryID) || len(body) == 0 || len(body) > MaximumInstallationDeliveryBytes || len(signature) != len("sha256=")+2*sha256.Size {
 		return InstallationDelivery{}, ErrInvalid
 	}
 	signed, ok := strings.CutPrefix(signature, "sha256=")
@@ -45,9 +50,11 @@ func VerifyInstallationDelivery(secret []byte, appID int64, event, deliveryID, s
 	var payload struct {
 		Action       string `json:"action"`
 		Installation struct {
-			ID      int64 `json:"id"`
-			AppID   int64 `json:"app_id"`
-			Account struct {
+			ID          int64      `json:"id"`
+			AppID       int64      `json:"app_id"`
+			UpdatedAt   time.Time  `json:"updated_at"`
+			SuspendedAt *time.Time `json:"suspended_at"`
+			Account     struct {
 				ID   int64  `json:"id"`
 				Type string `json:"type"`
 			} `json:"account"`
@@ -87,7 +94,16 @@ func VerifyInstallationDelivery(secret []byte, appID int64, event, deliveryID, s
 	slices.Sort(removed)
 	removed = slices.Compact(removed)
 	digest := sha256.Sum256(body)
-	return InstallationDelivery{deliveryID, hex.EncodeToString(digest[:]), payload.Installation.ID, payload.Installation.Account.ID, removed}, nil
+	observed := payload.Installation.UpdatedAt
+	if payload.Action == "suspend" && payload.Installation.SuspendedAt != nil && payload.Installation.SuspendedAt.After(observed) {
+		observed = *payload.Installation.SuspendedAt
+	}
+	return InstallationDelivery{DeliveryID: deliveryID, BodyDigest: hex.EncodeToString(digest[:]), InstallationID: payload.Installation.ID,
+		OwnerID: payload.Installation.Account.ID, RemovedRepositoryIDs: removed, Action: payload.Action, ObservedAt: observed.UTC()}, nil
+}
+
+func (delivery InstallationDelivery) Fresh(now time.Time) bool {
+	return !delivery.ObservedAt.IsZero() && !now.IsZero() && !delivery.ObservedAt.Before(now.Add(-InstallationDeliveryWindow)) && !delivery.ObservedAt.After(now.Add(time.Minute))
 }
 
 func validGitHubNumericID(id int64) bool {

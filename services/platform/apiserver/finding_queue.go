@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -50,24 +51,29 @@ type findingRefinement struct {
 }
 
 type findingOccurrence struct {
-	ID          string     `json:"id"`
-	Surface     string     `json:"surface"`
-	Location    string     `json:"location"`
-	FirstSeen   time.Time  `json:"first_seen"`
-	LastSeen    time.Time  `json:"last_seen"`
-	Severity    string     `json:"severity"`
-	Disposition string     `json:"disposition"`
-	EvidenceIDs []string   `json:"evidence_ids"`
-	Revision    string     `json:"revision,omitempty"`
-	RuleVersion string     `json:"rule_version,omitempty"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
-	VerifiedAt  *time.Time `json:"verified_at,omitempty"`
+	ID               string                   `json:"id"`
+	Surface          string                   `json:"surface"`
+	Location         string                   `json:"location"`
+	FirstSeen        time.Time                `json:"first_seen"`
+	LastSeen         time.Time                `json:"last_seen"`
+	Severity         string                   `json:"severity"`
+	OriginalSeverity string                   `json:"original_severity,omitempty"`
+	Disposition      string                   `json:"disposition"`
+	EvidenceIDs      []string                 `json:"evidence_ids"`
+	Revision         string                   `json:"revision,omitempty"`
+	RuleVersion      string                   `json:"rule_version,omitempty"`
+	ExpiresAt        *time.Time               `json:"expires_at,omitempty"`
+	VerifiedAt       *time.Time               `json:"verified_at,omitempty"`
+	ExceptionRequest *findingExceptionRequest `json:"exception_request,omitempty"`
 }
 
 type findingQueueFilter struct {
 	View, Queue, Search, Team, Application, Type, Surface, Priority string
+	Advisory                                                        string `json:",omitempty"`
 	Recent, VerifiedRecent                                          bool
 }
+
+var findingAdvisoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
 
 type findingQueueSummary struct {
 	TotalGroups         int       `json:"total_groups"`
@@ -168,13 +174,15 @@ func parseFindingQueueFilter(query url.Values) (findingQueueFilter, bool) {
 	filter := findingQueueFilter{
 		View: query.Get("view"), Queue: query.Get("queue"), Search: query.Get("q"), Team: query.Get("team"),
 		Application: query.Get("application"), Type: query.Get("type"), Surface: query.Get("surface"), Priority: query.Get("priority"),
-		Recent: query.Get("recent") == "true", VerifiedRecent: query.Get("verified_recent") == "true",
+		Advisory: query.Get("advisory"),
+		Recent:   query.Get("recent") == "true", VerifiedRecent: query.Get("verified_recent") == "true",
 	}
 	if !stringIn(filter.View, "all", "refined") || !stringIn(filter.Queue, "", "open", "auto_ignored", findingVerified, findingContext, findingSuppressed, findingPrioritized) ||
 		!stringIn(filter.Type, "", "code", "dependencies", "containers", "cloud", "ai_tools") ||
 		!stringIn(filter.Surface, "", "repository", "image", "runtime", "cloud", "ci", "external", "agent") ||
 		!stringIn(filter.Priority, "", "critical", "high", "medium", "low") ||
-		!stringIn(query.Get("recent"), "", "false", "true") || !stringIn(query.Get("verified_recent"), "", "false", "true") {
+		!stringIn(query.Get("recent"), "", "false", "true") || !stringIn(query.Get("verified_recent"), "", "false", "true") ||
+		(filter.Advisory != "" && !findingAdvisoryPattern.MatchString(filter.Advisory)) {
 		return findingQueueFilter{}, false
 	}
 	for _, value := range []string{filter.Search, filter.Team, filter.Application} {
@@ -213,6 +221,7 @@ func buildFindingQueue(findings []RiskFinding, filter findingQueueFilter, now, d
 			continue
 		}
 		finding.Occurrences = queueOccurrences(finding.Occurrences, filter)
+		finding.ProductionVerification = scopedFindingVerification(finding.Occurrences, finding.ProductionVerification)
 		summary.FilteredGroups++
 		summary.FilteredOccurrences += len(finding.Occurrences)
 		if finding.ID > afterID && len(items) <= limit {
@@ -257,7 +266,8 @@ func findingInWindow(at time.Time, summary findingQueueSummary) bool {
 
 func matchesFindingQueueScope(finding RiskFinding, filter findingQueueFilter) bool {
 	if filter.Team != "" && !strings.EqualFold(filter.Team, finding.Owner) || filter.Application != "" && !strings.EqualFold(filter.Application, finding.Application) ||
-		filter.Type != "" && filter.Type != finding.FindingType || filter.Priority != "" && filter.Priority != finding.Priority {
+		filter.Type != "" && filter.Type != finding.FindingType || filter.Priority != "" && filter.Priority != finding.Priority ||
+		filter.Advisory != "" && (finding.FindingType != "dependencies" || !strings.EqualFold(finding.Rule, filter.Advisory)) {
 		return false
 	}
 	if filter.Search == "" {
@@ -317,6 +327,7 @@ func describeFindingQueueGroup(finding RiskFinding, now time.Time) RiskFinding {
 		}
 	}
 	finding.Occurrences = slices.Clone(finding.Occurrences)
+	applyFindingVerification(&finding, now)
 	for i := range finding.Occurrences {
 		occurrence := &finding.Occurrences[i]
 		if (occurrenceSuppressed(*occurrence) || occurrence.Disposition == "verified") && occurrence.ExpiresAt != nil && !now.Before(*occurrence.ExpiresAt) {

@@ -132,7 +132,15 @@ func (factory *productionLiveDiscoveryCollectorFactory) collectionFactoryForAuth
 	if err != nil {
 		return nil, errRuntimeUnavailable
 	}
-	githubAPI, err := githubdiscovery.NewInstallationCollectionAPI(factory.config.ProviderTimeout)
+	var githubAPI *githubdiscovery.InstallationCollectionAPI
+	if resolver, ok := factory.config.Credentials.(*productionDiscoveryCredentialResolver); ok {
+		if _, available := resolver.config.GitHub.(discoveryInstallationReader); available {
+			githubAPI, err = githubdiscovery.NewVerifiedInstallationCollectionAPI(factory.config.ProviderTimeout, resolver.readGitHubInstallation)
+		}
+	}
+	if githubAPI == nil && err == nil {
+		githubAPI, err = githubdiscovery.NewInstallationCollectionAPI(factory.config.ProviderTimeout)
+	}
 	if err != nil {
 		return nil, errRuntimeUnavailable
 	}

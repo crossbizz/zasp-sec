@@ -40,6 +40,7 @@ export type FindingQueueFilters = Readonly<{
   verified_recent?: boolean;
   queue?: FindingQueue;
   q?: string;
+  advisory?: string;
   team?: string;
   application?: string;
   type?: FindingType;

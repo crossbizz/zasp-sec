@@ -20,7 +20,7 @@ func coreReleaseOperation(id string) bool {
 	case "listIntegrationCatalog", "listIntegrations", "createIntegration", "getIntegration", "updateIntegration", "deleteIntegration",
 		"authorizeIntegration", "authorizeIntegrationReference", "remediateIntegrationAuthorization", "completeIntegrationOAuthCallback",
 		"getSaaSSignInAttempt", "getIntegrationSchedule", "putIntegrationSchedule", "deleteIntegrationSchedule", "getIntegrationFreshness",
-		"getIntegrationSetupStatus", "getIntegrationRemediationRole", "putIntegrationRemediationRole", "syncIntegration", "listIntegrationSyncs",
+		"getIntegrationSetupStatus", "getIntegrationRemediationRole", "putIntegrationRemediationRole", "syncIntegration", "listIntegrationSyncs", "listGitHubRepositories", "requestGitHubRepositoryAssessment",
 		"getIntegrationSync", "testIntegrationWebhook", "getIntegrationWebhookStatus", "listWorkflowMutationReceipts", "acknowledgeWorkflowMutationReceipt":
 		return true
 	case "listSensors", "createSensorEnrollment", "getSensor", "updateSensor", "deleteSensor", "rotateSensorToken", "getSensorCoverage",
@@ -28,10 +28,10 @@ func coreReleaseOperation(id string) bool {
 		"publishEndpointPolicy", "getEndpointPolicyCohort", "updateEndpointPolicyCohort", "getTicketCohort", "publishTicketCohort",
 		"exchangeEndpointEnrollment", "recordEndpointHeartbeat", "recordEndpointInventory", "recordEndpointObservations", "fetchEndpointPolicy":
 		return true
-	case "getHomeSummary", "listAgents", "getAgent", "updateAgent", "getAgentCapabilities", "getAgentRelationships", "listAgentSessions",
+	case "getHomeSummary", "listApplications", "getApplication", "listAgents", "getAgent", "updateAgent", "getAgentCapabilities", "getAgentRelationships", "listAgentSessions",
 		"getAgentAccess", "listTools", "getTool", "listMCPServers", "listMCPRegistry", "listIdentities", "getIdentity", "listRuntimes", "getRuntime",
-		"getAsset", "listWorkforceInventory", "getAgentPostureSummary", "getAgentPurpose", "listFindings", "getFinding", "updateFinding",
-		"acceptFindingRisk", "createFindingTicket", "listAttackPaths", "getAttackPath", "getAttackPathBreakOptions", "globalSearch", "getRelationshipGraph":
+		"getAsset", "listWorkforceInventory", "getAgentPostureSummary", "getAgentPurpose", "listFindings", "getFinding", "updateFinding", "mutateFindingOccurrence", "reviewFindingOccurrence",
+		"acceptFindingRisk", "createFindingTicket", "getFindingFix", "submitFindingFix", "reviewFindingFix", "listAttackPaths", "getAttackPath", "getAttackPathBreakOptions", "globalSearch", "getRelationshipGraph":
 		return true
 	case "listPolicies", "getPolicy", "createPolicy", "updatePolicy", "deletePolicy", "simulatePolicy", "rolloutPolicy", "disablePolicy",
 		"listPolicyDecisions", "getGuardrailPolicy", "putGuardrailPolicy", "getCalibrationMetrics", "getRuleSuppressionMode", "putRuleSuppressionMode":

@@ -152,6 +152,8 @@ export function fixture(url, fallback) {
     }))};
   }
   if (path === 'session/bootstrap') return bootstrap;
+  if (path === 'applications') return pageOf([{ id: id(330), name: 'Support Assistant', owner: 'Support Platform', version: 1, updated_at: at, asset_count: 1 }]);
+  if (/^integrations\/pid_[0-9a-f-]+\/repositories$/.test(path)) return { items: [] };
   if (path === 'workflow-mutation-receipts') return { items: [] };
   if (path === 'home/summary') return { agent_count: 12, high_risk_paths: 3, verified_changes: 24, blocked_changes: 7, pending_approvals: 2, oldest_approval_age_seconds: 120, needs_human_runs: 1, failed_runs: 0, inconclusive_runs: 1, recent_contained: 3, recent_remediated: 5, healthy: true, attention_required: false };
   if (path === 'agents/workforce') return { items: [], next_cursor: null };

@@ -40,6 +40,44 @@ function page(action: string) {
 }
 
 describe("production scoped activity navigation", () => {
+  it("T-F05 opens an Overview count in the matching authorized Findings queue", async () => {
+    window.history.replaceState({}, "", "/");
+    const findingPathQueries: URLSearchParams[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["inventory.read", "findings.read"] });
+      if (url.pathname === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
+      if (url.pathname === "/api/v1/home/summary") return json({
+        agent_count: 1, high_risk_paths: 0, verified_changes: 0, blocked_changes: 0, pending_approvals: 0,
+        oldest_approval_age_seconds: 0, needs_human_runs: 0, failed_runs: 0, inconclusive_runs: 0,
+        recent_contained: 0, recent_remediated: 0, healthy: true, attention_required: false,
+      });
+      if (url.pathname === "/api/v1/agents") return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      if (url.pathname === "/api/v1/findings") {
+        findingPathQueries.push(url.searchParams);
+        expect(request.headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
+        return json({ items: [{
+          id: otherPrincipal, source: "code_cloud", title: "Authorized dependency", severity: "high", priority: "high", status: "open",
+          owner: "Support Platform", finding_type: "dependencies", evidence_ids: [principal], risk_factors: [], version: 1,
+          created_at: "2026-09-16T00:00:00Z", updated_at: "2026-09-16T00:00:00Z", first_seen: "2026-09-16T00:00:00Z",
+          refinement: { bucket: "prioritized", reason: "Production evidence is current.", confidence: "high", coverage: "production", rule_version: "code-cloud-v1" },
+        }], page_info: { has_more: false, next_cursor: null }, summary: {
+          total_groups: 1, prioritized_groups: 1, awaiting_context_groups: 0, fully_suppressed_groups: 0, verified_groups: 0,
+          open_groups: 1, auto_ignored_groups: 0, new_groups: 1, recently_verified_groups: 0, filtered_groups: 1, filtered_occurrences: 0,
+          timezone: "UTC", window_start: "2026-09-10T00:00:00Z", window_end: "2026-09-17T00:00:00Z",
+        } });
+      }
+      throw new Error(`Unexpected request ${url.pathname}`);
+    });
+    render(<ZaspProductionApp />);
+    const open = (await screen.findByText("Open groups")).closest("button");
+    expect(open).toBeTruthy();
+    await userEvent.click(open!);
+    expect(await screen.findByRole("button", { name: "Open Authorized dependency" })).toBeVisible();
+    expect(window.location.search).toContain("queue=open");
+    expect(findingPathQueries.map(query => [query.get("view"), query.get("queue")])).toEqual([["refined", null], ["all", "open"]]);
+  }, 15_000);
+
   it("opens the calibration CLI link at the export form, including when metrics are unavailable", async () => {
     window.history.replaceState({}, "", "/protect/guardrails?tab=calibration#calibration-exports");
     vi.stubGlobal("fetch", async (request: Request) => {

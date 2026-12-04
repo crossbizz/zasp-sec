@@ -3,10 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { APIProvider } from "../../api/APIProvider";
 import { activityLink } from "../../domain/activity-links";
-import type { Finding, FindingOccurrence } from "../../../apps/web/api/generated";
+import type { Finding, FindingFixAttempt, FindingFixProposal, FindingFixWork, FindingOccurrence } from "../../../apps/web/api/generated";
+import { APITransportError } from "../../../apps/web/api/client";
 import { ProductionFixView } from "./ProductionFixView";
 import { fixLocation, fixPath, parseFixLocation } from "./fix-links";
 import type { FindingRemediationAPI } from "./FindingRemediation";
+import type { FindingFixAPI } from "./fix-api";
 
 function id(number: number) {
   return `pid_20000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
@@ -19,12 +21,12 @@ const occurrence = { surface: "repository", revision: "1b6d68d", severity: "high
 const first = { ...occurrence, id: id(5), location: "src/contact.ts:42" };
 const second = { ...occurrence, id: id(6), location: "src/profile.ts:76" };
 
-function fixture(finding: Finding, { canRemediate = false, remediationAPI, listed = [finding], selected = true }: {
-  canRemediate?: boolean; remediationAPI?: FindingRemediationAPI; listed?: readonly Finding[]; selected?: boolean;
+function fixture(finding: Finding, { canRemediate = false, remediationAPI, listed = [finding], selected = true, fixAPI, canWrite }: {
+  canRemediate?: boolean; remediationAPI?: FindingRemediationAPI; listed?: readonly Finding[]; selected?: boolean; fixAPI?: FindingFixAPI; canWrite?: boolean;
 } = {}) {
   const onNavigate = vi.fn();
   const api = { listFindings: vi.fn(async () => listed), getFinding: vi.fn(async () => ({ value: finding, version: '"1"' })) };
-  render(<APIProvider><ProductionFixView scope={scope} selectedID={selected ? finding.id : undefined} canRemediate={canRemediate} canReadRuns={false} api={api} remediationAPI={remediationAPI} onNavigate={onNavigate} /></APIProvider>);
+  render(<APIProvider><ProductionFixView scope={scope} selectedID={selected ? finding.id : undefined} canRemediate={canRemediate} canReadRuns={false} canWrite={canWrite} api={api} remediationAPI={remediationAPI} fixAPI={fixAPI} onNavigate={onNavigate} /></APIProvider>);
   return { onNavigate, api, user: userEvent.setup() };
 }
 
@@ -118,5 +120,93 @@ describe("production Fix review", () => {
     expect(screen.queryByRole("button", { name: /Request approval/ })).toBeNull();
     expect(remediationAPI.listRemediationAgents).not.toHaveBeenCalled();
     expect(remediationAPI.startRemediation).not.toHaveBeenCalled();
+  });
+
+  it("T-F13 shows a closed ticket as a request for production verification", async () => {
+    const finding: Finding = {
+      ...base, finding_type: "cloud", current_ticket_id: "TRACK-42",
+      ticket_verification_request: { delivery_id: id(14), closed_at: now, requested_at: now },
+    };
+    fixture(finding);
+    const verification = await screen.findByRole("region", { name: "Production verification" });
+    expect(verification).toHaveTextContent("Ticket TRACK-42 closed");
+    expect(verification).toHaveTextContent("Independent production evidence is pending.");
+  });
+
+  it("T-F11, T-F14 submits just the previewed path and retains the idempotency key for retry", async () => {
+    const revision = "1".repeat(40);
+    const digest = `sha256:${"a".repeat(64)}`;
+    const finding: Finding = { ...base, finding_type: "code", occurrences: [{ ...first, revision }, { ...second, revision }] };
+    const proposal: FindingFixProposal = {
+      id: id(12), finding_id: finding.id, category: "code", version: 2, confidence: "high", reason: "Remove a personal detail from diagnostics",
+      source: {
+        source: { repository_id: id(13), revision }, validation: "Rerun diagnostics checks",
+        targets: [
+          { occurrence_id: first.id, edits: [{ path: "src/contact.ts", start_line: 42, before_digest: digest, before: ["log(contact, email)"], after: ["log(contact)"] }] },
+          { occurrence_id: second.id, edits: [{ path: "src/profile.ts", start_line: 76, before_digest: digest, before: ["log(profile, email)"], after: ["log(profile)"] }] },
+        ],
+      },
+    };
+    const receipt: FindingFixAttempt = {
+      id: id(14), finding_id: finding.id, proposal_id: proposal.id, actor_id: id(15), proposal_version: 2, version: 2, state: "draft_opened",
+      revision, selection: { occurrence_ids: [first.id] }, external_receipt: "https://github.com/fixture/selected/pull/42", verification: "pending", available_actions: [], created_at: now, updated_at: now,
+    };
+    const work: FindingFixWork = { items: [proposal], attempts: [], writable_proposal_ids: [proposal.id] };
+    const fixAPI = {
+      read: vi.fn<FindingFixAPI["read"]>().mockResolvedValueOnce(work).mockResolvedValue({ ...work, attempts: [receipt] }),
+      submit: vi.fn<FindingFixAPI["submit"]>().mockRejectedValueOnce(new APITransportError("timeout", "Response lost")).mockResolvedValue(receipt),
+      review: vi.fn<FindingFixAPI["review"]>(),
+    };
+    const { user } = fixture(finding, { fixAPI, canWrite: true });
+    await user.click(await screen.findByRole("checkbox", { name: first.location }));
+    await user.click(screen.getByRole("button", { name: "Review exact diff" }));
+    const preview = screen.getByRole("region", { name: "Selected fix preview" });
+    expect(preview).toHaveTextContent("src/contact.ts:42 - log(contact, email) + log(contact)");
+    expect(preview).not.toHaveTextContent("src/profile.ts");
+    await user.click(within(preview).getByRole("button", { name: "Request draft pull request" }));
+    await user.click(await screen.findByRole("button", { name: "Retry original fix submission" }));
+    const history = await screen.findByRole("region", { name: "Fix attempt history" });
+    expect(history).toHaveTextContent("Production verification pending");
+    expect(history).toHaveTextContent(first.location);
+    expect(history).not.toHaveTextContent(second.location);
+    expect(within(history).getByRole("link", { name: "Open draft pull request" })).toHaveAttribute("href", receipt.external_receipt);
+    expect(fixAPI.submit.mock.calls[0]).toEqual([finding.id, proposal.version, { proposal_id: proposal.id, revision, occurrence_ids: [first.id] }, { idempotencyKey: expect.any(String) }]);
+    expect(fixAPI.submit.mock.calls[1]).toEqual(fixAPI.submit.mock.calls[0]);
+  });
+
+  it("T-F15 compares two base images and previews only the chosen digest while the writer is unavailable", async () => {
+    const revision = "1".repeat(40);
+    const current = `sha256:${"a".repeat(64)}`;
+    const patch = `sha256:${"b".repeat(64)}`;
+    const minor = `sha256:${"c".repeat(64)}`;
+    const editFor = (digest: string) => ({
+      path: "Dockerfile", start_line: 1, before_digest: `sha256:${"d".repeat(64)}`,
+      before: [`FROM fixture/image@${current}`], after: [`FROM fixture/image@${digest}`],
+    });
+    const finding: Finding = { ...base, finding_type: "containers", occurrences: [{ ...first, revision, location: "Dockerfile:1" }] };
+    const proposal: FindingFixProposal = {
+      id: id(12), finding_id: finding.id, category: "containers", version: 1, confidence: "high", reason: "Compare qualified base images",
+      source: { source: { repository_id: id(13), revision }, validation: "Run image checks", targets: [{ occurrence_id: first.id, edits: [] }] },
+      container: { current_digest: current, occurrence_id: first.id, source_binding_id: id(14), candidates: [
+        { id: "patch", label: "Patch image", replacement_digest: patch, fixed: 4, remaining: 1, introduced: 0, compatibility: "Same runtime family", edit: editFor(patch) },
+        { id: "minor", label: "Minor image", replacement_digest: minor, fixed: 5, remaining: 0, introduced: 1, compatibility: "Compatibility checks needed", edit: editFor(minor) },
+      ] },
+    };
+    const fixAPI = {
+      read: vi.fn<FindingFixAPI["read"]>().mockResolvedValue({ items: [proposal], attempts: [], writable_proposal_ids: [] }),
+      submit: vi.fn<FindingFixAPI["submit"]>(), review: vi.fn<FindingFixAPI["review"]>(),
+    };
+    const { user } = fixture(finding, { fixAPI, canWrite: true });
+    const candidate = await screen.findByRole("combobox", { name: "Replacement image" });
+    expect(screen.getByText(/4 fixed · 1 remaining · 0 introduced/)).toHaveTextContent(patch);
+    await user.selectOptions(candidate, "minor");
+    expect(screen.getByText(/5 fixed · 0 remaining · 1 introduced/)).toHaveTextContent(minor);
+    await user.click(screen.getByRole("button", { name: "Review exact diff" }));
+    const preview = screen.getByRole("region", { name: "Selected fix preview" });
+    expect(preview).toHaveTextContent(`+ FROM fixture/image@${minor}`);
+    expect(preview).not.toHaveTextContent(patch);
+    expect(within(preview).getByRole("button", { name: "Copy instructions" })).toBeVisible();
+    expect(within(preview).queryByRole("button", { name: "Request draft pull request" })).toBeNull();
+    expect(fixAPI.submit).not.toHaveBeenCalled();
   });
 });

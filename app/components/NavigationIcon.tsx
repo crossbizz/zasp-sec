@@ -1,7 +1,7 @@
 import { Cpu, LayoutDashboard, Boxes, Wrench, GitFork, KeyRound, Container, TriangleAlert, Route, FileCheck2, ScanSearch, FlaskConical, FileSliders, ShieldCheck, BadgeCheck, Search, ScrollText, PlugZap, RadioTower, UsersRound, Braces, Database, DatabaseBackup, Network, HeartPulse, Shield } from "lucide-react";
 
 const icons = {
-  "/": LayoutDashboard, "/discovery/assets": Boxes, "/inventory/tools": Wrench, "/inventory/repositories": GitFork,
+  "/": LayoutDashboard, "/discovery/assets": Boxes, "/inventory/tools": Wrench, "/inventory/repositories": GitFork, "/inventory/applications": Boxes,
   "/identities": KeyRound, "/inventory/runtimes": Container, "/violations": TriangleAlert,
   "/risk/fix": Wrench,
   "/exposure/attack-paths": Route, "/compliance/evidence": FileCheck2,

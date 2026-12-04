@@ -428,6 +428,11 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	if nangoCloser != nil {
 		connectorResources = append(connectorResources, nangoCloser)
 	}
+	if config.GitHubNangoAppSlug != "" {
+		if err := addGitHubNangoProvider(config, nangoCloser, providerHTTP, connectorProviders, connectorChecks); err != nil {
+			return RuntimeDependencies{}, markRuntimeDependencyFailure("connector-providers", errRuntimeUnavailable)
+		}
+	}
 	connectorRegistry, err := apiserver.NewConnectorProviderRegistry(connectorProviders, connectorChecks)
 	if err != nil {
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("connector-providers", errRuntimeUnavailable)
@@ -579,6 +584,12 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	}
 	catalog := apiserver.NangoCatalogCapabilities{CombinedConnectorCapabilities: capabilities, AllowEmulatedAWSSetup: localcloud.Current().Enabled()}
 	cookie := apiserver.CookiePolicy{Secure: config.CookieSecure, WorkflowSigningKey: []byte(config.WorkflowSigningKey), TokenRevealKey: config.TokenRevealKey, Clock: func() time.Time { return time.Now().UTC().Truncate(time.Second) }, BuildVersion: buildVersion, DeploymentMode: config.DeploymentMode, OrganizationID: config.OrganizationID, DiscoveryParserVersion: config.DiscoveryParserVersion, DiscoveryToolVersion: config.DiscoveryToolVersion, ConnectorCapabilities: catalog, FindingTickets: ticketService, IntegrationWebhookTests: webhookTestService}
+	if config.GitHubFixAppID != "" {
+		cookie.FindingFixWriter, err = newRuntimeGitHubFix(ctx, config, providerHTTP, providerSecrets)
+		if err != nil {
+			return RuntimeDependencies{}, markRuntimeDependencyFailure("github-fix-writer", errRuntimeUnavailable)
+		}
+	}
 	if config.DelegationAuthorityFile != "" {
 		authority, loadErr := issuer.Load(config.DelegationAuthorityFile)
 		if loadErr != nil {
@@ -673,7 +684,20 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	if err != nil {
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("identity-webhook", errRuntimeUnavailable)
 	}
-	publicSurface, err := mountPublicSurface(product, stytchWebhook)
+	githubWebhook, err := configuredGitHubInstallationWebhook(config, database)
+	if err != nil {
+		return RuntimeDependencies{}, markRuntimeDependencyFailure("github-installation-webhook", errRuntimeUnavailable)
+	}
+	var ticketClosureWebhook http.Handler
+	if currentRequired(database) {
+		if nativeDB, ok := database.(*apiserver.PostgresJSONDatabase); ok {
+			ticketClosureWebhook, err = apiserver.NewFindingTicketClosureWebhook(nativeDB, ticketService, time.Now)
+			if err != nil {
+				return RuntimeDependencies{}, markRuntimeDependencyFailure("finding-ticket-closure-webhook", errRuntimeUnavailable)
+			}
+		}
+	}
+	publicSurface, err := mountPublicSurface(product, stytchWebhook, githubWebhook, ticketClosureWebhook)
 	if err != nil {
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("public-surface", errRuntimeUnavailable)
 	}
@@ -805,14 +829,27 @@ func hostedGatewayBodyLimit(config RuntimeConfig) int64 {
 	return 0
 }
 
-func mountPublicSurface(product, stytchWebhook http.Handler) (http.Handler, error) {
-	if product == nil || stytchWebhook == nil {
+func mountPublicSurface(product, stytchWebhook http.Handler, connectorHooks ...http.Handler) (http.Handler, error) {
+	if product == nil || stytchWebhook == nil || len(connectorHooks) > 2 {
 		return nil, errRuntimeUnavailable
 	}
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request != nil && request.URL != nil && request.URL.Path == "/api/v1/webhooks/stytch" {
-			stytchWebhook.ServeHTTP(writer, request)
-			return
+		if request != nil && request.URL != nil {
+			switch request.URL.Path {
+			case "/api/v1/webhooks/stytch":
+				stytchWebhook.ServeHTTP(writer, request)
+				return
+			case apiserver.GitHubInstallationWebhookPath:
+				if len(connectorHooks) >= 1 && connectorHooks[0] != nil {
+					connectorHooks[0].ServeHTTP(writer, request)
+					return
+				}
+			case apiserver.FindingTicketClosurePath:
+				if len(connectorHooks) == 2 && connectorHooks[1] != nil {
+					connectorHooks[1].ServeHTTP(writer, request)
+					return
+				}
+			}
 		}
 		product.ServeHTTP(writer, request)
 	}), nil

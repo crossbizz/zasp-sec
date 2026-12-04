@@ -1,6 +1,7 @@
 "use client";
 
 import { BrowserProfiles } from "./BrowserProfiles";
+import { AssessmentProducerGrant } from "./AssessmentProducerGrant";
 import { WorkloadControls } from "./WorkloadControls";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -99,6 +100,7 @@ const tokenUses = {
   use_gateway: "Hosted gateway only (use_gateway)",
   decide_actions: "Workload action decisions and outcomes (decide_actions)",
   submit_addon_scans: "Submit add-on findings only (submit_addon_scans)",
+  submit_assessment_reports: "Submit signed CI assessments (submit_assessment_reports)",
   report_browser_usage: "Report one managed browser profile (report_browser_usage)",
   sync_endpoint: "Sync one managed endpoint (sync_endpoint)",
 } as const;
@@ -222,7 +224,7 @@ export function APIAccessView({ api: suppliedAPI, client }: { api?: APIAccessAPI
         if (Object.hasOwn(tokenUses, use)) setTokenUse(use as TokenUse);
       }}>{Object.entries(tokenUses).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</Select>
       <Select disabled={!fresh || recoveryLocked || activeScope === null} label="Expires after" value={String(chosenLifetimeDays)} onChange={(event) => setLifetimeDays(Number(event.target.value))}>{lifetimeChoices.map((choice) => <option key={choice.days} value={choice.days}>{choice.label}</option>)}</Select></div>
-      <p>{tokenUse === "decide_guardrails" ? "A token for guardrail decisions only can read nothing, so it may live up to a year." : tokenUse === "use_gateway" ? "A token for the hosted gateway only can read nothing, so it may live up to a year." : tokenUse === "decide_actions" ? "This token admits tool actions and reports their outcomes for one workload." : tokenUse === "submit_addon_scans" ? "This token submits findings to this Environment. AppSec reviews them through a separate browser session." : tokenUse === "report_browser_usage" ? "One managed browser profile must also prove possession of its registered signing key." : tokenUse === "sync_endpoint" ? "A registered endpoint also proves possession of its device key on every sync." : "A token that reads the Environment may live up to 90 days."}{policy !== null && policy.maxLifetimeDays < 365 && ` This Environment limits new tokens to ${policy.maxLifetimeDays} ${policy.maxLifetimeDays === 1 ? "day" : "days"}.`}{policy === null && " The lifetime setting could not be loaded; only the one-day lifetime is offered."}</p>
+      <p>{tokenUse === "decide_guardrails" ? "A token for guardrail decisions only can read nothing, so it may live up to a year." : tokenUse === "use_gateway" ? "A token for the hosted gateway only can read nothing, so it may live up to a year." : tokenUse === "decide_actions" ? "This token admits tool actions and reports their outcomes for one workload." : tokenUse === "submit_addon_scans" ? "This token submits findings to this Environment. AppSec reviews them through a separate browser session." : tokenUse === "submit_assessment_reports" ? "Bind this token to a producer signing key after creating it." : tokenUse === "report_browser_usage" ? "One managed browser profile must also prove possession of its registered signing key." : tokenUse === "sync_endpoint" ? "A registered endpoint also proves possession of its device key on every sync." : "A token that reads the Environment may live up to 90 days."}{policy !== null && policy.maxLifetimeDays < 365 && ` This Environment limits new tokens to ${policy.maxLifetimeDays} ${policy.maxLifetimeDays === 1 ? "day" : "days"}.`}{policy === null && " The lifetime setting could not be loaded; only the one-day lifetime is offered."}</p>
       {tokenUse === "decide_guardrails" && <p>This token can call the guardrail decision API and nothing else: it cannot read inventory, findings or settings.</p>}
       {tokenUse === "use_gateway" && <p>This token can send an agent&apos;s MCP and model traffic through the hosted gateway and nothing else: it cannot read inventory, findings, settings or the gateway&apos;s activity.</p>}
       {activeScope && <p>New credentials use the authenticated active scope <code>{activeScope.workspaceId}/{activeScope.environmentId}</code>.</p>}
@@ -233,6 +235,7 @@ export function APIAccessView({ api: suppliedAPI, client }: { api?: APIAccessAPI
         catch { await reconcileMutation(); setError("Create response was interrupted. Recover a pending grant or retry the exact retained operation."); }
       })()}>{unresolvedMutation?.kind === "create" ? "Retry retained API token create" : "Create API token"}</Button>
     </Card>
+    {client && activeScope && <AssessmentProducerGrant key={`${activeScope.workspaceId}/${activeScope.environmentId}`} client={client} fresh={fresh && !recoveryLocked} tokens={tokens.filter(token => token.workspaceId === activeScope.workspaceId && token.environmentId === activeScope.environmentId && token.permissions.length === 1 && token.permissions[0] === "submit_assessment_reports" && !token.revokedAt && Date.parse(token.expiresAt) > now)} />}
     <Card title={<h2>Token lifetime limit</h2>}>
       {policy === null ? <p role="status">The lifetime setting of this Environment could not be loaded.</p> : <>
         <p>The longest lifetime of a new token in this Environment. Without a limit, a token for guardrail decisions only may live a year and any other token 90 days. A lower limit applies to tokens created from now on; existing tokens keep their expiry and can be revoked.</p>

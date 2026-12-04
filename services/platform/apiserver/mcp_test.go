@@ -72,31 +72,34 @@ func TestProductMCPRechecksToolRouteAndTenantScope(t *testing.T) {
 	}
 }
 
-// T-G14-a and T-G14-b cover get_finding. Each invocation reaches the same
-// composed product operation and sees its current authorization result.
-func TestTG14FindingMCPUsesCurrentProductRead(t *testing.T) {
+// T-G14-a and T-G14-b exercise the product reads on every MCP invocation.
+func TestTG14MCPUsesCurrentProductReads(t *testing.T) {
 	identity := fixtureRequestIdentity(t)
 	id := packAgent
 	readAllowed := true
 	calls := 0
-	finding := `{"id":"` + id + `","title":"Review scoped dependency","status":"open"}`
-	risk := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		i, ok := IdentityFromRequest(r)
-		op, routed := RoutedOperationFromRequest(r)
-		if !ok || !routed || op.OperationID != "getFinding" || op.PathParameters["id"] != id ||
-			i.Scope != identity.Scope || i.PrincipalID != identity.PrincipalID {
-			t.Fatal("finding request lost the normal product operation or scope")
-		}
-		if !readAllowed {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		_, _ = w.Write([]byte(finding))
-	})
+	verification := `[{"occurrence_id":"` + id + `","status":"partial_rollout","history":[{"status":"stale"}]}]`
+	finding := `{"id":"` + id + `","title":"Review scoped dependency","status":"open","production_verification":` + verification + `}`
+	application := `{"id":"` + id + `","name":"Scoped application","members":[{"id":"` + id + `"}]}`
+	dependency := func(operation, response string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			i, ok := IdentityFromRequest(r)
+			op, routed := RoutedOperationFromRequest(r)
+			if !ok || !routed || op.OperationID != operation || op.PathParameters["id"] != id ||
+				i.Scope != identity.Scope || i.PrincipalID != identity.PrincipalID {
+				t.Fatalf("%s request lost the normal product operation or scope", operation)
+			}
+			if !readAllowed {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_, _ = w.Write([]byte(response))
+		})
+	}
 	composition, err := NewComposition(Dependencies{
 		Session: handlerResponse("session"), Identity: handlerResponse("identity"),
-		Inventory: handlerResponse("inventory"), Risk: risk,
+		Inventory: dependency("getApplication", application), Risk: dependency("getFinding", finding),
 		Workflow: handlerResponse("workflow"), Connector: handlerResponse("connector"),
 	})
 	if err != nil {
@@ -124,24 +127,35 @@ func TestTG14FindingMCPUsesCurrentProductRead(t *testing.T) {
 		server.ServeHTTP(response, request)
 		return response
 	}
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_finding","arguments":{"id":"` + id + `"}}}`
-	direct := send("GET", "/api/v1/findings/"+id, "")
-	response := send("POST", "/mcp", body)
-	var reply struct {
-		Result struct {
-			Content []struct{ Text string }
-			IsError bool
-		}
-	}
-	if direct.Code != http.StatusOK || response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &reply) != nil ||
-		reply.Result.IsError || len(reply.Result.Content) != 1 || reply.Result.Content[0].Text != direct.Body.String() {
-		t.Fatalf("product and MCP differed: API %d %s, MCP %d %s", direct.Code, direct.Body, response.Code, response.Body)
-	}
-	readAllowed = false
-	response = send("POST", "/mcp", body)
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &reply) != nil ||
-		!reply.Result.IsError || strings.Contains(response.Body.String(), "Review scoped dependency") || calls != 3 {
-		t.Fatalf("denied read returned previous evidence: %d %s (%d reads)", response.Code, response.Body, calls)
+	for _, tc := range []struct{ tool, path, product, expected string }{
+		{"get_finding", "/api/v1/findings/", finding, finding},
+		{"get_application_lineage", "/api/v1/applications/", application, application},
+		{"check_verification_status", "/api/v1/findings/", finding, `{"id":"` + id + `","production_verification":` + verification + `}`},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			readAllowed = true
+			before := calls
+			body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tc.tool + `","arguments":{"id":"` + id + `"}}}`
+			direct := send("GET", tc.path+id, "")
+			response := send("POST", "/mcp", body)
+			var reply struct {
+				Result struct {
+					Content []struct{ Text string }
+					IsError bool
+				}
+			}
+			if direct.Code != http.StatusOK || direct.Body.String() != tc.product || response.Code != http.StatusOK ||
+				json.Unmarshal(response.Body.Bytes(), &reply) != nil || reply.Result.IsError ||
+				len(reply.Result.Content) != 1 || reply.Result.Content[0].Text != tc.expected {
+				t.Fatalf("product and MCP differed: API %d %s, MCP %d %s", direct.Code, direct.Body, response.Code, response.Body)
+			}
+			readAllowed = false
+			response = send("POST", "/mcp", body)
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &reply) != nil ||
+				!reply.Result.IsError || strings.Contains(response.Body.String(), id) || calls != before+3 {
+				t.Fatalf("denied read returned previous evidence: %d %s (%d reads)", response.Code, response.Body, calls-before)
+			}
+		})
 	}
 }
 

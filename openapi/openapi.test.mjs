@@ -766,7 +766,7 @@ describe("production workflow concurrency contract", () => {
         if (operation?.operationId) operations.set(operation.operationId, { path, method, operation });
       }
     }
-    assert.equal(operations.size, 291);
+    assert.equal(operations.size, 304);
     for (const operation of ["listComplianceEditions", "importComplianceEdition", "listComplianceCoverage", "listComplianceCoverageEvidence"]) assert.ok(operations.has(operation));
     for (const operationId of ["getSingleTestCleanupRecovery", "requestSingleTestCleanupRecovery"]) {
       assert.ok(operations.has(operationId), operationId);
@@ -1125,7 +1125,7 @@ describe("production workflow concurrency contract", () => {
   it("T-F03 publishes independent scoped finding filters and an optional reconciled summary", () => {
     const operation = document.paths["/api/v1/findings"].get;
     const query = operation.parameters.slice(2);
-    assert.deepEqual(query.map(({ name }) => name), ["view", "queue", "recent", "verified_recent", "q", "team", "application", "type", "surface", "priority"]);
+    assert.deepEqual(query.map(({ name }) => name), ["view", "queue", "recent", "verified_recent", "advisory", "q", "team", "application", "type", "surface", "priority"]);
     assert.ok(query.every(parameter => parameter.in === "query" && parameter.required !== true));
     assert.deepEqual(query[0].schema.enum, ["all", "refined"]);
     assert.equal(query[2].schema.type, "boolean");

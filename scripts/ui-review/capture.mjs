@@ -18,13 +18,13 @@ const { chromium } = await import(process.env.ZASP_PLAYWRIGHT_MODULE || 'playwri
 const browser = await chromium.launch({ executablePath: process.env.ZASP_CHROMIUM || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
 const origin = process.env.ZASP_UI_REVIEW_ORIGIN || 'http://localhost:3000';
 const source = await readFile(path.join(root, 'app/components/ZaspProductionApp.tsx'), 'utf8');
-const linkedPaths = { fixPath: '/risk/fix', repositoryInventoryPath: '/inventory/repositories' };
+const linkedPaths = { fixPath: '/risk/fix', repositoryInventoryPath: '/inventory/repositories', applicationInventoryPath: '/inventory/applications' };
 const routes = [...source.matchAll(/\{ path: (?:"([^"]+)"|([a-zA-Z]+)), label: "([^"]+)"/g)].map(([, literal, reference, title]) => {
   const route = literal ?? linkedPaths[reference];
   assert(route, `Register the canonical path for ${reference}`);
   return { route, title };
 });
-assert.equal(routes.length, 27, 'Update review coverage if production routes change');
+assert.equal(routes.length, 28, 'Update review coverage if production routes change');
 const viewports = [{ width: 1920, height: 1080 }, { width: 1440, height: 1000 }, { width: 1024, height: 768 }, { width: 390, height: 844 }];
 const slides = [], failures = [], consoleErrors = [], assertions = [];
 const audit = [], fallbackReads = new Set();

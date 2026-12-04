@@ -23,7 +23,7 @@ func TestKubernetesDeploymentReadbackDrivesVerificationAndRollback(t *testing.T)
 	policy := deploymentverification.Target{
 		Scope: target.Scope, FindingID: deploymentReadbackID(t, 10), OccurrenceID: deploymentReadbackID(t, 11), WorkloadID: deploymentReadbackID(t, 12),
 		DeploymentReaderID: deploymentReadbackID(t, 13), AssessmentReaderID: deploymentReadbackID(t, 14),
-		ServiceUID: target.ServiceUID, ContainerName: target.ContainerName,
+		DeploymentUID: target.DeploymentUID, ServiceUID: target.ServiceUID, ContainerName: target.ContainerName,
 		AffectedDigest: oldDigest, ReplacementDigest: newDigest, AffectedVersion: "2.4.1", ReplacementVersion: "2.4.2",
 		Ecosystem: "npm", Package: "@northstar/request-kit", Advisory: "ZADV-026", Freshness: 15 * time.Minute,
 	}
@@ -63,10 +63,11 @@ func TestKubernetesDeploymentReadbackDrivesVerificationAndRollback(t *testing.T)
 			Cursor: uint64(index), ObservedAt: now, IngestedAt: now,
 		}
 		deployment := deploymentverification.Deployment{
-			Observation: observation, WorkloadID: policy.WorkloadID, ServiceUID: read.ServiceUID, ContainerName: read.ContainerName,
+			Observation: observation, WorkloadID: policy.WorkloadID, DeploymentUID: read.DeploymentUID, ServiceUID: read.ServiceUID, ContainerName: read.ContainerName,
 			Complete: readErr == nil, ExpectedReplicas: read.ExpectedReplicas, Instances: read.Instances,
 		}
 		if readErr != nil {
+			deployment.DeploymentUID = target.DeploymentUID
 			deployment.ServiceUID = target.ServiceUID
 			deployment.ContainerName = target.ContainerName
 		}

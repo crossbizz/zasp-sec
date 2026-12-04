@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
@@ -28,6 +30,7 @@ var (
 	digestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 	commitPattern = regexp.MustCompile(`^[a-f0-9]{40}([a-f0-9]{24})?$`)
 	tokenPattern  = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:/+-]{0,127}$`)
+	routePart     = regexp.MustCompile(`^(?:[A-Za-z0-9][A-Za-z0-9._~-]*|\{[A-Za-z][A-Za-z0-9_]*\})$`)
 )
 
 // Grant is the server-side authorization for a producer and its exact report subject.
@@ -58,19 +61,53 @@ func (s Subject) valid(format string) bool {
 	}
 }
 
+// AssessmentBoundary records the redacted scope supplied by an independent issuer.
+// Routes use templates and roles use product identifiers rather than account labels.
+type AssessmentBoundary struct {
+	Method        string   `json:"method"`
+	RouteTemplate string   `json:"route_template"`
+	CoveredRoles  []string `json:"covered_roles,omitempty"`
+}
+
+func (b AssessmentBoundary) valid() bool {
+	if !slices.Contains([]string{"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}, b.Method) ||
+		len(b.RouteTemplate) == 0 || len(b.RouteTemplate) > 256 || b.RouteTemplate[0] != '/' || len(b.CoveredRoles) > 20 {
+		return false
+	}
+	if b.RouteTemplate != "/" {
+		for part := range strings.SplitSeq(b.RouteTemplate[1:], "/") {
+			if !routePart.MatchString(part) {
+				return false
+			}
+		}
+	}
+	seen := make(map[string]struct{}, len(b.CoveredRoles))
+	for _, role := range b.CoveredRoles {
+		if _, err := domain.ParseProductID(role); err != nil {
+			return false
+		}
+		if _, duplicate := seen[role]; duplicate {
+			return false
+		}
+		seen[role] = struct{}{}
+	}
+	return true
+}
+
 // Envelope binds the exact report bytes to an authorized producer, run and subject.
 type Envelope struct {
-	OrganizationID string    `json:"organization_id"`
-	WorkspaceID    string    `json:"workspace_id"`
-	EnvironmentID  string    `json:"environment_id"`
-	ProducerID     string    `json:"producer_id"`
-	ApplicationID  string    `json:"application_id"`
-	RunID          string    `json:"run_id"`
-	Subject        Subject   `json:"subject"`
-	Format         string    `json:"format"`
-	ReportDigest   string    `json:"report_digest"`
-	Coverage       string    `json:"coverage"`
-	ObservedAt     time.Time `json:"observed_at"`
+	OrganizationID string              `json:"organization_id"`
+	WorkspaceID    string              `json:"workspace_id"`
+	EnvironmentID  string              `json:"environment_id"`
+	ProducerID     string              `json:"producer_id"`
+	ApplicationID  string              `json:"application_id"`
+	RunID          string              `json:"run_id"`
+	Subject        Subject             `json:"subject"`
+	Format         string              `json:"format"`
+	ReportDigest   string              `json:"report_digest"`
+	Coverage       string              `json:"coverage"`
+	ObservedAt     time.Time           `json:"observed_at"`
+	Boundary       *AssessmentBoundary `json:"assessment_boundary,omitempty"`
 }
 
 // SigningMessage is the versioned encoding signed by the CI producer.
@@ -100,13 +137,14 @@ type Package struct {
 }
 
 type Report struct {
-	Claim       Envelope  `json:"claim"`
-	ReplayKey   string    `json:"replay_key"`
-	Receipt     string    `json:"receipt"`
-	Version     string    `json:"version"`
-	Coverage    string    `json:"coverage"`
-	Findings    []Finding `json:"findings,omitempty"`
-	NPMPackages []Package `json:"npm_packages,omitempty"`
+	Claim        Envelope  `json:"claim"`
+	ReplayKey    string    `json:"replay_key"`
+	Receipt      string    `json:"receipt"`
+	Version      string    `json:"version"`
+	Coverage     string    `json:"coverage"`
+	Findings     []Finding `json:"findings,omitempty"`
+	NPMPackages  []Package `json:"npm_packages,omitempty"`
+	RoleCoverage string    `json:"role_coverage,omitempty"`
 }
 
 // Verify checks integrity and authorization before interpreting the report. Its
@@ -134,7 +172,8 @@ func Verify(grant Grant, claim Envelope, raw, signature []byte, now time.Time) (
 	}
 	if !claim.Subject.valid(claim.Format) || !tokenPattern.MatchString(claim.RunID) ||
 		claim.ObservedAt.IsZero() || claim.ObservedAt.After(now) ||
-		(claim.Coverage != "complete" && claim.Coverage != "partial") {
+		(claim.Coverage != "complete" && claim.Coverage != "partial") ||
+		(claim.Boundary != nil && (claim.Format != FormatSARIF || !claim.Boundary.valid())) {
 		return Report{}, ErrInvalid
 	}
 
@@ -143,7 +182,14 @@ func Verify(grant Grant, claim Envelope, raw, signature []byte, now time.Time) (
 	// identical run and subject has the same replay key and a different receipt.
 	key := claim
 	key.ReportDigest, key.Coverage, key.ObservedAt = "", "", time.Time{}
+	key.Boundary = nil
 	report := Report{Claim: claim, ReplayKey: digest(key.SigningMessage()), Receipt: digest(claim.SigningMessage()), Coverage: claim.Coverage}
+	if claim.Boundary != nil {
+		report.RoleCoverage = "unknown"
+		if len(claim.Boundary.CoveredRoles) > 0 {
+			report.RoleCoverage = "reported"
+		}
+	}
 	var err error
 	switch claim.Format {
 	case FormatSARIF:

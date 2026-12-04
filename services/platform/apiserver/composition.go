@@ -125,14 +125,21 @@ var coreOperations = withBrowserExpectedScope([]coreOperation{
 	{OperationDefinition{"GET", "/api/v1/home/summary", "getHomeSummary", "view", []string{"BrowserSession", "ProductAPIToken"}}, inventoryDependency},
 	{OperationDefinition{"GET", "/api/v1/findings", "listFindings", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
 	{OperationDefinition{"GET", "/api/v1/findings/{id}", "getFinding", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
+	{OperationDefinition{"GET", "/api/v1/findings/{id}/fix", "getFindingFix", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
+	{OperationDefinition{"POST", "/api/v1/findings/{id}/fix", "submitFindingFix", "manage_findings", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
+	{OperationDefinition{"PATCH", "/api/v1/findings/{id}/fix", "reviewFindingFix", "manage_findings", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
 	{OperationDefinition{"PATCH", "/api/v1/findings/{id}", "updateFinding", "manage_findings", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
 	{OperationDefinition{"POST", "/api/v1/findings/{id}/accept-risk", "acceptFindingRisk", "manage_findings", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
 	{OperationDefinition{"POST", "/api/v1/findings/{id}/ticket", "createFindingTicket", "manage_findings", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
+	{OperationDefinition{"POST", "/api/v1/findings/{id}/occurrences/{occurrenceId}/disposition", "mutateFindingOccurrence", "manage_findings", []string{"BrowserSession"}}, riskDependency},
+	{OperationDefinition{"POST", "/api/v1/findings/{id}/occurrences/{occurrenceId}/disposition/review", "reviewFindingOccurrence", "manage_workflows", []string{"BrowserSession"}}, riskDependency},
 	{OperationDefinition{"GET", "/api/v1/attack-paths", "listAttackPaths", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
 	{OperationDefinition{"GET", "/api/v1/attack-paths/{id}", "getAttackPath", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
 	{OperationDefinition{"GET", "/api/v1/attack-paths/{id}/break-options", "getAttackPathBreakOptions", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
 	{OperationDefinition{"GET", "/api/v1/relationship-graph", "getRelationshipGraph", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
 	{OperationDefinition{"GET", "/api/v1/search", "globalSearch", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
+	{OperationDefinition{"GET", "/api/v1/applications", "listApplications", "view", []string{"BrowserSession", "ProductAPIToken"}}, inventoryDependency},
+	{OperationDefinition{"GET", "/api/v1/applications/{id}", "getApplication", "view", []string{"BrowserSession", "ProductAPIToken"}}, inventoryDependency},
 	{OperationDefinition{"GET", "/api/v1/agents", "listAgents", "view", []string{"BrowserSession", "ProductAPIToken"}}, inventoryDependency},
 	{OperationDefinition{"GET", "/api/v1/agents/{id}", "getAgent", "view", []string{"BrowserSession", "ProductAPIToken"}}, inventoryDependency},
 	{OperationDefinition{"PATCH", "/api/v1/agents/{id}", "updateAgent", "manage_workflows", []string{"BrowserSession", "ProductAPIToken"}}, inventoryDependency},
@@ -228,6 +235,8 @@ var coreOperations = withBrowserExpectedScope([]coreOperation{
 	{OperationDefinition{"DELETE", "/api/v1/integrations/{id}/schedule", "deleteIntegrationSchedule", "manage_workflows", []string{"BrowserSession", "ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/integrations/{id}/freshness", "getIntegrationFreshness", "view", []string{"BrowserSession", "ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/integrations/{id}/setup-status", "getIntegrationSetupStatus", "view", []string{"BrowserSession", "ProductAPIToken"}}, workflowDependency},
+	{OperationDefinition{"GET", "/api/v1/integrations/{id}/repositories", "listGitHubRepositories", "view", []string{"BrowserSession", "ProductAPIToken"}}, workflowDependency},
+	{OperationDefinition{"POST", "/api/v1/integrations/{id}/repositories/{repositoryId}/assessments", "requestGitHubRepositoryAssessment", "manage_workflows", []string{"BrowserSession"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/integrations/{id}/remediation-role", "getIntegrationRemediationRole", "view", []string{"BrowserSession", "ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"PUT", "/api/v1/integrations/{id}/remediation-role", "putIntegrationRemediationRole", "manage_workflows", []string{"BrowserSession", "ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/addon-scans/{id}", "getAddonScan", "view", []string{"BrowserSession"}}, workflowDependency},
@@ -235,6 +244,10 @@ var coreOperations = withBrowserExpectedScope([]coreOperation{
 	{OperationDefinition{"GET", "/api/v1/addon-versions/{id}/installations", "listAddonVersionInstallations", "view", []string{"BrowserSession"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/addon-versions/{id}/ci-origin", "getAddonCIOrigin", "view", []string{"BrowserSession"}}, workflowDependency},
 	{OperationDefinition{"POST", "/api/v1/addon-scans", "submitAddonScan", "submit_addon_scans", []string{"ProductAPIToken"}}, workflowDependency},
+	{OperationDefinition{"POST", "/api/v1/assessment-reports", "submitAssessmentReport", "submit_assessment_reports", []string{"ProductAPIToken"}}, workflowDependency},
+	{OperationDefinition{"POST", "/api/v1/code-cloud/evidence-exports", "createCodeCloudPeriodExport", "view_compliance", []string{"BrowserSession"}}, workflowDependency},
+	{OperationDefinition{"GET", "/api/v1/code-cloud/evidence-exports/{id}", "getCodeCloudPeriodExport", "view_compliance", []string{"BrowserSession"}}, workflowDependency},
+	{OperationDefinition{"PUT", "/api/v1/assessment-producer-grants/{id}", "putAssessmentProducerGrant", "manage_api_tokens", []string{"BrowserSession"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/addon-versions", "listAddonVersions", "view", []string{"BrowserSession"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/addon-versions/{id}", "getAddonVersion", "view", []string{"BrowserSession"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/addon-versions/{id}/deployment-approvals", "getAddonDeploymentApproval", "view", []string{"BrowserSession"}}, workflowDependency},
@@ -500,7 +513,7 @@ func newComposition(dependencies Dependencies, exports http.Handler, compliance 
 
 func requiresFreshAuthentication(operationID string) bool {
 	switch operationID {
-	case "requestStudioRemediationAdvisory", "verifySecurityCase", "createCalibrationExport", "createCalibrationDownloadGrant", "runModelQualification", "submitAnalystFeedback", "putRuleSuppressionMode", "updateOrganizationAIControls", "updateEnvironmentAIControls", "registerBrowserProfile", "retireBrowserProfile":
+	case "requestStudioRemediationAdvisory", "verifySecurityCase", "createCalibrationExport", "createCalibrationDownloadGrant", "runModelQualification", "submitAnalystFeedback", "putRuleSuppressionMode", "updateOrganizationAIControls", "updateEnvironmentAIControls", "registerBrowserProfile", "retireBrowserProfile", "createCodeCloudPeriodExport":
 		return true
 	case "registerEndpointDevice", "rotateEndpointCredential", "retireEndpointDevice", "publishEndpointPolicy", "publishTicketCohort", "updateEndpointPolicyCohort":
 		return true
@@ -510,7 +523,7 @@ func requiresFreshAuthentication(operationID string) bool {
 		"createWorkspace", "updateWorkspace", "createEnvironment", "updateEnvironment",
 		"authorizeWorkloadContainment", "releaseWorkloadContainment", "bindWorkloadCredential", "updateMemberRole", "updateGroupMappings", "createAPIToken", "rotateAPIToken", "revokeAPIToken", "revealAPIToken", "acknowledgeAPITokenRevealGrant", "putAPITokenPolicy",
 		"createSSOConnection", "deleteSSOConnection", "testSSOConnection", "createSCIMConnection", "deleteSCIMConnection",
-		"revokeSession", "updateDataControls", "authorizeIntegration", "authorizeIntegrationReference", "remediateIntegrationAuthorization", "createSensorEnrollment", "rotateSensorToken":
+		"revokeSession", "updateDataControls", "authorizeIntegration", "authorizeIntegrationReference", "remediateIntegrationAuthorization", "createSensorEnrollment", "rotateSensorToken", "putAssessmentProducerGrant":
 		return true
 	case "activateSecurityAgent", "decideSecurityAgentApproval", "setSecurityAgentExecutionControl", "setSecurityAgentPlannerPricing", "startRecoveryBackup", "startRecoveryRestore", "putRecoveryIntent":
 		return true

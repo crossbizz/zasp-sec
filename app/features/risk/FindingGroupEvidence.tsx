@@ -6,10 +6,11 @@ import { findingBuckets, findingPriorities, findingSurfaces, type GroupedFinding
 import { Time } from "../../components/time";
 import { Button, Field } from "../../components/ui";
 import { activityLink, type ActivityScope } from "../../domain/activity-links";
+import { FindingOccurrenceActions, type OccurrenceControls } from "./FindingOccurrenceActions";
 
 const dispositions = { active: "Active", auto_ignored: "Auto-ignored", accepted_exception: "Accepted exception", verified: "Verified" } as const;
 
-export function FindingGroupEvidence({ finding, selectedOccurrence }: { finding: GroupedFinding; selectedOccurrence?: string }) {
+export function FindingGroupEvidence({ finding, selectedOccurrence, controls }: { finding: GroupedFinding; selectedOccurrence?: string; controls?: OccurrenceControls }) {
   const decision = finding.refinement;
   const occurrences = finding.occurrences ?? [];
   const selected = occurrences.find(occurrence => occurrence.id === selectedOccurrence);
@@ -34,7 +35,7 @@ export function FindingGroupEvidence({ finding, selectedOccurrence }: { finding:
         <summary>{occurrence.location} · {findingSurfaces[occurrence.surface]} · {dispositions[occurrence.disposition]}</summary>
         <dl className="detail-facts">
           <div><dt>Occurrence ID</dt><dd><code>{occurrence.id}</code></dd></div>
-          <div><dt>Original severity</dt><dd>{findingPriorities[occurrence.severity]}</dd></div>
+          <div><dt>Original severity</dt><dd>{occurrence.original_severity ?? findingPriorities[occurrence.severity]}</dd></div>
           <div><dt>First seen</dt><dd><Time value={occurrence.first_seen} /></dd></div>
           <div><dt>Last seen</dt><dd><Time value={occurrence.last_seen} /></dd></div>
           {occurrence.revision && <div><dt>Revision</dt><dd><code>{occurrence.revision}</code></dd></div>}
@@ -45,6 +46,7 @@ export function FindingGroupEvidence({ finding, selectedOccurrence }: { finding:
         {occurrence.evidence_ids.length > 0 && <ul aria-label="Observation evidence IDs">
           {occurrence.evidence_ids.map(id => <li key={id}><code>{id}</code></li>)}
         </ul>}
+        {controls && <FindingOccurrenceActions finding={finding} occurrence={occurrence} controls={controls} />}
       </details>
     )}
   </section>;

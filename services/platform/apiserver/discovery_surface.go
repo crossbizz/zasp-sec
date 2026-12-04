@@ -129,6 +129,18 @@ func (surface *discoveryWorkflowSurface) ServeHTTP(writer http.ResponseWriter, r
 			return
 		}
 		surface.addons.ServeHTTP(writer, request, routed)
+	case "submitAssessmentReport", "putAssessmentProducerGrant":
+		if surface.evidenceDB == nil {
+			writeProductionError(writer, request, ErrRepositoryNotFound)
+			return
+		}
+		serveAssessmentReports(surface.evidenceDB, writer, request, routed)
+	case "createCodeCloudPeriodExport", "getCodeCloudPeriodExport":
+		if surface.evidenceDB == nil {
+			writeProductionError(writer, request, ErrRepositoryUnavailable)
+			return
+		}
+		serveCodeCloudPeriodExport(surface.evidenceDB, writer, request, routed)
 	case "authorizeWorkloadContainment", "releaseWorkloadContainment", "getWorkloadContainment":
 		if surface.actions == nil {
 			writeProductionError(writer, request, ErrRepositoryNotFound)
@@ -178,7 +190,7 @@ func (surface *discoveryWorkflowSurface) ServeHTTP(writer http.ResponseWriter, r
 			return
 		}
 		surface.gateway.ServeHTTP(writer, request, routed)
-	case "syncIntegration", "listIntegrationSyncs", "getIntegrationSync", "getIntegrationSchedule", "putIntegrationSchedule", "deleteIntegrationSchedule", "getIntegrationFreshness", "getIntegrationSetupStatus", "getIntegrationRemediationRole", "putIntegrationRemediationRole":
+	case "syncIntegration", "listIntegrationSyncs", "getIntegrationSync", "getIntegrationSchedule", "putIntegrationSchedule", "deleteIntegrationSchedule", "getIntegrationFreshness", "getIntegrationSetupStatus", "getIntegrationRemediationRole", "putIntegrationRemediationRole", "listGitHubRepositories", "requestGitHubRepositoryAssessment":
 		surface.discovery.ServeHTTP(writer, request)
 	default:
 		surface.workflow.ServeHTTP(writer, request)

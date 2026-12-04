@@ -33,6 +33,9 @@ const (
 	postgresFindingTicketReserveSQL  = `SELECT zasp_finding_ticket_reserve($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
 	postgresFindingTicketCompleteSQL = `SELECT zasp_finding_ticket_complete($1, $2, $3, $4, $5, $6, $7)`
 	postgresFindingTicketReleaseSQL  = `SELECT zasp_finding_ticket_release($1, $2, $3, $4, $5, $6)`
+	currentFindingTicketReserveSQL   = `SELECT zasp_authorization80.finding_ticket_reserve($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`
+	currentFindingTicketCompleteSQL  = `SELECT zasp_authorization80.finding_ticket_complete($1,$2,$3,$4,$5,$6,$7,$8,$9)`
+	currentFindingTicketReleaseSQL   = `SELECT to_jsonb(zasp_authorization80.finding_ticket_release($1,$2,$3,$4,$5,$6,$7,$8))`
 )
 
 var (
@@ -66,20 +69,22 @@ type RiskFinding struct {
 	// Frameworks are the AI security framework controls the finding's rule
 	// is evidence for. They are derived from the rule when the finding is
 	// read (compliancemap) and never stored.
-	Frameworks  []compliancemap.Reference `json:"frameworks,omitempty"`
-	Version     int64                     `json:"version"`
-	CreatedAt   time.Time                 `json:"created_at"`
-	UpdatedAt   time.Time                 `json:"updated_at"`
-	FindingType string                    `json:"finding_type,omitempty"`
-	Priority    string                    `json:"priority,omitempty"`
-	Owner       string                    `json:"owner,omitempty"`
-	Application string                    `json:"application,omitempty"`
-	Location    string                    `json:"location,omitempty"`
-	FirstSeen   *time.Time                `json:"first_seen,omitempty"`
-	SLADue      *time.Time                `json:"sla_due,omitempty"`
-	VerifiedAt  *time.Time                `json:"verified_at,omitempty"`
-	Refinement  *findingRefinement        `json:"refinement,omitempty"`
-	Occurrences []findingOccurrence       `json:"occurrences,omitempty"`
+	Frameworks             []compliancemap.Reference         `json:"frameworks,omitempty"`
+	Version                int64                             `json:"version"`
+	CreatedAt              time.Time                         `json:"created_at"`
+	UpdatedAt              time.Time                         `json:"updated_at"`
+	FindingType            string                            `json:"finding_type,omitempty"`
+	Priority               string                            `json:"priority,omitempty"`
+	Owner                  string                            `json:"owner,omitempty"`
+	Application            string                            `json:"application,omitempty"`
+	Location               string                            `json:"location,omitempty"`
+	FirstSeen              *time.Time                        `json:"first_seen,omitempty"`
+	SLADue                 *time.Time                        `json:"sla_due,omitempty"`
+	VerifiedAt             *time.Time                        `json:"verified_at,omitempty"`
+	Refinement             *findingRefinement                `json:"refinement,omitempty"`
+	Occurrences            []findingOccurrence               `json:"occurrences,omitempty"`
+	ProductionVerification []findingVerification             `json:"production_verification,omitempty"`
+	TicketVerification     *findingTicketVerificationRequest `json:"ticket_verification_request,omitempty"`
 }
 
 type RiskFindingPage struct {
@@ -159,7 +164,8 @@ func (repository *PostgresRepository) ReserveFindingTicket(ctx context.Context, 
 	if !validFindingTicketRepository(repository, ctx) || !validFindingTicketCommand(command) || !validProductID(deliveryID) || !findingTicketLeaseTokenPattern.MatchString(leaseToken) || leaseSeconds < 5 || leaseSeconds > 30 {
 		return FindingTicketReservation{}, ErrRepositoryOperation
 	}
-	payload, err := repository.database.QueryJSON(ctx, postgresFindingTicketReserveSQL,
+	statement := authorizationReadStatement(ctx, postgresFindingTicketReserveSQL, currentFindingTicketReserveSQL)
+	payload, err := repository.database.QueryJSON(ctx, statement,
 		command.Identity.Scope.OrganizationID().String(), command.Identity.Scope.WorkspaceID().String(), command.Identity.Scope.EnvironmentID().String(), command.Identity.PrincipalID.String(),
 		command.FindingID, command.ExpectedVersion, command.IdempotencyKey, command.CorrelationID, deliveryID, leaseToken, leaseSeconds,
 	)
@@ -210,7 +216,13 @@ func (repository *PostgresRepository) CompleteFindingTicket(ctx context.Context,
 	if !validFindingTicketRepository(repository, ctx) || scope.Validate() != nil || !validProductID(deliveryID) || !findingTicketLeaseTokenPattern.MatchString(leaseToken) || !findingTicketDigestPattern.MatchString(payloadDigest) || !findingTicketProviderIDPattern.MatchString(ticketID) {
 		return FindingTicket{}, ErrRepositoryOperation
 	}
-	payload, err := repository.database.QueryJSON(ctx, postgresFindingTicketCompleteSQL, scope.OrganizationID().String(), scope.WorkspaceID().String(), scope.EnvironmentID().String(), deliveryID, leaseToken, payloadDigest, ticketID)
+	statement := postgresFindingTicketCompleteSQL
+	arguments := []any{scope.OrganizationID().String(), scope.WorkspaceID().String(), scope.EnvironmentID().String()}
+	if grant, ok := requestAuthorizationFromContext(ctx); ok {
+		statement = currentFindingTicketCompleteSQL
+		arguments = append(arguments, grant.Identity.PrincipalID.String(), grant.PathParameters["id"])
+	}
+	payload, err := repository.database.QueryJSON(ctx, statement, append(arguments, deliveryID, leaseToken, payloadDigest, ticketID)...)
 	if err != nil {
 		return FindingTicket{}, riskProviderError(err)
 	}
@@ -225,7 +237,13 @@ func (repository *PostgresRepository) ReleaseFindingTicket(ctx context.Context, 
 	if !validFindingTicketRepository(repository, ctx) || scope.Validate() != nil || !validProductID(deliveryID) || !findingTicketLeaseTokenPattern.MatchString(leaseToken) || !findingTicketDigestPattern.MatchString(payloadDigest) {
 		return ErrRepositoryOperation
 	}
-	payload, err := repository.database.QueryJSON(ctx, postgresFindingTicketReleaseSQL, scope.OrganizationID().String(), scope.WorkspaceID().String(), scope.EnvironmentID().String(), deliveryID, leaseToken, payloadDigest)
+	statement := postgresFindingTicketReleaseSQL
+	arguments := []any{scope.OrganizationID().String(), scope.WorkspaceID().String(), scope.EnvironmentID().String()}
+	if grant, ok := requestAuthorizationFromContext(ctx); ok {
+		statement = currentFindingTicketReleaseSQL
+		arguments = append(arguments, grant.Identity.PrincipalID.String(), grant.PathParameters["id"])
+	}
+	payload, err := repository.database.QueryJSON(ctx, statement, append(arguments, deliveryID, leaseToken, payloadDigest)...)
 	if err != nil {
 		return riskProviderError(err)
 	}
@@ -449,7 +467,7 @@ func (repository *PostgresRepository) MutateRiskFinding(ctx context.Context, ide
 		mutation.IdempotencyKey, mutation.ExpectedVersion, mutation.Status, mutation.Reason, mutation.AuditID, mutation.CorrelationID, mutation.ReceiptID,
 	)
 	if err != nil {
-		return RiskFindingMutationResult{}, riskProviderError(err)
+		return RiskFindingMutationResult{}, riskProviderError(findingOccurrenceDBError(err))
 	}
 	var result RiskFindingMutationResult
 	if decodeStrictRisk(payload, &result) != nil || !validRiskFinding(result.Body) || result.Version != result.Body.Version || result.Version != mutation.ExpectedVersion+1 || !validProductID(result.AuditID) || !validProductID(result.CorrelationID) || !validMutationReceiptIdentity(identity, result.ReceiptID) || !result.Replayed && (result.AuditID != mutation.AuditID || result.CorrelationID != mutation.CorrelationID || result.ReceiptID != mutation.ReceiptID) {
@@ -544,10 +562,16 @@ func validProductID(value string) bool {
 }
 
 func validRiskFinding(value RiskFinding) bool {
+	if !validFindingVerification(value.Occurrences, value.ProductionVerification) {
+		return false
+	}
 	if value.CurrentTicketID != "" && (!findingTicketProviderIDPattern.MatchString(value.CurrentTicketID) || value.PendingTicketKey != "") || value.PendingTicketKey != "" && (len(value.PendingTicketKey) < 16 || len(value.PendingTicketKey) > 128 || !workflowKeyPattern.MatchString(value.PendingTicketKey)) {
 		return false
 	}
-	if !validProductID(value.ID) || value.Source != "posture" && value.Source != "prowler" || len(value.Title) < 1 || len(value.Title) > 256 || !stringIn(value.Severity, "critical", "high", "medium", "low") || !stringIn(value.Status, "open", "under_review", "resolved", "accepted") || len(value.EvidenceIDs) < 1 || len(value.EvidenceIDs) > 64 || value.RiskFactors == nil || len(value.RiskFactors) > 16 || value.Version < 1 || value.CreatedAt.IsZero() || value.UpdatedAt.Before(value.CreatedAt) {
+	if value.TicketVerification != nil && (value.CurrentTicketID == "" || !value.TicketVerification.valid()) {
+		return false
+	}
+	if !validProductID(value.ID) || !stringIn(value.Source, "posture", "prowler", "code_cloud") || len(value.Title) < 1 || len(value.Title) > 256 || !stringIn(value.Severity, "critical", "high", "medium", "low") || !stringIn(value.Status, "open", "under_review", "resolved", "accepted") || len(value.EvidenceIDs) < 1 || len(value.EvidenceIDs) > 64 || value.RiskFactors == nil || len(value.RiskFactors) > 16 || value.Version < 1 || value.CreatedAt.IsZero() || value.UpdatedAt.Before(value.CreatedAt) {
 		return false
 	}
 	if value.Rule != "" && len(value.Rule) > 64 || value.ComplianceContext != "" && len(value.ComplianceContext) > 128 || value.Status == "accepted" != (len(value.AcceptanceReason) >= 1 && len(value.AcceptanceReason) <= 512) {

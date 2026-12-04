@@ -1,5 +1,6 @@
 "use client";
 
+import { GitHubRepositoryCoverage } from "./GitHubRepositoryCoverage";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { APIProductError, APITransportError } from "../../../apps/web/api/client";
@@ -843,6 +844,8 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
                   : "Provider authorization controls are unavailable for this connector."}
             </p>
             {selectedManifest && <IntegrationSetupGuide manifest={selectedManifest} integration={visibleSelected.value} freshness={freshness} setupStatus={setupStatus} webhookStatus={webhookStatus} onNavigate={navigate} />}
+            {visibleSelected.value.connector_key === "github" && visibleSelected.value.status === "active" && session?.status === "authenticated" &&
+              <GitHubRepositoryCoverage key={visibleSelected.value.id} integrationID={visibleSelected.value.id} scope={session} canWrite={discoveryWriteAllowed} onNavigate={navigate} />}
             {visibleSelected.value.connector_key === "aws" && <IntegrationRemediationRole key={visibleSelected.value.id} integrationID={visibleSelected.value.id} canWrite={canWrite} />}
             {selected?.value.connector_key === "generic-webhook" && <section aria-label="Webhook delivery" className="form-stack">
               <h3>Webhook delivery</h3>

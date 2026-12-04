@@ -19,6 +19,7 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
 	"github.com/zasp-ai/zasp-sec/services/platform/delegation/issuer"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+	"github.com/zasp-ai/zasp-sec/services/platform/fixplan"
 	"github.com/zasp-ai/zasp-sec/services/platform/hostedgateway"
 	platformidentity "github.com/zasp-ai/zasp-sec/services/platform/identity"
 	"github.com/zasp-ai/zasp-sec/services/platform/orchestration"
@@ -81,6 +82,7 @@ type CookiePolicy struct {
 	DiscoveryParserVersion  string
 	DiscoveryToolVersion    string
 	FindingTickets          FindingTicketCreator
+	FindingFixWriter        fixplan.DraftProvider
 	IntegrationWebhookTests IntegrationWebhookTester
 	AuditPublicPages        *AuditPublicPageRepository
 	WorkflowTelemetry       WorkflowTelemetry
@@ -281,6 +283,7 @@ func newProductionHandlers(repository, securityAgentRepository *PostgresReposito
 	if err != nil {
 		return Dependencies{}, nil, ErrRepositoryConfiguration
 	}
+	risk.fixWriter = cookie.FindingFixWriter
 	session := &sessionHTTPHandler{repository: repository, provider: provider, cookie: cookie, deploymentMode: cookie.DeploymentMode, organizationID: pinnedOrganization}
 	version := cookie.BuildVersion
 	if version == "" {

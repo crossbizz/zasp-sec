@@ -103,6 +103,9 @@ func NewProductMiddleware(security ProductSecurity, next http.Handler) (http.Han
 			if request.URL.Path == "/api/v1/compliance/editions" {
 				maximumBody = complianceImportBodyLimit
 			}
+			if request.URL.Path == assessmentReportPath {
+				maximumBody = assessmentReportBodyLimit
+			}
 			path, prefix := strings.CutPrefix(request.URL.Path, "/api/v1/devices/")
 			device, suffix := strings.CutSuffix(path, "/inventory-snapshots")
 			if prefix && suffix && validProductID(device) {
@@ -117,7 +120,7 @@ func NewProductMiddleware(security ProductSecurity, next http.Handler) (http.Han
 		if mcp {
 			maximumBody = min(maximumBody, mcpserver.MaximumRequestBytes)
 		}
-		if gateway || mcp {
+		if gateway || mcp || request.URL != nil && request.URL.Path == assessmentReportPath && request.Method == http.MethodPost {
 			// SDKs may identify UTF-8 explicitly on these public wire protocols.
 			if mediaType, parameters, err := mime.ParseMediaType(request.Header.Get("Content-Type")); err == nil && mediaType == "application/json" && (len(parameters) == 0 || len(parameters) == 1 && strings.EqualFold(parameters["charset"], "utf-8")) {
 				request.Header.Set("Content-Type", "application/json")
@@ -230,7 +233,7 @@ func validPermissions(values []string) bool {
 		case "view", "manage_findings", "manage_workflows", "manage_identity", "manage_api_tokens", "view_audit", "investigate_sessions", "revoke_sessions", "view_compliance", "manage_data_controls", "run_tests":
 		case permissionBrowserUsage:
 		case "sync_endpoint":
-		case permissionSubmitAddonScans:
+		case permissionSubmitAddonScans, permissionSubmitAssessmentReports:
 		case permissionDecideActions:
 		case PermissionDecideGuardrails, PermissionUseGateway:
 		default:

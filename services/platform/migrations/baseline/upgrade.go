@@ -25,9 +25,11 @@ const precedingCloudConnectionsArtifact = "3c0bdf975e9da4ab8debdb9637da6d7425009
 
 const precedingRelationshipGraphArtifact = "a7fd56e2ed123586dd053adf329f23c8b110164c0d4d4aad39f71a7f9d3d4616"
 
+const precedingV7Artifact = "85d6ceb51dfe678dcba876940f69e77c517605bab28f8b349b609e09fc84c4a7"
+
 func supportedPredecessor(artifact string) bool {
 	switch artifact {
-	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact, precedingRelationshipGraphArtifact:
+	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact, precedingRelationshipGraphArtifact, precedingV7Artifact:
 		return true
 	}
 	return false
@@ -83,8 +85,11 @@ var v3Order string
 //go:embed feature_v7.order
 var v7Order string
 
-//go:embed feature_v3_*.sql
-var v3Sources embed.FS
+//go:embed feature_v8.order
+var v8Order string
+
+//go:embed feature_v3_*.sql feature_v8_*.sql
+var orderedSources embed.FS
 
 // Ensure installs an empty database or upgrades an existing sealed baseline.
 // Both paths check the operator, catalog and readiness before committing.
@@ -97,7 +102,7 @@ func Ensure(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 		return refuse(StagePreconditions, "inspect schema", err)
 	}
 	if installed {
-		return UpgradeToV7(ctx, conn, checks...)
+		return UpgradeToV8(ctx, conn, checks...)
 	}
 	return Install(ctx, conn, checks...)
 }
@@ -105,28 +110,33 @@ func Ensure(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 // UpgradeToV2 preserves the original operator API for deployments that
 // update their binary before they update their release command.
 func UpgradeToV2(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
-	return UpgradeToV7(ctx, conn, checks...)
+	return UpgradeToV8(ctx, conn, checks...)
 }
 
 // UpgradeToV3 preserves the preceding release's operator entry point.
 func UpgradeToV3(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
-	return UpgradeToV7(ctx, conn, checks...)
+	return UpgradeToV8(ctx, conn, checks...)
 }
 
 // UpgradeToV5 preserves the preceding release's operator entry point.
 func UpgradeToV5(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
-	return UpgradeToV7(ctx, conn, checks...)
+	return UpgradeToV8(ctx, conn, checks...)
 }
 
 // UpgradeToV6 preserves the preceding release's operator entry point.
 func UpgradeToV6(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
-	return UpgradeToV7(ctx, conn, checks...)
+	return UpgradeToV8(ctx, conn, checks...)
 }
 
-// UpgradeToV7 applies the same DDL used by the fresh-install generator. The
+// UpgradeToV7 preserves the preceding release's operator entry point.
+func UpgradeToV7(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
+	return UpgradeToV8(ctx, conn, checks...)
+}
+
+// UpgradeToV8 applies the same DDL used by the fresh-install generator. The
 // transaction includes temporary privileges, all new objects, the new catalog
 // seal and caller-supplied readiness checks. Preserve preexisting privileges.
-func UpgradeToV7(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
+func UpgradeToV8(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 	if ctx == nil || conn == nil {
 		return refuse(StagePreconditions, "no connection", nil)
 	}
@@ -134,7 +144,7 @@ func UpgradeToV7(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 		return refuse(StageArtifact, "invalid release artifact", err)
 	}
 	if supportedPredecessor(Checksum()) {
-		return refuse(StageArtifact, "V7 artifact required", nil)
+		return refuse(StageArtifact, "V8 artifact required", nil)
 	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
@@ -214,6 +224,11 @@ func UpgradeToV7(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 			if updates, err = appendOrderedDDL(updates, v7Order); err != nil {
 				return err
 			}
+			fallthrough
+		case precedingV7Artifact:
+			if updates, err = appendOrderedDDL(updates, v8Order); err != nil {
+				return err
+			}
 		}
 		for _, ddl := range updates {
 			if err = execScript(ctx, conn, ddl); err != nil {
@@ -255,7 +270,7 @@ func UpgradeToV7(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 
 func appendOrderedDDL(updates []string, order string) ([]string, error) {
 	for _, name := range strings.Fields(order) {
-		ddl, err := v3Sources.ReadFile(name)
+		ddl, err := orderedSources.ReadFile(name)
 		if err != nil {
 			return nil, refuse(StageArtifact, "missing schema source", err)
 		}

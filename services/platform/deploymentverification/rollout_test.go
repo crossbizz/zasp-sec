@@ -31,7 +31,7 @@ func fixtureTarget(t *testing.T) Target {
 	return Target{
 		Scope: scope, FindingID: fixtureID(t, 184), OccurrenceID: fixtureID(t, 185), WorkloadID: fixtureID(t, 186),
 		DeploymentReaderID: fixtureID(t, 14), AssessmentReaderID: fixtureID(t, 15),
-		ServiceUID: "support-service", ContainerName: "api",
+		DeploymentUID: "support-deployment", ServiceUID: "support-service", ContainerName: "api",
 		AffectedDigest: "sha256:" + strings.Repeat("1", 64), ReplacementDigest: "sha256:" + strings.Repeat("2", 64),
 		Ecosystem: "npm", Package: "@northstar/request-kit", Advisory: "ZADV-026",
 		AffectedVersion: "2.4.1", ReplacementVersion: "2.4.2", Freshness: 10 * time.Minute,
@@ -51,7 +51,7 @@ func fixtureDeployment(t *testing.T, target Target, cursor uint64, observed time
 	t.Helper()
 	value := Deployment{
 		Observation: Observation{Scope: target.Scope, ReaderID: target.DeploymentReaderID, EvidenceID: fixtureID(t, 100+int(cursor)), Cursor: cursor, ObservedAt: observed, IngestedAt: observed},
-		WorkloadID:  target.WorkloadID, ServiceUID: target.ServiceUID, ContainerName: target.ContainerName, Complete: true, ExpectedReplicas: 3,
+		WorkloadID:  target.WorkloadID, DeploymentUID: target.DeploymentUID, ServiceUID: target.ServiceUID, ContainerName: target.ContainerName, Complete: true, ExpectedReplicas: 3,
 	}
 	for index := range 3 {
 		digest := target.AffectedDigest
@@ -110,7 +110,7 @@ func TestDeploymentVerificationMixedThenCompleteRollout(t *testing.T) {
 	if receipt := recordDeployment(t, rollout, mixed, mixedAt); receipt != nil {
 		t.Fatal("a partial rollout produced a receipt")
 	}
-	if status := rollout.Status(mixedAt); status.Coverage != CoveragePartial || status.Disposition != DispositionOpen || status.OnReplacement != 2 || status.Eligible != 3 {
+	if status := rollout.Status(mixedAt); status.Coverage != CoveragePartial || status.Disposition != DispositionOpen || status.OnReplacement != 2 || status.OnAffected != 1 || status.Eligible != 3 || status.AdvisoryImpact != ImpactAffected {
 		t.Fatalf("two of three must stay open: %+v", status)
 	}
 	complete := fixtureDeployment(t, rollout.target, 3, completeAt, 3)
@@ -118,7 +118,7 @@ func TestDeploymentVerificationMixedThenCompleteRollout(t *testing.T) {
 	if receipt == nil || receipt.DeploymentEvidenceID != complete.EvidenceID || receipt.AssessmentEvidenceID != assessment.EvidenceID || receipt.Disposition != DispositionVerified {
 		t.Fatalf("wrong verification evidence: %+v", receipt)
 	}
-	if status := rollout.Status(completeAt); !status.CurrentlyVerified || status.Coverage != CoverageCurrent || status.LastVerification.ID != receipt.ID || status.OnReplacement != 3 {
+	if status := rollout.Status(completeAt); !status.CurrentlyVerified || status.Coverage != CoverageCurrent || status.LastVerification.ID != receipt.ID || status.OnReplacement != 3 || status.AdvisoryImpact != ImpactNoMatch {
 		t.Fatalf("complete rollout must be verifiable: %+v", status)
 	}
 	if duplicate := recordDeployment(t, rollout, complete, completeAt); duplicate != nil {
@@ -227,12 +227,13 @@ func TestDeploymentVerificationRejectsUnrelatedEvidence(t *testing.T) {
 	rollout := fixtureRollout(t)
 	deployment := fixtureDeployment(t, rollout.target, 1, fixtureTime, 3)
 	for name, tamper := range map[string]func(*Deployment){
-		"scope":             func(value *Deployment) { value.Scope = domain.Scope{} },
-		"workload":          func(value *Deployment) { value.WorkloadID = fixtureID(t, 187) },
-		"another service":   func(value *Deployment) { value.ServiceUID = "another-service" },
-		"another container": func(value *Deployment) { value.ContainerName = "sidecar" },
-		"reader":            func(value *Deployment) { value.ReaderID = rollout.target.AssessmentReaderID },
-		"duplicate replica": func(value *Deployment) { value.Instances = append(value.Instances, value.Instances[0]) },
+		"scope":              func(value *Deployment) { value.Scope = domain.Scope{} },
+		"workload":           func(value *Deployment) { value.WorkloadID = fixtureID(t, 187) },
+		"another deployment": func(value *Deployment) { value.DeploymentUID = "another-deployment" },
+		"another service":    func(value *Deployment) { value.ServiceUID = "another-service" },
+		"another container":  func(value *Deployment) { value.ContainerName = "sidecar" },
+		"reader":             func(value *Deployment) { value.ReaderID = rollout.target.AssessmentReaderID },
+		"duplicate replica":  func(value *Deployment) { value.Instances = append(value.Instances, value.Instances[0]) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			value := deployment

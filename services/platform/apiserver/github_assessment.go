@@ -1,0 +1,150 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
+	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+)
+
+const currentGitHubRepositoriesSQL = `SELECT zasp_authorization80.github_repository_assessments($1,$2,$3,$4)`
+const currentGitHubAssessmentRequestSQL = `SELECT zasp_authorization80.github_repository_request($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`
+
+var githubAssessmentRevision = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+type GitHubRepositoryAssessmentRequest struct {
+	Enabled      *bool   `json:"scan_enabled"`
+	Revision     *string `json:"revision,omitempty"`
+	LockfilePath *string `json:"lockfile_path,omitempty"`
+	Owner        *string `json:"owner,omitempty"`
+}
+
+func (input GitHubRepositoryAssessmentRequest) valid() bool {
+	if input.Enabled == nil {
+		return false
+	}
+	if !*input.Enabled {
+		return input.Revision == nil && input.LockfilePath == nil && input.Owner == nil
+	}
+	if input.Revision == nil || input.LockfilePath == nil || !githubAssessmentRevision.MatchString(*input.Revision) || !validSecurityAgentText(*input.LockfilePath, 512) || strings.Contains(*input.LockfilePath, "\\") {
+		return false
+	}
+	lockfile := *input.LockfilePath
+	return (input.Owner == nil || validSecurityAgentText(*input.Owner, 128)) && !strings.HasPrefix(lockfile, "/") && path.Clean(lockfile) == lockfile && lockfile != "../package-lock.json" && !strings.HasPrefix(lockfile, "../") && path.Base(lockfile) == "package-lock.json"
+}
+
+func (resolver *PostgresAuthorizationResolver) githubRepositoryTargets(ctx context.Context, identity RequestIdentity, route RoutedOperation) (AuthorizationTargets, error) {
+	integrationID := route.PathParameters["id"]
+	if !validProductID(integrationID) {
+		return AuthorizationTargets{}, authorization.ErrInvalid
+	}
+	integration, err := resolveAuthorizationDatabase(ctx, resolver.database, identity, route, authorizationOperationTarget{Mode: "object", Kind: "integration"}, integrationID)
+	if err != nil || !integration.Complete || len(integration.Targets) != 1 {
+		return AuthorizationTargets{}, authorization.ErrUnavailable
+	}
+	list := route.OperationID == "listGitHubRepositories"
+	mode, id := "collection", ""
+	if !list {
+		mode, id = "object", route.PathParameters["repositoryId"]
+		if !validProductID(id) {
+			return AuthorizationTargets{}, authorization.ErrInvalid
+		}
+	}
+	repositories, err := resolveAuthorizationDatabase(ctx, resolver.database, identity, route, authorizationOperationTarget{Mode: mode, Kind: "tool"}, id)
+	if err != nil || !repositories.Complete {
+		return AuthorizationTargets{}, authorization.ErrUnavailable
+	}
+	if !list && len(repositories.Targets) != 1 {
+		return AuthorizationTargets{}, authorization.ErrInvalid
+	}
+	return AuthorizationTargets{Complete: true, Collection: list, Targets: append(integration.Targets, repositories.Targets...)}, nil
+}
+
+func (repository *DiscoveryRepository) ListGitHubRepositories(ctx context.Context, scope domain.Scope, integration string) (json.RawMessage, error) {
+	if !validDiscoveryPublicRepository(repository, ctx) || scope.Validate() != nil || !validProductID(integration) {
+		return nil, ErrRepositoryOperation
+	}
+	payload, err := repository.database.QueryJSON(ctx, currentGitHubRepositoriesSQL, scope.OrganizationID().String(), scope.WorkspaceID().String(), scope.EnvironmentID().String(), integration)
+	if err != nil {
+		return nil, discoveryProviderError(err)
+	}
+	var result struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if decodeStrictDiscovery(payload, &result) != nil || result.Items == nil || len(result.Items) > 1000 {
+		return nil, ErrRepositoryUnavailable
+	}
+	return payload, nil
+}
+
+func (repository *DiscoveryRepository) RequestGitHubRepositoryAssessment(ctx context.Context, identity RequestIdentity, integration, repoID, idem string, input GitHubRepositoryAssessmentRequest) (json.RawMessage, error) {
+	if !validDiscoveryPublicRepository(repository, ctx) || identity.Scope.Validate() != nil || identity.PrincipalID.IsZero() || !validProductID(integration) || !validProductID(repoID) || !validPublicIdempotency(idem) || !input.valid() {
+		return nil, ErrRepositoryOperation
+	}
+	scope, actor := identity.Scope, identity.PrincipalID.String()
+	job := connectorDeterministicID(scope, actor, integration, repoID, idem, "github-assessment")
+	payload, err := repository.database.QueryJSON(ctx, currentGitHubAssessmentRequestSQL, scope.OrganizationID().String(), scope.WorkspaceID().String(), scope.EnvironmentID().String(), actor, integration, repoID, job, *input.Enabled, input.Revision, input.LockfilePath, input.Owner)
+	if err != nil {
+		return nil, discoveryProviderError(err)
+	}
+	switch string(payload) {
+	case "null":
+		return nil, ErrRepositoryNotFound
+	case `"conflict"`:
+		return nil, ErrRepositoryConflict
+	case `"unavailable"`:
+		return nil, ErrRepositoryUnavailable
+	}
+	var result struct {
+		ID           string `json:"id"`
+		RepositoryID string `json:"repository_id"`
+		Status       string `json:"status"`
+		Revision     string `json:"revision"`
+	}
+	if decodeStrictDiscovery(payload, &result) != nil || result.RepositoryID != repoID || *input.Enabled && (result.ID != job || result.Revision != *input.Revision || !stringIn(result.Status, "queued", "running", "complete", "partial", "unknown")) ||
+		!*input.Enabled && (result.ID != "" || result.Status != "disabled" || result.Revision != "") {
+		return nil, ErrRepositoryUnavailable
+	}
+	return payload, nil
+}
+
+type gitHubAssessmentAuthority interface {
+	ListGitHubRepositories(context.Context, domain.Scope, string) (json.RawMessage, error)
+	RequestGitHubRepositoryAssessment(context.Context, RequestIdentity, string, string, string, GitHubRepositoryAssessmentRequest) (json.RawMessage, error)
+}
+
+func (handler *discoveryPublicHTTPHandler) serveGitHubAssessment(writer http.ResponseWriter, request *http.Request, identity RequestIdentity, routed RoutedOperation, integration string) {
+	repository, ok := handler.repository.(gitHubAssessmentAuthority)
+	if !ok {
+		writeProductionError(writer, request, ErrRepositoryUnavailable)
+		return
+	}
+	var body json.RawMessage
+	var err error
+	switch routed.OperationID {
+	case "listGitHubRepositories":
+		if request.Method != http.MethodGet || request.URL.RawQuery != "" {
+			writeProductionError(writer, request, ErrRepositoryOperation)
+			return
+		}
+		body, err = repository.ListGitHubRepositories(request.Context(), identity.Scope, integration)
+	case "requestGitHubRepositoryAssessment":
+		var input GitHubRepositoryAssessmentRequest
+		repoID, idem := routed.PathParameters["repositoryId"], request.Header.Get("Idempotency-Key")
+		if request.Method != http.MethodPost || request.URL.RawQuery != "" || !validProductID(repoID) || !validPublicIdempotency(idem) || decodeProductionJSON(request, &input) != nil || !input.valid() {
+			writeProductionError(writer, request, ErrRepositoryOperation)
+			return
+		}
+		body, err = repository.RequestGitHubRepositoryAssessment(request.Context(), identity, integration, repoID, idem, input)
+	}
+	if err != nil {
+		writeProductionError(writer, request, err)
+		return
+	}
+	writeProductionResponse(writer, request, http.StatusOK, body, nil)
+}

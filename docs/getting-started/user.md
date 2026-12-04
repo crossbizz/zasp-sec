@@ -1143,6 +1143,12 @@ Under **Evidence exports**:
 
 An export expires at the time shown. After that, create a new one.
 
+### Code-to-cloud period evidence
+
+In **Compliance**, choose a start date and an exclusive end date in **Code-to-cloud period evidence**. The dates use UTC. Select **Capture evidence snapshot** to see the eligible and assessed assets, coverage gaps and scoped exceptions. The JSON includes those rows and the dated occurrence evidence for the selected Environment.
+
+Save the snapshot ID to retrieve the same evidence later. Select **Download evidence JSON** to check current access and download the captured rows. The snapshot remains available for seven days while you retain access to all of its rows.
+
 ### Audit log and data
 
 - **Audit Log** lists every change made in the product, with who made it. It

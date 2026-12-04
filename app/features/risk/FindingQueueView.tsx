@@ -56,10 +56,10 @@ function plural(count: number, singular: string, multiple = `${singular}s`) {
 }
 
 function filterScope(filters: FindingQueueFilters) {
-  return JSON.stringify([filters.q, filters.team, filters.application, filters.type, filters.surface, filters.priority]);
+  return JSON.stringify([filters.q, filters.advisory, filters.team, filters.application, filters.type, filters.surface, filters.priority]);
 }
 
-export function FindingQueueView({ list, describeFinding, onOpen, onNavigate, authority, restore, drawerOpen }: {
+export function FindingQueueView({ list, describeFinding, onOpen, onNavigate, authority, restore, drawerOpen, initialFilters }: {
   list: ListFindingQueue;
   describeFinding: DisplayFinding;
   onOpen(id: string, occurrenceID?: string, position?: FindingQueuePosition): void;
@@ -67,8 +67,9 @@ export function FindingQueueView({ list, describeFinding, onOpen, onNavigate, au
   authority?: string;
   restore?: FindingQueuePosition;
   drawerOpen?: boolean;
+  initialFilters?: FindingQueueFilters;
 }) {
-  const [filters, setFilters] = useState<FindingQueueFilters>(restore?.filters ?? defaultFilters);
+  const [filters, setFilters] = useState<FindingQueueFilters>(restore?.filters ?? initialFilters ?? defaultFilters);
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>(restore?.cursors ?? [undefined]);
   const [unit, setUnit] = useState<TableUnit>(restore?.unit ?? "group");
   const [why, setWhy] = useState(false);
@@ -116,7 +117,7 @@ export function FindingQueueView({ list, describeFinding, onOpen, onNavigate, au
   if (request.status === "forbidden") return <p role="alert">Findings are not authorized in this scope.</p>;
 
   const reportingWindow = summary && `${formatTime(summary.window_start)} to ${formatTime(summary.window_end)} (end excluded)`;
-  const reserveFilters = Boolean(filters.q || filters.team || filters.application || filters.type || filters.surface || filters.priority || filters.queue || filters.recent || filters.verified_recent);
+  const reserveFilters = Boolean(filters.q || filters.advisory || filters.team || filters.application || filters.type || filters.surface || filters.priority || filters.queue || filters.recent || filters.verified_recent);
   return <>
     {summary && <MetricGrid metrics={[
       { label: "Open groups", value: summary.open_groups, note: "Groups across all discovery dates", onClick: () => drill({ view: "all", queue: "open" }) },
@@ -141,6 +142,10 @@ export function FindingQueueView({ list, describeFinding, onOpen, onNavigate, au
         </div>
         <Field label="Team" value={filters.team ?? ""} maxLength={128} onChange={event => change("team", event.target.value)} />
         <Field label="Application" value={filters.application ?? ""} maxLength={128} onChange={event => change("application", event.target.value)} />
+        <Field label="Advisory ID" value={filters.advisory ?? ""} maxLength={64} onChange={event => {
+          const advisory = event.target.value.trim();
+          if (!advisory || /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(advisory)) change("advisory", advisory || undefined);
+        }} />
         <FilterSelect label="Finding type" choices={findingTypes} value={filters.type} onChange={value => change("type", value)} />
         <FilterSelect label="Evidence surface" choices={findingSurfaces} value={filters.surface} onChange={value => change("surface", value)} />
         <FilterSelect label="Priority" choices={findingPriorities} value={filters.priority} onChange={value => change("priority", value)} />
@@ -148,6 +153,7 @@ export function FindingQueueView({ list, describeFinding, onOpen, onNavigate, au
       </div>
       {reserveFilters && <div className="finding-queue__chips" role="group" aria-label="Active finding filters">
         <FilterChip label="Search" value={filters.q} remove={() => change("q", undefined)} />
+        <FilterChip label="Advisory ID" value={filters.advisory} remove={() => change("advisory", undefined)} />
         <FilterChip label="Team" value={filters.team} remove={() => change("team", undefined)} />
         <FilterChip label="Application" value={filters.application} remove={() => change("application", undefined)} />
         <FilterChip label="Finding type" value={filters.type && findingTypes[filters.type]} remove={() => change("type", undefined)} />
@@ -243,7 +249,7 @@ function FindingQueueTable({ items, unit, describeFinding, onOpen }: {
         <small>{firstLocation && findingSurfaces[firstLocation.surface]}{!occurrence && locations > 1 && ` · ${locations - 1} more`}</small>
       </td>
       <td>{display.owner || "No owner"}{finding.application && <small>{finding.application}</small>}</td>
-      <td><Badge tone={finding.priority}>{findingPriorities[finding.priority]}</Badge>{occurrence && <small>Source severity {occurrence.severity}</small>}</td>
+      <td><Badge tone={finding.priority}>{findingPriorities[finding.priority]}</Badge>{occurrence && <small>Source severity {occurrence.original_severity ?? occurrence.severity}</small>}</td>
       <td>{occurrence ? occurrence.disposition.replaceAll("_", " ") : statuses[finding.status]}
         {!occurrence && <small>{findingBuckets[finding.refinement.bucket]}</small>}
       </td>

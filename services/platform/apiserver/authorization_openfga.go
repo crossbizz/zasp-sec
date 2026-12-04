@@ -31,6 +31,9 @@ type AuthorizationTarget struct {
 	Scope    domain.Scope
 	Kind, ID string
 	Version  int64
+	// Auxiliary read endpoints may be denied independently of their primary
+	// object. A fenced repository read omits data from those endpoints.
+	Auxiliary bool
 	// SourceID is the exact stored key when a product-owned non-product-ID row
 	// (such as the unattributed investigation bucket) has a canonical FGA ID.
 	SourceID string
@@ -226,7 +229,7 @@ func (a *OpenFGAAuthorizer) Authorize(ctx context.Context, identity RequestIdent
 		}
 		if allowed {
 			grant.Allowed = append(grant.Allowed, target)
-		} else if !targets.Collection {
+		} else if !targets.Collection && !target.Auxiliary {
 			return RequestAuthorization{}, authorizationTargetDenied(route.OperationID)
 		}
 	}
@@ -358,6 +361,8 @@ func currentRequiredPermissions(operation, primary string) []string {
 	switch operation {
 	case "listComplianceControls", "listComplianceEvidence", "getComplianceEvidence", "listComplianceEditions", "listComplianceCoverage", "listComplianceCoverageEvidence", "createComplianceExport", "getComplianceExport", "createComplianceDownloadGrant", "downloadComplianceExport":
 		return []string{"view", "view_audit", "view_compliance"}
+	case "createCodeCloudPeriodExport", "getCodeCloudPeriodExport":
+		return []string{"view", "view_compliance"}
 	default:
 		return []string{primary}
 	}

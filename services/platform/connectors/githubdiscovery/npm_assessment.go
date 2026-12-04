@@ -74,6 +74,9 @@ type NPMAssessment struct {
 	Reason           string
 	Packages         []NPMLockedPackage
 	Occurrences      []NPMOccurrence
+	SecretAssessment *SecretAssessment
+	SecretReason     string
+	OwnerSuggestion  string
 }
 
 func assessNPMLock(ctx context.Context, subject NPMAssessmentSubject, raw []byte, advisories NPMAdvisorySnapshot) NPMAssessment {

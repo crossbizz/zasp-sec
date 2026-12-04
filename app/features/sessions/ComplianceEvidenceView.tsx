@@ -15,6 +15,7 @@ import type { CatalogTarget } from "../../domain/coverage-links";
 import { FrameworkOnboarding } from "./FrameworkOnboarding";
 import { FrameworkCoverage } from "./FrameworkCoverage";
 import { PilotEvidenceForm } from "./PilotEvidenceForm";
+import { CodeCloudPeriodExport } from "./CodeCloudPeriodExport";
 import { Time } from "../../components/time";
 import "./evidence-layout.css";
 
@@ -275,6 +276,7 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
       </section>}
     </>}
     {exportError && <p role="alert">{exportError}</p>}
+    {!showCatalog && !selectedSource && !selectedExport && client && boundary?.canExport && permitted && <CodeCloudPeriodExport client={client} boundary={boundary} />}
     {(!showCatalog || job || !exportAPI) && <section className="compliance-export-panel" aria-labelledby="compliance-exports-heading">
       <div className="compliance-section-heading">
         <div><h2 id="compliance-exports-heading">{exportAvailable ? "Evidence exports" : "Evidence exports unavailable"}</h2>

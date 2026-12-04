@@ -1,6 +1,7 @@
 package nango
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"maps"
@@ -13,6 +14,7 @@ import (
 const GitHubDiscoveryConnectorKey = "github-app-oauth"
 
 var githubAppSlug = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$`)
+var githubAppUserToken = regexp.MustCompile(`^ghu_[A-Za-z0-9]{36,255}$`)
 
 // GitHubDiscoveryAttempt identifies the already-authorized setup attempt. The
 // caller must load it under the initiating principal and environment.
@@ -36,6 +38,16 @@ func (client *ProductionConnectionClient) StartGitHubDiscovery(ctx context.Conte
 		AuthorizationHost: "github.com", AuthorizationPath: app + "/installations/new", CallbackURL: callbackURL,
 		ConnectionParams: map[string]string{"appPublicLink": "https://github.com" + app},
 	}, attempt.tags())
+}
+
+// CompleteGitHubDiscoveryAttempt has Nango exchange the user's authorization
+// code. Installation identifiers from the browser are excluded from this
+// exchange, so the pinned Nango server takes its fresh user OAuth path.
+func (client *ProductionConnectionClient) CompleteGitHubDiscoveryAttempt(ctx context.Context, attempt GitHubDiscoveryAttempt, state, code string) error {
+	if client == nil || client.client == nil || ctx == nil || ctx.Err() != nil || !attempt.valid() || !oauthValuePattern.MatchString(state) || !oauthValuePattern.MatchString(code) {
+		return ErrInvalid
+	}
+	return client.finishOAuthCallback(ctx, attempt.NangoBaseURL, state, code)
 }
 
 // GitHubDiscoveryReadback proves only that Nango recorded the scoped attempt.
@@ -73,6 +85,61 @@ func (client *ProductionConnectionClient) ReadGitHubDiscoveryAttempt(ctx context
 		return GitHubDiscoveryReadback{}, ErrConnection
 	}
 	return GitHubDiscoveryReadback{ConnectionReference: "ref:nango/connection/" + response.Connections[0].ConnectionID}, nil
+}
+
+// WithGitHubDiscoveryUser runs a provider verification with the short-lived
+// user token associated with this saved OAuth attempt. It avoids returning or
+// retaining that credential beyond the verification call.
+func (client *ProductionConnectionClient) WithGitHubDiscoveryUser(ctx context.Context, attempt GitHubDiscoveryAttempt, verify func([]byte) error) error {
+	if verify == nil {
+		return ErrInvalid
+	}
+	readback, err := client.ReadGitHubDiscoveryAttempt(ctx, attempt)
+	if err != nil {
+		return err
+	}
+	secret, err := client.resolver.Resolve(ctx, attempt.ServiceSecretReference)
+	defer clear(secret)
+	if err != nil || !validServiceSecret(secret) {
+		return ErrConnection
+	}
+	connectionID := connectionReferencePattern.FindStringSubmatch(readback.ConnectionReference)[1]
+	query := url.Values{"provider_config_key": {GitHubDiscoveryConnectorKey}}
+	body, err := client.requestJSON(ctx, http.MethodGet, attempt.NangoBaseURL+"/connection/"+url.PathEscape(connectionID)+"?"+query.Encode(), secret, nil, http.StatusOK)
+	defer clear(body)
+	type credentials struct {
+		Type        string          `json:"type"`
+		AccessToken json.RawMessage `json:"access_token"`
+	}
+	var details struct {
+		ConnectionID      string            `json:"connection_id"`
+		ProviderConfigKey string            `json:"provider_config_key"`
+		Provider          string            `json:"provider"`
+		Tags              map[string]string `json:"tags"`
+		Credentials       credentials       `json:"credentials"`
+		ConnectionConfig  struct {
+			UserCredentials credentials `json:"userCredentials"`
+		} `json:"connection_config"`
+	}
+	if err != nil || json.Unmarshal(body, &details) != nil || details.ConnectionID != connectionID || details.Provider != GitHubDiscoveryConnectorKey || details.ProviderConfigKey != GitHubDiscoveryConnectorKey {
+		return ErrConnection
+	}
+	defer clear(details.Credentials.AccessToken)
+	defer clear(details.ConnectionConfig.UserCredentials.AccessToken)
+	tags := attempt.tags()
+	tags["end_user_id"], tags["organization_id"] = nangoEndUserID(attempt.Binding), nangoOrganizationID(attempt.Binding)
+	if !maps.Equal(details.Tags, tags) {
+		return ErrConnection
+	}
+	user := details.Credentials
+	if user.Type == "APP" {
+		user = details.ConnectionConfig.UserCredentials
+	}
+	token := bytes.Trim(user.AccessToken, `"`)
+	if user.Type != "OAUTH2" || !githubAppUserToken.Match(token) {
+		return ErrConnection
+	}
+	return verify(token)
 }
 
 func (attempt GitHubDiscoveryAttempt) valid() bool {

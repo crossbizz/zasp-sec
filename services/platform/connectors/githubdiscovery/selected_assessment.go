@@ -13,9 +13,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/agentsignals"
 )
 
 var gitObjectSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var assessedCodeOwnerPattern = regexp.MustCompile(`^@[A-Za-z0-9][A-Za-z0-9_-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9_-]{0,99})?$`)
 
 // SelectedRepositoryAssessment is constructed from the saved scan selection
 // and immutable commit recorded when the run is queued.
@@ -32,6 +35,12 @@ type SelectedRepositoryAssessment struct {
 // run's current scoped authorization, including whether scanning is enabled.
 // The caller must supply the credential resolved for the selected installation.
 func (api *InstallationCollectionAPI) AssessSelectedNPMLock(ctx context.Context, credential []byte, run SelectedRepositoryAssessment, selection func(context.Context, SelectedRepositoryAssessment) error, advisories NPMAdvisorySnapshot) (NPMAssessment, error) {
+	return api.AssessSelectedNPMLockAndSecrets(ctx, credential, run, selection, advisories, nil, nil)
+}
+
+// AssessSelectedNPMLockAndSecrets independently assesses credential patterns
+// in a bounded archive of the same queued commit.
+func (api *InstallationCollectionAPI) AssessSelectedNPMLockAndSecrets(ctx context.Context, credential []byte, run SelectedRepositoryAssessment, selection func(context.Context, SelectedRepositoryAssessment) error, advisories NPMAdvisorySnapshot, scanner *BetterleaksScanner, fingerprintKey []byte) (NPMAssessment, error) {
 	failed := NPMAssessment{Subject: run.NPMAssessmentSubject, ScannerVersion: NPMLockScannerVersion, Coverage: "unknown"}
 	if api == nil || api.client == nil || ctx == nil || ctx.Err() != nil || !validInstallationCredential(credential) || selection == nil || !run.valid() {
 		failed.Reason = "invalid_scan_request"
@@ -49,7 +58,7 @@ func (api *InstallationCollectionAPI) AssessSelectedNPMLock(ctx context.Context,
 		failed.Reason = "repository_access_unverified"
 		return failed, ErrProvider
 	}
-	raw, reason := api.readCommitLockfile(bounded, credential, repositoryURL, run)
+	raw, owner, reason := api.readCommitLockfile(bounded, credential, repositoryURL, run)
 	defer clear(raw)
 	if bounded.Err() != nil {
 		failed.Reason = "assessment_deadline"
@@ -63,6 +72,19 @@ func (api *InstallationCollectionAPI) AssessSelectedNPMLock(ctx context.Context,
 	assessment.Reason = reason
 	if reason == "" {
 		assessment = assessNPMLock(bounded, run.NPMAssessmentSubject, raw, advisories)
+		assessment.OwnerSuggestion = owner
+	}
+	if scanner != nil {
+		if selection(bounded, run) != nil || bounded.Err() != nil {
+			failed.Reason = "scan_selection_unavailable"
+			return failed, ErrProvider
+		}
+		secret, err := api.scanRepositorySnapshot(bounded, credential, run, scanner, fingerprintKey)
+		if err == nil {
+			assessment.SecretAssessment = &secret
+		} else {
+			assessment.SecretReason = "secret_scan_incomplete"
+		}
 	}
 	if selection(bounded, run) != nil || bounded.Err() != nil || !verifyRepository() {
 		failed.Reason = "repository_access_unverified"
@@ -139,7 +161,7 @@ func validRepositoryPath(value string) bool {
 	return true
 }
 
-func (api *InstallationCollectionAPI) readCommitLockfile(ctx context.Context, credential []byte, repositoryURL string, run SelectedRepositoryAssessment) ([]byte, string) {
+func (api *InstallationCollectionAPI) readCommitLockfile(ctx context.Context, credential []byte, repositoryURL string, run SelectedRepositoryAssessment) ([]byte, string, string) {
 	var commit struct {
 		SHA  string `json:"sha"`
 		Tree struct {
@@ -147,7 +169,7 @@ func (api *InstallationCollectionAPI) readCommitLockfile(ctx context.Context, cr
 		} `json:"tree"`
 	}
 	if !api.readAssessmentObject(ctx, credential, repositoryURL+"/git/commits/"+run.Revision, 256<<10, &commit) || commit.SHA != run.Revision || !gitObjectSHA.MatchString(commit.Tree.SHA) {
-		return nil, "revision_unverified"
+		return nil, "", "revision_unverified"
 	}
 	var tree struct {
 		SHA       string `json:"sha"`
@@ -161,7 +183,7 @@ func (api *InstallationCollectionAPI) readCommitLockfile(ctx context.Context, cr
 		} `json:"tree"`
 	}
 	if !api.readAssessmentObject(ctx, credential, repositoryURL+"/git/trees/"+commit.Tree.SHA+"?recursive=1", 2<<20, &tree) || tree.SHA != commit.Tree.SHA || tree.Truncated || tree.Entries == nil {
-		return nil, "repository_tree_incomplete"
+		return nil, "", "repository_tree_incomplete"
 	}
 	blobSHA := ""
 	blobSize := 0
@@ -170,16 +192,60 @@ func (api *InstallationCollectionAPI) readCommitLockfile(ctx context.Context, cr
 			continue
 		}
 		if blobSHA != "" || entry.Type != "blob" || entry.Mode != "100644" && entry.Mode != "100755" || !gitObjectSHA.MatchString(entry.SHA) || entry.Size < 1 {
-			return nil, "invalid_lockfile_entry"
+			return nil, "", "invalid_lockfile_entry"
 		}
 		if entry.Size > maximumNPMLockBytes {
-			return nil, "lockfile_too_large"
+			return nil, "", "lockfile_too_large"
 		}
 		blobSHA, blobSize = entry.SHA, entry.Size
 	}
 	if blobSHA == "" {
-		return nil, "missing_lockfile"
+		return nil, "", "missing_lockfile"
 	}
+	raw, reason := api.readAssessmentBlob(ctx, credential, repositoryURL, blobSHA, blobSize)
+	if reason != "" {
+		return nil, "", reason
+	}
+	for _, path := range agentsignals.CodeownersPaths {
+		for _, entry := range tree.Entries {
+			if entry.Path != path {
+				continue
+			}
+			if entry.Type != "blob" || entry.Mode != "100644" && entry.Mode != "100755" || !gitObjectSHA.MatchString(entry.SHA) || entry.Size < 1 || entry.Size > 65536 {
+				return raw, "", ""
+			}
+			owners, reason := api.readAssessmentBlob(ctx, credential, repositoryURL, entry.SHA, entry.Size)
+			if reason != "" || bytes.Contains(owners, credential) {
+				clear(owners)
+				return raw, "", ""
+			}
+			suggestion := assessedDefaultOwner(owners)
+			clear(owners)
+			if assessedCodeOwnerPattern.MatchString(suggestion) {
+				return raw, suggestion, ""
+			}
+			return raw, "", ""
+		}
+	}
+	return raw, "", ""
+}
+
+func assessedDefaultOwner(raw []byte) string {
+	single := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		line, _, _ = strings.Cut(line, "#")
+		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == "*" {
+			single = len(fields) == 2
+		}
+	}
+	if !single {
+		return ""
+	}
+	return agentsignals.CodeownersDefaultOwner(raw)
+}
+
+func (api *InstallationCollectionAPI) readAssessmentBlob(ctx context.Context, credential []byte, repositoryURL, blobSHA string, blobSize int) ([]byte, string) {
 	var blob struct {
 		SHA      string `json:"sha"`
 		Size     int    `json:"size"`

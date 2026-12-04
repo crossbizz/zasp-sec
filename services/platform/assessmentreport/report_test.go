@@ -111,6 +111,25 @@ func TestTR08TE04Normalize(t *testing.T) {
 	if _, err := verify(strings.Replace(sarifSample, "2.1.0", "2.0.0", 1)); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("unsupported SARIF = %v", err)
 	}
+	claim.Boundary = &AssessmentBoundary{Method: "GET", RouteTemplate: "/api/orders/{order_id}"}
+	independent, err := verify(sarifSample)
+	if err != nil || independent.RoleCoverage != "unknown" || independent.Claim.Boundary.RouteTemplate != claim.Boundary.RouteTemplate ||
+		independent.Claim.EnvironmentID != grant.Scope.EnvironmentID().String() || independent.ReplayKey != result.ReplayKey ||
+		independent.Receipt == result.Receipt || independent.Findings[0].UpstreamID != observation.UpstreamID {
+		t.Fatalf("independent staging assessment = %#v, %v", independent, err)
+	}
+	repeated, err := verify(sarifSample)
+	if err != nil || !reflect.DeepEqual(repeated, independent) {
+		t.Fatalf("independent intake replay = %#v, %v", repeated, err)
+	}
+	claim.Boundary = &AssessmentBoundary{Method: "GET", RouteTemplate: "/api/orders/{order_id}", CoveredRoles: []string{productID(t).String()}}
+	if reported, err := verify(sarifSample); err != nil || reported.RoleCoverage != "reported" {
+		t.Fatalf("reported role coverage = %#v, %v", reported, err)
+	}
+	claim.Boundary = &AssessmentBoundary{Method: "GET", RouteTemplate: "/api/orders?secret=synthetic-private-marker"}
+	if _, err := verify(sarifSample); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("non-template route = %v", err)
+	}
 
 	grant, claim, key, now = fixture(t, FormatCycloneDX)
 	sbom := `{"bomFormat":"CycloneDX","specVersion":"1.6","components":[

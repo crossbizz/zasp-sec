@@ -5,6 +5,8 @@ import { validateSecurityAgentExportSelections } from "./security-agent-export-d
 import { decodeOrderedSecurityAgentRunDetail, hasOrderedSecurityAgent } from "./ordered-security-agent";
 export { decodeOrderedSecurityAgentApproval, decodeSecurityAgentCancellation, decodeSecurityAgentManualRunInput } from "./ordered-security-agent";
 import { decodeSecurityAgentTriggerRules } from "./security-agent-trigger-rules";
+import type { CodeCloudApplication, CodeCloudApplicationDetail, CodeCloudApplicationPage, GitHubRepositoryAssessmentInput, GitHubRepositoryAssessmentReceipt, GitHubRepositoryCoverageList } from "./generated";
+import type { FindingOccurrenceActionReceipt } from "./generated";
 import { findingBuckets, findingPriorities, findingSurfaces, findingTypes, isGroupedFinding, type FindingQueuePage } from "./finding-queue";
 
 const PRODUCT_ID = /^pid_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -310,11 +312,17 @@ export function decodeHomeSummary(value: unknown): HomeSummary {
 
 export function decodeFinding(value: unknown): Finding {
   const required = ["id", "source", "title", "severity", "status", "evidence_ids", "risk_factors", "version", "created_at", "updated_at"];
-  const record = exactRecord(value, required, ["rule", "agent_id", "path_id", "compliance_context", "acceptance_reason", "frameworks", "current_ticket_id", "pending_ticket_key",
-    "finding_type", "priority", "owner", "application", "location", "first_seen", "sla_due", "verified_at", "refinement", "occurrences"]);
+  const record = exactRecord(value, required, ["rule", "agent_id", "path_id", "compliance_context", "acceptance_reason", "frameworks", "current_ticket_id", "pending_ticket_key", "ticket_verification_request",
+    "finding_type", "priority", "owner", "application", "location", "first_seen", "sla_due", "verified_at", "refinement", "occurrences", "production_verification"]);
   if (record.current_ticket_id !== undefined && (typeof record.current_ticket_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$(?![\s\S])/.test(record.current_ticket_id) || record.pending_ticket_key !== undefined)) fail();
   if (record.pending_ticket_key !== undefined && (typeof record.pending_ticket_key !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$(?![\s\S])/.test(record.pending_ticket_key))) fail();
-  productID(record.id); enumValue(record.source, ["posture", "prowler"]); boundedString(record.title, 1, 256);
+  if (record.ticket_verification_request !== undefined) {
+    const request = exactRecord(record.ticket_verification_request, ["delivery_id", "closed_at", "requested_at"]);
+    if (record.current_ticket_id === undefined) fail();
+    productID(request.delivery_id); offsetDateTime(request.closed_at); offsetDateTime(request.requested_at);
+    if (Date.parse(request.closed_at) - Date.parse(request.requested_at) > 60_000) fail();
+  }
+  productID(record.id); enumValue(record.source, ["posture", "prowler", "code_cloud"]); boundedString(record.title, 1, 256);
   if (record.frameworks !== undefined) for (const reference of array(record.frameworks, 16)) { const item = exactRecord(reference, ["framework", "control", "title"]); enumValue(item.framework, ["owasp_agentic_top10_2026", "owasp_llm_top10_2025", "mitre_atlas", "nist_ai_rmf_1_0", "iso_iec_42001_2023", "eu_ai_act"]); boundedString(item.control, 1, 32); boundedString(item.title, 1, 128); }
   enumValue(record.severity, ["critical", "high", "medium", "low"]); enumValue(record.status, ["open", "under_review", "resolved", "accepted"]);
   for (const key of ["rule", "compliance_context", "acceptance_reason"] as const) if (record[key] !== undefined) boundedString(record[key], 1, key === "rule" ? 64 : key === "compliance_context" ? 128 : 512);
@@ -334,30 +342,109 @@ function decodeFindingContext(record: Record<string, unknown>): void {
   if (record.finding_type !== undefined) enumValue(record.finding_type, Object.keys(findingTypes));
   if (record.priority !== undefined) enumValue(record.priority, Object.keys(findingPriorities));
   for (const key of ["owner", "application", "location"]) if (record[key] !== undefined) printableString(record[key], 1, key === "location" ? 1024 : 256);
-  for (const key of ["first_seen", "sla_due", "verified_at"]) if (record[key] !== undefined) dateTime(record[key]);
+  for (const key of ["first_seen", "sla_due", "verified_at"]) if (record[key] !== undefined) offsetDateTime(record[key]);
   if (record.refinement !== undefined) {
     const decision = exactRecord(record.refinement, ["bucket", "reason", "rule_version", "confidence", "coverage"]);
     enumValue(decision.bucket, Object.keys(findingBuckets));
     for (const key of ["reason", "rule_version", "confidence", "coverage"]) printableString(decision[key], 1, key === "reason" ? 1024 : 128);
   }
-  if (record.occurrences === undefined) return;
   const ids = new Set<unknown>();
-  for (const value of array(record.occurrences, 1000)) {
+  const runtimeOccurrences = new Set<unknown>();
+  for (const value of record.occurrences === undefined ? [] : array(record.occurrences, 1000)) {
     const item = exactRecord(value, ["id", "surface", "location", "first_seen", "last_seen", "severity", "disposition", "evidence_ids"],
-      ["revision", "rule_version", "expires_at", "verified_at"]);
+      ["revision", "rule_version", "expires_at", "verified_at", "original_severity", "exception_request"]);
     productID(item.id);
     if (ids.has(item.id)) fail();
     ids.add(item.id);
     enumValue(item.surface, Object.keys(findingSurfaces));
+    if (item.surface === "runtime") runtimeOccurrences.add(item.id);
     enumValue(item.severity, Object.keys(findingPriorities));
+    if (item.original_severity !== undefined) printableString(item.original_severity, 1, 32);
     enumValue(item.disposition, ["active", "auto_ignored", "accepted_exception", "verified"]);
     printableString(item.location, 1, 1024);
-    dateTime(item.first_seen); dateTime(item.last_seen);
+    offsetDateTime(item.first_seen); offsetDateTime(item.last_seen);
     if (Date.parse(item.last_seen) < Date.parse(item.first_seen)) fail();
     productIDArrayBounded(item.evidence_ids, 0, 64);
     for (const key of ["revision", "rule_version"]) if (item[key] !== undefined) printableString(item[key], 1, 128);
-    for (const key of ["expires_at", "verified_at"]) if (item[key] !== undefined) dateTime(item[key]);
+    for (const key of ["expires_at", "verified_at"]) if (item[key] !== undefined) offsetDateTime(item[key]);
+    if (item.exception_request !== undefined) decodeFindingExceptionRequest(item.exception_request);
   }
+  if (record.production_verification !== undefined) decodeFindingVerification(record.production_verification, runtimeOccurrences);
+}
+
+function decodeFindingExceptionRequest(value: unknown): void {
+  const request = exactRecord(value, ["id", "state", "requester_id", "expires_at", "reason"], ["reviewer_id", "review_reason"]);
+  productID(request.id); productID(request.requester_id);
+  enumValue(request.state, ["pending", "approved", "declined", "expired"]);
+  offsetDateTime(request.expires_at);
+  printableString(request.reason, 1, 512);
+  if (request.reviewer_id !== undefined) {
+    productID(request.reviewer_id);
+    if (request.reviewer_id === request.requester_id) fail();
+  }
+  if (request.review_reason !== undefined) printableString(request.review_reason, 1, 512);
+}
+
+export function decodeFindingOccurrenceAction(value: unknown, findingID: string, occurrenceID: string, expectedVersion: number): FindingOccurrenceActionReceipt {
+  const receipt = exactRecord(value, ["finding_id", "occurrence_id", "version", "disposition", "receipt_id"], ["exception_request"]);
+  productID(receipt.finding_id); productID(receipt.occurrence_id); productID(receipt.receipt_id);
+  if (receipt.finding_id !== findingID || receipt.occurrence_id !== occurrenceID || receipt.version !== expectedVersion + 1) fail();
+  enumValue(receipt.disposition, ["active", "auto_ignored", "accepted_exception", "verified"]);
+  if (receipt.exception_request !== undefined) decodeFindingExceptionRequest(receipt.exception_request);
+  return value as FindingOccurrenceActionReceipt;
+}
+
+function decodeFindingVerification(value: unknown, runtimeOccurrences: Set<unknown>): void {
+  for (const entryValue of array(value, 1000)) {
+    const entry = exactRecord(entryValue, ["occurrence_id", "status", "history"], ["repository_association"]);
+    if (!runtimeOccurrences.delete(entry.occurrence_id)) fail();
+    if (entry.repository_association !== undefined) {
+      const association = exactRecord(entry.repository_association, ["repository_id", "kind"]);
+      productID(association.repository_id);
+      enumValue(association.kind, ["finding_group_anchor"]);
+    }
+    const status = exactRecord(entry.status, ["change_progress", "coverage", "disposition", "currently_verified", "eligible", "on_replacement"],
+      ["coverage_reason", "observed_at", "last_complete_at", "last_verification", "on_affected", "advisory_impact"]);
+    enumValue(status.change_progress, ["open", "pr_linked", "merged", "ticket_closed", "plan_approved"]);
+    enumValue(status.coverage, ["unknown", "partial", "current"]);
+    enumValue(status.disposition, ["open", "verified", "reopened"]);
+    if (status.advisory_impact !== undefined) enumValue(status.advisory_impact, ["affected", "assessed_without_match", "unknown"]);
+    if (status.coverage_reason !== undefined) enumValue(status.coverage_reason, [
+      "deployment_evidence_missing", "deployment_evidence_stale", "deployment_read_incomplete", "no_eligible_replicas", "running_digest_unknown",
+      "rollout_incomplete", "assessment_evidence_missing", "assessment_evidence_stale", "assessment_incomplete", "replacement_version_unconfirmed",
+    ]);
+    for (const key of ["eligible", "on_replacement"]) if (!Number.isSafeInteger(status[key]) || (status[key] as number) < 0 || (status[key] as number) > 10_000) fail();
+    if (status.on_affected !== undefined && (!Number.isSafeInteger(status.on_affected) || (status.on_affected as number) < 0 ||
+      (status.on_affected as number) + (status.on_replacement as number) > (status.eligible as number))) fail();
+    if ((status.on_replacement as number) > (status.eligible as number) ||
+      status.currently_verified !== (status.disposition === "verified" && status.coverage === "current") ||
+      (status.last_verification === undefined) !== (status.disposition === "open") ||
+      status.currently_verified && (status.eligible === 0 || status.on_replacement !== status.eligible || status.observed_at === undefined)) fail();
+    for (const key of ["observed_at", "last_complete_at"]) if (status[key] !== undefined) offsetDateTime(status[key]);
+    if (status.last_verification !== undefined && decodeFindingVerificationReceipt(status.last_verification).disposition !== "verified") fail();
+    let previous = Infinity;
+    const receipts = new Set<string>();
+    for (const value of array(entry.history, 50)) {
+      const receipt = decodeFindingVerificationReceipt(value);
+      const recorded = Date.parse(receipt.recordedAt);
+      if (recorded > previous || receipts.has(receipt.id)) fail();
+      previous = recorded;
+      receipts.add(receipt.id);
+    }
+  }
+}
+
+function decodeFindingVerificationReceipt(value: unknown) {
+  const receipt = exactRecord(value, ["id", "deployment_evidence_id", "disposition", "digest", "observed_at", "recorded_at"], ["assessment_evidence_id"]);
+  const sha256 = /^sha256:[0-9a-f]{64}$/;
+  if (typeof receipt.id !== "string" || !sha256.test(receipt.id) || typeof receipt.digest !== "string" || !sha256.test(receipt.digest)) fail();
+  enumValue(receipt.disposition, ["verified", "reopened"]);
+  productID(receipt.deployment_evidence_id);
+  if (receipt.assessment_evidence_id !== undefined) productID(receipt.assessment_evidence_id);
+  if (receipt.disposition === "verified" && receipt.assessment_evidence_id === undefined) fail();
+  offsetDateTime(receipt.observed_at); offsetDateTime(receipt.recorded_at);
+  if (Date.parse(receipt.recorded_at) < Date.parse(receipt.observed_at)) fail();
+  return { id: receipt.id, disposition: receipt.disposition, recordedAt: receipt.recorded_at };
 }
 
 export function decodeFindingPage(value: unknown): FindingPage {
@@ -392,6 +479,83 @@ export function decodeFindingQueuePage(value: unknown): FindingQueuePage {
     typed.recently_verified_groups > typed.verified_groups || typed.filtered_groups > typed.total_groups ||
     typed.filtered_groups < ids.size || typed.filtered_occurrences < occurrenceCount) fail();
   return value as FindingQueuePage;
+}
+
+function decodeApplicationSummary(value: unknown): CodeCloudApplication {
+  const application = exactRecord(value, ["id", "name", "owner", "version", "updated_at", "asset_count"]);
+  productID(application.id);
+  printableString(application.name, 1, 256);
+  printableString(application.owner, 0, 256);
+  positiveInteger(application.version);
+  if (!Number.isSafeInteger(application.asset_count) || (application.asset_count as number) < 0) fail();
+  dateTime(application.updated_at);
+  return value as CodeCloudApplication;
+}
+
+export function decodeApplicationPage(value: unknown): CodeCloudApplicationPage {
+  const page = exactRecord(value, ["items", "page_info"]);
+  let previous = "";
+  for (const item of array(page.items, 100)) {
+    const application = decodeApplicationSummary(item);
+    if (application.id <= previous) fail();
+    previous = application.id;
+  }
+  decodePageInfo(page.page_info);
+  return value as CodeCloudApplicationPage;
+}
+
+export function decodeApplicationDetail(value: unknown, expectedID: string): CodeCloudApplicationDetail {
+  const detail = exactRecord(value, ["application", "members", "complete"]);
+  const application = decodeApplicationSummary(detail.application);
+  const members = array(detail.members, 200);
+  if (application.id !== expectedID || members.length > application.asset_count ||
+    detail.complete !== (members.length === application.asset_count)) fail();
+  let previous = "";
+  for (const member of members) {
+    const item = exactRecord(member, ["id", "kind", "name", "evidence_id", "observed_at"]);
+    productID(item.id); productID(item.evidence_id); dateTime(item.observed_at);
+    printableString(item.name, 1, 256);
+    enumValue(item.kind, ["repository", "workload", "image", "agent", "asset", "tool"]);
+    if ((item.id as string) <= previous) fail();
+    previous = item.id as string;
+  }
+  return value as CodeCloudApplicationDetail;
+}
+
+const gitCommit = /^[a-f0-9]{40}$/;
+
+export function decodeGitHubRepositoryCoverage(value: unknown): GitHubRepositoryCoverageList {
+  const page = exactRecord(value, ["items"]);
+  let previous = "";
+  for (const value of array(page.items, 1000)) {
+    const item = exactRecord(value, ["id", "full_name", "scan_enabled", "coverage"],
+      ["provider_repository_id", "default_branch", "reason", "assessment_id", "revision", "last_complete_revision", "last_completed_at", "owner", "owner_suggestion", "application_id"]);
+    productID(item.id);
+    if ((item.id as string) <= previous || typeof item.scan_enabled !== "boolean") fail();
+    previous = item.id as string;
+    printableString(item.full_name, 3, 256);
+    enumValue(item.coverage, ["unassessed", "queued", "running", "complete", "partial", "unknown", "stale"]);
+    if (item.provider_repository_id !== undefined) positiveInteger(item.provider_repository_id);
+    if (item.application_id !== undefined) productID(item.application_id);
+    if (item.assessment_id !== undefined) productID(item.assessment_id);
+    if (item.last_completed_at !== undefined) offsetDateTime(item.last_completed_at);
+    if (item.reason !== undefined && (typeof item.reason !== "string" || !/^[a-z][a-z0-9_]{0,127}$/.test(item.reason))) fail();
+    for (const key of ["default_branch", "owner", "owner_suggestion"]) if (item[key] !== undefined) printableString(item[key], 1, 256);
+    for (const key of ["revision", "last_complete_revision"]) if (item[key] !== undefined && (typeof item[key] !== "string" || !gitCommit.test(item[key]))) fail();
+  }
+  return value as GitHubRepositoryCoverageList;
+}
+
+export function decodeGitHubRepositoryAssessment(value: unknown, repositoryID: string, input: GitHubRepositoryAssessmentInput): GitHubRepositoryAssessmentReceipt {
+  const receipt = exactRecord(value, ["repository_id", "status"], ["id", "revision"]);
+  productID(receipt.repository_id);
+  if (receipt.repository_id !== repositoryID) fail();
+  if (input.scan_enabled) {
+    productID(receipt.id);
+    enumValue(receipt.status, ["queued", "running", "complete", "partial", "unknown"]);
+    if (receipt.revision !== input.revision || typeof receipt.revision !== "string" || !gitCommit.test(receipt.revision)) fail();
+  } else if (receipt.status !== "disabled" || receipt.id !== undefined || receipt.revision !== undefined) fail();
+  return value as GitHubRepositoryAssessmentReceipt;
 }
 
 export function decodeGlobalSearchPage(value: unknown): SearchResultPage {
@@ -1668,6 +1832,9 @@ function boundedString(value: unknown, minimum: number, maximum: number): assert
 function printableString(value: unknown, minimum: number, maximum: number): asserts value is string { boundedString(value, minimum, maximum); if (value.trim() !== value || [...value].some((character) => { const code = character.codePointAt(0) ?? 0; return code < 32 || code >= 127 && code <= 159; })) fail(); }
 function productID(value: unknown): asserts value is string { if (typeof value !== "string" || !PRODUCT_ID.test(value)) fail(); }
 function dateTime(value: unknown): asserts value is string { if (typeof value !== "string" || !DATE_TIME.test(value) || Number.isNaN(Date.parse(value))) fail(); }
+function offsetDateTime(value: unknown): asserts value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) || Number.isNaN(Date.parse(value))) fail();
+}
 function checksum(value: unknown): asserts value is string { if (typeof value !== "string" || !/^sha256:[0-9a-f]{64}$/.test(value)) fail(); }
 function nullableDateTime(value: unknown): void { if (value !== null) dateTime(value); }
 function stringArray(value: unknown, maximumItems: number, maximumLength = 128, minimumItems = 0): asserts value is readonly string[] { const values = array(value, maximumItems); if (values.length < minimumItems || new Set(values).size !== values.length || values.some((item) => typeof item !== "string" || item.length < 1 || item.length > maximumLength)) fail(); }

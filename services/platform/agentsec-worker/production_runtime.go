@@ -622,7 +622,16 @@ func composeDiscoveryWorkerRuntime(config workerRuntimeConfig, database apiserve
 	if err != nil {
 		return workerRuntimeDependencies{}, errRuntimeUnavailable
 	}
-	return workerRuntimeDependencies{Processor: readinessGatedWorkerProcessor{delegate: processor, ready: ready}, Ready: ready, Close: discovery.Close}, nil
+	assessmentCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	combined, closeAssessment, err := addGitHubAssessmentQueue(assessmentCtx, processor, database, config, discovery)
+	if err != nil {
+		return workerRuntimeDependencies{}, err
+	}
+	return workerRuntimeDependencies{Processor: readinessGatedWorkerProcessor{delegate: combined, ready: ready}, Ready: ready, Close: func() error {
+		closeAssessment()
+		return discovery.Close()
+	}}, nil
 }
 
 func composeOutboxWorkerRuntime(config workerRuntimeConfig, database apiserver.JSONDatabase, publisher outboxPublisher, publisherReady func(context.Context) error) (workerRuntimeDependencies, error) {

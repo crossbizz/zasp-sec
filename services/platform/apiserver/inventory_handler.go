@@ -52,6 +52,8 @@ func (handler *inventoryHTTPHandler) serveAuthorizedHTTP(writer http.ResponseWri
 		return
 	}
 	switch routed.OperationID {
+	case "listApplications", "getApplication":
+		handler.applications(writer, request, identity, routed)
 	case "listAgents":
 		handler.inventoryPage(writer, request, identity, routed, InventoryKindAgent)
 	case "listTools":

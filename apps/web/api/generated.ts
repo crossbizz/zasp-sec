@@ -958,6 +958,82 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/applications": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List applications with authorized inventory or assessment evidence */
+        readonly get: operations["listApplications"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/applications/{id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        /** Read an application and its authorized inventory memberships */
+        readonly get: operations["getApplication"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/assessment-producer-grants/{id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        /**
+         * Create, update or revoke a CI assessment producer grant
+         * @description An administrator binds a signing key and report subject to a dedicated credential in the active Environment.
+         */
+        readonly put: operations["putAssessmentProducerGrant"];
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/assessment-reports": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Submit a signed CI assessment
+         * @description A token scoped to submit_assessment_reports and an active producer grant are required. The Ed25519 signature binds the original report bytes to the tenant, Environment, producer, application, run and immutable source revision or image digest. Repeating the same assessment returns its original receipt. The service retains normalized evidence.
+         */
+        readonly post: operations["submitAssessmentReport"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/assets/{id}": {
         readonly parameters: {
             readonly query?: never;
@@ -1365,6 +1441,43 @@ export type paths = {
         readonly put?: never;
         /** Begin a browser-bound CLI login */
         readonly post: operations["startCLILogin"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/code-cloud/evidence-exports": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Capture a scoped code-to-cloud evidence period
+         * @description Captures immutable asset and occurrence rows using a half-open UTC interval. The response is retained for seven days and access is rechecked for every saved row.
+         */
+        readonly post: operations["createCodeCloudPeriodExport"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/code-cloud/evidence-exports/{id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Retrieve a retained code-to-cloud evidence snapshot */
+        readonly get: operations["getCodeCloudPeriodExport"];
+        readonly put?: never;
+        readonly post?: never;
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -1902,6 +2015,73 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/findings/{id}/fix": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        /** Read authorized fix proposals and attempts */
+        readonly get: operations["getFindingFix"];
+        readonly put?: never;
+        /**
+         * Reserve one replay-safe attempt for the reviewed revision and locations
+         * @description If-Match contains the proposal version. BrowserSession requests require the shared CSRF header and a same-origin Origin. ProductAPIToken requests omit the browser-only header at transport time.
+         */
+        readonly post: operations["submitFindingFix"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        /**
+         * Record an authorized Cloud plan review or resubmission
+         * @description If-Match contains the attempt version. BrowserSession requests require the shared CSRF header and a same-origin Origin. ProductAPIToken requests omit the browser-only header at transport time. Approval keeps production verification pending.
+         */
+        readonly patch: operations["reviewFindingFix"];
+        readonly trace?: never;
+    };
+    readonly "/api/v1/findings/{id}/occurrences/{occurrenceId}/disposition": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+                readonly occurrenceId: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Restore an occurrence, request an exception, or route its finding */
+        readonly post: operations["mutateFindingOccurrence"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/findings/{id}/occurrences/{occurrenceId}/disposition/review": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+                readonly occurrenceId: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Approve or decline a scoped exception as an independent reviewer */
+        readonly post: operations["reviewFindingOccurrence"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/findings/{id}/ticket": {
         readonly parameters: {
             readonly query?: never;
@@ -2414,6 +2594,45 @@ export type paths = {
          */
         readonly put: operations["putIntegrationRemediationRole"];
         readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/integrations/{id}/repositories": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        /** List authorized GitHub repositories and assessment coverage */
+        readonly get: operations["listGitHubRepositories"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/integrations/{id}/repositories/{repositoryId}/assessments": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+                readonly repositoryId: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Request an immutable GitHub repository assessment or disable scanning */
+        readonly post: operations["requestGitHubRepositoryAssessment"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -4935,6 +5154,82 @@ export type components = {
             readonly operation: "createAPIToken" | "rotateAPIToken";
             readonly token_id: components["schemas"]["ProductID"];
         };
+        readonly AssessmentProducerGrantInput: {
+            readonly expected_version: number;
+            readonly grant: {
+                readonly application_id: components["schemas"]["ProductID"];
+                /** @description Display name for a new declared CI application. */
+                readonly application_name?: string;
+                readonly credential_id: components["schemas"]["ProductID"];
+                /** Format: date-time */
+                readonly expires_at: string;
+                readonly owner?: components["schemas"]["ProductID"];
+                readonly public_key: string;
+                readonly subject: components["schemas"]["AssessmentReportSubject"];
+            } | {
+                /** @constant */
+                readonly revoke: true;
+            };
+        };
+        readonly AssessmentProducerGrantReceipt: {
+            readonly producer_id: components["schemas"]["ProductID"];
+            /** @enum {string} */
+            readonly status: "active" | "revoked";
+            readonly version: number;
+        };
+        readonly AssessmentReportDigest: string;
+        readonly AssessmentReportEnvelope: {
+            readonly application_id: components["schemas"]["ProductID"];
+            /** @description Optional redacted scope for an independent SARIF assessment. An omitted role list leaves role coverage unknown. */
+            readonly assessment_boundary?: {
+                readonly covered_roles?: readonly components["schemas"]["ProductID"][];
+                /** @enum {string} */
+                readonly method: "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE";
+                readonly route_template: string;
+            };
+            /** @enum {string} */
+            readonly coverage: "complete" | "partial";
+            readonly environment_id: components["schemas"]["ProductID"];
+            /** @enum {string} */
+            readonly format: "sarif" | "cyclonedx";
+            /** Format: date-time */
+            readonly observed_at: string;
+            readonly organization_id: components["schemas"]["ProductID"];
+            readonly producer_id: components["schemas"]["ProductID"];
+            readonly report_digest: components["schemas"]["AssessmentReportDigest"];
+            readonly run_id: string;
+            readonly subject: components["schemas"]["AssessmentReportSubject"];
+            readonly workspace_id: components["schemas"]["ProductID"];
+        };
+        readonly AssessmentReportInput: {
+            readonly envelope: components["schemas"]["AssessmentReportEnvelope"];
+            /**
+             * Format: byte
+             * @description Base64-encoded original SARIF or CycloneDX JSON.
+             */
+            readonly report: string;
+            /**
+             * Format: byte
+             * @description Base64-encoded Ed25519 signature.
+             */
+            readonly signature: string;
+        };
+        readonly AssessmentReportReceipt: {
+            readonly component_count: number;
+            /** @enum {string} */
+            readonly coverage: "complete" | "partial";
+            readonly finding_count: number;
+            /** @enum {string} */
+            readonly format: "sarif" | "cyclonedx";
+            readonly receipt: components["schemas"]["AssessmentReportDigest"];
+            readonly replay_key: components["schemas"]["AssessmentReportDigest"];
+        };
+        /** @description A repository subject requires its commit on submission. Image subjects use the exact image digest. */
+        readonly AssessmentReportSubject: {
+            readonly commit?: string;
+            readonly image_digest?: components["schemas"]["AssessmentReportDigest"];
+            readonly repository_id?: components["schemas"]["ProductID"];
+        };
         readonly AttackLabAttempt: {
             readonly attempt: number;
             readonly canary_touched: boolean;
@@ -5499,6 +5794,89 @@ export type components = {
             readonly expires_at: string;
             readonly request_id: components["schemas"]["ProductID"];
             readonly request_proof: string;
+        };
+        readonly CodeCloudApplication: {
+            /** @description Count of distinct active inventory members the caller may read. */
+            readonly asset_count: number;
+            readonly id: components["schemas"]["ProductID"];
+            readonly name: string;
+            /** @description Owning team when assigned. */
+            readonly owner: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+            readonly version: number;
+        };
+        readonly CodeCloudApplicationDetail: {
+            readonly application: components["schemas"]["CodeCloudApplication"];
+            /** @description Every caller-visible member fits in this response. */
+            readonly complete: boolean;
+            readonly members: readonly components["schemas"]["CodeCloudApplicationMember"][];
+        };
+        readonly CodeCloudApplicationMember: {
+            readonly evidence_id: components["schemas"]["ProductID"];
+            readonly id: components["schemas"]["ProductID"];
+            /** @enum {string} */
+            readonly kind: "repository" | "workload" | "image" | "agent" | "asset" | "tool";
+            readonly name: string;
+            /** Format: date-time */
+            readonly observed_at: string;
+        };
+        readonly CodeCloudApplicationPage: {
+            readonly items: readonly components["schemas"]["CodeCloudApplication"][];
+            readonly page_info: components["schemas"]["PageInfo"];
+        };
+        readonly CodeCloudPeriodExport: {
+            readonly assessed_assets: number;
+            readonly assets: readonly {
+                /** Format: date-time */
+                readonly assessed_at?: string;
+                readonly assessment_id?: components["schemas"]["ProductID"];
+                /** @enum {string} */
+                readonly assessment_status: "complete" | "partial" | "unknown";
+                /** Format: date-time */
+                readonly first_seen: string;
+                readonly id: components["schemas"]["ProductID"];
+                /** @enum {string} */
+                readonly kind: "repository" | "image" | "workload" | "agent" | "cloud";
+                readonly name: string;
+                /** @enum {string} */
+                readonly resource_kind: "asset" | "tool" | "runtime" | "agent";
+                readonly revision?: string;
+            }[];
+            /** Format: date-time */
+            readonly captured_at: string;
+            readonly eligible_assets: number;
+            readonly environment_id: components["schemas"]["ProductID"];
+            /** Format: date-time */
+            readonly expires_at: string;
+            readonly export_actor: components["schemas"]["ProductID"];
+            readonly id: components["schemas"]["ProductID"];
+            readonly occurrences: readonly {
+                /** @enum {string} */
+                readonly disposition_at_capture: "active" | "auto_ignored" | "accepted_exception" | "verified";
+                readonly evidence_id: components["schemas"]["ProductID"];
+                /** Format: date-time */
+                readonly expires_at?: string;
+                readonly finding_id: components["schemas"]["ProductID"];
+                /** Format: date-time */
+                readonly first_seen: string;
+                readonly id: components["schemas"]["ProductID"];
+                /** Format: date-time */
+                readonly last_seen: string;
+                /** Format: date-time */
+                readonly sla_due: string;
+                readonly surface: string;
+            }[];
+            readonly organization_id: components["schemas"]["ProductID"];
+            /** Format: date-time */
+            readonly period_end: string;
+            /** Format: date-time */
+            readonly period_start: string;
+            /** @enum {string} */
+            readonly schema: "code-cloud-period.v1";
+            readonly scoped_exceptions: number;
+            readonly unknown_assets: number;
+            readonly workspace_id: components["schemas"]["ProductID"];
         };
         /** @enum {string} */
         readonly CollectionFailureCode: "retryable" | "rate_limited" | "denied" | "revoked" | "malformed" | "partial" | "terminal" | "cancelled" | "outcome_unknown";
@@ -6155,6 +6533,8 @@ export type components = {
             /** @description Existing request key for a pending ticket for this principal and finding version. */
             readonly pending_ticket_key?: string;
             readonly priority?: components["schemas"]["FindingSeverity"];
+            /** @description Independent verification evidence for workload occurrences visible in this finding. */
+            readonly production_verification?: readonly components["schemas"]["FindingVerification"][];
             readonly refinement?: components["schemas"]["FindingRefinement"];
             readonly risk_factors: readonly components["schemas"]["RiskFactor"][];
             readonly rule?: string;
@@ -6162,8 +6542,16 @@ export type components = {
             /** Format: date-time */
             readonly sla_due?: string;
             /** @enum {string} */
-            readonly source: "posture" | "prowler";
+            readonly source: "posture" | "prowler" | "code_cloud";
             readonly status: components["schemas"]["FindingStatus"];
+            /** @description Signed closure of the current ticket that requested independent production verification. */
+            readonly ticket_verification_request?: {
+                /** Format: date-time */
+                readonly closed_at: string;
+                readonly delivery_id: components["schemas"]["ProductID"];
+                /** Format: date-time */
+                readonly requested_at: string;
+            };
             readonly title: string;
             /** Format: date-time */
             readonly updated_at: string;
@@ -6173,6 +6561,118 @@ export type components = {
         };
         readonly FindingAcceptanceInput: {
             readonly reason: string;
+        };
+        readonly FindingExceptionRequest: {
+            /** Format: date-time */
+            readonly expires_at: string;
+            readonly id: components["schemas"]["ProductID"];
+            readonly reason: string;
+            readonly requester_id: components["schemas"]["ProductID"];
+            readonly review_reason?: string;
+            readonly reviewer_id?: components["schemas"]["ProductID"];
+            /** @enum {string} */
+            readonly state: "pending" | "approved" | "declined" | "expired";
+        };
+        readonly FindingFixAttempt: {
+            readonly actor_id: components["schemas"]["ProductID"];
+            readonly available_actions: readonly ("request_changes" | "resubmit" | "approve")[];
+            /** Format: date-time */
+            readonly created_at: string;
+            readonly external_receipt: string | null;
+            readonly finding_id: components["schemas"]["ProductID"];
+            readonly id: components["schemas"]["ProductID"];
+            readonly proposal_id: components["schemas"]["ProductID"];
+            readonly proposal_version: number;
+            readonly revision: string;
+            readonly selection: components["schemas"]["FindingFixSelection"];
+            /** @enum {string} */
+            readonly state: "queued" | "awaiting_owner" | "changes_requested" | "approved" | "draft_opened" | "failed";
+            /** Format: date-time */
+            readonly updated_at: string;
+            /** @constant */
+            readonly verification: "pending";
+            readonly version: number;
+        };
+        readonly FindingFixEdit: {
+            readonly after: readonly string[];
+            readonly before: readonly string[];
+            readonly before_digest: string;
+            readonly path: string;
+            readonly start_line: number;
+        };
+        readonly FindingFixProposal: {
+            /** @enum {string} */
+            readonly category: "dependencies" | "code" | "containers" | "cloud";
+            readonly cloud?: {
+                readonly account_id: string;
+                readonly current_state: string;
+                readonly desired_state: string;
+                readonly occurrence_id: components["schemas"]["ProductID"];
+                readonly read_back: string;
+                readonly resource_id: string;
+                readonly revision: string;
+                readonly rollback: string;
+            };
+            /** @enum {string} */
+            readonly confidence: "high" | "moderate" | "owner_review";
+            readonly container?: {
+                readonly candidates: readonly {
+                    readonly compatibility: string;
+                    readonly edit: components["schemas"]["FindingFixEdit"];
+                    readonly fixed: number;
+                    readonly id: string;
+                    readonly introduced: number;
+                    readonly label: string;
+                    readonly remaining: number;
+                    readonly replacement_digest: string;
+                }[];
+                readonly current_digest: string;
+                readonly occurrence_id: components["schemas"]["ProductID"];
+                readonly source_binding_id: components["schemas"]["ProductID"];
+            };
+            readonly dependency?: {
+                readonly advisory: string;
+                readonly current: string;
+                readonly package: string;
+                readonly replacement: string;
+                readonly transitive_changes: readonly string[];
+            };
+            readonly finding_id: components["schemas"]["ProductID"];
+            readonly id: components["schemas"]["ProductID"];
+            readonly reason: string;
+            readonly source?: {
+                readonly source: {
+                    readonly repository_id: components["schemas"]["ProductID"];
+                    readonly revision: string;
+                };
+                readonly targets: readonly {
+                    readonly edits: readonly components["schemas"]["FindingFixEdit"][];
+                    readonly occurrence_id: components["schemas"]["ProductID"];
+                }[];
+                readonly validation: string;
+            };
+            readonly version: number;
+        };
+        readonly FindingFixReview: {
+            readonly attempt_id: components["schemas"]["ProductID"];
+            /** @enum {string} */
+            readonly decision: "request_changes" | "resubmit" | "approve";
+            readonly reason: string;
+        };
+        readonly FindingFixSelection: {
+            readonly candidate_id?: string;
+            readonly occurrence_ids: readonly components["schemas"]["ProductID"][];
+        };
+        readonly FindingFixSubmission: {
+            readonly candidate_id?: string;
+            readonly occurrence_ids: readonly components["schemas"]["ProductID"][];
+            readonly proposal_id: components["schemas"]["ProductID"];
+            readonly revision: string;
+        };
+        readonly FindingFixWork: {
+            readonly attempts: readonly components["schemas"]["FindingFixAttempt"][];
+            readonly items: readonly components["schemas"]["FindingFixProposal"][];
+            readonly writable_proposal_ids: readonly components["schemas"]["ProductID"][];
         };
         readonly FindingFrameworkReference: {
             readonly control: string;
@@ -6184,6 +6684,7 @@ export type components = {
             /** @enum {string} */
             readonly disposition: "active" | "auto_ignored" | "accepted_exception" | "verified";
             readonly evidence_ids: readonly components["schemas"]["ProductID"][];
+            readonly exception_request?: components["schemas"]["FindingExceptionRequest"];
             /** Format: date-time */
             readonly expires_at?: string;
             /** Format: date-time */
@@ -6192,12 +6693,31 @@ export type components = {
             /** Format: date-time */
             readonly last_seen: string;
             readonly location: string;
+            readonly original_severity?: string;
             readonly revision?: string;
             readonly rule_version?: string;
             readonly severity: components["schemas"]["FindingSeverity"];
             readonly surface: components["schemas"]["FindingSurface"];
             /** Format: date-time */
             readonly verified_at?: string;
+        };
+        readonly FindingOccurrenceActionInput: {
+            /** @enum {string} */
+            readonly action: "restore" | "request_exception" | "assign_owner" | "approve_exception" | "decline_exception";
+            /** Format: date-time */
+            readonly expires_at?: string;
+            readonly owner?: components["schemas"]["ProductID"];
+            readonly reason: string;
+            readonly request_id?: components["schemas"]["ProductID"];
+        };
+        readonly FindingOccurrenceActionReceipt: {
+            /** @enum {string} */
+            readonly disposition: "active" | "auto_ignored" | "accepted_exception" | "verified";
+            readonly exception_request?: components["schemas"]["FindingExceptionRequest"];
+            readonly finding_id: components["schemas"]["ProductID"];
+            readonly occurrence_id: components["schemas"]["ProductID"];
+            readonly receipt_id: components["schemas"]["ProductID"];
+            readonly version: number;
         };
         readonly FindingPage: {
             readonly items: readonly components["schemas"]["Finding"][];
@@ -6230,6 +6750,14 @@ export type components = {
             readonly reason: string;
             readonly rule_version: string;
         };
+        readonly FindingRepositoryAssociation: {
+            /**
+             * @description The repository anchoring the finding group. Build origin requires separately trusted attestation.
+             * @constant
+             */
+            readonly kind: "finding_group_anchor";
+            readonly repository_id: components["schemas"]["ProductID"];
+        };
         /** @enum {string} */
         readonly FindingSeverity: "critical" | "high" | "medium" | "low";
         /** @enum {string} */
@@ -6244,6 +6772,50 @@ export type components = {
         readonly FindingUpdateInput: {
             /** @enum {string} */
             readonly status: "open" | "under_review" | "resolved";
+        };
+        readonly FindingVerification: {
+            readonly history: readonly components["schemas"]["FindingVerificationReceipt"][];
+            readonly occurrence_id: components["schemas"]["ProductID"];
+            readonly repository_association?: components["schemas"]["FindingRepositoryAssociation"];
+            readonly status: components["schemas"]["FindingVerificationStatus"];
+        };
+        readonly FindingVerificationReceipt: {
+            readonly assessment_evidence_id?: components["schemas"]["ProductID"];
+            readonly deployment_evidence_id: components["schemas"]["ProductID"];
+            readonly digest: components["schemas"]["AssessmentReportDigest"];
+            /** @enum {string} */
+            readonly disposition: "verified" | "reopened";
+            readonly id: components["schemas"]["AssessmentReportDigest"];
+            /** Format: date-time */
+            readonly observed_at: string;
+            /** Format: date-time */
+            readonly recorded_at: string;
+        };
+        readonly FindingVerificationStatus: {
+            /**
+             * @description Impact established by the scoped running digest and current package evidence.
+             * @enum {string}
+             */
+            readonly advisory_impact?: "affected" | "assessed_without_match" | "unknown";
+            /** @enum {string} */
+            readonly change_progress: "open" | "pr_linked" | "merged" | "ticket_closed" | "plan_approved";
+            /** @enum {string} */
+            readonly coverage: "unknown" | "partial" | "current";
+            /** @enum {string} */
+            readonly coverage_reason?: "deployment_evidence_missing" | "deployment_evidence_stale" | "deployment_read_incomplete" | "no_eligible_replicas" | "running_digest_unknown" | "rollout_incomplete" | "assessment_evidence_missing" | "assessment_evidence_stale" | "assessment_incomplete" | "replacement_version_unconfirmed";
+            /** @description Indicates that the independent deployment and assessment evidence currently supports closure. */
+            readonly currently_verified: boolean;
+            /** @enum {string} */
+            readonly disposition: "open" | "verified" | "reopened";
+            readonly eligible: number;
+            /** Format: date-time */
+            readonly last_complete_at?: string;
+            readonly last_verification?: components["schemas"]["FindingVerificationReceipt"];
+            /** Format: date-time */
+            readonly observed_at?: string;
+            /** @description Eligible replicas observed on the exact affected digest while the workload evidence is current. */
+            readonly on_affected?: number;
+            readonly on_replacement: number;
         };
         readonly FrameworkImportInput: {
             readonly controls: readonly {
@@ -6325,6 +6897,39 @@ export type components = {
         };
         /** @description A request or an answer of the model provider's API. Its members are the provider's. */
         readonly GatewayProviderBody: Record<string, never>;
+        readonly GitHubRepositoryAssessmentInput: {
+            readonly lockfile_path?: string;
+            readonly owner?: string;
+            readonly revision?: string;
+            readonly scan_enabled: boolean;
+        };
+        readonly GitHubRepositoryAssessmentReceipt: {
+            readonly id?: components["schemas"]["ProductID"];
+            readonly repository_id: components["schemas"]["ProductID"];
+            readonly revision?: string;
+            /** @enum {string} */
+            readonly status: "queued" | "running" | "complete" | "partial" | "unknown" | "disabled";
+        };
+        readonly GitHubRepositoryCoverageList: {
+            readonly items: readonly {
+                readonly application_id?: components["schemas"]["ProductID"];
+                readonly assessment_id?: components["schemas"]["ProductID"];
+                /** @enum {string} */
+                readonly coverage: "unassessed" | "queued" | "running" | "complete" | "partial" | "unknown" | "stale";
+                readonly default_branch?: string;
+                readonly full_name: string;
+                readonly id: components["schemas"]["ProductID"];
+                readonly last_complete_revision?: string;
+                /** Format: date-time */
+                readonly last_completed_at?: string;
+                readonly owner?: string;
+                readonly owner_suggestion?: string;
+                readonly provider_repository_id?: number;
+                readonly reason?: string;
+                readonly revision?: string;
+                readonly scan_enabled: boolean;
+            }[];
+        };
         readonly GroupMapping: {
             readonly audit_correlation_id?: components["schemas"]["ProductID"];
             readonly environment_id: components["schemas"]["ProductID"];
@@ -7103,7 +7708,7 @@ export type components = {
             readonly next_cursor: null;
         };
         /** @enum {string} */
-        readonly Permission: "view" | "manage_identity" | "manage_findings" | "manage_workflows" | "manage_api_tokens" | "view_audit" | "investigate_sessions" | "revoke_sessions" | "view_compliance" | "manage_data_controls" | "run_tests" | "decide_actions" | "submit_addon_scans" | "sync_endpoint" | "report_browser_usage" | "decide_guardrails" | "use_gateway";
+        readonly Permission: "view" | "manage_identity" | "manage_findings" | "manage_workflows" | "manage_api_tokens" | "view_audit" | "investigate_sessions" | "revoke_sessions" | "view_compliance" | "manage_data_controls" | "run_tests" | "decide_actions" | "submit_addon_scans" | "submit_assessment_reports" | "sync_endpoint" | "report_browser_usage" | "decide_guardrails" | "use_gateway";
         readonly Policy: {
             /** @enum {string} */
             readonly action: "monitor" | "block";
@@ -9462,6 +10067,13 @@ export type ApiTokenRevealedCredential = components['schemas']['APITokenRevealed
 export type ApiTokenRevealGrant = components['schemas']['APITokenRevealGrant'];
 export type ApiTokenRevealGrantPage = components['schemas']['APITokenRevealGrantPage'];
 export type ApiTokenRevealGrantSummary = components['schemas']['APITokenRevealGrantSummary'];
+export type AssessmentProducerGrantInput = components['schemas']['AssessmentProducerGrantInput'];
+export type AssessmentProducerGrantReceipt = components['schemas']['AssessmentProducerGrantReceipt'];
+export type AssessmentReportDigest = components['schemas']['AssessmentReportDigest'];
+export type AssessmentReportEnvelope = components['schemas']['AssessmentReportEnvelope'];
+export type AssessmentReportInput = components['schemas']['AssessmentReportInput'];
+export type AssessmentReportReceipt = components['schemas']['AssessmentReportReceipt'];
+export type AssessmentReportSubject = components['schemas']['AssessmentReportSubject'];
 export type AttackLabAttempt = components['schemas']['AttackLabAttempt'];
 export type AttackLabPreflight = components['schemas']['AttackLabPreflight'];
 export type AttackLabRerunInput = components['schemas']['AttackLabRerunInput'];
@@ -9522,6 +10134,11 @@ export type CliExchangeInput = components['schemas']['CLIExchangeInput'];
 export type CliExchangeResult = components['schemas']['CLIExchangeResult'];
 export type CliStartInput = components['schemas']['CLIStartInput'];
 export type CliStartResult = components['schemas']['CLIStartResult'];
+export type CodeCloudApplication = components['schemas']['CodeCloudApplication'];
+export type CodeCloudApplicationDetail = components['schemas']['CodeCloudApplicationDetail'];
+export type CodeCloudApplicationMember = components['schemas']['CodeCloudApplicationMember'];
+export type CodeCloudApplicationPage = components['schemas']['CodeCloudApplicationPage'];
+export type CodeCloudPeriodExport = components['schemas']['CodeCloudPeriodExport'];
 export type CollectionFailureCode = components['schemas']['CollectionFailureCode'];
 export type ComplianceControl = components['schemas']['ComplianceControl'];
 export type ComplianceControlId = components['schemas']['ComplianceControlID'];
@@ -9602,17 +10219,31 @@ export type ExternalFlow = components['schemas']['ExternalFlow'];
 export type ExternalFlowPage = components['schemas']['ExternalFlowPage'];
 export type Finding = components['schemas']['Finding'];
 export type FindingAcceptanceInput = components['schemas']['FindingAcceptanceInput'];
+export type FindingExceptionRequest = components['schemas']['FindingExceptionRequest'];
+export type FindingFixAttempt = components['schemas']['FindingFixAttempt'];
+export type FindingFixEdit = components['schemas']['FindingFixEdit'];
+export type FindingFixProposal = components['schemas']['FindingFixProposal'];
+export type FindingFixReview = components['schemas']['FindingFixReview'];
+export type FindingFixSelection = components['schemas']['FindingFixSelection'];
+export type FindingFixSubmission = components['schemas']['FindingFixSubmission'];
+export type FindingFixWork = components['schemas']['FindingFixWork'];
 export type FindingFrameworkReference = components['schemas']['FindingFrameworkReference'];
 export type FindingOccurrence = components['schemas']['FindingOccurrence'];
+export type FindingOccurrenceActionInput = components['schemas']['FindingOccurrenceActionInput'];
+export type FindingOccurrenceActionReceipt = components['schemas']['FindingOccurrenceActionReceipt'];
 export type FindingPage = components['schemas']['FindingPage'];
 export type FindingQueueSummary = components['schemas']['FindingQueueSummary'];
 export type FindingRefinement = components['schemas']['FindingRefinement'];
+export type FindingRepositoryAssociation = components['schemas']['FindingRepositoryAssociation'];
 export type FindingSeverity = components['schemas']['FindingSeverity'];
 export type FindingStatus = components['schemas']['FindingStatus'];
 export type FindingSurface = components['schemas']['FindingSurface'];
 export type FindingTicket = components['schemas']['FindingTicket'];
 export type FindingType = components['schemas']['FindingType'];
 export type FindingUpdateInput = components['schemas']['FindingUpdateInput'];
+export type FindingVerification = components['schemas']['FindingVerification'];
+export type FindingVerificationReceipt = components['schemas']['FindingVerificationReceipt'];
+export type FindingVerificationStatus = components['schemas']['FindingVerificationStatus'];
 export type FrameworkImportInput = components['schemas']['FrameworkImportInput'];
 export type GatewayDecision = components['schemas']['GatewayDecision'];
 export type GatewayDecisionPage = components['schemas']['GatewayDecisionPage'];
@@ -9620,6 +10251,9 @@ export type GatewayJsonrpcMessage = components['schemas']['GatewayJSONRPCMessage
 export type GatewayPolicy = components['schemas']['GatewayPolicy'];
 export type GatewayPolicyInput = components['schemas']['GatewayPolicyInput'];
 export type GatewayProviderBody = components['schemas']['GatewayProviderBody'];
+export type GitHubRepositoryAssessmentInput = components['schemas']['GitHubRepositoryAssessmentInput'];
+export type GitHubRepositoryAssessmentReceipt = components['schemas']['GitHubRepositoryAssessmentReceipt'];
+export type GitHubRepositoryCoverageList = components['schemas']['GitHubRepositoryCoverageList'];
 export type GroupMapping = components['schemas']['GroupMapping'];
 export type GroupMappingInput = components['schemas']['GroupMappingInput'];
 export type GroupMappingPage = components['schemas']['GroupMappingPage'];
@@ -11886,6 +12520,131 @@ export interface operations {
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };
+    readonly listApplications: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Opaque cursor returned by the preceding page. */
+                readonly cursor?: components["parameters"]["PageCursor"];
+                /** @description Maximum number of records to return. */
+                readonly limit?: components["parameters"]["PageLimit"];
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description A page of applications and caller-visible member counts. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CodeCloudApplicationPage"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly getApplication: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description The scoped application and its bounded, authorized membership evidence. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CodeCloudApplicationDetail"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly putAssessmentProducerGrant: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["AssessmentProducerGrantInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Current producer grant version. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["AssessmentProducerGrantReceipt"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly submitAssessmentReport: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["AssessmentReportInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Recorded assessment receipt. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["AssessmentReportReceipt"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly 413: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
     readonly getAsset: {
         readonly parameters: {
             readonly query?: never;
@@ -12670,6 +13429,73 @@ export interface operations {
             readonly 403: components["responses"]["ProductErrorResponse"];
             readonly 409: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly createCodeCloudPeriodExport: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** Format: date-time */
+                    readonly period_end: string;
+                    /** Format: date-time */
+                    readonly period_start: string;
+                };
+            };
+        };
+        readonly responses: {
+            /** @description Captured evidence and its snapshot ID. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CodeCloudPeriodExport"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly 422: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly getCodeCloudPeriodExport: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Original snapshot and evidence rows. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CodeCloudPeriodExport"];
+                };
+            };
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
         };
     };
     readonly listComplianceControls: {
@@ -13632,6 +14458,8 @@ export interface operations {
     readonly listFindings: {
         readonly parameters: {
             readonly query?: {
+                /** @description Filter authorized dependency findings by the exact advisory identifier. Requires view. */
+                readonly advisory?: string;
                 readonly application?: string;
                 /** @description Opaque cursor returned by the preceding page. */
                 readonly cursor?: components["parameters"]["PageCursor"];
@@ -13764,6 +14592,178 @@ export interface operations {
                 };
             };
             readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly getFindingFix: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Scoped fix work. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["FindingFixWork"];
+                };
+            };
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly submitFindingFix: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Quoted current durable resource version. */
+                readonly "If-Match": components["parameters"]["ResourceVersion"];
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["FindingFixSubmission"];
+            };
+        };
+        readonly responses: {
+            /** @description Persisted attempt or exact replay. */
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["FindingFixAttempt"];
+                };
+            };
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly reviewFindingFix: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Quoted current durable resource version. */
+                readonly "If-Match": components["parameters"]["ResourceVersion"];
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["FindingFixReview"];
+            };
+        };
+        readonly responses: {
+            /** @description Persisted review state or exact replay. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["FindingFixAttempt"];
+                };
+            };
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly mutateFindingOccurrence: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Quoted current durable resource version. */
+                readonly "If-Match": components["parameters"]["ResourceVersion"];
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+                readonly occurrenceId: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["FindingOccurrenceActionInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Committed scoped action. */
+            readonly 200: {
+                headers: {
+                    readonly ETag: components["headers"]["WorkflowETag"];
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["FindingOccurrenceActionReceipt"];
+                };
+            };
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly reviewFindingOccurrence: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Quoted current durable resource version. */
+                readonly "If-Match": components["parameters"]["ResourceVersion"];
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+                readonly occurrenceId: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["FindingOccurrenceActionInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Committed scoped review. */
+            readonly 200: {
+                headers: {
+                    readonly ETag: components["headers"]["WorkflowETag"];
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["FindingOccurrenceActionReceipt"];
+                };
+            };
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };
@@ -15109,6 +16109,75 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["IntegrationRemediationRole"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly listGitHubRepositories: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Repository assessment coverage in the authorized scope. */
+            readonly 200: {
+                headers: {
+                    readonly "Cache-Control"?: "no-store";
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["GitHubRepositoryCoverageList"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly requestGitHubRepositoryAssessment: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+                readonly repositoryId: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["GitHubRepositoryAssessmentInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Scoped assessment receipt or disabled selection. */
+            readonly 200: {
+                headers: {
+                    readonly "Cache-Control"?: "no-store";
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["GitHubRepositoryAssessmentReceipt"];
                 };
             };
             readonly 400: components["responses"]["ProductErrorResponse"];

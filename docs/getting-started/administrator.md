@@ -510,6 +510,14 @@ What was run in the authoring environment: the dry run above; and `seed` (twice)
 
 All of the commands in this section were run in the authoring environment for the `local` profile with native dependencies. For `kubernetes` and `aws` they are not run in the authoring environment.
 
+### Enroll a CI assessment producer
+
+In **Administration → API Access**, create a token with **Submit signed CI assessments**. Save it in the CI secret store. In **CI assessment producers**, select that token, enter the application name and the Ed25519 public key as 64 hex characters, and select a declared CI repository or an exact image digest. The enrollment receipt provides the producer, application and repository IDs for your workflow. The corresponding private key stays in CI.
+
+Submit base64-encoded SARIF 2.1.0 or CycloneDX 1.5 or 1.6 JSON to `POST /api/v1/assessment-reports` with the dedicated bearer token. Set `report_digest` in the envelope to the SHA-256 of the original report bytes, prefixed with `sha256:`. Sign the envelope with Ed25519 using `assessmentreport.Envelope.SigningMessage()` in `services/platform/assessmentreport`. Send the envelope, the base64 report and the base64 signature. A SARIF report names its immutable repository commit. A CycloneDX report names its exact image digest. Use a stable run ID and observation timestamp when retrying the same upload.
+
+For an independent SARIF assessment, include its redacted HTTP method and route template in `assessment_boundary`. An omitted `covered_roles` array leaves role coverage unknown. The evidence stays in the Environment selected during enrollment. A replay of the same signed report returns the original receipt. A changed report for the same run and subject returns a conflict. To stop new evidence from a producer, revoke its grant or its dedicated API token.
+
 ### Start, stop, status
 
 ```bash

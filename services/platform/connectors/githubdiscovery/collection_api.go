@@ -53,8 +53,9 @@ type githubPageState struct {
 }
 
 type InstallationCollectionAPI struct {
-	client  *http.Client
-	timeout time.Duration
+	client             *http.Client
+	timeout            time.Duration
+	verifyInstallation func(context.Context, string) (VerifiedInstallation, error)
 }
 
 var _ CollectionAPI = (*InstallationCollectionAPI)(nil)
@@ -69,6 +70,19 @@ func NewInstallationCollectionAPI(timeout time.Duration) (*InstallationCollectio
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, TLSHandshakeTimeout: timeout, ResponseHeaderTimeout: timeout, MaxResponseHeaderBytes: 64 * 1024,
 	}
 	return newInstallationCollectionAPI(transport, timeout)
+}
+
+// NewVerifiedInstallationCollectionAPI uses an App-authenticated installation
+// reader for the initial page. Repository pages keep the installation token.
+func NewVerifiedInstallationCollectionAPI(timeout time.Duration, verify func(context.Context, string) (VerifiedInstallation, error)) (*InstallationCollectionAPI, error) {
+	if verify == nil {
+		return nil, ErrInvalid
+	}
+	api, err := NewInstallationCollectionAPI(timeout)
+	if err == nil {
+		api.verifyInstallation = verify
+	}
+	return api, err
 }
 
 func newInstallationCollectionAPI(roundTripper http.RoundTripper, timeout time.Duration) (*InstallationCollectionAPI, error) {
@@ -88,6 +102,15 @@ func (api *InstallationCollectionAPI) FetchCollectionPage(ctx context.Context, c
 	}
 	if state.Phase == githubAgentProjectPhase {
 		return api.fetchAgentProjectPage(ctx, credential, request, state)
+	}
+	if state.Phase == "installation" && api.verifyInstallation != nil {
+		bounded, cancel := context.WithTimeout(ctx, api.timeout)
+		defer cancel()
+		installation, err := api.verifyInstallation(bounded, request.Subject.ID)
+		if err != nil {
+			return CollectionPage{}, providercollection.ClassifyProviderError(bounded, err)
+		}
+		return verifiedGitHubPage(request, state, credential, installation)
 	}
 	providerURL := githubCollectionEndpoint + "/installation"
 	switch state.Phase {
@@ -133,29 +156,11 @@ func (api *InstallationCollectionAPI) FetchCollectionPage(ctx context.Context, c
 		return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureMalformed)
 	}
 	if state.Phase == "installation" {
-		var payload installationResponse
+		var payload VerifiedInstallation
 		if !decodeInstallationResponse(body, &payload) {
 			return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureMalformed)
 		}
-		if strconv.FormatInt(payload.ID, 10) != request.Subject.ID {
-			return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureDenied)
-		}
-		if !validGitHubInstallation(payload) {
-			return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureMalformed)
-		}
-		entities, relationships, normalizeOK := normalizeVerifiedInstallation(request.Subject, payload)
-		if !normalizeOK {
-			return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureMalformed)
-		}
-		next, cursorOK := nextGitHubCursor(request.Subject, githubPageState{Phase: "repositories", Lineage: state.Lineage + 1, ProviderPage: 1, OwnerID: payload.Account.ID, Owner: payload.Account.Login, AppID: payload.AppID})
-		page, pageErr := NewCollectionPage(request.Subject, next, false, entities, relationships)
-		if !cursorOK || pageErr != nil || bytes.Contains(page.Raw, credential) {
-			return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureMalformed)
-		}
-		if !githubPageFits(request, page) {
-			return CollectionPage{}, providercollection.ErrPageCapacity
-		}
-		return page, nil
+		return verifiedGitHubPage(request, state, credential, payload)
 	}
 	if state.Phase == "workflows" {
 		var payload repositoryWorkflowsResponse
@@ -300,11 +305,12 @@ type installationRepositoriesResponse struct {
 	Repositories []installationRepository `json:"repositories"`
 }
 
-type installationResponse struct {
+type VerifiedInstallation struct {
 	ID          int64             `json:"id"`
 	AppID       int64             `json:"app_id"`
 	AppSlug     string            `json:"app_slug"`
 	Permissions map[string]string `json:"permissions"`
+	SuspendedAt *time.Time        `json:"suspended_at"`
 	Account     struct {
 		ID    int64  `json:"id"`
 		Login string `json:"login"`
@@ -312,14 +318,36 @@ type installationResponse struct {
 	} `json:"account"`
 }
 
-func validGitHubInstallation(installation installationResponse) bool {
-	if !validGitHubText(installation.Account.Login, 100) || installation.Account.ID < 1 || installation.Account.ID > 1<<53 || installation.AppID < 1 || installation.AppID > 1<<53 || !githubNamePattern.MatchString(installation.AppSlug) || installation.Account.Type != "Organization" || len(installation.Permissions) != 3 {
+func validGitHubInstallation(installation VerifiedInstallation) bool {
+	if !validGitHubText(installation.Account.Login, 100) || installation.Account.ID < 1 || installation.Account.ID > 1<<53 || installation.AppID < 1 || installation.AppID > 1<<53 || !githubNamePattern.MatchString(installation.AppSlug) || installation.Account.Type != "Organization" || len(installation.Permissions) != 3 || installation.SuspendedAt != nil {
 		return false
 	}
 	return installation.Permissions["actions"] == "read" && installation.Permissions["contents"] == "read" && installation.Permissions["metadata"] == "read"
 }
 
-func normalizeVerifiedInstallation(subject collection.SubjectBinding, installation installationResponse) ([]json.RawMessage, []json.RawMessage, bool) {
+func verifiedGitHubPage(request CollectionPageRequest, state githubPageState, credential []byte, installation VerifiedInstallation) (CollectionPage, error) {
+	if strconv.FormatInt(installation.ID, 10) != request.Subject.ID || installation.SuspendedAt != nil {
+		return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureDenied)
+	}
+	if !validGitHubInstallation(installation) {
+		return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureMalformed)
+	}
+	entities, relationships, normalizeOK := normalizeVerifiedInstallation(request.Subject, installation)
+	if !normalizeOK {
+		return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureMalformed)
+	}
+	next, cursorOK := nextGitHubCursor(request.Subject, githubPageState{Phase: "repositories", Lineage: state.Lineage + 1, ProviderPage: 1, OwnerID: installation.Account.ID, Owner: installation.Account.Login, AppID: installation.AppID})
+	page, pageErr := NewCollectionPage(request.Subject, next, false, entities, relationships)
+	if !cursorOK || pageErr != nil || bytes.Contains(page.Raw, credential) {
+		return CollectionPage{}, providercollection.StableProviderFailure(collection.FailureMalformed)
+	}
+	if !githubPageFits(request, page) {
+		return CollectionPage{}, providercollection.ErrPageCapacity
+	}
+	return page, nil
+}
+
+func normalizeVerifiedInstallation(subject collection.SubjectBinding, installation VerifiedInstallation) ([]json.RawMessage, []json.RawMessage, bool) {
 	installationEntityID := deterministicGitHubInventoryID(subject, "github_installation", subject.ID)
 	stable, _ := json.Marshal(struct {
 		InstallationID int64  `json:"installation_id"`

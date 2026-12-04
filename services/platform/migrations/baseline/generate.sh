@@ -191,7 +191,7 @@ completion_sources=(
   "$HERE/policy_replay.sql"
   "$HERE/provider_readiness.sql"
 )
-release_order_digest="$(sha256sum "$HERE/feature_v3.order" "$HERE/feature_v7.order")"
+release_order_digest="$(sha256sum "$HERE/feature_v3.order" "$HERE/feature_v7.order" "$HERE/feature_v8.order")"
 while IFS= read -r release_source || [[ -n "$release_source" ]]; do
   [[ -n "$release_source" ]] || continue
   completion_sources+=("$HERE/$release_source")
@@ -202,6 +202,10 @@ while IFS= read -r release_source || [[ -n "$release_source" ]]; do
   [[ -n "$release_source" ]] || continue
   completion_sources+=("$HERE/$release_source")
 done < "$HERE/feature_v7.order"
+while IFS= read -r release_source || [[ -n "$release_source" ]]; do
+  [[ -n "$release_source" ]] || continue
+  completion_sources+=("$HERE/$release_source")
+done < "$HERE/feature_v8.order"
 if [ "$(psql -X -Atc "select to_regprocedure('zasp_authorization80.test_release_ready(text,text)') is not null" "$(url postgres reference)")" != "t" ]; then
   predicates reference > "$WORK/reference.predicates"
   echo "baseline: applying the product completion"
@@ -300,7 +304,7 @@ grep -q '^zasp_authorization80_worker\.runtime_ready=t$' "$WORK/baseline.predica
 dump "$CONTAINER-replay" "$REPLAY_PORT" pg_dump -d baseline --inserts --rows-per-insert=200 | grep -v '^\\' > "$WORK/baseline.sql"
 # A concurrent source edit would otherwise publish a dump for different
 # definitions than those embedded by the upgrade binary.
-if [[ "$(sha256sum "$HERE/feature_v3.order" "$HERE/feature_v7.order")" != "$release_order_digest" ]] ||
+if [[ "$(sha256sum "$HERE/feature_v3.order" "$HERE/feature_v7.order" "$HERE/feature_v8.order")" != "$release_order_digest" ]] ||
    ! cmp -s "$WORK/completion-run.sql" <({ echo "BEGIN;"; cat "${completion_sources[@]}"; echo "COMMIT;"; }); then
   fail "schema sources changed during generation; rerun against a stable tree"
 fi

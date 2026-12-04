@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,7 +21,7 @@ function group(n: number, bucket: FindingBucket, firstSeen: string, count: numbe
   const application = owner === "Support Platform" ? "Support Assistant" : "Billing Worker";
   const evidenceID = id(300 + n);
   return {
-    id: id(n), source: "posture", title: `Advisory ${n}`, version: 1,
+    id: id(n), source: "posture", title: `Advisory ${n}`, version: 1, ...(n === 1 && { rule: "ZADV-026" }),
     severity: "high", status: bucket === "verified" ? "resolved" : "open",
     evidence_ids: [evidenceID], risk_factors: [], priority: "high", owner, application,
     first_seen: firstSeen, updated_at: recent, created_at: firstSeen, sla_due: windowEnd,
@@ -76,6 +76,7 @@ function fixture(scopeRows: readonly GroupedFinding[] = groups, onNavigate = vi.
     expect(url.pathname).toBe("/api/v1/findings");
     const scoped = scopeRows.filter(finding =>
       (!query.has("q") || finding.title.toLowerCase().includes((query.get("q") ?? "").toLowerCase())) &&
+      (!query.has("advisory") || finding.finding_type === "dependencies" && finding.rule === query.get("advisory")) &&
       (!query.has("team") || finding.owner === query.get("team")) &&
       (!query.has("application") || finding.application === query.get("application")) &&
       (!query.has("type") || finding.finding_type === query.get("type")));
@@ -252,5 +253,22 @@ describe("production findings queue", () => {
     expect(screen.queryByText("5 groups · 11 occurrences")).toBeNull();
     expect(screen.queryByRole("button", { name: "Open Advisory 1" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Open groups/ })).toBeNull();
+  });
+
+  it("T-G08 preserves the exact advisory filter when the queue lens changes", async () => {
+    const fetch = fixture();
+    await screen.findByText("5 groups · 11 occurrences");
+    await act(async () => {
+      fireEvent.change(screen.getByRole("textbox", { name: "Advisory ID" }), { target: { value: "ZADV-026" } });
+    });
+    expect(screen.getByText("1 group · 3 occurrences")).toBeVisible();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "All findings" }));
+    });
+    expect(screen.getByRole("button", { name: "Open Advisory 1" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Advisory ID" })).toHaveValue("ZADV-026");
+    const url = new URL(fetch.mock.calls.filter(([request]) => new URL(request.url).pathname === "/api/v1/findings").at(-1)![0].url);
+    expect(url.searchParams.get("advisory")).toBe("ZADV-026");
+    expect(url.searchParams.get("view")).toBe("all");
   });
 });

@@ -9,16 +9,21 @@ export const deviceFleetLocation = "/integrations/sensors?tab=devices";
 export const enrollSensorLocation = "/integrations/sensors?enroll=1";
 export const calibrationExportLocation = `${calibrationLocation}#calibration-exports`;
 export const repositoryInventoryPath = "/inventory/repositories";
+export const applicationInventoryPath = "/inventory/applications";
 
 export type ActivityScope = Readonly<{ organizationID: string; workspaceID: string; environmentID: string }>;
-export type ActivityKind = "finding" | "attack_path" | "session" | "audit" | "run" | "test_run" | "attack_lab_run" | "purpose" | "approval" | "policy_draft";
+export type ActivityKind = "application" | "finding" | "attack_path" | "session" | "audit" | "run" | "test_run" | "attack_lab_run" | "purpose" | "approval" | "policy_draft";
 export type ActivityTarget = Readonly<{ kind: ActivityKind; id: string }>;
-export type ActivityLinkResult = { state: "none" | "invalid" | "scope_mismatch" } | { state: "selected"; target: ActivityTarget };
+const linkedFindingQueues = ["open", "prioritized", "awaiting_context", "verified"] as const;
+export type LinkedFindingQueue = typeof linkedFindingQueues[number];
+export type ActivityLinkResult = { state: "none" | "invalid" | "scope_mismatch" } | { state: "selected"; target: ActivityTarget }
+  | { state: "finding_queue"; queue: LinkedFindingQueue } | { state: "finding_application"; applicationID: string };
 
 const routes: Record<ActivityKind, string> = {
   purpose: "/policies",
   approval: "/protect/approvals",
   policy_draft: "/policies",
+  application: applicationInventoryPath,
   finding: "/violations",
   attack_path: "/exposure/attack-paths",
   session: "/investigate/sessions",
@@ -42,6 +47,16 @@ export function activityLink(target: ActivityTarget, scope: ActivityScope): stri
   const path = routes[target.kind];
   if (typeof path !== "string" || !(target.kind === "policy_draft" ? draftID : productID).test(target.id) || !validScope(scope)) throw new TypeError("Invalid scoped activity target");
   return `${path}?${new URLSearchParams({ [target.kind === "policy_draft" ? "draft_id" : "entity_id"]: target.id, organization_id: scope.organizationID, workspace_id: scope.workspaceID, environment_id: scope.environmentID })}`;
+}
+
+export function findingQueueLink(queue: LinkedFindingQueue, scope: ActivityScope): string {
+  if (!linkedFindingQueues.includes(queue) || !validScope(scope)) throw new TypeError("Invalid scoped finding queue");
+  return `${routes.finding}?${new URLSearchParams({ queue, organization_id: scope.organizationID, workspace_id: scope.workspaceID, environment_id: scope.environmentID })}`;
+}
+
+export function findingApplicationLink(applicationID: string, scope: ActivityScope): string {
+  if (!productID.test(applicationID) || !validScope(scope)) throw new TypeError("Invalid scoped application drill-down");
+  return `${routes.finding}?${new URLSearchParams({ application_id: applicationID, organization_id: scope.organizationID, workspace_id: scope.workspaceID, environment_id: scope.environmentID })}`;
 }
 
 // Parse only canonical relative locations. URL normalization must not turn
@@ -77,18 +92,26 @@ export function parseActivityLink(location: string, scope: ActivityScope & { pri
     if (addon?.state === "foreign") return { state: "scope_mismatch" };
     if (addon?.state === "selected" || addon?.state === "version") return { state: "none" };
   }
-  const isDraft = path === "/policies" && query.split("&").some(part => part.startsWith("draft_id="));
+  const entries = query.split("&").map(part => part.split("="));
+  const isDraft = path === "/policies" && entries.some(([key]) => key === "draft_id");
+  const isFindingQueue = path === routes.finding && entries.some(([key]) => key === "queue");
+  const isFindingApplication = path === routes.finding && entries.some(([key]) => key === "application_id");
+  if (isFindingQueue && isFindingApplication) return invalid;
   const kind = isDraft ? "policy_draft" : (Object.keys(routes) as ActivityKind[]).find(value => routes[value] === path);
   if (!kind) return invalid;
-  const entries = query.split("&").map(part => part.split("="));
   const validEntry = ([key, value, extra]: string[]) => {
     if (extra !== undefined || !value) return false;
     if (isDraft && key === "draft_id") return draftID.test(value);
+    if (isFindingQueue && key === "queue") return linkedFindingQueues.includes(value as LinkedFindingQueue);
+    if (isFindingApplication && key === "application_id") return productID.test(value);
+    if ((isDraft || isFindingQueue || isFindingApplication) && key === "entity_id") return false;
     return keys.some(allowed => key === allowed) && productID.test(value);
   };
   if (entries.length !== keys.length || !entries.every(validEntry)) return invalid;
   const values = new Map(entries.map(([key, value]) => [key, value]));
-  if (values.size !== keys.length || (isDraft && values.has("entity_id"))) return invalid;
+  if (values.size !== keys.length) return invalid;
   if (values.get("organization_id") !== scope.organizationID || values.get("workspace_id") !== scope.workspaceID || values.get("environment_id") !== scope.environmentID) return { state: "scope_mismatch" };
+  if (isFindingQueue) return { state: "finding_queue", queue: values.get("queue") as LinkedFindingQueue };
+  if (isFindingApplication) return { state: "finding_application", applicationID: values.get("application_id")! };
   return { state: "selected", target: { kind, id: values.get(isDraft ? "draft_id" : "entity_id")! } };
 }

@@ -94,7 +94,7 @@ describe("API Access product surface", () => {
     await waitFor(() => expect(revokeToken).toHaveBeenCalledWith("pid_token", 1));
   });
 
-  it.each(["submit_addon_scans", "sync_endpoint", "decide_actions", "report_browser_usage"])("issues a dedicated %s credential without read access", async (permission) => {
+  it.each(["submit_addon_scans", "submit_assessment_reports", "sync_endpoint", "decide_actions", "report_browser_usage"])("issues a dedicated %s credential without read access", async (permission) => {
     const user = userEvent.setup();
     const createToken = vi.fn(fixtureAPI().createToken);
     renderAuthenticated(fixtureAPI({ createToken }));

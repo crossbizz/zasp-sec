@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import type { Finding } from "../../../apps/web/api/generated";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
@@ -11,6 +11,9 @@ import { SecurityAgentActivityPanel } from "../securityagents/SecurityAgentActiv
 import { createSecurityAgentsAPI } from "../securityagents/SecurityAgentsView";
 import { createProductionRiskAPI, type ProductionRiskAPI } from "./api";
 import { FindingRemediation, findingRemediation, type FindingRemediationAPI } from "./FindingRemediation";
+import { FindingVerification } from "./FindingVerification";
+import { FindingFixProposals } from "./FindingFixProposals";
+import { createFindingFixAPI, type FindingFixAPI } from "./fix-api";
 import { findingSurfaces, type FindingOccurrence } from "../../../apps/web/api/finding-queue";
 import { loadAllCursorPages } from "../../../apps/web/api/pagination";
 import { fixLocation, fixPath } from "./fix-links";
@@ -29,10 +32,12 @@ type FixViewProps = {
   selectedID?: string;
   scope: ActivityScope;
   canRemediate: boolean;
+  canWrite?: boolean;
   canReadRuns: boolean;
   onNavigate(path: string): void;
   api?: Pick<ProductionRiskAPI, "listFindings" | "listFindingQueue" | "getFinding">;
   remediationAPI?: FindingRemediationAPI;
+  fixAPI?: FindingFixAPI;
 };
 
 const codeSources = [
@@ -58,10 +63,11 @@ function canRequestCloudChange(finding: Finding): boolean {
   return isOpen(finding) && Boolean(findingRemediation(finding)) && (finding.occurrences ?? []).every((item) => item.disposition === "active");
 }
 
-export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns, onNavigate, api: suppliedAPI, remediationAPI: suppliedRemediationAPI }: FixViewProps) {
+export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns, canWrite = canRemediate, onNavigate, api: suppliedAPI, remediationAPI: suppliedRemediationAPI, fixAPI: suppliedFixAPI }: FixViewProps) {
   const { client } = useAPI();
   const scopeKey = `${scope.organizationID}/${scope.workspaceID}/${scope.environmentID}`;
   const api = useMemo(() => suppliedAPI ?? createProductionRiskAPI(client), [client, suppliedAPI]);
+  const fixAPI = useMemo(() => suppliedFixAPI ?? createFindingFixAPI(client), [client, suppliedFixAPI]);
   const remediationAPI = useMemo(() => suppliedRemediationAPI ?? createFindingRemediationAPI(createSecurityAgentsAPI(client, scopeKey)), [client, scopeKey, suppliedRemediationAPI]);
   const list = useAPIQuery("risk:findings", useCallback(async (signal?: AbortSignal): Promise<readonly Finding[]> => {
     const readQueue = api.listFindingQueue;
@@ -74,6 +80,9 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
     if (result.value.id !== selectedID) throw new TypeError("Fix detail returned a different finding");
     return result.value;
   }, [api, selectedID]), Boolean(selectedID), { clearOnReload: true });
+  const planReadEnabled = Boolean(detail.data && selectedID && (!suppliedAPI || suppliedFixAPI));
+  const planQuery = useAPIQuery(`risk:fix-proposals:${selectedID}`, useCallback((signal?: AbortSignal) => fixAPI.read(selectedID!, signal), [fixAPI, selectedID]),
+    planReadEnabled, { clearOnReload: true });
   const [selectedCategory, setCategory] = useState<Category>("dependencies");
   const [codeSource, setCodeSource] = useState("");
   const finding = detail.data;
@@ -93,8 +102,12 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
     {selectedID ? <>
       <Button onClick={() => onNavigate(fixPath)}>Back to Fix</Button>
       {detail.status === "loading" || detail.status === "idle" ? <LoadingState label="Loading Fix review…" /> : finding && category ?
-        <FixReview key={`${finding.id}/${finding.version}`} finding={finding} category={category} scope={scope} canRemediate={canRemediate} canReadRuns={canReadRuns} remediationAPI={remediationAPI} onNavigate={onNavigate}
-          reload={() => void detail.retry()} validateReview={async () => {
+        <FixReview key={`${finding.id}/${finding.version}`} finding={finding} category={category} scope={scope} canRemediate={canRemediate && (!planReadEnabled || Boolean(planQuery.data))} canReadRuns={canReadRuns} remediationAPI={remediationAPI} onNavigate={onNavigate}
+          proposedWork={planReadEnabled && (planQuery.status === "idle" || planQuery.status === "loading")
+            ? <LoadingState label="Loading fix proposals…" />
+            : planQuery.data && (planQuery.data.items.length > 0 || planQuery.data.attempts.length > 0)
+              ? <FindingFixProposals work={planQuery.data} finding={finding} api={fixAPI} mayWrite={canWrite && isOpen(finding)} reload={planQuery.retry} /> : undefined}
+          reload={() => { void detail.retry(); void planQuery.retry(); }} validateReview={async () => {
             const { value } = await api.getFinding(finding.id);
             if (value.id !== finding.id || value.version !== finding.version || !canRequestCloudChange(value)) {
               throw Object.assign(new Error("Finding version changed"), { code: "remediation_preview_stale" });
@@ -149,9 +162,9 @@ function canSelect(occurrence: FindingOccurrence) {
   return occurrence.disposition === "active" && (occurrence.surface === "repository" || occurrence.surface === "ci") && Boolean(occurrence.revision);
 }
 
-function FixReview({ finding, category, scope, canRemediate, canReadRuns, remediationAPI, onNavigate, reload, validateReview }: {
+function FixReview({ finding, category, scope, canRemediate, canReadRuns, remediationAPI, onNavigate, reload, validateReview, proposedWork }: {
   finding: Finding; category: Category; scope: ActivityScope; canRemediate: boolean; canReadRuns: boolean; remediationAPI: FindingRemediationAPI;
-  onNavigate(path: string): void; reload(): void; validateReview(): Promise<void>;
+  onNavigate(path: string): void; reload(): void; validateReview(): Promise<void>; proposedWork?: ReactNode;
 }) {
   const [selectedIDs, setSelectedIDs] = useState<readonly string[]>([]);
   const [preview, setPreview] = useState(false);
@@ -204,7 +217,7 @@ function FixReview({ finding, category, scope, canRemediate, canReadRuns, remedi
         <Button onClick={() => onNavigate(activityLink({ kind: "finding", id: finding.id }, scope))}>Open finding</Button>
         <Button onClick={reload}>Reload finding</Button>
       </div>
-      <section aria-label={docs.heading}>
+      {proposedWork ?? <section aria-label={docs.heading}>
         <h3>{docs.heading}</h3>
         <p>{docs.instruction}</p>
         {occurrences.length ? <ul aria-label="Affected locations" className="fix-review__locations">{occurrences.map((occurrence) => {
@@ -225,8 +238,9 @@ function FixReview({ finding, category, scope, canRemediate, canReadRuns, remedi
             <Button disabled={category === "code" && hasSelectableLocations && selected.length === 0} onClick={() => setPreview((visible) => !visible)}>{preview ? "Hide handoff" : "Review handoff"}</Button>
             {preview && <section aria-label="Handoff preview" className="fix-review__handoff"><h4>Handoff preview</h4><pre>{instructions}</pre><Button onClick={() => void copyInstructions()}>Copy instructions</Button>{copyStatus && <p role="status">{copyStatus}</p>}</section>}
           </>}
-      </section>
-      <section aria-label="Production verification"><h3>Production verification</h3><p>{docs.check}</p></section>
+      </section>}
+      {finding.production_verification?.length || finding.ticket_verification_request ? <FindingVerification finding={finding} /> :
+        <section aria-label="Production verification"><h3>Production verification</h3><p>{docs.check}</p></section>}
     </div>
     {history && canReadRuns && <Drawer open title="Fix history" onClose={() => setHistory(false)}>
       <SecurityAgentActivityPanel direction="runs" kind="finding" entityID={finding.id} scope={scope} permitted={canReadRuns} onNavigate={onNavigate} showRunState />

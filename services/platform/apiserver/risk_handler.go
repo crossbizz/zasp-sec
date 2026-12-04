@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+	"github.com/zasp-ai/zasp-sec/services/platform/fixplan"
 )
 
 var globalSearchQueryPattern = regexp.MustCompile(`^[A-Za-z0-9 .:_/-]{2,128}$`)
@@ -55,6 +56,7 @@ func (creator FindingTicketCreatorFunc) CreateFindingTicket(ctx context.Context,
 type riskHTTPHandler struct {
 	repository riskRepository
 	tickets    FindingTicketCreator
+	fixWriter  fixplan.DraftProvider
 	signingKey []byte
 	now        func() time.Time
 }
@@ -92,6 +94,10 @@ func (handler *riskHTTPHandler) serveAuthorizedHTTP(writer http.ResponseWriter, 
 		handler.findingPage(writer, request, identity, routed)
 	case "getFinding":
 		handler.finding(writer, request, identity, routed)
+	case "getFindingFix", "submitFindingFix", "reviewFindingFix":
+		handler.findingFix(writer, request, identity, routed)
+	case "mutateFindingOccurrence", "reviewFindingOccurrence":
+		handler.occurrenceAction(writer, request, identity, routed)
 	case "updateFinding", "acceptFindingRisk":
 		handler.mutateFinding(writer, request, identity, routed)
 	case "createFindingTicket":
@@ -204,7 +210,7 @@ type riskCursorPayload struct {
 func (handler *riskHTTPHandler) findingPage(writer http.ResponseWriter, request *http.Request, identity RequestIdentity, routed RoutedOperation) {
 	query, ok := exactWorkflowQuery(request.URL.RawQuery, map[string]int{
 		"cursor": 512, "limit": 3, "view": 7, "queue": 16, "q": 256, "team": 128, "application": 128,
-		"type": 12, "surface": 10, "priority": 8, "recent": 5, "verified_recent": 5,
+		"type": 12, "surface": 10, "priority": 8, "recent": 5, "verified_recent": 5, "advisory": 64,
 	})
 	if request.Method != http.MethodGet || !ok {
 		writeRiskCursorError(writer, request)

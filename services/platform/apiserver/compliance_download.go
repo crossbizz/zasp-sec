@@ -219,7 +219,7 @@ func validCompliancePersistedEvidence(raw json.RawMessage, identity RequestIdent
 // relationships captured at collection. A report can outlive its catalog edition.
 func validFrozenFrameworkDownload(raw json.RawMessage, scope domain.Scope) bool {
 	var report compliancemap.FrozenReport
-	if !validFrozenFrameworkKeys(json.NewDecoder(bytes.NewReader(raw)), 0) || decodeStrictDiscovery(raw, &report) != nil ||
+	if !validUniqueLowercaseJSONKeys(json.NewDecoder(bytes.NewReader(raw)), 0) || decodeStrictDiscovery(raw, &report) != nil ||
 		report.Schema != "framework-coverage.v1" || report.Organization != scope.OrganizationID().String() ||
 		report.Workspace != scope.WorkspaceID().String() || report.Environment != scope.EnvironmentID().String() {
 		return false
@@ -260,7 +260,7 @@ func validFrozenFrameworkDownload(raw json.RawMessage, scope domain.Scope) bool 
 
 // Go's struct decoder accepts duplicate keys and case variants. Reject them
 // before handing the original document to a consumer with its own JSON parser.
-func validFrozenFrameworkKeys(decoder *json.Decoder, depth int) bool {
+func validUniqueLowercaseJSONKeys(decoder *json.Decoder, depth int) bool {
 	token, err := decoder.Token()
 	if err != nil || depth > 10 {
 		return false
@@ -282,7 +282,7 @@ func validFrozenFrameworkKeys(decoder *json.Decoder, depth int) bool {
 			}
 			seen[key] = true
 		}
-		if !validFrozenFrameworkKeys(decoder, depth+1) {
+		if !validUniqueLowercaseJSONKeys(decoder, depth+1) {
 			return false
 		}
 	}

@@ -259,6 +259,8 @@ source worker services/platform/apiserver/discovery_repository.go
 source worker services/platform/apiserver/discovery_temporal_capability.go
 source worker services/platform/apiserver/endpoint_fleet.go
 source worker services/platform/apiserver/finding_fix.go
+source worker services/platform/apiserver/finding_fix_delivery.go
+source worker services/platform/apiserver/finding_queue.go
 source worker services/platform/apiserver/framework_export.go
 source worker services/platform/apiserver/framework_import.go
 source worker services/platform/apiserver/framework_reporting.go
@@ -440,6 +442,7 @@ source worker services/platform/connectors/saasdiscovery/registry.go
 source worker services/platform/connectors/salesforcediscovery/agentforce.go
 source worker services/platform/connectors/salesforcediscovery/collection.go
 source worker services/platform/connectors/salesforcediscovery/collection_api.go
+source worker services/platform/connectors/ticketwebhook/closure.go
 source worker services/platform/delegation/issuer/authority.go
 source worker services/platform/delegation/token.go
 source worker services/platform/deploymentverification/rollout.go

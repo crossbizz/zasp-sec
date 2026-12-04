@@ -229,7 +229,15 @@ func buildTemporalDiscoveryRuntime(ctx context.Context, cfg workerRuntimeConfig,
 		if err != nil {
 			return failed()
 		}
-		processor = consumer
+		var closeAssessment func()
+		processor, closeAssessment, err = addGitHubAssessmentQueue(ctx, consumer, db, cfg, dependencies)
+		if err != nil {
+			return failed()
+		}
+		closeProviders = func() error {
+			closeAssessment()
+			return dependencies.Close()
+		}
 		activities := &discoveryTemporalActivities{product: product, borrowers: borrowers}
 		sdkWorker = worker.New(services.Temporal, cfg.RuntimeServices.DiscoveryTaskQueue, worker.Options{WorkerStopTimeout: cfg.ShutdownTimeout, MaxConcurrentActivityExecutionSize: cfg.BatchSize, MaxConcurrentWorkflowTaskExecutionSize: cfg.BatchSize})
 		registerDiscoveryHandlers(sdkWorker, activities)

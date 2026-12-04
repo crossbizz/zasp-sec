@@ -17,6 +17,7 @@ import { AdminOperationsView } from "../features/administration/AdminOperationsV
 import { AuditExportSaveNotice } from "../features/administration/AuditExportPanel";
 import { parseAuditExportLink, type AuditExportIdentity } from "../features/administration/audit-export-resume";
 import { ProductionAgentSecurityView } from "../features/agents/ProductionAgentSecurityView";
+import { ProductionApplicationsView } from "../features/agents/ProductionApplicationsView";
 import { ProductionGuardrailsView } from "../features/guardrails/ProductionGuardrailsView";
 import { APIAccessView } from "../features/identity/APIAccessView";
 import { IdentityAPIProvider } from "../features/identity/IdentityAPIProvider";
@@ -37,7 +38,7 @@ import { ProductionIntegrationsView, ProductionPoliciesView } from "../features/
 import { ProductionWorkflowMutationProvider, useWorkflowMutationScopeLock } from "../features/workflows/useRetainedWorkflowMutation";
 import { Button, LoadingState } from "./ui";
 import { ProductionGlobalSearch } from "./ProductionGlobalSearch";
-import { deviceFleetLocation, enrollSensorLocation, parseActivityLink, repositoryInventoryPath } from "../domain/activity-links";
+import { applicationInventoryPath, deviceFleetLocation, enrollSensorLocation, parseActivityLink, repositoryInventoryPath } from "../domain/activity-links";
 import { parseCatalogLink } from "../domain/coverage-links";
 import { parseComplianceLink } from "../domain/compliance-links";
 
@@ -46,6 +47,7 @@ import { parseComplianceLink } from "../domain/compliance-links";
 // plumbing (sources and settings).
 const productionRoutes = [
   { path: "/", label: "Overview", capability: "inventory.read", group: "" },
+  { path: applicationInventoryPath, label: "Applications", capability: "inventory.read", group: "Inventory" },
   { path: "/discovery/assets", label: "Agents", capability: "inventory.read", group: "Inventory" },
   { path: repositoryInventoryPath, label: "Repositories", capability: "inventory.read", group: "Inventory" },
   { path: "/inventory/tools", label: "Tools & MCP", capability: "inventory.read", group: "Inventory" },
@@ -120,15 +122,19 @@ function ProductionRouteSurface({ path, location, navigate }: { path: string; lo
     if (link.state === "invalid") return <div className="page" role="alert">This Fix link is invalid. Open the finding from the authorized list.</div>;
     if (queryScopeKey === null) return <LoadingState label="Revalidating Fix access…" />;
     const selectedID = link.state === "selected" ? link.target.id : undefined;
-    return <ProductionFixView key={`${session.principal.id}/${queryScopeKey}/${queryGeneration}`} selectedID={selectedID} scope={session} canRemediate={session.hasCapability("findings.write") && session.hasCapability("security-agents.write")} canReadRuns={session.hasCapability("security-agents.read")} onNavigate={navigate} />;
+    return <ProductionFixView key={`${session.principal.id}/${queryScopeKey}/${queryGeneration}`} selectedID={selectedID} scope={session} canWrite={session.hasCapability("findings.write")} canRemediate={session.hasCapability("findings.write") && session.hasCapability("security-agents.write")} canReadRuns={session.hasCapability("security-agents.read")} onNavigate={navigate} />;
   }
   const activity = parseActivityLink(location, { ...session, principalID: session.principal.id });
   if (activity.state === "scope_mismatch") return <div className="page" role="alert">This activity link belongs to a different organization, workspace or environment. Select the authorized scope explicitly before opening it.</div>;
   if (activity.state === "invalid") return <div className="page" role="alert">This activity link is invalid. Open the record from an authorized product page.</div>;
   const selected = activity.state === "selected" ? activity.target : undefined;
   if (selected && queryScopeKey === null) return <LoadingState label="Revalidating activity access…" />;
+  if (path === applicationInventoryPath) return <ProductionApplicationsView scope={session} selectedID={selected?.kind === "application" ? selected.id : undefined} canReadFindings={session.hasCapability("findings.read")} onNavigate={navigate} />;
   if (selected?.kind === "audit") return <SecurityAgentAuditView key={`${session.principal.id}/${queryGeneration}/${selected.id}`} auditID={selected.id} scope={session} permitted={session.hasCapability("audit.read")} canReadRuns={session.hasCapability("security-agents.read")} onNavigate={navigate} />;
-  if (path === "/violations" || path === "/exposure/attack-paths") return <ProductionRiskView path={path} canWrite={session.hasCapability("findings.write")} canRemediate={session.hasCapability("security-agents.write")} canReadRuns={session.hasCapability("security-agents.read")} onNavigate={navigate} selectedID={selected?.id} activityScope={session} />;
+  if (path === "/violations" || path === "/exposure/attack-paths") return <ProductionRiskView path={path} canWrite={session.hasCapability("findings.write")} canRemediate={session.hasCapability("security-agents.write")} canReadRuns={session.hasCapability("security-agents.read")} onNavigate={navigate} selectedID={selected?.id} activityScope={session} initialFilters={
+    activity.state === "finding_queue" ? { view: activity.queue === "prioritized" ? "refined" : "all", queue: activity.queue }
+      : activity.state === "finding_application" ? { view: "all", application: activity.applicationID } : undefined
+  } />;
   if (path === "/red-team/results") return <ProductionRedTeamView selectedID={selected?.kind === "test_run" ? selected.id : undefined} scopeKey={`${session.principal.id}/${session.organizationID}/${session.workspaceID}/${session.environmentID}`} canWrite={session.hasCapability("red-team.write")} onNavigate={navigate} />;
   if (path === "/test/attack-lab") return <ProductionAttackLabView onNavigate={navigate} key={`${session.principal.id}/${queryGeneration}`} canWrite={session.hasCapability("red-team.write")} selectedID={selected?.kind === "attack_lab_run" ? selected.id : undefined} />;
   if (path === "/policies") return <ProductionPoliciesView key={`${queryScopeKey}/${queryGeneration}/${selected?.id ?? "all"}`} initialPolicy={selected?.kind === "policy_draft" ? selected.id : undefined} initialAgent={selected?.kind === "purpose" ? selected.id : undefined} canWrite={session.hasCapability("policies.write")} />;
