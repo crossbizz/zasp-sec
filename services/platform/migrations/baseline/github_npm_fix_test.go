@@ -157,4 +157,68 @@ FROM zasp_code_cloud.fix_proposals p WHERE (p.organization_id,p.workspace_id,p.e
 	if _, _, current = read(); current {
 		t.Fatal("an advisory hint without current patch evidence exposed an earlier proposal")
 	}
+
+	t.Run("T-F14 groups two qualified edits through the scoped assessment lease", func(t *testing.T) {
+		nativeReceipt := `{"native_assessment":{"rule_pack":"zasp-native-rules-1","code":{"engine":"opengrep","version":"2.1.0","coverage":"complete"},"occurrences":[` +
+			`{"rule":"zasp.go.tls-peer-validation-disabled","engine":"opengrep","engine_version":"2.1.0","applicability":"source_only","path":"src/service.go","line":3},` +
+			`{"rule":"zasp.go.tls-peer-validation-disabled","engine":"opengrep","engine_version":"2.1.0","applicability":"source_only","path":"src/worker.go","line":3}]}}`
+		const src = "package fixture\nimport \"crypto/tls\"\nvar configuration = &tls.Config{\n\tInsecureSkipVerify: true,\n}\n"
+		var observations []map[string]any
+		for i, name := range []string{"src/service.go", "src/worker.go"} {
+			edit, err := fixplan.QualifyGoTLSPeerVerification(name, []byte(src), 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observations = append(observations, map[string]any{"group_key": "native-tls", "observation_key": fmt.Sprintf("tls-fixture-%d", i),
+				"finding_type": "code", "title": "TLS peer verification disabled", "location": name + ":3", "severity": "medium", "original_severity": "WARNING",
+				"rule": "zasp.go.tls-peer-validation-disabled", "fix_edit": edit})
+		}
+		nativeFinish := func(at time.Time, input string) string {
+			t.Helper()
+			job, lease := makeJob(at)
+			findings, err := json.Marshal(observations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec(`SET LOCAL ROLE zasp_discovery_worker`)
+			var accepted bool
+			if err := tx.QueryRow(ctx, `SELECT zasp_code_cloud.github_finish($1,$2,$3,$4,$5::uuid,'partial',$6::jsonb,$7::jsonb)::text::bool`, o, w, e, job, lease, input, findings).Scan(&accepted); err != nil || !accepted {
+				t.Fatalf("native assessment was not published: %v", err)
+			}
+			exec(`RESET ROLE`)
+			return job
+		}
+		readCode := func() (fixplan.Proposal, string, bool) {
+			t.Helper()
+			var raw []byte
+			var producer string
+			var current bool
+			err := tx.QueryRow(ctx, `SELECT body,producer_assessment_id,zasp_code_cloud.fix_proposal_current(p)
+FROM zasp_code_cloud.fix_proposals p WHERE (p.organization_id,p.workspace_id,p.environment_id,p.category)=($1,$2,$3,'code')`, o, w, e).Scan(&raw, &producer, &current)
+			var proposal fixplan.Proposal
+			if err != nil || json.Unmarshal(raw, &proposal) != nil || proposal.Validate() != nil || len(proposal.Source.Targets) != 2 || proposal.Source.Source.RepositoryID != repo || proposal.Source.Source.Revision != revision {
+				t.Fatalf("invalid stored code proposal: %s, %v", raw, err)
+			}
+			return proposal, producer, current
+		}
+		job := nativeFinish(firstAt.Add(100*time.Second), nativeReceipt)
+		proposal, producer, current := readCode()
+		if producer != job || !current {
+			t.Fatal("qualified code proposal lost its assessment authority")
+		}
+		selected := proposal.Source.Targets[0]
+		preview, err := fixplan.Select(proposal, fixplan.Selection{OccurrenceIDs: []string{selected.OccurrenceID}}, map[string]bool{selected.OccurrenceID: true})
+		if err != nil || len(preview.Edits) != 1 || preview.Edits[0].Path != selected.Edits[0].Path || preview.Edits[0].Path == proposal.Source.Targets[1].Edits[0].Path {
+			t.Fatalf("review did not retain only the chosen path: %#v, %v", preview, err)
+		}
+		replayed := nativeFinish(firstAt.Add(105*time.Second), nativeReceipt)
+		replay, producer, current := readCode()
+		if replay.ID != proposal.ID || producer != replayed || !current {
+			t.Fatal("same-revision results replaced the existing proposal and draft identity")
+		}
+		nativeFinish(firstAt.Add(110*time.Second), strings.Replace(nativeReceipt, `"complete"`, `"partial"`, 1))
+		if _, _, current := readCode(); current {
+			t.Fatal("partial source scope kept a production proposal available")
+		}
+	})
 }

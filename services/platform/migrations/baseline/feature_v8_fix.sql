@@ -129,6 +129,58 @@ BEGIN
  END LOOP;
 END $fix_ownership$;
 
+-- A complete native scan can propose the reviewed removal of a standalone
+-- TLS peer-verification override. The producer never sends source snippets
+-- other than that exact field and keeps all eligible locations in one proposal.
+CREATE OR REPLACE FUNCTION zasp_code_cloud.github_native_fix_proposals(o text,w text,e text,j text,r text,
+ revision_value text,receipt jsonb,observations jsonb) RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $function$
+DECLARE candidate record; proposal_id text; proposal_body jsonb;
+BEGIN
+ IF NOT coalesce(receipt#>>'{native_assessment,rule_pack}'='zasp-native-rules-1'
+   AND receipt#>>'{native_assessment,code,engine}'='opengrep'
+   AND receipt#>>'{native_assessment,code,version}'='2.1.0'
+   AND receipt#>>'{native_assessment,code,coverage}'='complete'
+   AND jsonb_typeof(receipt#>'{native_assessment,occurrences}')='array',false) THEN RETURN; END IF;
+ FOR candidate IN
+  WITH supplied AS MATERIALIZED (
+   SELECT value->>'observation_key' observation_key,value->>'location' location,value->'fix_edit' edit
+   FROM jsonb_array_elements(observations) AS observation(value)
+   WHERE value->>'finding_type'='code' AND value->>'rule'='zasp.go.tls-peer-validation-disabled'
+    AND value ? 'fix_edit'
+  ), qualified AS (
+   SELECT c.finding_id,c.occurrence_id,s.edit
+   FROM supplied s JOIN zasp_code_cloud.finding_occurrences c
+    ON (c.organization_id,c.workspace_id,c.environment_id,c.subject_kind,c.subject_id,c.surface,c.location,c.revision,c.evidence_id,c.observation_key)
+      =(o,w,e,'tool',r,'repository',s.location,revision_value,j,s.observation_key)
+   WHERE jsonb_typeof(s.edit)='object' AND octet_length(s.edit::text)<=1200
+    AND s.edit-ARRAY['path','start_line','before_digest','before','after']='{}'::jsonb
+    AND s.edit->>'path'=split_part(s.location,':',1) AND s.edit->>'path'~'[.]go$'
+    AND exists(SELECT FROM jsonb_array_elements(receipt#>'{native_assessment,occurrences}') AS scanner(match)
+      WHERE match->>'rule'='zasp.go.tls-peer-validation-disabled' AND match->>'engine'='opengrep' AND match->>'engine_version'='2.1.0'
+       AND match->>'applicability'='source_only' AND match->>'path'=s.edit->>'path' AND match->>'line'=split_part(s.location,':',2))
+    AND s.edit->>'before_digest'~'^sha256:[0-9a-f]{64}$' AND jsonb_typeof(s.edit->'start_line')='number' AND s.edit->>'start_line'~'^[1-9][0-9]{0,5}$'
+    AND s.edit->'after'='[]'::jsonb AND s.edit->'before'=jsonb_build_array(s.edit#>>'{before,0}')
+    AND btrim(s.edit#>>'{before,0}',E' \t')='InsecureSkipVerify: true,'
+  )
+  SELECT q.finding_id,jsonb_agg(jsonb_build_object('occurrence_id',q.occurrence_id,'edits',jsonb_build_array(q.edit)) ORDER BY q.occurrence_id) targets
+  FROM qualified q GROUP BY q.finding_id
+  HAVING count(*) BETWEEN 1 AND 32 AND count(*)=count(DISTINCT q.occurrence_id)
+ LOOP
+  proposal_id:=public.zasp_discovery_canonical_id(o,w,e,'github_native_fix',concat_ws(chr(31),r,candidate.finding_id,revision_value,encode(public.digest(candidate.targets::text,'sha256'),'hex')));
+  proposal_body:=jsonb_build_object('id',proposal_id,'finding_id',candidate.finding_id,'category','code','version',1,'confidence','moderate',
+   'reason','Restore standard TLS peer verification at selected locations',
+   'source',jsonb_build_object('source',jsonb_build_object('repository_id',r,'revision',revision_value),
+    'targets',candidate.targets,'validation','Confirm the selected Go files preserve required TLS trust and review normal CI and a same-revision rescan.'));
+  INSERT INTO zasp_code_cloud.fix_proposals AS prior(organization_id,workspace_id,environment_id,finding_id,proposal_id,version,category,body,producer_assessment_id)
+  VALUES(o,w,e,candidate.finding_id,proposal_id,1,'code',proposal_body,j)
+  ON CONFLICT ON CONSTRAINT fix_proposals_pkey DO UPDATE SET producer_assessment_id=excluded.producer_assessment_id
+  WHERE prior.body=excluded.body AND prior.producer_assessment_id IS NOT NULL;
+ END LOOP;
+END $function$;
+ALTER FUNCTION zasp_code_cloud.github_native_fix_proposals(text,text,text,text,text,text,jsonb,jsonb) OWNER TO zasp_discovery_authority;
+REVOKE ALL ON FUNCTION zasp_code_cloud.github_native_fix_proposals(text,text,text,text,text,text,jsonb,jsonb) FROM PUBLIC;
+
 -- Called only inside the current assessment worker lease and finding
 -- publication transaction. Provider patches are scoped to an occurrence that
 -- survived the observation's own chronology and scope checks.
@@ -138,6 +190,7 @@ LANGUAGE plpgsql SET search_path=pg_catalog,public AS $function$
 DECLARE observed jsonb; patch jsonb; dependency jsonb; edits jsonb; occurrence_id text; finding_id text;
  proposal_id text; proposal_body jsonb; manifest_path text:=regexp_replace(lock_path,'package-lock[.]json$','package.json');
 BEGIN
+ PERFORM zasp_code_cloud.github_native_fix_proposals(o,w,e,j,r,revision_value,receipt,observations);
  IF NOT coalesce(receipt->>'npm_coverage'='complete' AND receipt->>'advisory_snapshot'~'^sha256:[0-9a-f]{64}$'
   AND receipt->>'lockfile_digest'~'^sha256:[0-9a-f]{64}$',false) THEN RETURN; END IF;
  FOR observed IN SELECT x FROM jsonb_array_elements(observations) AS row(x)
@@ -175,10 +228,15 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $function$
  SELECT p.producer_assessment_id IS NULL OR EXISTS (
   SELECT FROM zasp_code_cloud.github_assessments h
   WHERE (h.organization_id,h.workspace_id,h.environment_id,h.id)=(p.organization_id,p.workspace_id,p.environment_id,p.producer_assessment_id)
-   AND h.receipt->>'npm_coverage'='complete' AND zasp_code_cloud.github_scan_valid(h)
+   AND CASE p.category
+    WHEN 'dependencies' THEN h.receipt->>'npm_coverage'='complete'
+    WHEN 'code' THEN h.receipt#>>'{native_assessment,code,coverage}'='complete'
+    ELSE false END
+   AND zasp_code_cloud.github_scan_valid(h)
    AND NOT EXISTS(SELECT FROM zasp_code_cloud.github_assessments v
-    WHERE (v.organization_id,v.workspace_id,v.environment_id,v.integration_id,v.repository_id,v.lockfile_path)=
-          (h.organization_id,h.workspace_id,h.environment_id,h.integration_id,h.repository_id,h.lockfile_path)
+    WHERE (v.organization_id,v.workspace_id,v.environment_id,v.integration_id,v.repository_id)=
+          (h.organization_id,h.workspace_id,h.environment_id,h.integration_id,h.repository_id)
+     AND (p.category='code' OR v.lockfile_path=h.lockfile_path)
      AND (v.requested_at,v.id)>(h.requested_at,h.id)))
 $function$;
 ALTER FUNCTION zasp_code_cloud.fix_proposal_current(zasp_code_cloud.fix_proposals) OWNER TO zasp_discovery_authority;

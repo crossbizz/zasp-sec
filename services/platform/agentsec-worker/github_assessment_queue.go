@@ -248,13 +248,20 @@ func githubAssessmentResult(result githubdiscovery.NPMAssessment) (string, json.
 			group := sha256.Sum256([]byte(occurrence.Engine + "\x00" + occurrence.Rule))
 			location := fmt.Sprintf("%s:%d", occurrence.Path, occurrence.Line)
 			key := sha256.Sum256([]byte(hex.EncodeToString(group[:]) + "\x00" + location))
-			findings = append(findings, map[string]any{"group_key": "native_" + hex.EncodeToString(group[:]), "observation_key": "native_" + hex.EncodeToString(key[:]),
+			finding := map[string]any{"group_key": "native_" + hex.EncodeToString(group[:]), "observation_key": "native_" + hex.EncodeToString(key[:]),
 				"finding_type": "code", "title": occurrence.Title, "severity": occurrence.Severity, "original_severity": occurrence.OriginalSeverity,
-				"location": location, "rule": occurrence.Rule})
+				"location": location, "rule": occurrence.Rule}
+			if occurrence.FixEdit != nil && result.NativeAssessment.Code.Status == "complete" {
+				finding["fix_edit"] = occurrence.FixEdit
+			}
+			findings = append(findings, finding)
 		}
 	}
 	if len(findings) > 1000 {
 		findings = findings[:1000]
+		for _, finding := range findings {
+			delete(finding, "fix_edit")
+		}
 		result.Reason = "observation_limit_exceeded"
 		result.Coverage = "partial"
 	}

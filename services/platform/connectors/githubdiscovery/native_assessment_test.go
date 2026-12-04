@@ -38,15 +38,18 @@ func TestT_R12SelectedRepositoryWithPinnedNativeScanners(t *testing.T) {
 		t.Fatal(err)
 	}
 	const finding = "package fixture\nimport \"crypto/tls\"\nvar config = tls.Config{InsecureSkipVerify: true}\n"
+	const qualified = "package fixture\nimport \"crypto/tls\"\nvar config = tls.Config{\n\tInsecureSkipVerify: true,\n}\n"
 	const corrected = "package fixture\nimport \"crypto/tls\"\nvar config = tls.Config{}\n"
 	for _, test := range []struct {
 		name, goFile, docker, wantCoverage string
 		partial                            bool
+		wantFix                            bool
 		want                               int
 	}{
-		{"positive", finding, "FROM scratch\nUSER root\n", "complete", false, 2},
-		{"corrected", corrected, "FROM scratch\nUSER 65532\n", "complete", false, 0},
-		{"partial archive", finding, "FROM scratch\nUSER root\n", "partial", true, 2},
+		{"positive", finding, "FROM scratch\nUSER root\n", "complete", false, false, 2},
+		{"T-F14 exact source", qualified, "FROM scratch\nUSER root\n", "complete", false, true, 2},
+		{"corrected", corrected, "FROM scratch\nUSER 65532\n", "complete", false, false, 0},
+		{"partial archive", finding, "FROM scratch\nUSER root\n", "partial", true, false, 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			run := assessmentSubject(t)
@@ -80,6 +83,12 @@ func TestT_R12SelectedRepositoryWithPinnedNativeScanners(t *testing.T) {
 				if code.Rule != goTLSRule || code.Path != "service/tls.go" || code.Line != 3 || code.EngineVersion != OpenGrepVersion || code.RuleVersion != NativeRulePack ||
 					iac.Rule != dockerUserRule || iac.Path != "deploy/Dockerfile" || iac.Line != 2 || iac.EngineVersion != TrivyVersion || iac.Applicability != "live_resource_unconfirmed" {
 					t.Fatalf("unexpected occurrence metadata: %#v", result.Occurrences)
+				}
+				if test.wantFix != (code.FixEdit != nil) || iac.FixEdit != nil {
+					t.Fatal("incorrect native fix qualification")
+				}
+				if test.wantFix && (code.FixEdit.Path != code.Path || code.FixEdit.StartLine != 4 || len(code.FixEdit.After) != 0) {
+					t.Fatalf("native finding did not preserve the exact edit: %#v", code.FixEdit)
 				}
 			}
 			body, _ := json.Marshal(result)

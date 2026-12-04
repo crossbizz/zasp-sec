@@ -1,5 +1,7 @@
 package githubdiscovery
 
+import "github.com/zasp-ai/zasp-sec/services/platform/fixplan"
+
 const (
 	OpenGrepVersion = "2.1.0"
 	TrivyVersion    = "0.77.0"
@@ -25,16 +27,17 @@ type NativeCoverage struct {
 }
 
 type NativeFinding struct {
-	Rule             string `json:"rule"`
-	Title            string `json:"title"`
-	OriginalSeverity string `json:"original_severity"`
-	Severity         string `json:"severity"`
-	Path             string `json:"path"`
-	Line             int    `json:"line"`
-	Engine           string `json:"engine"`
-	EngineVersion    string `json:"engine_version"`
-	RuleVersion      string `json:"rule_version"`
-	Applicability    string `json:"applicability"`
+	Rule             string        `json:"rule"`
+	Title            string        `json:"title"`
+	OriginalSeverity string        `json:"original_severity"`
+	Severity         string        `json:"severity"`
+	Path             string        `json:"path"`
+	Line             int           `json:"line"`
+	Engine           string        `json:"engine"`
+	EngineVersion    string        `json:"engine_version"`
+	RuleVersion      string        `json:"rule_version"`
+	Applicability    string        `json:"applicability"`
+	FixEdit          *fixplan.Edit `json:"-"`
 }
 
 func UnavailableNativeAssessment() *NativeAssessment {

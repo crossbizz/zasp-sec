@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/fixplan"
 )
 
 const (
@@ -163,7 +165,22 @@ func (s *NativeScanner) scanGo(ctx context.Context, scratch, source string, file
 		findings = append(findings, NativeFinding{Rule: goTLSRule, Title: "TLS peer verification disabled", OriginalSeverity: "WARNING", Severity: "medium",
 			Path: name, Line: match.Start.Line, Engine: "opengrep", EngineVersion: OpenGrepVersion, RuleVersion: NativeRulePack, Applicability: "source_only"})
 	}
-	return sortNativeFindings(findings), len(checked), len(result.Errors) == 0
+	findings = sortNativeFindings(findings)
+	if len(result.Errors) == 0 && len(checked) == len(files) && len(findings) <= 32 {
+		for i, finding := range findings {
+			if ctx.Err() != nil {
+				return findings, len(checked), false
+			}
+			raw, err := os.ReadFile(filepath.Join(source, filepath.FromSlash(finding.Path)))
+			if err == nil {
+				if edit, err := fixplan.QualifyGoTLSPeerVerification(finding.Path, raw, finding.Line); err == nil {
+					findings[i].FixEdit = &edit
+				}
+			}
+			clear(raw)
+		}
+	}
+	return findings, len(checked), len(result.Errors) == 0
 }
 
 func (s *NativeScanner) scanDockerfiles(ctx context.Context, scratch, source string, files []string) ([]NativeFinding, int, bool) {
