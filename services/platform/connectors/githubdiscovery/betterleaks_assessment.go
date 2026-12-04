@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
@@ -74,7 +75,7 @@ type SecretAssessment struct {
 // caller is responsible for checking job authority and discarding the input.
 func (scanner *BetterleaksScanner) ScanFile(ctx context.Context, subject SecretAssessmentSubject, content, fingerprintKey []byte) (SecretAssessment, error) {
 	if scanner == nil || ctx == nil || ctx.Err() != nil || subject.Scope.Validate() != nil || !validGitHubNumericID(subject.RepositoryID) ||
-		!gitObjectSHA.MatchString(subject.Revision) || !validRepositoryPath(subject.FilePath) || len(content) > maximumSecretFileBytes || len(fingerprintKey) != 32 {
+		!gitObjectSHA.MatchString(subject.Revision) || !validRepositoryPath(subject.FilePath) || len(content) > maximumSecretFileBytes || !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0 || len(fingerprintKey) != 32 {
 		return SecretAssessment{}, ErrInvalid
 	}
 	bounded, cancel := context.WithTimeout(ctx, scanner.timeout)
@@ -86,7 +87,7 @@ func (scanner *BetterleaksScanner) ScanFile(ctx context.Context, subject SecretA
 		return SecretAssessment{}, ErrProvider
 	}
 	defer os.RemoveAll(directory)
-	command := exec.CommandContext(bounded, scanner.path, "stdin", "--report-format=json", "--report-path=-", "--log-level=error", "--no-banner", "--no-color", "--validation=false", "--ignore-gitleaks-allow", "--exit-code=42")
+	command := exec.CommandContext(bounded, scanner.path, "stdin", "--report-format=json", "--report-path=-", "--log-level=error", "--no-banner", "--no-color", "--validation=false", "--ignore-gitleaks-allow", "--max-archive-depth=0", "--max-decode-depth=0", "--exit-code=42")
 	command.Dir = directory
 	command.Env = []string{"LC_ALL=C"}
 	command.Stdin = bytes.NewReader(content)

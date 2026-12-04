@@ -27,6 +27,16 @@ type npmFixtureFeed struct {
 	queries []NPMIdentity
 }
 
+type assessmentTimeoutTransport struct{ before *installationRoundTripper }
+
+func (transport assessmentTimeoutTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if strings.Contains(request.URL.Path, "/git/commits/") {
+		<-request.Context().Done()
+		return nil, request.Context().Err()
+	}
+	return transport.before.RoundTrip(request)
+}
+
 func (feed *npmFixtureFeed) MatchNPMVersions(_ context.Context, queries []NPMIdentity) (string, []NPMAdvisoryMatch, error) {
 	feed.queries = append([]NPMIdentity(nil), queries...)
 	var matches []NPMAdvisoryMatch
@@ -164,5 +174,19 @@ func TestNPMBaselineTR05DistinguishesNoMatchFromUnknownAndReplays(t *testing.T) 
 				t.Fatalf("result = %#v", result)
 			}
 		})
+	}
+}
+
+func TestSelectedAssessmentTR04ProviderDeadlineReturnsUnknown(t *testing.T) {
+	t.Parallel()
+	run := assessmentSubject(t)
+	transport := assessmentTimeoutTransport{before: &installationRoundTripper{responses: assessmentResponses(run, assessmentLock)[:2]}}
+	api, err := newInstallationCollectionAPI(transport, 100*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := api.AssessSelectedNPMLock(context.Background(), []byte(assessmentToken), run, func(context.Context, SelectedRepositoryAssessment) error { return nil }, &npmFixtureFeed{})
+	if err == nil || result.Coverage != "unknown" || result.Reason != "assessment_deadline" || len(result.Packages)+len(result.Occurrences) != 0 {
+		t.Fatalf("timeout = %#v / %v", result, err)
 	}
 }

@@ -16,6 +16,9 @@ func TestBetterleaksTR06RedactsAtReportBoundary(t *testing.T) {
 	selected := assessmentSubject(t)
 	subject := SecretAssessmentSubject{selected.Scope, selected.RepositoryID, selected.Revision, "src/settings.ts"}
 	key := bytes.Repeat([]byte{12}, 32)
+	if result, err := new(BetterleaksScanner).ScanFile(context.Background(), subject, []byte{0, 1}, key); err != ErrInvalid || result.SourceStatus != "" {
+		t.Fatalf("unsupported binary input implied coverage: %#v / %v", result, err)
+	}
 	fixture := []byte(`[{"RuleID":"generic-api-key","StartLine":2,"Secret":"` + marker + `","Match":"raw ` + marker + `","Fragment":{"Raw":"` + marker + `"}}]`)
 	first, err := normalizeSecretReport(subject, fixture, key)
 	if err != nil || first.SourceStatus != "detected" || first.Rotation != "unverified" || len(first.Occurrences) != 1 || first.Occurrences[0].Line != 2 || first.Occurrences[0].Path != subject.FilePath {
