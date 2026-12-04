@@ -66,10 +66,20 @@ type RiskFinding struct {
 	// Frameworks are the AI security framework controls the finding's rule
 	// is evidence for. They are derived from the rule when the finding is
 	// read (compliancemap) and never stored.
-	Frameworks []compliancemap.Reference `json:"frameworks,omitempty"`
-	Version    int64                     `json:"version"`
-	CreatedAt  time.Time                 `json:"created_at"`
-	UpdatedAt  time.Time                 `json:"updated_at"`
+	Frameworks  []compliancemap.Reference `json:"frameworks,omitempty"`
+	Version     int64                     `json:"version"`
+	CreatedAt   time.Time                 `json:"created_at"`
+	UpdatedAt   time.Time                 `json:"updated_at"`
+	FindingType string                    `json:"finding_type,omitempty"`
+	Priority    string                    `json:"priority,omitempty"`
+	Owner       string                    `json:"owner,omitempty"`
+	Application string                    `json:"application,omitempty"`
+	Location    string                    `json:"location,omitempty"`
+	FirstSeen   *time.Time                `json:"first_seen,omitempty"`
+	SLADue      *time.Time                `json:"sla_due,omitempty"`
+	VerifiedAt  *time.Time                `json:"verified_at,omitempty"`
+	Refinement  *findingRefinement        `json:"refinement,omitempty"`
+	Occurrences []findingOccurrence       `json:"occurrences,omitempty"`
 }
 
 type RiskFindingPage struct {

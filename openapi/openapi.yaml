@@ -3632,9 +3632,20 @@ paths:
           BrowserExpectedScope: []
         - ProductAPIToken: []
       summary: List relevant findings in the authorized scope
+      description: Supply view to include the authorized triage summary and apply additional queue filters. Summary cards and buckets include the selected search, team, application, type, surface, and priority. Filtered counts also include the selected view, queue, and date criteria. Discovery and verification dates use seven UTC calendar days, including today.
       parameters:
         - $ref: '#/components/parameters/PageCursor'
         - $ref: '#/components/parameters/PageLimit'
+        - { name: view, in: query, schema: { type: string, enum: [all, refined] } }
+        - { name: queue, in: query, schema: { type: string, enum: [open, auto_ignored, prioritized, awaiting_context, fully_suppressed, verified] } }
+        - { name: recent, in: query, schema: { type: boolean } }
+        - { name: verified_recent, in: query, schema: { type: boolean } }
+        - { name: q, in: query, schema: { type: string, maxLength: 256 } }
+        - { name: team, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: application, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/FindingType' } }
+        - { name: surface, in: query, schema: { $ref: '#/components/schemas/FindingSurface' } }
+        - { name: priority, in: query, schema: { $ref: '#/components/schemas/FindingSeverity' } }
       responses:
         '200': { description: Relevant finding records., content: { application/json: { schema: { $ref: '#/components/schemas/FindingPage' } } } }
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
@@ -11880,6 +11891,39 @@ components:
     FindingSeverity:
       type: string
       enum: [critical, high, medium, low]
+    FindingType:
+      type: string
+      enum: [code, dependencies, containers, cloud, ai_tools]
+    FindingSurface:
+      type: string
+      enum: [repository, image, runtime, cloud, ci, external, agent]
+    FindingRefinement:
+      type: object
+      additionalProperties: false
+      required: [bucket, reason, rule_version, confidence, coverage]
+      properties:
+        bucket: { type: string, enum: [prioritized, awaiting_context, fully_suppressed, verified] }
+        reason: { type: string }
+        rule_version: { type: string }
+        confidence: { type: string }
+        coverage: { type: string }
+    FindingOccurrence:
+      type: object
+      additionalProperties: false
+      required: [id, surface, location, first_seen, last_seen, severity, disposition, evidence_ids]
+      properties:
+        id: { $ref: '#/components/schemas/ProductID' }
+        surface: { $ref: '#/components/schemas/FindingSurface' }
+        location: { type: string }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+        severity: { $ref: '#/components/schemas/FindingSeverity' }
+        disposition: { type: string, enum: [active, auto_ignored, accepted_exception, verified] }
+        evidence_ids: { type: array, items: { $ref: '#/components/schemas/ProductID' } }
+        revision: { type: string }
+        rule_version: { type: string }
+        expires_at: { type: string, format: date-time }
+        verified_at: { type: string, format: date-time }
     RiskFactor:
       type: object
       additionalProperties: false
@@ -11914,6 +11958,16 @@ components:
         version: { type: integer, minimum: 1 }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+        finding_type: { $ref: '#/components/schemas/FindingType' }
+        priority: { $ref: '#/components/schemas/FindingSeverity' }
+        owner: { type: string, description: 'Owning team for triage, when known.' }
+        application: { type: string }
+        location: { type: string }
+        first_seen: { type: string, format: date-time }
+        sla_due: { type: string, format: date-time }
+        verified_at: { type: string, format: date-time }
+        refinement: { $ref: '#/components/schemas/FindingRefinement' }
+        occurrences: { type: array, items: { $ref: '#/components/schemas/FindingOccurrence' } }
     FindingFrameworkReference:
       type: object
       additionalProperties: false
@@ -11929,6 +11983,26 @@ components:
       properties:
         items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/Finding' } }
         page_info: { $ref: '#/components/schemas/PageInfo' }
+        summary: { $ref: '#/components/schemas/FindingQueueSummary' }
+    FindingQueueSummary:
+      type: object
+      additionalProperties: false
+      required: [total_groups, prioritized_groups, awaiting_context_groups, fully_suppressed_groups, verified_groups, open_groups, auto_ignored_groups, new_groups, recently_verified_groups, filtered_groups, filtered_occurrences, window_start, window_end, timezone]
+      properties:
+        total_groups: { type: integer, minimum: 0 }
+        prioritized_groups: { type: integer, minimum: 0 }
+        awaiting_context_groups: { type: integer, minimum: 0 }
+        fully_suppressed_groups: { type: integer, minimum: 0 }
+        verified_groups: { type: integer, minimum: 0 }
+        open_groups: { type: integer, minimum: 0 }
+        auto_ignored_groups: { type: integer, minimum: 0 }
+        new_groups: { type: integer, minimum: 0 }
+        recently_verified_groups: { type: integer, minimum: 0 }
+        filtered_groups: { type: integer, minimum: 0 }
+        filtered_occurrences: { type: integer, minimum: 0 }
+        window_start: { type: string, format: date-time }
+        window_end: { type: string, format: date-time }
+        timezone: { type: string }
     FindingUpdateInput:
       type: object
       additionalProperties: false

@@ -1844,7 +1844,10 @@ export type paths = {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** List relevant findings in the authorized scope */
+        /**
+         * List relevant findings in the authorized scope
+         * @description Supply view to include the authorized triage summary and apply additional queue filters. Summary cards and buckets include the selected search, team, application, type, surface, and priority. Filtered counts also include the selected view, queue, and date criteria. Discovery and verification dates use seven UTC calendar days, including today.
+         */
         readonly get: operations["listFindings"];
         readonly put?: never;
         readonly post?: never;
@@ -6131,27 +6134,41 @@ export type components = {
         readonly Finding: {
             readonly acceptance_reason?: string;
             readonly agent_id?: components["schemas"]["ProductID"];
+            readonly application?: string;
             readonly compliance_context?: string;
             /** Format: date-time */
             readonly created_at: string;
             /** @description Completed ticket for this principal and finding version. */
             readonly current_ticket_id?: string;
             readonly evidence_ids: readonly components["schemas"]["ProductID"][];
+            readonly finding_type?: components["schemas"]["FindingType"];
+            /** Format: date-time */
+            readonly first_seen?: string;
             /** @description AI security framework controls this finding is evidence for, derived from its rule. Absent when the rule has no mapping. A reference means the finding is relevant to the control, not that the control is met or failed. */
             readonly frameworks?: readonly components["schemas"]["FindingFrameworkReference"][];
             readonly id: components["schemas"]["ProductID"];
+            readonly location?: string;
+            readonly occurrences?: readonly components["schemas"]["FindingOccurrence"][];
+            /** @description Owning team for triage, when known. */
+            readonly owner?: string;
             readonly path_id?: components["schemas"]["ProductID"];
             /** @description Existing request key for a pending ticket for this principal and finding version. */
             readonly pending_ticket_key?: string;
+            readonly priority?: components["schemas"]["FindingSeverity"];
+            readonly refinement?: components["schemas"]["FindingRefinement"];
             readonly risk_factors: readonly components["schemas"]["RiskFactor"][];
             readonly rule?: string;
             readonly severity: components["schemas"]["FindingSeverity"];
+            /** Format: date-time */
+            readonly sla_due?: string;
             /** @enum {string} */
             readonly source: "posture" | "prowler";
             readonly status: components["schemas"]["FindingStatus"];
             readonly title: string;
             /** Format: date-time */
             readonly updated_at: string;
+            /** Format: date-time */
+            readonly verified_at?: string;
             readonly version: number;
         };
         readonly FindingAcceptanceInput: {
@@ -6163,17 +6180,67 @@ export type components = {
             readonly framework: "owasp_agentic_top10_2026" | "owasp_llm_top10_2025" | "mitre_atlas" | "nist_ai_rmf_1_0" | "iso_iec_42001_2023" | "eu_ai_act";
             readonly title: string;
         };
+        readonly FindingOccurrence: {
+            /** @enum {string} */
+            readonly disposition: "active" | "auto_ignored" | "accepted_exception" | "verified";
+            readonly evidence_ids: readonly components["schemas"]["ProductID"][];
+            /** Format: date-time */
+            readonly expires_at?: string;
+            /** Format: date-time */
+            readonly first_seen: string;
+            readonly id: components["schemas"]["ProductID"];
+            /** Format: date-time */
+            readonly last_seen: string;
+            readonly location: string;
+            readonly revision?: string;
+            readonly rule_version?: string;
+            readonly severity: components["schemas"]["FindingSeverity"];
+            readonly surface: components["schemas"]["FindingSurface"];
+            /** Format: date-time */
+            readonly verified_at?: string;
+        };
         readonly FindingPage: {
             readonly items: readonly components["schemas"]["Finding"][];
             readonly page_info: components["schemas"]["PageInfo"];
+            readonly summary?: components["schemas"]["FindingQueueSummary"];
+        };
+        readonly FindingQueueSummary: {
+            readonly auto_ignored_groups: number;
+            readonly awaiting_context_groups: number;
+            readonly filtered_groups: number;
+            readonly filtered_occurrences: number;
+            readonly fully_suppressed_groups: number;
+            readonly new_groups: number;
+            readonly open_groups: number;
+            readonly prioritized_groups: number;
+            readonly recently_verified_groups: number;
+            readonly timezone: string;
+            readonly total_groups: number;
+            readonly verified_groups: number;
+            /** Format: date-time */
+            readonly window_end: string;
+            /** Format: date-time */
+            readonly window_start: string;
+        };
+        readonly FindingRefinement: {
+            /** @enum {string} */
+            readonly bucket: "prioritized" | "awaiting_context" | "fully_suppressed" | "verified";
+            readonly confidence: string;
+            readonly coverage: string;
+            readonly reason: string;
+            readonly rule_version: string;
         };
         /** @enum {string} */
         readonly FindingSeverity: "critical" | "high" | "medium" | "low";
         /** @enum {string} */
         readonly FindingStatus: "open" | "under_review" | "resolved" | "accepted";
+        /** @enum {string} */
+        readonly FindingSurface: "repository" | "image" | "runtime" | "cloud" | "ci" | "external" | "agent";
         readonly FindingTicket: {
             readonly ticket_id: string;
         };
+        /** @enum {string} */
+        readonly FindingType: "code" | "dependencies" | "containers" | "cloud" | "ai_tools";
         readonly FindingUpdateInput: {
             /** @enum {string} */
             readonly status: "open" | "under_review" | "resolved";
@@ -9536,10 +9603,15 @@ export type ExternalFlowPage = components['schemas']['ExternalFlowPage'];
 export type Finding = components['schemas']['Finding'];
 export type FindingAcceptanceInput = components['schemas']['FindingAcceptanceInput'];
 export type FindingFrameworkReference = components['schemas']['FindingFrameworkReference'];
+export type FindingOccurrence = components['schemas']['FindingOccurrence'];
 export type FindingPage = components['schemas']['FindingPage'];
+export type FindingQueueSummary = components['schemas']['FindingQueueSummary'];
+export type FindingRefinement = components['schemas']['FindingRefinement'];
 export type FindingSeverity = components['schemas']['FindingSeverity'];
 export type FindingStatus = components['schemas']['FindingStatus'];
+export type FindingSurface = components['schemas']['FindingSurface'];
 export type FindingTicket = components['schemas']['FindingTicket'];
+export type FindingType = components['schemas']['FindingType'];
 export type FindingUpdateInput = components['schemas']['FindingUpdateInput'];
 export type FrameworkImportInput = components['schemas']['FrameworkImportInput'];
 export type GatewayDecision = components['schemas']['GatewayDecision'];
@@ -13560,10 +13632,20 @@ export interface operations {
     readonly listFindings: {
         readonly parameters: {
             readonly query?: {
+                readonly application?: string;
                 /** @description Opaque cursor returned by the preceding page. */
                 readonly cursor?: components["parameters"]["PageCursor"];
                 /** @description Maximum number of records to return. */
                 readonly limit?: components["parameters"]["PageLimit"];
+                readonly priority?: components["schemas"]["FindingSeverity"];
+                readonly q?: string;
+                readonly queue?: "open" | "auto_ignored" | "prioritized" | "awaiting_context" | "fully_suppressed" | "verified";
+                readonly recent?: boolean;
+                readonly surface?: components["schemas"]["FindingSurface"];
+                readonly team?: string;
+                readonly type?: components["schemas"]["FindingType"];
+                readonly verified_recent?: boolean;
+                readonly view?: "all" | "refined";
             };
             readonly header?: never;
             readonly path?: never;

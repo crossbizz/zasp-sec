@@ -202,8 +202,19 @@ type riskCursorPayload struct {
 }
 
 func (handler *riskHTTPHandler) findingPage(writer http.ResponseWriter, request *http.Request, identity RequestIdentity, routed RoutedOperation) {
-	query, afterID, limit, ok := handler.riskPageQuery(request, identity.Scope, routed.OperationID)
-	_ = query
+	query, ok := exactWorkflowQuery(request.URL.RawQuery, map[string]int{
+		"cursor": 512, "limit": 3, "view": 7, "queue": 16, "q": 256, "team": 128, "application": 128,
+		"type": 12, "surface": 10, "priority": 8, "recent": 5, "verified_recent": 5,
+	})
+	if request.Method != http.MethodGet || !ok {
+		writeRiskCursorError(writer, request)
+		return
+	}
+	if query.Has("view") {
+		handler.findingQueue(writer, request, identity.Scope, routed.OperationID, query)
+		return
+	}
+	_, afterID, limit, ok := handler.riskPageQuery(request, identity.Scope, routed.OperationID)
 	if !ok {
 		writeRiskCursorError(writer, request)
 		return
@@ -313,7 +324,7 @@ func (handler *riskHTTPHandler) finding(writer http.ResponseWriter, request *htt
 		return
 	}
 	writer.Header().Set("ETag", quoteVersion(finding.Version))
-	writeJSONValue(writer, request, http.StatusOK, finding, nil)
+	writeJSONValue(writer, request, http.StatusOK, describeFindingQueueGroup(finding, handler.now()), nil)
 }
 
 func (handler *riskHTTPHandler) path(writer http.ResponseWriter, request *http.Request, identity RequestIdentity, routed RoutedOperation) {

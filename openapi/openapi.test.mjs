@@ -1088,12 +1088,12 @@ describe("production workflow concurrency contract", () => {
   });
 
   it("binds risk reads and mutations to strict pagination, security, and recovery contracts", () => {
-    for (const path of ["/api/v1/findings", "/api/v1/attack-paths"]) {
-      assert.deepEqual(document.paths[path].get.parameters, [
+    const pagination = [
         { $ref: "#/components/parameters/PageCursor" },
         { $ref: "#/components/parameters/PageLimit" },
-      ]);
-    }
+    ];
+    assert.deepEqual(document.paths["/api/v1/attack-paths"].get.parameters, pagination);
+    assert.deepEqual(document.paths["/api/v1/findings"].get.parameters.slice(0, 2), pagination);
     for (const name of ["FindingPage", "AttackPathPage"]) {
       const page = document.components.schemas[name];
       assert.deepEqual(page.required, ["items", "page_info"]);
@@ -1120,6 +1120,22 @@ describe("production workflow concurrency contract", () => {
       { $ref: "#/components/schemas/FindingUpdateInput" },
       { $ref: "#/components/schemas/FindingAcceptanceInput" },
     ]);
+  });
+
+  it("T-F03 publishes independent scoped finding filters and an optional reconciled summary", () => {
+    const operation = document.paths["/api/v1/findings"].get;
+    const query = operation.parameters.slice(2);
+    assert.deepEqual(query.map(({ name }) => name), ["view", "queue", "recent", "verified_recent", "q", "team", "application", "type", "surface", "priority"]);
+    assert.ok(query.every(parameter => parameter.in === "query" && parameter.required !== true));
+    assert.deepEqual(query[0].schema.enum, ["all", "refined"]);
+    assert.equal(query[2].schema.type, "boolean");
+    assert.equal(query[3].schema.type, "boolean");
+    assert.deepEqual(document.components.schemas.FindingPage.properties.summary, { $ref: "#/components/schemas/FindingQueueSummary" });
+    const summary = document.components.schemas.FindingQueueSummary;
+    assert.equal(summary.additionalProperties, false);
+    assert.deepEqual(summary.required, Object.keys(summary.properties));
+    assert.equal(summary.properties.filtered_occurrences.minimum, 0);
+    assert.equal(summary.properties.window_end.format, "date-time");
   });
 
   it("bounds Security Agent definition pagination with the shared opaque cursor contract", () => {

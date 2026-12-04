@@ -84,6 +84,7 @@ var authorizationStatementRules = []authorizationStatementRule{
 	{`SELECT zasp_authorization80.runtime_sandbox_query_hydrate($1,$2,$3,$4,$5)`, []string{"listSessions"}, 5, 4, 0, ""},
 	{`SELECT zasp_authorization80.global_search($1,$2,$3,$4,$5)`, []string{"globalSearch"}, 5, 0, 0, ""},
 	{`SELECT zasp_authorization80.risk_page('finding',$1,$2,$3,NULLIF($4,''),$5)`, []string{"listFindings"}, 5, 0, 0, ""},
+	{currentFindingQueueSQL, []string{"listFindings"}, 3, 0, 0, ""},
 	{`SELECT zasp_authorization80.risk_page('attack_path',$1,$2,$3,NULLIF($4,''),$5)`, []string{"listAttackPaths"}, 5, 0, 0, ""},
 	{`SELECT to_jsonb(zasp_authorization80.high_path_count($1,$2,$3))`, []string{"listAttackPaths"}, 3, 0, 0, ""},
 	{`SELECT zasp_authorization80.product_session_event_page($1,$2,$3,$4,$5,$6,$7)`, []string{"listSessionEvents"}, 7, 0, 4, "product_session"},
@@ -134,6 +135,10 @@ func authorizationStatementAllowed(g RequestAuthorization, q string, args []any)
 	// Normalize only these fixed positional contracts. The original statement
 	// and argument array are passed unchanged to PostgreSQL after validation.
 	switch q {
+	case currentFindingQueueSQL:
+		if !g.Collection {
+			return false
+		}
 	case currentPATPageSQL, currentRevealPageSQL, currentRevealPATSQL:
 		if g.Collection || g.Identity.CredentialKind != CredentialBrowserSession {
 			return false
