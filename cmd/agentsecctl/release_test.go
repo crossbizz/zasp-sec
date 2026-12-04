@@ -69,6 +69,31 @@ func TestEvaluatePreflightHandlesOptionalAndRequiredSensor(t *testing.T) {
 	}
 }
 
+func TestEvaluatePreflightUsesSelectedDatabaseProvider(t *testing.T) {
+	input := validPreflight()
+	checkDatabase := func(name string, status CheckStatus) {
+		t.Helper()
+		report, err := EvaluatePreflight(input)
+		if report.Ready != (status == checkPass) || (err == nil) != report.Ready ||
+			len(report.Checks) != 8 || report.Checks[5].Name != name || report.Checks[5].Status != status {
+			t.Fatalf("%s report=%#v err=%v", name, report, err)
+		}
+	}
+	checkDatabase("neon", checkPass)
+	ready := true
+	input.DatabaseMigrationCompatible, input.DatabasePoolReachable = &ready, &ready
+	checkDatabase("supabase", checkPass)
+	input.DatabaseProvider = "postgres"
+	checkDatabase("postgres", checkPass)
+	input.DatabaseProvider = "supabase"
+	input.DatabasePoolReachable = nil
+	checkDatabase("supabase", checkFail)
+	input.DatabaseProvider = "unknown"
+	if _, err := EvaluatePreflight(input); !errors.Is(err, errPreflightRejected) {
+		t.Fatalf("unknown provider error = %v", err)
+	}
+}
+
 func TestBackupManifestIsScopedVersionedAndReferenceOnly(t *testing.T) {
 	input := validManifest()
 	input.SchemaVersion = 0

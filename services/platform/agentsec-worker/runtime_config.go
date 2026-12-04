@@ -5,6 +5,7 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/openbaokv"
 	"github.com/zasp-ai/zasp-sec/services/platform/opensearchaccess"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimepath"
+	"github.com/zasp-ai/zasp-sec/services/platform/runtimepostgres"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimesecret"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimeservices"
 	"net"
@@ -55,8 +56,9 @@ const (
 )
 
 var (
-	errWorkerConfiguration = errors.New("worker runtime configuration rejected")
-	workerIdentityPattern  = regexp.MustCompile(`^[a-z][a-z0-9.-]{2,127}$`)
+	errWorkerConfiguration      = errors.New("worker runtime configuration rejected")
+	errRecoveryDatabaseProvider = errors.New("managed recovery requires DATABASE_PROVIDER=neon")
+	workerIdentityPattern       = regexp.MustCompile(`^[a-z][a-z0-9.-]{2,127}$`)
 )
 
 type workerRuntimeConfig struct {
@@ -252,7 +254,14 @@ func loadWorkerRuntimeConfig(getenv func(string) string) (workerRuntimeConfig, e
 	if getenv == nil {
 		return workerRuntimeConfig{}, errWorkerConfiguration
 	}
-	if workerMode(getenv("ZASP_WORKER_MODE")) == workerModeDiscovery {
+	mode := workerMode(getenv("ZASP_WORKER_MODE"))
+	if provider := getenv(runtimepostgres.ProviderSetting); provider != "" && (mode == workerModeRecovery || mode == workerModeRecoveryOutbox) {
+		selected, err := runtimepostgres.ParseProvider(provider)
+		if err != nil || selected != runtimepostgres.ProviderNeon {
+			return workerRuntimeConfig{}, errRecoveryDatabaseProvider
+		}
+	}
+	if mode == workerModeDiscovery {
 		var fileErr error
 		getenv, fileErr = runtimesecret.FromFiles(getenv, "ZASP_POSTGRES_DSN", "ZASP_TEMPORAL_COMPENSATION_POSTGRES_DSN")
 		if fileErr != nil {
@@ -277,7 +286,7 @@ func loadWorkerRuntimeConfig(getenv func(string) string) (workerRuntimeConfig, e
 		RuntimeServices:            services,
 		RuntimeDatabaseProfile:     getenv("ZASP_RUNTIME_DATABASE_PROFILE"),
 		WorkerAuthorizationKeyFile: getenv("ZASP_AUTHORIZATION_WORKER_KEY_FILE"), CompensationAuthorizationKeyFile: getenv("ZASP_AUTHORIZATION_COMPENSATION_KEY_FILE"),
-		Mode: workerMode(getenv("ZASP_WORKER_MODE")), PostgresDSN: getenv("ZASP_POSTGRES_DSN"),
+		Mode: mode, PostgresDSN: getenv("ZASP_POSTGRES_DSN"),
 		TemporalExecutorDSN: getenv("ZASP_TEMPORAL_EXECUTOR_POSTGRES_DSN"), TemporalCompensationDSN: getenv("ZASP_TEMPORAL_COMPENSATION_POSTGRES_DSN"), TemporalPricingBindingsFile: getenv("ZASP_TEMPORAL_PRICING_BINDINGS_FILE"),
 		TestReconcilerRoleARN: getenv("ZASP_TEST_RECONCILER_ROLE_ARN"), TestReconcilerTokenFile: getenv("ZASP_TEST_RECONCILER_WEB_IDENTITY_TOKEN_FILE"),
 		RuntimeDeliverySchema: getenv("ZASP_RUNTIME_DELIVERY_SCHEMA"),

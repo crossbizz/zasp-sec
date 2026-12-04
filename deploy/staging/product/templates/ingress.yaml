@@ -1,3 +1,38 @@
+{{- define "zasp.productIngress.securityHeaders" -}}
+add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+add_header Content-Security-Policy "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; connect-src 'self'{{ with include "zasp.privateAddonWorker.origin" . }} {{ . }}{{ end }}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" always;
+add_header X-Frame-Options "DENY" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "no-referrer" always;
+add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+{{- end -}}
+{{- define "zasp.productIngress.githubWebhook" -}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .name }}
+  labels: { app.kubernetes.io/part-of: zasp }
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: {{ .bodySize | quote }}
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "5"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "15"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "15"
+spec:
+  ingressClassName: {{ .root.Values.ingress.className | quote }}
+  tls:
+    - hosts: [{{ .host | quote }}]
+      secretName: {{ .root.Values.ingress.tlsSecretName | quote }}
+  rules:
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          - path: {{ .path }}
+            pathType: Exact
+            backend: { service: { name: agentsec-api, port: { number: 8080 } } }
+{{- end -}}
 {{- if and (ne .Values.profile "customer_edge") .Values.ingress.enabled }}
 {{- $host := required "ingress.host is required" .Values.ingress.host -}}
 {{- if ne .Values.global.publicOrigin (printf "https://%s" $host) -}}
@@ -17,12 +52,7 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "30"
     nginx.ingress.kubernetes.io/configuration-snippet: |
-      add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
-      add_header Content-Security-Policy "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; connect-src 'self'{{ with include "zasp.privateAddonWorker.origin" . }} {{ . }}{{ end }}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" always;
-      add_header X-Frame-Options "DENY" always;
-      add_header X-Content-Type-Options "nosniff" always;
-      add_header Referrer-Policy "no-referrer" always;
-      add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+      {{- include "zasp.productIngress.securityHeaders" . | nindent 6 }}
 spec:
   ingressClassName: {{ .Values.ingress.className | quote }}
   tls:
@@ -41,20 +71,22 @@ spec:
           - path: /
             pathType: Prefix
             backend: { service: { name: web, port: { number: 3000 } } }
-{{- if (.Values.connectors.githubChecks | default dict).enabled }}
+{{- /* Match the Go handler's base64-encoded 4 MiB report plus its 8,192-byte JSON envelope. */}}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: zasp-github-pull-request
+  name: zasp-assessment-reports
   labels: { app.kubernetes.io/part-of: zasp }
   annotations:
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
-    nginx.ingress.kubernetes.io/proxy-body-size: "256k"
+    nginx.ingress.kubernetes.io/proxy-body-size: "5600600"
     nginx.ingress.kubernetes.io/proxy-connect-timeout: "5"
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "15"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "15"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "30"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      {{- include "zasp.productIngress.securityHeaders" . | nindent 6 }}
 spec:
   ingressClassName: {{ .Values.ingress.className | quote }}
   tls:
@@ -64,9 +96,15 @@ spec:
     - host: {{ $host | quote }}
       http:
         paths:
-          - path: /api/v1/webhooks/github-pull-request
+          - path: /api/v1/assessment-reports
             pathType: Exact
             backend: { service: { name: agentsec-api, port: { number: 8080 } } }
+{{- if and .Values.nango.githubAppSlug .Values.connectors.githubInstallationWebhookSecret }}
+{{- /* The signed GitHub installation receiver reads at most 1 MiB. */}}
+{{ include "zasp.productIngress.githubWebhook" (dict "root" . "host" $host "name" "zasp-github-installation" "path" "/api/v1/webhooks/github-installation" "bodySize" "1048576") }}
+{{- end }}
+{{- if (.Values.connectors.githubChecks | default dict).enabled }}
+{{ include "zasp.productIngress.githubWebhook" (dict "root" . "host" $host "name" "zasp-github-pull-request" "path" "/api/v1/webhooks/github-pull-request" "bodySize" "256k") }}
 {{- end }}
 {{- if .Values.hostedGateway.enabled }}
 {{- /*

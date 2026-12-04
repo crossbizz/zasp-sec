@@ -4,6 +4,10 @@ Release pending. Record fixture results and live partner receipts independently.
 
 ## Progress log
 
+- December 4, 2026. Integrated the Supabase changes from `main` at `56670add` and the published Fern sources at `7c00c91c`. Helm rendered the legacy Neon profile and the Supabase profile with and without GitHub assessment enrollment. Local PostgreSQL 18.7 upgraded the exact `90b1c97d` and `56670add` predecessors, preserved each reviewed record, accepted a repeat upgrade, and matched the fresh v8 catalog at `35a9114575c8e50958dedf0c9f602b24547558c8381ae9055c146a0b89bd5920`. The Supabase DSN selection used a local database. [Supabase merge](https://github.com/crossbizz/zasp-sec/pull/86) · [Staging gate correction](https://github.com/crossbizz/zasp-sec/pull/87)
+
+- December 4, 2026. The core release registers signed CI intake and period snapshot routes under their existing permissions. The console reads a separate capability for database-backed period snapshots. Hosted ingress matches the exact API body limits for signed CI assessment reports and enrolled GitHub installation deliveries. The focused core route, signed intake, Helm ingress, 132 console and 69 OpenAPI tests passed. Fern validated the combined source. The Indreo organization is identified. The authorized repository and App installation, selected Zasp Environment, AWS and CRM read-back, delivery receipts, and buyer decision remain pending.
+
 - December 4, 2026. Fifteen signed API, route-contract, and installed PostgreSQL checks passed on the sealed artifact and its exact upgraded predecessor. They covered Container, Code and Cloud Fix, verified application lineage, read-back, finding groups, risk exceptions, period exports and source retention. Partner and production deployment evidence remain pending.
 
 
@@ -87,8 +91,8 @@ Release pending. Record fixture results and live partner receipts independently.
 | M2 verified production remediation | Pending. Require partner draft, CI/rescan, exact-digest ECR/EKS rollout with mixed, complete, stale and rollback read-back, independent CRM read, and warn-only check. |
 | M3 repeatable workflow | Pending. Require partner qualification for each promoted writer, tracker and branch ruleset, trusted provenance, scoped MCP reads, and CRM permission regression. |
 | M4 coverage and enterprise evidence | Pending. Require a reproducible period export, external delivery/recovery receipt, and a buyer decision on incumbent retirement. |
-| Sealed V7 to V8 schema upgrade | Local pass. Upgraded the exact production V7 predecessor, repeated the same update and matched the fresh V8 catalog. |
-| Final-head branch acceptance | Awaiting the run from the branch-head commit with `[verify-production-cd]`. Confirm the reusable jobs run and succeed for that exact SHA. [Branch Actions](https://github.com/crossbizz/zasp-sec/actions?query=branch%3Av8-sast) |
+| Sealed V7 to V8 schema upgrade | Local pass from deployed `90b1c97d` and Supabase `56670add`. Each upgrade was repeatable and matched the fresh V8 catalog. |
+| Final-head branch acceptance | All 20 jobs passed at `90e8f1a8`. The combined head requires a new run with `[verify-production-cd]`. [Previous acceptance](https://github.com/crossbizz/zasp-sec/actions/runs/47334795609) · [Branch Actions](https://github.com/crossbizz/zasp-sec/actions?query=branch%3Av8-sast) |
 | Final PR CI and review | Pending. Verify Runnable UI, Platform Go packages, Infrastructure providers, Agent security V2, Production core acceptance, Defensive API shards, and any applicable path-triggered suites alongside review and mergeability. [PR checks](https://github.com/crossbizz/zasp-sec/pull/85/checks) |
 | Same-SHA production CD | Pending. Record merge SHA, push CI runs, CD run, core acceptance, published web/API/site-worker digests, site-worker receipt, private run and ready/canary evidence. |
 

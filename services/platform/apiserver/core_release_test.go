@@ -26,6 +26,11 @@ func TestCoreReleaseRoutes(t *testing.T) {
 		{"GET", "/api/v1/integrations", 401},
 		{"GET", "/api/v1/sensors", 401},
 		{"GET", "/api/v1/findings", 401},
+		{"PUT", "/api/v1/assessment-producer-grants/" + testCorrelationID, 401},
+		{"POST", "/api/v1/assessment-reports", 401},
+		{"POST", "/api/v1/build-attestations", 401},
+		{"POST", "/api/v1/code-cloud/evidence-exports", 401},
+		{"GET", "/api/v1/code-cloud/evidence-exports/" + testCorrelationID, 401},
 		{"GET", "/api/v1/tests", 404},
 		{"POST", "/api/v1/security-agents", 404},
 		{"POST", "/api/v1/attack-lab/runs", 404},
@@ -90,7 +95,7 @@ func TestCoreReleaseComplianceSurfaces(t *testing.T) {
 	}
 	deps := auditExportCompositionDependencies()
 	deps.CoreRelease = true
-	deps.Session = &sessionHTTPHandler{repository: repo}
+	deps.Session = &sessionHTTPHandler{repository: repo, installation: bootstrapInstallation{codeCloudPeriodExport: true}}
 	_, reads, _ := complianceReadSurfaceFixture(t)
 	full := &complianceProductionSurface{&complianceHTTPHandler{source: reads.handler.source, exports: &ComplianceExportsRepository{source: reads.handler.source}, reader: &complianceHTTPReader{}}}
 	for _, tc := range []struct {
@@ -138,6 +143,9 @@ func TestCoreReleaseComplianceSurfaces(t *testing.T) {
 					}
 					if slices.Contains(result.Capabilities, "compliance.exports") != (tc.exports && allowed) {
 						t.Fatalf("allowed=%t capabilities=%v", allowed, result.Capabilities)
+					}
+					if slices.Contains(result.Capabilities, "compliance.code-cloud-period") != allowed {
+						t.Fatalf("code-to-cloud period allowed=%t capabilities=%v", allowed, result.Capabilities)
 					}
 				}
 			}

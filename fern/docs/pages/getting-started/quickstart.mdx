@@ -5,6 +5,8 @@ description: From a first sign-in to a list of agents and findings, with whichev
 
 This page is the short path. It assumes Zasp is running and you have an invitation. The [User guide](/user-guide) covers every step in full.
 
+For repository assessment and workload verification, see the [Code-to-cloud guide](/code-to-cloud).
+
 ## Before you start
 
 You need two things, whatever you connect:
@@ -24,17 +26,15 @@ Follow the invitation email, then choose **Sign in**. If the top bar shows a sco
 No source to connect yet? Ask your operator to seed demo data: `./zasp demo seed --email <your address>`. You get an Environment of its own with a fictional company's agents, findings, MCP servers and attack paths, which you open with your own sign-in. Its integrations are named `Demo: …`, and it can be removed again. The [Administrator guide](/administrator-guide#demo-data) has the details.
 </Note>
 
-Open **Integrations**. **Add a source** shows the supported providers configured in the Nango environment connected to your deployment. If a provider is missing, ask your operator to check its integration key and collector configuration. [Administrator setup](/administrator-guide#set-up-nango-in-this-cluster)
+On an empty **Overview**, choose **Connect an integration** from **Get started with discovery**. **Add a source** shows the supported providers configured in the deployment's Nango environment. If a provider is missing, ask your operator to check its integration key and collector configuration. [Administrator setup](/administrator-guide#set-up-nango-in-this-cluster)
 
 1. Choose your provider and enter the tenant identifier requested by its form.
 2. When the form asks for a Nango connection, enter the `ref:nango/connection/<id>` supplied by your operator. Nango holds the provider credentials.
 3. Choose **Save integration**. If the integration offers provider sign-in, start it, choose **Continue to provider**, and complete authorization in the new tab. Return to the original Zasp tab and choose **Finish sign-in**.
 
-Zasp can discover AI apps and agents from Anthropic, Atlassian, Databricks, GitLab, Google Workspace, OpenAI, ServiceNow and Slack when their adapters are configured. [SaaS platforms](/integrations/saas-platforms)
+Choose the setup guide for your source. [AWS](/integrations/aws) · [Google Cloud](/integrations/google-cloud) · [SaaS platforms](/integrations/saas-platforms)
 
 ## 3. Authorize and sync
-
-These steps are the same for every source.
 
 <Steps>
   <Step title="Authorize">
@@ -55,7 +55,7 @@ These steps are the same for every source.
     Choose **Unmanaged**. These are the agents nobody has claimed. Open one and read **How it was found**.
   </Step>
   <Step title="Open Tools & MCP">
-    If your source lists MCP servers, approve or block each one.
+    If your source lists MCP servers, review them. Choose a registry decision if your role can change it.
   </Step>
   <Step title="Open Findings">
     Open the first critical finding and read it from **Why** to **Verify**.

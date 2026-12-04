@@ -170,13 +170,18 @@ describe("production scoped activity navigation", () => {
     if (allowed) expect(screen.getByRole("button", { name: "Import framework" })).toBeVisible();
     else expect(screen.queryByRole("button", { name: "Import framework" })).toBeNull();
   });
-  it.each([true, false])("reflects the installed compliance export capability (enabled %s)", async canExport => {
+  it.each([
+    { canExport: true, canExportPeriod: true },
+    { canExport: true, canExportPeriod: false },
+    { canExport: false, canExportPeriod: true },
+    { canExport: false, canExportPeriod: false },
+  ])("shows each installed compliance export capability ($canExport, $canExportPeriod)", async ({ canExport, canExportPeriod }) => {
     window.history.replaceState({}, "", "/compliance/evidence");
     vi.stubGlobal("fetch", async (request: Request) => {
       const path = new URL(request.url).pathname;
       if (path === "/api/v1/session/bootstrap") return json({
         ...bootstrap(principal), permissions: ["view", "view_audit", "view_compliance"],
-        capabilities: canExport ? ["compliance.read", "compliance.exports"] : ["compliance.read"],
+        capabilities: ["compliance.read", ...(canExport ? ["compliance.exports"] : []), ...(canExportPeriod ? ["compliance.code-cloud-period"] : [])],
       });
       const control = { id: "soc2-policy", framework: "soc2_security", name: "Policy definition",
         evidence_ids: [], fresh_until: "2026-11-28T00:00:00Z", freshness: "missing" };
@@ -186,6 +191,7 @@ describe("production scoped activity navigation", () => {
     render(<ZaspProductionApp />);
     await screen.findByRole("heading", { name: canExport ? "Evidence exports" : "Evidence exports unavailable" });
     expect(Boolean(screen.queryByRole("button", { name: "Create evidence export" }))).toBe(canExport);
+    expect(Boolean(screen.queryByRole("heading", { name: "Code-to-cloud period evidence" }))).toBe(canExportPeriod);
   });
   it("keeps the scoped compliance detail when skipping navigation and reloading", async () => {
     window.history.replaceState({}, "", `/compliance/evidence?source_kind=administration&source_id=audit:42&source_version=1&organization_id=${organization}&workspace_id=${workspace}&environment_id=${environment}`);

@@ -28,6 +28,7 @@ async function render(values) {
     await mkdir(path.join(directory, 'templates'));
     await writeFile(path.join(directory, 'Chart.yaml'), 'apiVersion: v2\nname: reconciler-test\nversion: 0.1.0\n');
     await writeFile(path.join(directory, 'templates/reconciler.yaml'), await readFile(new URL('../staging/product/templates/test-reconciler.yaml', import.meta.url)));
+    await writeFile(path.join(directory, 'templates/_baseline-schema.tpl'), await readFile(new URL('../staging/product/templates/_baseline-schema.tpl', import.meta.url)));
     await writeFile(path.join(directory, 'values.json'), JSON.stringify(values));
     const { stdout } = await exec('helm', ['template', 'owned', directory, '-n', 'agentsec', '-f', path.join(directory, 'values.json')], { timeout: 20000 });
     return loadAll(stdout).filter(Boolean);
@@ -125,6 +126,7 @@ test('reconciler renders isolated credentials, fixed runtime and bounded shutdow
   assert.equal(container.readinessProbe.httpGet.path, '/readyz');
   const env = Object.fromEntries(container.env.map(e => [e.name, e.value ?? e.valueFrom]));
   assert.deepEqual(env, {
+    DATABASE_PROVIDER: 'supabase',
     ZASP_WORKER_MODE: 'security-agent-test-reconciler', ZASP_DATABASE_AUTHORITY: 'zasp_security_agent_worker',
     ZASP_WORKER_ID: { fieldRef: { fieldPath: 'metadata.name' } }, ZASP_POLL_INTERVAL: '1s', ZASP_LEASE_DURATION: '60s', ZASP_BATCH_SIZE: '1', ZASP_SHUTDOWN_TIMEOUT: '20s',
     ZASP_AWS_REGION: 'us-west-2', ZASP_EVIDENCE_BUCKET: v.testReconciler.evidenceBucket, ZASP_EVIDENCE_BUCKET_OWNER: '123456789012', ZASP_EVIDENCE_KMS_KEY_ARN: v.testReconciler.evidenceKMSKeyArn,

@@ -115,6 +115,13 @@ kubernetes_secrets_init() {
   else
     [ -n "$KUBE_ORIGIN" ] || die "set ZASP_ORIGIN in $ZASP_CONFIG_FILE first (for example https://zasp.example.test:8443)"
     local host staging service_hex service_uuid planner=false nango_enabled="${ZASP_KUBE_NANGO_ENABLED:-true}"
+    local provider="${DATABASE_PROVIDER:-supabase}" database_host="${ZASP_KUBE_DATABASE_HOST:-}"
+    local project_ref="${ZASP_KUBE_DATABASE_PROJECT_REF:-}" operator_dsn_file="${ZASP_KUBE_OPERATOR_DSN_FILE:-}"
+    local service_password_file="${ZASP_KUBE_SERVICE_PASSWORD_FILE:-}" database_file
+    case "$provider" in supabase|neon|postgres) ;; *) die "DATABASE_PROVIDER must be supabase, neon or postgres" ;; esac
+    for database_file in "$operator_dsn_file" "$service_password_file"; do
+      [ -z "$database_file" ] || { [ -r "$database_file" ] && config_private "$database_file"; } || die "database credential files must be readable and private"
+    done
     case "$nango_enabled" in true|false) ;; *) die "ZASP_KUBE_NANGO_ENABLED must be true or false" ;; esac
     service_hex="$(openssl rand -hex 16)" || die "could not generate the Nango service key"
     # The pinned Nango bearer middleware accepts RFC 4122 version 4 keys.
@@ -148,6 +155,12 @@ kubernetes_secrets_init() {
         printf '# Written by ./zasp secrets init. It holds keys: keep it private and keep it.\n'
         printf '# The database trusts exactly these keys; a lost file means a reinstall.\n'
         printf 'publicOrigin: "%s"\n' "$KUBE_ORIGIN"
+        printf 'database:\n  provider: "%s"\n  caSecretName: |-\n' "$provider"
+        printf '%s\n' "${ZASP_KUBE_DATABASE_CA_SECRET:-}" | sed 's/^/    /'
+        printf '  external:\n    host: |-\n'
+        printf '%s\n' "$database_host" | sed 's/^/      /'
+        printf '  supabase:\n    projectRef: |-\n'
+        printf '%s\n' "$project_ref" | sed 's/^/      /'
         printf 'images:\n  api: "%s"\n  worker: "%s"\n  web: "%s"\n' "${ZASP_IMAGE_API:-}" "${ZASP_IMAGE_WORKER:-}" "${ZASP_IMAGE_WEB:-}"
         printf 'identity:\n  stytchBaseUrl: "%s"\n  oauthProvider: "%s"\n' "${ZASP_STYTCH_BASE_URL:-https://test.stytch.com}" "${ZASP_OAUTH_PROVIDER:-google}"
         printf 'bootstrap:\n  organizationName: "%s"\n  organizationDomain: "%s"\n  adminEmail: "%s"\n' "${ZASP_ORGANIZATION_NAME:-}" "${ZASP_ORGANIZATION_DOMAIN:-}" "${ZASP_ADMIN_EMAIL:-}"
@@ -155,6 +168,11 @@ kubernetes_secrets_init() {
         printf 'nango:\n  enabled: %s\n' "$nango_enabled"
         printf 'deploymentAdmin:\n  enabled: true\n'
         printf 'secrets:\n'
+        printf '  operatorDsn: |-\n'
+        if [ -n "$operator_dsn_file" ]; then sed 's/^/    /' "$operator_dsn_file"; fi
+        printf '\n  servicePassword: |-\n'
+        if [ -n "$service_password_file" ]; then sed 's/^/    /' "$service_password_file"; fi
+        printf '\n'
         printf '  deploymentAdminPassword: "%s"\n' "$(random_hex 32)"
         printf '  nangoServiceKey: "%s"\n' "$service_uuid"
         printf '  nangoAdminKey: "%s"\n' "$(random_hex 32)"

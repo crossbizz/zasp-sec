@@ -18,6 +18,7 @@ The API and worker check the infrastructure selectors at startup. Configure each
 
 | Capability | Settings and supported values | Scope |
 | --- | --- | --- |
+| Product database | `DATABASE_PROVIDER=supabase\|neon\|postgres`, Helm `database.provider` | Supabase is the default. Supply PostgreSQL DSNs for the operator and service roles. [Database setup and migration](baseline-schema-install.md) |
 | General platform secrets | `ZASP_SECRETS_PROVIDER=aws-secrets-manager` or omit | Existing platform secret dependencies. For selected API and discovery startup settings, a sibling `_FILE` accepts a protected file projected by a workload credential manager. |
 | Connector secrets | `ZASP_CONNECTOR_SECRETS_PROVIDER=aws-secrets-manager\|openbao` | API runtime creation/consumption of OAuth records and supported integration credentials, and discovery reads. Each workload has its own token. Configure a dedicated KV v2 mount, TLS, credential paths and a matching namespace. [Secret migration](openbao-connector-secrets.md) |
 | Recovery signatures | `ZASP_RECOVERY_SIGNING_PROVIDER=aws-kms\|openbao` | The backup worker signs and the restore worker verifies. Keep historical KMS or Transit authorities for the manifests that identify them. OpenBao Transit requires a named ECDSA P-256 key. [Signing and verification](recovery-signing-providers.md) |

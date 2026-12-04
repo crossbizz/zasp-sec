@@ -203,6 +203,6 @@ jobs:
           helm template zasp deploy/kubernetes/zasp --namespace zasp --is-upgrade \
             --kube-version v1.37.2+k3s1 \
             --set-string 'images.api=fixture/api,images.web=fixture/web,images.worker=fixture/worker' \
-            --set-string 'publicOrigin=https://fixture.example.test,secrets.existingSecret=fixture-inputs' \
+            --set-string 'publicOrigin=https://fixture.example.test,secrets.existingSecret=fixture-inputs,database.provider=postgres' \
             --set-string 'opensearch.mode=dedicated,opensearch.dataNode.nodeHostname=fixture-node' \
             --set 'opensearch.dataNode.enabled=true,persistence.enabled=true,networkPolicy.enabled=true' >/dev/null

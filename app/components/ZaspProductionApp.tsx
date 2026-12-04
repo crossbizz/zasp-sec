@@ -89,16 +89,17 @@ function ProductionComplianceSurface({ session, location, navigate }: {
     ["view", "view_audit", "view_compliance"].every(permission => session.permissions.includes(permission));
   const organizationReference = session.principal.organization_reference;
   const canExport = session.hasCapability("compliance.exports");
+  const canExportPeriod = session.hasCapability("compliance.code-cloud-period");
   const canImportFramework = permitted && session.principal.active && session.principal.organization_id === organizationID
     && session.principal.role === "organization_admin" && session.permissions.includes("manage_identity");
   const expiry = getSessionInvalidationGeneration(), stale = getScopeStaleGeneration();
   // Evidence requests restart when their authority changes. Keep an unrelated
   // shell render from cancelling a read that still belongs to this scope.
   const boundary = useMemo(() => ({
-    principalID, organizationID, workspaceID, environmentID, generation: queryGeneration, permitted, organizationReference, canImportFramework, canExport,
+    principalID, organizationID, workspaceID, environmentID, generation: queryGeneration, permitted, organizationReference, canImportFramework, canExport, canExportPeriod,
     fresh: isFreshAuthenticated, reauthenticate,
     isCurrent: () => expiry === getSessionInvalidationGeneration() && stale === getScopeStaleGeneration(),
-  }), [principalID, organizationID, workspaceID, environmentID, queryGeneration, permitted, organizationReference, canImportFramework, canExport, isFreshAuthenticated,
+  }), [principalID, organizationID, workspaceID, environmentID, queryGeneration, permitted, organizationReference, canImportFramework, canExport, canExportPeriod, isFreshAuthenticated,
     reauthenticate, expiry, stale, getSessionInvalidationGeneration, getScopeStaleGeneration]);
   const catalog = useMemo(() => parseCatalogLink(location, boundary), [location, boundary]);
   const compliance = useMemo(() => catalog.state === "selected" ? { state: "none" as const } : parseComplianceLink(location, boundary), [catalog, location, boundary]);

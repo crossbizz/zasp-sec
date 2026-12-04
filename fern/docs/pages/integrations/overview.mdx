@@ -7,22 +7,30 @@ An integration is one read-only connection to one provider account, tenant, orga
 
 ## Providers
 
-No provider is required and none comes first. An Environment can hold one integration or many, of any mix. The table is in alphabetical order.
+An Environment can hold integrations from multiple providers. **Add a source** shows the supported Nango providers configured for the deployment. An administrator can manage native adapters through the API where the deployment enables them.
 
-| Provider | What it finds | How it is authorized | In the connector catalog |
+| Provider | What it finds | How it is authorized | Connection setup |
 | --- | --- | --- | --- |
-| [AWS](/integrations/aws) | Bedrock agents, AgentCore runtimes and gateways, inferred agents from Lambda, CloudTrail and network logs, roles and their reach | A read role with an external ID | Always |
-| [GitHub](/integrations/github) | Agent projects, MCP configuration, skills | A GitHub App installation | Always |
-| [Google Cloud](/integrations/google-cloud) | Vertex AI Agent Engine, Conversational Agents, Gemini Enterprise agents, inferred agents on Cloud Run and Cloud Functions, service accounts and their roles | A read-only service account | When the operator enables it |
-| [Kubernetes](/integrations/kubernetes) | Agent workloads, MCP servers, service accounts | A cluster credential reference | Always |
-| [Microsoft and Azure](/integrations/microsoft) | Entra agent identities, AI enterprise applications, Copilot Studio agents, Azure OpenAI and AI Foundry | An application's client credentials | When the operator enables it |
-| [Okta](/integrations/okta) | AI applications connected to the directory | OAuth with read scopes | Always |
-| [Salesforce](/integrations/salesforce) | Agentforce agents, their users, topics and actions | A connected app's client credentials | When the operator enables it |
-| [SaaS platforms](/integrations/saas-platforms) | AI apps and agents of Anthropic, Atlassian, Databricks, GitLab, Google Workspace, OpenAI, ServiceNow and Slack | A Nango connection | When the operator enables it |
-
-"Always" means the connector is part of every deployment. GitHub and Okta still need an application that the operator configures once.
+| [AWS](/integrations/aws) | Bedrock agents, AgentCore runtimes and gateways, inferred agents from Lambda, CloudTrail and network logs, roles and their reach | Nango AWS Multi-Service connection and a read role with an external ID | Add a source |
+| [GitHub](/integrations/github) | Agent projects, MCP configuration, skills | A GitHub App installation | Operator-managed API |
+| [Google Cloud](/integrations/google-cloud) | Vertex AI Agent Engine, Conversational Agents, Gemini Enterprise agents, inferred agents on Cloud Run and Cloud Functions, service accounts and their roles | Nango connection for a read-only service account | Add a source |
+| [Kubernetes](/integrations/kubernetes) | Agent workloads, MCP servers, service accounts | A cluster credential reference | Operator-managed API |
+| [Microsoft and Azure](/integrations/microsoft) | Entra agent identities, AI enterprise applications, Copilot Studio agents, Azure OpenAI and AI Foundry | An application's client credentials | Operator-managed API when enabled |
+| [Okta](/integrations/okta) | AI applications connected to the directory | OAuth with read scopes | Operator-managed API |
+| [Salesforce](/integrations/salesforce) | Agentforce agents, their users, topics and actions | A connected app's client credentials | Operator-managed API when enabled |
+| [SaaS platforms](/integrations/saas-platforms) | AI apps and agents of Anthropic, Atlassian, Databricks, GitLab, Google Workspace, OpenAI, ServiceNow and Slack | A Nango connection | Add a source when configured |
 
 A Generic Webhook integration also exists. It sends signed deliveries, such as finding tickets, to one HTTPS destination. It reads nothing.
+
+## Code-to-cloud
+
+Start with an enrolled GitHub repository, a signed CI report, or scoped cloud evidence. Each source has its own coverage and authorization.
+
+| Start with | What Code-to-cloud records |
+| --- | --- |
+| [GitHub and CI](/integrations/github#code-to-cloud) | A baseline for an authorized repository and exact commit, or a receipt for a signed report from an enrolled producer |
+| [AWS and Kubernetes](/integrations/aws#code-to-cloud) | Independent evidence for an approved AWS account, an ECR image digest and an EKS workload |
+| [Evidence delivery](/integrations/evidence-delivery) | A scoped ticket, digest, or export to an approved external destination |
 
 ## What each source gives you
 
@@ -32,10 +40,10 @@ A Generic Webhook integration also exists. It sends signed deliveries, such as f
 
 <Steps>
   <Step title="Grant read access at the provider">
-    Create the role, application or service account the provider page describes. Every grant is read-only.
+    Create the role, application or service account described in the provider guide. Review which permissions each optional capability uses.
   </Step>
   <Step title="Configure">
-    In the product, open Integrations, choose the provider in the connector catalog, fill in the fields and save.
+    Open Integrations and choose an enabled Nango provider under Add a source. For an operator-managed adapter, configure the integration through the API.
   </Step>
   <Step title="Authorize">
     Open the integration and authorize it. Zasp proves it can reach the account, tenant or cluster you named, and refuses any other.
@@ -54,8 +62,8 @@ Where an integration needs a secret (an external ID, a client secret, a cluster 
 
 | Provider | Reference |
 | --- | --- |
-| AWS | `ref:aws/external-id/<name>` |
-| Google Cloud | `ref:gcp/workload-identity/<project id>/<service account name>` or `ref:gcp/service-account-key/<name>` |
+| AWS | `ref:nango/connection/<id>` and `ref:aws/external-id/<name>` |
+| Google Cloud | `ref:nango/connection/<id>` |
 | Kubernetes | `ref:kubernetes/connection/<name>` |
 | Microsoft | `ref:microsoft/client-secret/<name>` |
 | Salesforce | `ref:salesforce/client-secret/<name>` |
@@ -63,7 +71,7 @@ Where an integration needs a secret (an external ID, a client secret, a cluster 
 
 GitHub and Okta are authorized by a sign-in at the provider and need no reference.
 
-The product stores the reference. The secret is read by the API and the discovery worker at the moment it is used, and never returned to a browser.
+The product stores the reference. Nango manages the associated provider credentials. AWS uses an additional external ID reference in the product's connector secret store. Native adapters use the references listed in their own guides.
 
 ## Sync, schedule and freshness
 
@@ -106,4 +114,4 @@ The SDK examples were checked against the SDKs. Neither they nor the `curl` comm
 
 ## Status
 
-No connector has been run against a real provider account, tenant or cluster. The collectors were tested against recorded response shapes and emulators. Each provider page says which of its shapes come from the provider's documentation and which were not verified.
+Check the authorization result and coverage lines for each connected account. The provider guides describe coverage boundaries and available test evidence.

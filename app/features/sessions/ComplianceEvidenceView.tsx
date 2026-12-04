@@ -19,7 +19,7 @@ import { CodeCloudPeriodExport } from "./CodeCloudPeriodExport";
 import { Time } from "../../components/time";
 import "./evidence-layout.css";
 
-export type ComplianceBoundary = ActivityScope & { principalID: string; organizationReference?: string; generation: number; permitted: boolean; canExport?: boolean; canImportFramework?: boolean; fresh: boolean; isCurrent(): boolean; reauthenticate?(): void };
+export type ComplianceBoundary = ActivityScope & { principalID: string; organizationReference?: string; generation: number; permitted: boolean; canExport?: boolean; canExportPeriod?: boolean; canImportFramework?: boolean; fresh: boolean; isCurrent(): boolean; reauthenticate?(): void };
 export type ComplianceViewProps = { api: SessionsComplianceAPI | null; client?: APIClient; complianceBoundary?: ComplianceBoundary; selectedSource?: ComplianceEvidenceTarget; selectedExport?: string; selectedCatalog?: CatalogTarget; onNavigate?(path: string): void };
 function message(error: unknown) {
   if (error instanceof APIProductError) {
@@ -276,7 +276,7 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
       </section>}
     </>}
     {exportError && <p role="alert">{exportError}</p>}
-    {!showCatalog && !selectedSource && !selectedExport && client && boundary?.canExport && permitted && <CodeCloudPeriodExport client={client} boundary={boundary} />}
+    {!showCatalog && !selectedSource && !selectedExport && client && boundary?.canExportPeriod && permitted && <CodeCloudPeriodExport client={client} boundary={boundary} />}
     {(!showCatalog || job || !exportAPI) && <section className="compliance-export-panel" aria-labelledby="compliance-exports-heading">
       <div className="compliance-section-heading">
         <div><h2 id="compliance-exports-heading">{exportAvailable ? "Evidence exports" : "Evidence exports unavailable"}</h2>

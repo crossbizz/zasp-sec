@@ -286,7 +286,10 @@ func newProductionHandlers(repository, securityAgentRepository *PostgresReposito
 	}
 	risk.fixWriter = cookie.FindingFixWriter
 	risk.fixReadOnly = cookie.FindingFixReadOnly
-	session := &sessionHTTPHandler{repository: repository, provider: provider, cookie: cookie, deploymentMode: cookie.DeploymentMode, organizationID: pinnedOrganization}
+	session := &sessionHTTPHandler{
+		installation: bootstrapInstallation{codeCloudPeriodExport: repository.currentAuthorization && isDiscoveryExecutionSchema(repository.schema)},
+		repository:   repository, provider: provider, cookie: cookie, deploymentMode: cookie.DeploymentMode, organizationID: pinnedOrganization,
+	}
 	version := cookie.BuildVersion
 	if version == "" {
 		version = "dev"
@@ -348,9 +351,10 @@ func mustDeploymentAuthenticator(authenticate Authenticator, mode string, organi
 }
 
 type bootstrapInstallation struct {
-	coreRelease       bool
-	auditExports      bool
-	complianceExports bool
+	coreRelease           bool
+	auditExports          bool
+	complianceExports     bool
+	codeCloudPeriodExport bool
 }
 
 type sessionHTTPHandler struct {
@@ -499,6 +503,9 @@ func authorizedBootstrapForInstallation(payload json.RawMessage, identity Reques
 	}
 	if installation.complianceExports && compliancePermissions(context.Background(), identity) {
 		capabilities = append(capabilities, "compliance.exports")
+	}
+	if installation.codeCloudPeriodExport && compliancePermissions(context.Background(), identity) {
+		capabilities = append(capabilities, "compliance.code-cloud-period")
 	}
 	if installation.coreRelease {
 		capabilities = coreReleaseCapabilities(capabilities)

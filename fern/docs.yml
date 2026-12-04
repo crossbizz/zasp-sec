@@ -12,6 +12,19 @@ instances:
 
 title: Zasp
 
+css: ./docs/styles/pagination.css
+
+theme:
+  footer-nav: minimal
+
+redirects:
+  - source: /code-to-cloud-preview
+    destination: /code-to-cloud
+    permanent: true
+  - source: /api/code-to-cloud-preview
+    destination: /api/code-to-cloud
+    permanent: true
+
 colors:
   accent-primary:
     light: "#174EA6"
@@ -45,6 +58,9 @@ navigation:
           - page: User guide
             path: ../docs/getting-started/user.md
             slug: user-guide
+          - page: Code-to-cloud
+            path: ./docs/pages/getting-started/code-to-cloud.mdx
+            slug: code-to-cloud
 
       - section: Concepts
         slug: concepts
@@ -104,6 +120,9 @@ navigation:
           - page: SaaS platforms
             path: ./docs/pages/integrations/saas-platforms.mdx
             slug: saas-platforms
+          - page: Evidence delivery
+            path: ./docs/pages/integrations/evidence-delivery.mdx
+            slug: evidence-delivery
 
       - section: Guides
         slug: guides
@@ -126,6 +145,9 @@ navigation:
           - page: Using the API
             path: ./docs/pages/api/overview.mdx
             slug: overview
+          - page: Code-to-cloud API
+            path: ./docs/pages/api/code-to-cloud.mdx
+            slug: code-to-cloud
       - api: API Reference
         skip-slug: true
         paginated: true
@@ -154,6 +176,9 @@ navigation:
               - section: Assets
                 referenced-packages: [assets]
                 contents: []
+              - section: Applications
+                referenced-packages: [applications]
+                contents: []
               - section: Search
                 referenced-packages: [search]
                 contents: []
@@ -172,6 +197,9 @@ navigation:
             contents:
               - section: Findings
                 referenced-packages: [findings]
+                contents: []
+              - section: Assessment reports
+                referenced-packages: [assessmentReports]
                 contents: []
               - section: Attack paths
                 referenced-packages: [attackPaths]
@@ -260,4 +288,7 @@ navigation:
                 contents: []
           - section: Browser session
             referenced-packages: [browserSession]
+            contents: []
+          - section: CLI sign-in
+            referenced-packages: [cliAuth]
             contents: []

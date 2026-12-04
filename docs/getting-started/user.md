@@ -11,14 +11,16 @@ ends: the product answers at an address and you have an invitation.
 
 Names in bold are the labels you see in the web application.
 
+For repository and application inventory, finding review, Fix, and period evidence, see the [Code-to-cloud guide](/code-to-cloud).
+
 ## What Zasp is
 
 Zasp finds the AI agents in your organization, shows what each one can reach,
 reports where that is a risk, and lets you test and control them.
 
-It is agentless. Nothing is installed in your cloud accounts, clusters or
-repositories. Zasp reads provider APIs with read credentials that you grant, and
-it reads logs your providers already keep.
+Agentless discovery uses provider APIs and logs with read credentials you grant.
+Gateway enforcement, installed sensors and approved provider changes use their
+own setup and permissions.
 
 Which providers you connect is your choice. No provider is required. Where Zasp
 itself runs is a separate matter, and is the administrator's: see the
@@ -697,7 +699,7 @@ What you can do with a finding, if your role may change findings:
 - **Create ticket**. It sends a signed ticket request to the Environment's
   Generic Webhook integration, so that integration must exist.
 
-For a provider-discovered finding, a later complete sync can verify removal of the original condition. Findings that depend on production deployment evidence also need fresh read-back from the affected workload.
+A later complete sync can resolve a provider finding when it verifies that the condition is gone. Review current coverage before using a missing observation as evidence of removal. Findings that depend on deployment evidence also need fresh read-back from the affected workload.
 
 ### Review a code-to-cloud fix
 
@@ -713,6 +715,8 @@ Under **Risk**, select **Fix**. Open the same finding and review the proposed ch
 | **Cloud** | Confirm the account, resource and proposed scope with its owner. Record the intended state and rollback plan for independent review. |
 
 Check **Fix history** when available. A merged PR, closed ticket or approved cloud change tracks progress on the change. Production verification requires fresh evidence of removal within the affected scope. For an image rollout, compare every eligible running or still-serving workload with the replacement digest and its assessment. If two of three eligible instances switch, verification remains pending. For a cloud change, check the exact original condition with the independent provider reader. Save the current provider receipt and reopen the investigation if a rollback returns the exposure.
+
+[Code-to-cloud guide](/code-to-cloud#review-the-change) · [Remediation and approvals](/concepts/remediation-and-approvals)
 
 ### Frameworks
 

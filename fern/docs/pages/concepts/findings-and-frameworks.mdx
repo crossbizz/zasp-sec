@@ -1,11 +1,11 @@
 ---
 title: Findings and frameworks
-description: What a finding is, which conditions raise one, how attack paths are built, and what a framework reference does and does not say.
+description: How to review findings, inspect attack paths, and use framework references.
 ---
 
 ## What a finding is
 
-A finding is one reported risk on one inventory record. It is produced by a rule that matched exact evidence, never by a model.
+A posture finding describes a risk on an inventory record. The rule that raised it records the evidence it matched.
 
 Every finding carries:
 
@@ -22,6 +22,8 @@ Every finding carries:
 
 ## Life cycle
 
+For posture findings, status tracks the condition reported at the source.
+
 | Status | How it is reached |
 | --- | --- |
 | Open | A sync saw the condition |
@@ -30,6 +32,21 @@ Every finding carries:
 | Resolved | A later sync no longer saw the condition |
 
 You do not close a finding by hand. Fix the cause, sync the integration again, and the finding resolves. An accepted finding can be reopened.
+
+## Code-to-cloud findings
+
+When **Zasp refined** is available in **Risk** → **Findings**, you can review groups and their occurrences in the selected Environment. A group brings together occurrences of the same issue. An occurrence identifies one location with its own source evidence and disposition. Open a group to see its priority, original severity, owner, and evidence.
+
+1. Start in **Zasp refined** for groups with evidence that supports prioritization. Select **Why refined?** to see how visible groups are counted across prioritized, awaiting context, fully suppressed, and verified work. Choose a bucket to open its groups.
+2. Select **All findings** to include every group you can read that matches the active filters. Turn **Recently discovered** on or off in either view. It uses seven UTC calendar days, including today.
+3. Filter by team, application, finding type, evidence surface, priority, or queue. Switch between **Grouped** and **Occurrences** to see how many groups and affected locations match the active filters. The counts reflect your access.
+4. Open an occurrence to inspect its location, revision when available, and evidence IDs. Use **Preview fix instructions** for a handoff, or **Open in Fix** to review a qualified change. Time-bound exceptions have their own review in [Approvals](/concepts/remediation-and-approvals#risk-exceptions).
+
+### Check an advisory against workloads
+
+Enter an **Advisory ID** and choose **Check workload impact** to see eligible Kubernetes workloads you can read. Open the linked evidence to check the assessed container, image digest, and freshness. A no-match covers that container and digest. Workload impact stays **Unknown** when the available evidence cannot establish exposure for the workload.
+
+An authorized reviewer can confirm a fresh repository name match using **Review source association**. The receipt records the workload, repository, reason, reviewer, and time for routing. Package exposure and verified build lineage each require separate evidence. [Inventory model](/concepts/inventory-model#applications-and-repositories)
 
 ## What raises a finding
 

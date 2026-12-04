@@ -8,6 +8,8 @@ LOCAL_STATE="${ZASP_STATE_DIR:-${ZASP_REAL_STACK_STATE:-${XDG_STATE_HOME:-$HOME/
 LOCAL_ORIGIN="${ZASP_ORIGIN:-${ZASP_REAL_STACK_ORIGIN:-https://zasp.local-stack.test:8443}}"
 LOCAL_DEPENDENCIES="${ZASP_DEPENDENCIES:-${ZASP_REAL_STACK_DEPENDENCIES:-docker}}"
 export ZASP_REAL_STACK_STATE="$LOCAL_STATE" ZASP_REAL_STACK_ORIGIN="$LOCAL_ORIGIN" ZASP_REAL_STACK_DEPENDENCIES="$LOCAL_DEPENDENCIES"
+# shellcheck source=deploy/local/real-stack/database.sh
+. "$ZASP_ROOT/deploy/local/real-stack/database.sh"
 [ -z "${ZASP_OAUTH_PROVIDER:-}" ] || export ZASP_REAL_STACK_OAUTH_PROVIDER="$ZASP_OAUTH_PROVIDER"
 [ -z "${ZASP_POSTGRES_BIN:-}" ] || export ZASP_REAL_STACK_PG_BIN="$ZASP_POSTGRES_BIN"
 [ -z "${ZASP_POSTGRES_DATA:-}" ] || export ZASP_REAL_STACK_PG_DATA="$ZASP_POSTGRES_DATA"
@@ -56,7 +58,14 @@ local_postgres_installed() {
 
 local_doctor() {
   doctor_begin
-  local directory port busy=""
+  local directory port busy="" provider database_error
+  provider="$(real_stack_database_provider "$LOCAL_STATE")"
+  database_error="$(real_stack_database_error "$provider" "$LOCAL_DEPENDENCIES")"
+  if [ -z "$database_error" ]; then
+    doctor_ok "product database provider $provider"
+  else
+    doctor_missing "$database_error" "see the local database settings in deploy/zasp/zasp.env.example"
+  fi
   # Programs.
   doctor_tool curl "used by every step" "install curl with your package manager"
   doctor_tool openssl "generates keys and the local TLS certificate" "install openssl with your package manager"
@@ -155,7 +164,11 @@ local_doctor() {
 
   # Ports, only before the stack exists: afterwards they are the stack's own.
   if [ ! -f "$LOCAL_STATE/up.done" ]; then
-    for port in 4000 4081 "$LOCAL_ORIGIN_PORT" 3100 7233 8088 4566 "${ZASP_REAL_STACK_PG_PORT:-55434}"; do
+    local ports=(4000 4081 "$LOCAL_ORIGIN_PORT" 3100 7233 8088 4566)
+    if [ "$provider" = postgres ] && [ -z "${ZASP_REAL_STACK_DATABASE_HOST:-}" ]; then
+      ports+=("${ZASP_REAL_STACK_PG_PORT:-55434}")
+    fi
+    for port in "${ports[@]}"; do
       if local_port_in_use "$port"; then busy="$busy $port"; fi
     done
     if [ -n "$busy" ]; then doctor_warn "ports already in use on 127.0.0.1:$busy" "the stack needs them; stop whatever listens there"; else doctor_ok "the stack's ports are free"; fi
@@ -400,6 +413,8 @@ local_restore() {
   [ "$#" -eq 1 ] || die "usage: zasp restore <file> --yes"
   local source="$1" staging
   [ -f "$source" ] || die "$source does not exist"
+  [ "$(real_stack_database_provider "$LOCAL_STATE")" = postgres ] && [ -z "${ZASP_REAL_STACK_DATABASE_HOST:-}" ] ||
+    die "loading a bundled PostgreSQL backup requires DATABASE_PROVIDER=postgres and an empty ZASP_REAL_STACK_DATABASE_HOST"
   require_yes "restore replaces the product database and the keys in $LOCAL_STATE with the contents of $source."
   require_tool tar
   staging="$(mktemp -d)" || die "could not create a temporary directory"

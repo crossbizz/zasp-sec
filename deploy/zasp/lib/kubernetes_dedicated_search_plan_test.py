@@ -28,6 +28,7 @@ def render(stage):
         "images": {"api": "fixture/api", "web": "fixture/web", "worker": "fixture/worker"},
         "publicOrigin": "https://fixture.example.test",
         "secrets": {"existingSecret": "site-inputs"},
+        "database": {"provider": "postgres"},
         "nodeSelector": {"site": "first"},
         "persistence": {"storageClassName": "site-storage"},
         "volumePermissions": {"enabled": True},

@@ -584,6 +584,7 @@ source worker services/platform/runtimelineage/precise_observation.go
 source worker services/platform/runtimemetadata/metadata.go
 source worker services/platform/runtimepath/runtimepath.go
 source worker,reconciler services/platform/runtimepostgres/config.go
+source worker,reconciler services/platform/runtimepostgres/provider.go
 source worker,reconciler services/platform/runtimepostgres/websocket.go
 source worker services/platform/runtimeprojection/precise.go
 source worker services/platform/runtimeprojection/precise_receipt.go

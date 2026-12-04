@@ -1,5 +1,7 @@
 # Production recovery runbook
 
+The tenant branch-recovery workflow requires `database.provider: neon` and `recovery.canaryEnabled: true`. For a Supabase installation, use tested database backups that cover the dedicated product database. [Backup, restore and rollback](backup-restore-rollback.md)
+
 Use the tenant recovery API or `agentsecctl recovery`; do not mutate recovery tables, SQS leases, manifests, or temporary resources directly. PostgreSQL schema v27 is authoritative. A recovery hold protects the exact backup LSN while immutable artifacts and the signed manifest are published.
 
 ## Inspect

@@ -28,6 +28,8 @@ The administrator guide says, command by command, [what was and was not verified
 
 ## New installations
 
+Supabase is the default PostgreSQL provider for Zasp. Prepare the product database and role-specific DSNs before installing. Set Helm's `database.provider` or the installer's `DATABASE_PROVIDER` to `neon` or `postgres` to use another provider. [Database setup and migration](docs/operations/baseline-schema-install.md)
+
 `./zasp config init` creates a private VPS configuration for a single-node k3s host. Follow the [VPS first-deployment guide](docs/operations/vps-first-deployment.md) to install and check independent services and rehearse offsite recovery. Full application startup on this profile is gated. Use the local evaluation below for a working product demonstration, or the [AWS runbook](docs/operations/production-aws-runbook.md) for the complete production topology.
 
 ## Local evaluation
@@ -38,7 +40,9 @@ You need Docker, Go, Node.js 22, and a free [Stytch](https://stytch.com/) B2B te
 ./zasp --profile local config init
 ```
 
-Fill in the three Stytch values and your first administrator in `zasp.env`, and ask what else is missing:
+Fill in the three Stytch values and your first administrator in `zasp.env`. For an entirely local evaluation, add `DATABASE_PROVIDER=postgres` to use the bundled PostgreSQL server. To evaluate against Supabase, configure a dedicated database and DSN files. [Local database settings](deploy/local/real-stack/README.md#product-database)
+
+Check your configuration:
 
 ```bash
 ./zasp doctor

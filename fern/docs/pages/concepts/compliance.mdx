@@ -1,6 +1,6 @@
 ---
 title: Compliance
-description: Evidence per framework and control, exports, the evidence pack of one agent, and the audit log.
+description: Framework evidence, scoped period snapshots, agent evidence packs, and the audit log.
 ---
 
 Open **Compliance** to review the evidence your account can read in the selected Environment. A finding links a product observation to a control. Certification and control effectiveness require a separate assessment.
@@ -42,7 +42,7 @@ Published editions are immutable. Reimporting the same content reuses the editio
 
 ## Exports
 
-The core deployment includes framework catalogs, evidence reads and organization imports. Export actions require a configured compliance export service and worker.
+Compliance includes framework catalogs, evidence reads, organization imports, and generated agent evidence packs. Retained framework, control, and agent exports require the optional compliance export service and worker. The hosted chart supports those workers on its compatible control-plane profiles with schema versions 56 through 58.
 
 An export captures the evidence of a framework, of one control, or of one agent, at one moment.
 
@@ -55,6 +55,14 @@ An export captures the evidence of a framework, of one control, or of one agent,
 | When it ends | It expires at the time shown, and is deleted with an audit record |
 
 An Environment has a quota of retained exports. When it is used up, wait until an export expires.
+
+### Code-to-cloud period evidence
+
+Where **Code-to-cloud period evidence** is available under **Compliance** → **Evidence controls**, use it to capture a period snapshot for the selected Environment. Capture requires compliance access and a fresh browser sign-in. Enter the start date and the first date outside the period, both in UTC, then choose **Capture evidence snapshot**.
+
+The snapshot lists eligible assets you can access, how many had a complete assessment, and which have coverage gaps. It also records scoped occurrences and exceptions, original SLA due dates, recorded ownership at the start and end of the period, and dated evidence for SOC 2 Security control review. Missing assessments and incomplete history appear as gaps or unknown. For findings with production exposure, a source change, approved plan, or closed ticket leaves verification pending until independent evidence confirms the affected scope.
+
+Save the **Evidence snapshot ID** and use **Download evidence JSON** to retrieve that same snapshot within seven days. Retrieval uses the capturing member's current session and selected Environment. Zasp checks permissions on every saved asset and occurrence again and withholds the snapshot if its scope is no longer authorized.
 
 ## Evidence pack
 
@@ -100,7 +108,7 @@ An agent's AI bill of materials is a CycloneDX 1.6 document built from its disco
 
 ## Audit log
 
-Every change made in the product is recorded with who made it, when, and in which scope: integrations, policies, findings, approvals, tokens, roles. The audit log can be read by members whose role may view it, and exported.
+The audit log records the actor, time, and scope of changes to integrations, policies, findings, approvals, tokens, and roles. Members with audit access can read it. Audit exports require a separately configured audit export service.
 
 Guardrail and gateway decisions are recorded separately, without any text. See [what is recorded](/concepts/guardrails-and-gateway#what-is-recorded).
 

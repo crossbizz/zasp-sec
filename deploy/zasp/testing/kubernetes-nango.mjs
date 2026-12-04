@@ -13,6 +13,7 @@ export function helm(command, nango, options = {}) {
   const values = {
     publicOrigin: origin,
     images: { api: "example/zasp-api:ui", worker: "example/zasp-worker:ui", web: "example/zasp-web:ui" },
+    database: { provider: "postgres" },
     secrets: { existingSecret: "product-credentials", ...options.secrets },
     product: { enabled: options.product ?? true },
     persistence: { enabled: options.persistence ?? true },

@@ -1,7 +1,9 @@
 ---
 title: AWS
-description: Connect an AWS account with a read role and an external ID. What is found, the exact read policy, and what each optional permission adds.
+description: Connect an AWS account through Nango using a read role and an external ID, and review what the integration can read.
 ---
+
+Use **Integrations → Add a source → AWS** for new connections. AWS appears when the deployment has configured its AWS Multi-Service integration in Nango.
 
 ## What is found
 
@@ -30,11 +32,11 @@ The general findings, attack paths, red team tests, guardrails, the hosted gatew
 
 ## What you grant
 
-One IAM role in the account. Zasp assumes it with an external ID. The role is read-only.
+Create one read-only IAM role in the customer account. Trust the IAM principal for the approved Nango connection and require the external ID supplied by your operator. The Nango principal needs `sts:AssumeRole` for that read role.
 
 ### The trust policy
 
-Your operator gives you the two principals and the external ID.
+Your operator gives you the principal ARN and the external ID.
 
 ```json
 {
@@ -43,10 +45,7 @@ Your operator gives you the two principals and the external ID.
     {
       "Effect": "Allow",
       "Principal": {
-        "AWS": [
-          "arn:aws:iam::<zasp account>:role/<zasp connector role>",
-          "arn:aws:iam::<zasp account>:role/<zasp discovery role>"
-        ]
+        "AWS": "arn:aws:iam::<source account>:user/<discovery principal>"
       },
       "Action": "sts:AssumeRole",
       "Condition": { "StringEquals": { "sts:ExternalId": "<external id>" } }
@@ -55,7 +54,7 @@ Your operator gives you the two principals and the external ID.
 }
 ```
 
-The connector role proves the authorization once. The discovery role reads on every sync.
+Nango signs the regional STS role assumption. The discovery worker uses the resulting temporary AWS session for inventory calls.
 
 ### The read policy
 
@@ -126,18 +125,19 @@ No query name, address or event leaves the account. Only the names of the matche
 
 ## What your operator does
 
-Each AWS account is a change on the deployment side. The operator registers your role's ARN, stores the external ID in the deployment's secret store, and gives you the two principals to trust and the reference `ref:aws/external-id/<name>`.
+In the Nango environment used by Zasp, add the **AWS Multi-Service** provider template `aws-multi-service` under the integration ID `aws` or `aws-multi-service`. Create a connection with **Service** set to `sts` and **Region** set to the AWS region you will enter in Zasp. Store the IAM principal's access key in Nango. Register the customer's read role in the Zasp deployment allowlist and store the external ID in the configured connector secret store. Ensure Nango can reach regional STS and the discovery worker can reach the authorized AWS inventory APIs.
 
 ## Configure
 
 | Field | Value |
 | --- | --- |
 | Integration name | A name you will recognise |
-| Read role ARN | The ARN of the role |
-| External ID | `ref:aws/external-id/<name>`, the reference your operator gave you. Never the external ID itself. |
-| Home region | The region used for the identity check and regional inventory |
+| **Read role ARN** | The customer account's read-only role ARN |
+| **External ID** | `ref:aws/external-id/<name>` from your operator |
+| **Home region** | The region selected for the Nango STS connection |
+| **Nango connection** | `ref:nango/connection/<connection-id>` from the AWS Multi-Service connection |
 
-Authorizing assumes the role, verifies the account identity that is returned, and proves that an action outside the policy is denied.
+Authorize the integration, confirm the displayed **AWS account ID** matches the role's account, and run the first sync. Review **Agent discovery coverage** for gaps. When migrating an existing workload-role integration, verify the first Nango-backed sync before retiring the earlier connection. [Administrator guide](/administrator-guide#set-up-nango-in-this-cluster)
 
 ## Coverage lines you may see
 
@@ -160,6 +160,16 @@ A second role lets Zasp make two approved changes in the account. It is separate
 - A Lambda function is named from the network signal only when exactly one function uses that subnet and security group set.
 - Each new account also needs a change on the deployment side: the operator registers the role's ARN and stores the external ID.
 
+## Code-to-cloud
+
+An enrollment covers one approved AWS account and region, one ECR repository and a selected EKS workload and container. Your operator enrolls repository-scoped registry reads and namespace-scoped Kubernetes reads. Confirm both reads against the live workload and registry in that account before using them for verification.
+
+1. Read the current selected workload and container through the enrolled Kubernetes reader. Its evidence identifies the exact digest running on the workload.
+2. Match that fresh workload evidence to the ECR repository and digest. The registry reader retrieves the exact image manifest. A tag by itself cannot identify the assessed image.
+3. Use a current inventory for the same platform digest to assess package advisory impact. Build provenance, source ownership and current package coverage each have separate evidence. Missing permissions or a stale or mismatched read leave the affected coverage unknown.
+
+In **Risk → Fix**, an approved cloud plan or merged draft records progress while production verification stays pending. For example, a two-of-three rollout remains pending while one eligible replica still runs the earlier digest. Verification requires every eligible replica to run the qualifying replacement and fresh assessment evidence for that replacement. A rollback or evidence that the replacement is affected can reopen the finding. For an IAM change, verification uses independent evidence of the scoped AWS resource and its current state. [Remediation and approvals](/concepts/remediation-and-approvals)
+
 ## Status
 
-This connector has not been connected to a real AWS account. It was run against an emulated account (LocalStack), which does not enforce IAM and does not emulate Bedrock Agents or AgentCore. The interface tags used to attribute network traffic are from AWS documentation and were not checked against a real account.
+Connector checks used LocalStack and provider fixtures. LocalStack omits IAM enforcement, Bedrock Agents and AgentCore. Use the integration's own authorization result and coverage lines to check access in your account.

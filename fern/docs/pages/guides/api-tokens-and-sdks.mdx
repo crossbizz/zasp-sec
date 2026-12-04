@@ -34,7 +34,7 @@ Open API Access in the product.
 
 Without a choice of lifetime a token lives 24 hours.
 
-The product page offers these three uses. A token with other permissions, for example `manage_workflows` to change the guardrail policy or `run_tests` to start a red team run, is created over the API by a signed-in browser session with fresh authentication: `POST /api/v1/admin/api-tokens` with the list of `permissions`. Such a token may live 90 days.
+These are the general-purpose token uses. For a permission available through the administration API, such as `manage_workflows` or `run_tests`, use a browser session with fresh authentication and send the list of `permissions` to `POST /api/v1/admin/api-tokens`. The Environment’s token policy can lower the allowed lifetime.
 
 ### What bounds a token
 
@@ -45,6 +45,49 @@ The product page offers these three uses. A token with other permissions, for ex
 - An Environment's administrators can lower the longest lifetime for new tokens.
 
 The API Access page lists each token with its expiry and the time it was last used, and names the tokens that expire within 7 days. Nothing notifies you outside the page.
+
+## Submit signed CI evidence
+
+Enroll a producer in the target Environment before submitting a signed assessment or build attestation. [Code-to-cloud API](/api/code-to-cloud)
+
+### Enroll a producer
+
+1. In the target Environment, open **API Access** and create a **Submit signed CI assessments** token. Use only the `submit_assessment_reports` permission. Save the token in your CI secret manager and use the dedicated signing key for this producer.
+2. With a fresh browser session and `manage_api_tokens`, open **CI assessment producers**. Choose the token, enter the application name and optional Environment member ProductID for its owner, and provide the Ed25519 public key as 64 lowercase hex characters. Keep the signing private key in CI.
+3. Choose a repository subject for SARIF or one immutable `sha256:` image digest for CycloneDX. To declare a standalone repository for CI intake, leave the repository ID blank and record the issued ID. Standalone intake works without a GitHub installation. Use an existing canonical repository only with its authoritative application membership.
+4. Copy the **Producer ID**, **Application ID**, and **Report subject** shown after enrollment. Put these IDs and the Environment’s Organization, Workspace, and Environment IDs in the CI job’s configuration.
+
+Use `PUT /api/v1/assessment-producer-grants/{id}` for an explicit producer grant. The browser session must include the expected scope, same-origin `Origin`, and CSRF token. Send `expected_version: 0` when enrolling, then the returned version for later changes. The grant expiry must fit within the token’s expiry. An existing associated repository can be restricted to one commit. To revoke a grant, submit the current version with `{"revoke":true}` in the `grant` field. The dedicated token only admits signed submissions matching its grant. Use a separate token with `view` to read results. [Using the API](/api/overview)
+
+### Sign and submit a report
+
+| Format | Subject in the signed envelope | Retained coverage |
+| --- | --- | --- |
+| `sarif` | `repository_id` and the exact `commit` | Normalized SARIF 2.1.0 finding rules, original severity levels and validated relative locations. |
+| `cyclonedx` | Exact `image_digest` | Normalized npm component evidence from a CycloneDX 1.5 or 1.6 SBOM. The receipt can report partial coverage. |
+
+1. Take the exact report bytes produced by your CI job. The unencoded report limit is 4 MiB. Compute its SHA-256 and set `report_digest` to `sha256:` followed by 64 lowercase hex characters.
+2. In the JSON `envelope`, use `organization_id`, `workspace_id`, `environment_id`, `producer_id`, `application_id`, `run_id`, `subject`, `format`, `report_digest`, `coverage`, `observed_at`, and optional `assessment_boundary` in that order. Set coverage to `complete` or `partial`. Set the observation time to UTC RFC 3339 with a `Z` suffix and no trailing fractional zeroes. For SARIF, order the subject fields as `repository_id`, then `commit`. An optional redacted SARIF `assessment_boundary` uses `method`, `route_template`, and optional `covered_roles` in that order. Use ProductIDs for covered roles. Omitted roles leave role coverage unknown.
+3. Serialize the envelope as compact UTF-8 JSON with those fields in order. Prefix the JSON with the ASCII line `zasp-assessment-report.v1` and one line feed. Sign the resulting bytes using Ed25519.
+4. Send an object with `envelope`, `report`, and `signature` to `POST /api/v1/assessment-reports`. Use standard base64 for the original report bytes and the 64-byte signature. Send the token in `Authorization: Bearer ...`.
+
+The Go signing code defines the canonical encoding. Match it when preparing signatures from another language. [Assessment signing implementation](https://github.com/crossbizz/zasp-sec/blob/v8-sast/services/platform/assessmentreport/report.go)
+
+The response includes a receipt, replay key, coverage, and normalized finding and component counts. Keep the original run ID and signed payload for retry. An identical submission while authorized returns its first receipt. Changed evidence for the same producer, application, run, format, and subject returns `409 Conflict`. The intake retains normalized evidence and the receipt. Keep the original report in your CI system.
+
+### Sign independent build provenance
+
+For a trusted other-CI builder, use a separate Ed25519 key and ask the rollout operator to enroll its exact issuer, builder, workflow, selected repository assessment, and runtime occurrence. The operator uses the existing database-owning rollout role. A matching, active digest-bound producer grant and a fresh, complete deployment read-back are required. The exact digest must appear in an eligible replica of the enrolled container. [Build attestation enrollment](https://github.com/crossbizz/zasp-sec/blob/v8-sast/docs/v8/build-attestation-intake.md)
+
+Submit `claim` and its base64 Ed25519 `signature` to `POST /api/v1/build-attestations` with the dedicated assessment token. For the signing message, prefix compact UTF-8 JSON with the ASCII line `zasp-build-provenance.v1` and one line feed. Use `producer_id`, `application_id`, `trust_version`, `organization_id`, `workspace_id`, `environment_id`, `kind`, `issuer`, `builder`, `workflow`, `repository_id`, `commit`, `image_digest`, `run_id`, and `observed_at` in that order. Set `kind` to `build_provenance` and use the UTC timestamp encoding described above. [Build signing implementation](https://github.com/crossbizz/zasp-sec/blob/v8-sast/services/platform/assessmentreport/build_provenance.go)
+
+The build receipt proves the repository and commit for that artifact digest. SBOM package coverage and production verification each use independent evidence. The Applications view can show repository-to-workload build lineage when both memberships are already recorded and visible to the caller and the exact digest still has fresh deployment evidence. The other-CI signing path uses explicitly enrolled keys. GitHub Artifact Attestations verification and live partner qualification are pending.
+
+### Revocation and retention
+
+The API rechecks the token and producer grant on every submission and retry. Build submissions also recheck signing trust, current repository access and fresh deployment evidence for the exact digest. Trust rotation or revocation, stale observations, and rollback can remove current lineage. Build proof revocation leaves independently authorized SBOM evidence available.
+
+Disconnecting a GitHub source stops its scoped work and hides its source evidence. Deletion requires the Environment’s deletion policy and elapsed retention period, followed by an operator-run purge. The purge removes build receipts tied to the purged repository assessments and preserves independent sources.
 
 ## The SDKs
 
@@ -57,7 +100,7 @@ Client libraries exist for four languages. They are generated from the API contr
 | Go | `sdks/go` | `client.NewClient` |
 | Java | `sdks/java` | `Zasp.builder()` |
 
-They hold the 116 operations an API token may call. The operations that need a browser session are in the [API Reference](/api/overview) only.
+Each SDK includes token-authorized operations from the contract it was generated against. Call HTTP directly for newer operations missing from your SDK, including `GET /api/v1/relationship-graph` in the current checked-in SDKs. [API overview](/api/overview) · [Code-to-cloud API](/api/code-to-cloud)
 
 ### Install from source
 

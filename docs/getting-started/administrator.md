@@ -6,18 +6,20 @@ Zasp is an agent security platform. It finds the AI agents, identities, tools an
 
 ## How this guide marks what was tried
 
-Every command in this guide was either run while it was written, or is marked **not run in the authoring environment**. Read that mark literally. The authoring environment had no Docker, no Kubernetes cluster, no AWS account and no identity provider project. What that leaves is stated in [What was and was not verified](#what-was-and-was-not-verified).
+The installation examples document the original authoring checks. That environment had no Docker, Kubernetes cluster, AWS account, or identity provider project. See [What was and was not verified](#what-was-and-was-not-verified) for the results by profile.
 
 ## One entry point
 
-Everything goes through one script in the repository root, `./zasp`, and one configuration file, `zasp.env`. A new `./zasp config init` selects the single-node VPS profile. See the [VPS first-deployment guide](../operations/vps-first-deployment.md) for the required operator steps and current application startup gate. Existing configurations retain their chosen profile and providers.
+For a self-managed installation, start with `./zasp` in the repository root and its configuration file, `zasp.env`. A new `./zasp config init` selects the single-node VPS profile. Existing configurations retain their chosen profile and providers. [VPS first-deployment guide](../operations/vps-first-deployment.md)
+
+The enrolled production site uses private k3s and its protected Helm deployment workflow. CI tests the exact `main` commit, and the production workflow records the source commit and immutable web, API, and site-worker digests. Use the deployment receipt and readiness evidence to confirm which release is serving. [Production deployment and recovery](../operations/release-advisories.md#continuous-deployment-to-private-k3s)
 
 | You want | Profile | What you get |
 | --- | --- | --- |
 | To prepare a single-node k3s installation | `vps` | Independent services, provider checks and encrypted backup operations. Full product startup is gated. |
 | To try it on your laptop | `local` | The product and every dependency on one machine. AWS is emulated. |
 | To try it on a cluster with one Helm chart | `kubernetes` | The same stack in one pod, on any cluster, from one values file. AWS is emulated. |
-| To run it for real | `aws` | The production topology on EKS, created with Terraform and the hosted chart. |
+| To prepare a self-managed AWS deployment | `aws` | An EKS topology created with Terraform and the hosted chart. |
 
 For the local, Kubernetes evaluation and AWS profiles, the command guide is below. The VPS guide lists component targets, restore staging and the operations available for that profile.
 
@@ -49,14 +51,14 @@ Select the target with `--config` and its recorded `ZASP_PROFILE`. The CLI rejec
 | OpenFGA 1.21 | Answers "may this member do this". | Its own database. |
 | OpenSearch 3 | Search index and policy history. A projection: it can be rebuilt. | — |
 | Neo4j 5 | Relationship graph. A projection: it can be rebuilt. | A TLS certificate the workers can verify. |
-| AWS: STS, IAM, Secrets Manager, KMS, S3, SQS | Workload identity, connector secrets, evidence storage, job queues. | A real AWS account in production. LocalStack in the two evaluation profiles. |
+| AWS: STS, IAM, Secrets Manager, KMS, S3, SQS | Workload identity, connector secrets, evidence storage, job queues. | An AWS account for the `aws` profile. LocalStack in the two evaluation profiles. |
 | Identity provider: Stytch B2B | Sign-in, organizations, invitations. A hosted service. | A Stytch project. It cannot be self-hosted. |
 | Model provider: OpenRouter | Plans Security Agent runs. Optional. | An API key. |
 | Nango | Holds SaaS provider credentials and connects the catalog to the providers configured for this installation. | Its own database. Available in the Kubernetes evaluation and production charts. |
 
 Two requirements are worth knowing before you choose a profile:
 
-- **The product needs AWS APIs.** There is no other object store or queue driver in the code. The `local` and `kubernetes` profiles satisfy them with LocalStack, an emulator, in a development mode the programs accept only with `ZASP_ENVIRONMENT` set to `test` or `development`. In that mode AWS behaviour is emulated and IAM is not enforced. A deployment that holds real data needs a real AWS account: the `aws` profile.
+- **The product uses AWS APIs** for object storage and queues. The `local` and `kubernetes` profiles use LocalStack when `ZASP_ENVIRONMENT` is `test` or `development`. LocalStack emulates AWS behavior and permissions. Configure a real AWS account for the `aws` profile.
 - **The product needs Stytch.** No profile works without a Stytch B2B project, and a person must complete the first sign-in in a browser. A test project is enough for evaluation.
 
 Deeper references: [production deployment](../operations/production-deployment.md), [Temporal and OpenFGA](../operations/temporal-openfga.md), [the local stack](../../deploy/local/real-stack/README.md).
@@ -88,12 +90,12 @@ Prepare the k3s host, persistent storage, workload identities and independent re
 | One node with about 8 GB of free memory | Everything runs in one pod. |
 | A default StorageClass, or `persistence.enabled: false` | PostgreSQL and Temporal data. |
 | Helm 3.16 or later, `kubectl`, `openssl` | On the machine you install from. |
-| A registry the cluster can pull from, and Docker to build | The three product images are not published anywhere. You build them. |
+| A registry the cluster can pull from, and Docker to build | The evaluation instructions build and push three product images to your configured registry. |
 | A Stytch B2B project | Sign-in. |
 
 ### Profile `aws`
 
-Production. Read [the AWS runbook](../operations/production-aws-runbook.md) first: it lists eleven decisions you must make (region, internet path, graph database, TLS) and what each costs. In short you need an AWS account with administrator access, a domain, a PostgreSQL database you manage (the runbook uses Neon), a live Stytch project, an OpenRouter key, and on your machine Terraform 1.15.8 exactly, Helm, `kubectl`, the AWS CLI v2, Docker with buildx, `psql`, `openssl` and `jq`.
+A self-managed AWS deployment requires an AWS account with administrator access, a domain, a Supabase PostgreSQL project or another configured PostgreSQL provider, a live Stytch project, and an OpenRouter key. The operator tools are Terraform 1.15.8, Helm, `kubectl`, the AWS CLI v2, Docker with buildx, `psql`, `openssl`, and `jq`. The runbook covers region, network access, graph database, and TLS. [AWS runbook](../operations/production-aws-runbook.md)
 
 ## Quick start: local
 
@@ -117,7 +119,7 @@ cd zasp-sec
 ./zasp --profile local config init
 ```
 
-4. Open `zasp.env` in an editor. Fill in the three `STYTCH_` values, and the first organization: `ZASP_ORGANIZATION_NAME`, `ZASP_ORGANIZATION_DOMAIN` and `ZASP_ADMIN_EMAIL`. Everything else has a working default.
+4. Fill in the three `STYTCH_` values and the settings for the first organization (`ZASP_ORGANIZATION_NAME`, `ZASP_ORGANIZATION_DOMAIN` and `ZASP_ADMIN_EMAIL`). Configure a dedicated Supabase database, or set `DATABASE_PROVIDER=postgres` to run PostgreSQL locally. [Local database settings](../../deploy/local/real-stack/README.md#product-database)
 
 5. Ask what is missing.
 
@@ -140,7 +142,7 @@ Fix every `MISSING` line and run it again until it ends with `0 missing`.
 ./zasp secrets init
 ```
 
-7. Install, create the first administrator, and start.
+7. Install, create the first administrator, and start. With Supabase, run `./zasp install` and set the service role passwords before starting the stack. [Local database settings](../../deploy/local/real-stack/README.md#product-database)
 
 ```bash
 ./zasp up
@@ -167,7 +169,7 @@ What to do next in the product, starting with connecting the emulated AWS accoun
 
 ### Without Docker
 
-Set `ZASP_DEPENDENCIES=native` in `zasp.env`. PostgreSQL, OpenFGA, the Temporal development server and moto (an AWS emulator) then run as ordinary processes that you install yourself; `./zasp doctor` names each one and how to get it. This is a **reduced stack**:
+Set `ZASP_DEPENDENCIES=native` and `DATABASE_PROVIDER=postgres` in `zasp.env`. PostgreSQL, OpenFGA, the Temporal development server and moto (an AWS emulator) then run as ordinary processes that you install yourself. Run `./zasp doctor` for the native prerequisites. This is a **reduced stack**:
 
 - Nothing can be synced. The outbox and discovery workers are not started, because they verify details of SQS, S3 and KMS that moto answers differently from AWS and LocalStack.
 - There is no search and no graph: OpenSearch and Neo4j have no native mode here.
@@ -196,9 +198,11 @@ The programs accept the moved paths only outside Kubernetes, and only when the d
 
 The chart is `deploy/kubernetes/zasp`. It is an evaluation chart: one StatefulSet with one pod that holds the product and every dependency, the cluster form of the local stack. It does not scale out and AWS is emulated inside the pod. Its header in [`values.yaml`](../../deploy/kubernetes/zasp/values.yaml) explains why.
 
-**The chart was rendered with Helm 3.16.4 and checked as text. It was never installed on a cluster.** Expect to fix things on a first install, and please report them.
+The steps below were checked by rendering the standalone evaluation configuration with Helm 3.16.4. The enrolled production site uses its own reviewed values and protected Helm rollout.
 
 1. On a new evaluation installation run `./zasp --profile kubernetes config init`. In its `zasp.env`, set `ZASP_ORIGIN` (for example `https://zasp.example.test:8443`), the `STYTCH_` values, the first organization, and `ZASP_IMAGE_REGISTRY` (a registry you can push to and the cluster can pull from).
+
+   Use `ZASP_KUBE_DATABASE_HOST`, `ZASP_KUBE_OPERATOR_DSN_FILE` and `ZASP_KUBE_SERVICE_PASSWORD_FILE` for the Supabase product database. Set `ZASP_KUBE_DATABASE_PROJECT_REF` when using the shared Session pooler and `ZASP_KUBE_DATABASE_CA_SECRET` to the Secret containing the database CA under `ca.crt`. For an evaluation with an embedded product database, set `DATABASE_PROVIDER=postgres`. [Database provisioning](../operations/baseline-schema-install.md) · [Chart settings](../../deploy/kubernetes/zasp/README.md)
 
 2. Generate the values file. This writes `zasp-values.yaml`, readable by you only, with every generated key and certificate, and `zasp-values.ca.crt`, the authority your browser must trust.
 
@@ -259,7 +263,7 @@ For AWS discovery in the evaluation chart, add the real read role ARN under `nan
 
 | Dependency | In the pod by default | To use your own |
 | --- | --- | --- |
-| PostgreSQL (product database) | Yes, on loopback, with a persistent volume | `database.external.enabled: true`, `database.external.host`, `secrets.operatorDsn`, `secrets.servicePassword`. Prepare it as [the schema guide](../operations/baseline-schema-install.md) describes. |
+| PostgreSQL (product database) | With `database.provider: postgres` and an empty external host | Supabase is the default. Set `database.external.host`, the operator DSN and the service password. Set `database.supabase.projectRef` for the shared Session pooler. [Chart settings](../../deploy/kubernetes/zasp/README.md) |
 | Temporal | Yes: the development server with a SQLite file | Not possible in this chart. Outside development mode the programs require Temporal over mutual TLS. Use the `aws` profile. |
 | OpenFGA | Yes, with a database in the pod's PostgreSQL | Not possible in this chart, for the same reason: plaintext is accepted on loopback only. |
 | OpenSearch, Neo4j | Yes, without persistence. The next sync rebuilds them. | Not possible in this chart. |
@@ -272,7 +276,7 @@ This table is the honest answer to "can each dependency be an external managed s
 
 ## Install on AWS (production)
 
-The `aws` profile wraps the Terraform root `deploy/staging`, the hosted chart `deploy/staging/product` and the commands of [the AWS runbook](../operations/production-aws-runbook.md). **None of it has been applied to an AWS account, by the authors of the runbook or of this entry point.** The commands below were exercised only against stand-ins for `terraform`, `helm`, `kubectl` and `aws`. Use `--dry-run` first, and read the runbook section each step names.
+The `aws` profile is for a self-managed AWS installation. It uses the Terraform root `deploy/staging` and the hosted chart `deploy/staging/product`. The original command checks used stand-ins for `terraform`, `helm`, `kubectl`, and `aws`. Use `--dry-run` first and follow the [AWS runbook](../operations/production-aws-runbook.md).
 
 Two files hold your configuration. Copy them outside the repository and edit them:
 
@@ -281,7 +285,7 @@ Two files hold your configuration. Copy them outside the repository and edit the
 | `ZASP_AWS_TFVARS` | `deploy/production/example.tfvars` | Account, region, network, sizing. Replace every `REPLACE`. |
 | `ZASP_AWS_VALUES` | `deploy/production/values-production.example.yaml` | Public origin, images, what Terraform cannot know. Replace every `REQUIRED`. |
 
-For a fresh EKS installation run `./zasp --profile aws config init`, then set the `ZASP_AWS_` settings in that installation’s `zasp.env`.
+For a fresh EKS installation run `./zasp --profile aws config init`, then set the `ZASP_AWS_` settings in that installation’s `zasp.env`. Set `ZASP_AWS_DATABASE_PROJECT_REF` with the shared Supabase Session pooler and set `PGSSLROOTCERT` to the provider CA for database commands on the operator machine. For a Neon or another PostgreSQL installation, set `product_database_provider` in the Terraform variables or `DATABASE_PROVIDER` in the installer configuration. [AWS database setup](../operations/production-aws-runbook.md#1-prepare-the-product-database)
 
 ```bash
 ./zasp doctor
@@ -512,11 +516,9 @@ All of the commands in this section were run in the authoring environment for th
 
 ### Enroll a CI assessment producer
 
-In **Administration → API Access**, create a token with **Submit signed CI assessments**. Save it in the CI secret store. In **CI assessment producers**, select that token, enter the application name and the Ed25519 public key as 64 hex characters, and select a declared CI repository or an exact image digest. The enrollment receipt provides the producer, application and repository IDs for your workflow. The corresponding private key stays in CI.
+In the target Environment, open **API Access** and create one token per CI producer with **Submit signed CI assessments**. Store the token and signing private key in CI. In **CI assessment producers**, select the token, enter the application name and the Ed25519 public key as 64 hex characters, and enroll an approved repository or exact image digest. Record the producer, application, and any repository ID in the enrollment receipt.
 
-Submit base64-encoded SARIF 2.1.0 or CycloneDX 1.5 or 1.6 JSON to `POST /api/v1/assessment-reports` with the dedicated bearer token. Set `report_digest` in the envelope to the SHA-256 of the original report bytes, prefixed with `sha256:`. Sign the envelope with Ed25519 using `assessmentreport.Envelope.SigningMessage()` in `services/platform/assessmentreport`. Send the envelope, the base64 report and the base64 signature. A SARIF report names its immutable repository commit. A CycloneDX report names its exact image digest. Use a stable run ID and observation timestamp when retrying the same upload.
-
-For an independent SARIF assessment, include its redacted HTTP method and route template in `assessment_boundary`. An omitted `covered_roles` array leaves role coverage unknown. The evidence stays in the Environment selected during enrollment. A replay of the same signed report returns the original receipt. A changed report for the same run and subject returns a conflict. To stop new evidence from a producer, revoke its grant or its dedicated API token.
+Keep the signed report and intake receipt with the immutable subject and Environment. To stop new submissions, revoke the grant or the dedicated token. [Enroll and submit signed CI evidence](/guides/api-tokens-and-sdks#submit-signed-ci-evidence)
 
 ### Start, stop, status
 
@@ -569,7 +571,7 @@ git pull
 
 Locally this stops the processes, rebuilds the programs and web application, upgrades the schema and restarts the deployment. On Kubernetes and AWS it runs the chart with your values. Build and reference the new images first (`--build-images` on Kubernetes and `./zasp install images` on AWS).
 
-V5 upgrades supported, intact baseline releases in place, preserving organizations, members, API tokens and integrations. If the catalog has drifted or the installed artifact is unknown, the migration stops. Check the recorded artifact before planning recovery. [Supported schema upgrades](../operations/baseline-schema-install.md#upgrading-an-existing-baseline)
+The baseline migration upgrades supported, intact releases in place and preserves organizations, members, API tokens, and integrations. It stops on catalog drift or an unknown artifact. V8 upgrade tests used the V7 baseline, including a repeat upgrade and comparison with a fresh V8 install. Check the installed artifact and prepare a verified recovery checkpoint before a catalog-changing rollout. [Supported schema upgrades](../operations/baseline-schema-install.md#upgrading-an-existing-baseline)
 
 To verify the installed artifact locally, run
 
@@ -656,12 +658,16 @@ The evaluation chart supports `securityAgent.planner` and the bundled SaaS conne
 
 ### Qualify code-to-cloud coverage
 
-1. Designate the partner environment, GitHub organization, test repository, AWS account and independent readers before the pilot. Confirm organization administration and the read-only discovery grant. Keep PR reads, Checks publication and any pilot draft writer separately authorized and limited to the approved repositories. [GitHub setup and authorization recovery](user.md#github)
-2. Record what the cloud integration can read. Match the ECR repository and digest against the EKS cluster, namespace and running workload in the approved scope. If one reader loses access, record the gap with its last successful observation and retain valid evidence from the other readers. [AWS connector setup](../operations/production-aws-runbook.md)
-3. For CI report intake, enroll a dedicated producer in the same Environment and retain the signed report envelope with its intake receipt. Record unavailable intake as a coverage gap in the release ledger. [Enroll a CI assessment producer](#enroll-a-ci-assessment-producer)
-4. Confirm the engineer can open the exact finding and route a redacted handoff. Confirm the ticket or PR receipt separately from any fresh read-back used to verify the affected production scope. [Finding and Fix walkthrough](user.md#review-a-code-to-cloud-fix)
+Designate the Environment, GitHub organization and test repository, AWS account, and independent readers. Collect a provider receipt for each qualification in that approved scope.
 
-Record public CI, live partner evidence and any required approvals against the exact release revision. For a pending Nango provider binding, confirm the configured provider key, authorization callback and tenant scope with the operator. Resume the existing integration after the required organization approval. [Nango operator setup](../operations/independent-nango.md#access-nango-and-configure-a-provider) · [v8 release ledger](../v8/progress.md)
+1. Confirm organization administration and the read-only discovery grant for the approved GitHub repositories. Authorize PR reads, Checks publication, and the optional draft writer separately. A pending Nango connection can resume after organization approval. [GitHub setup and authorization recovery](/integrations/github)
+2. Verify the exact ECR image digest against the independent EKS reader's cluster, namespace, and running workload evidence. Review the replacement image assessment and the complete eligible workload set, including endpoints that can still serve. While an old digest remains eligible, verification stays pending. A stale or incomplete read leaves current coverage unknown. A confirmed return of the affected digest reopens a verified occurrence. [Rollout verification](/code-to-cloud#verify-the-running-workload)
+3. For a Container Fix draft, confirm the reviewed source binding to the repository commit, Dockerfile path and line, file hash, and current base image digest. A missing, stale, or revoked binding leaves a manual handoff and blocks new draft writes. Production verification uses separate evidence for the built image and rollout. [Container Fix source evidence](https://github.com/crossbizz/zasp-sec/blob/7254e7fe60572857565d4bbd718dc7657ca88153/docs/v8/container-fix-source.md)
+4. For period reporting, capture the snapshot in the selected Environment and retain its ID with the reporting period. A downstream delivery requires its own approved destination and receipt. Review any access or coverage gap before sharing the evidence. [Compliance period evidence](/concepts/compliance#code-to-cloud-period-evidence)
+
+For CI intake, retain the signed report envelope and intake receipt for the enrolled producer. Confirm that the engineer can open the exact finding and pass its scoped handoff to the owner. Record ticket and PR receipts independently from the provider read-back that verifies the affected scope. [Code-to-cloud workflow](/code-to-cloud) · [CI producer enrollment](#enroll-a-ci-assessment-producer)
+
+Record live provider evidence and applicable approvals against the tested release revision. [Release evidence checklist](../v8/progress.md)
 
 ### PostHog product analytics
 
@@ -707,7 +713,7 @@ These are the messages the programs really print. Each comes from a fixed list a
 | `real-stack: STYTCH_PROJECT_ID is required (Stytch B2B project credentials)` | The identity provider settings are not in `zasp.env`. | Fill in the three `STYTCH_` values. |
 | `real-stack: this machine's stack belongs to the state directory '<a>'; '<b>' is another one.` | One machine runs one local stack, and another state directory holds it. | Use that state directory, or see [one stack per machine](../../deploy/local/real-stack/README.md#one-stack-per-machine). |
 | `baseline refused: stage=preconditions reason=the database collation must be C or C.UTF-8` | The database was not created with `C` collation. | Create it again as [the schema guide](../operations/baseline-schema-install.md) shows. |
-| `baseline refused: stage=preconditions reason=the database already contains a product schema` | The database holds a schema from another release. | There is no in-place upgrade. See [Upgrade](#upgrade). |
+| `baseline refused: stage=preconditions reason=the database already contains a product schema` | The install command requires an empty database. | Identify the installed artifact and check the supported in-place upgrade path. [Upgrade](#upgrade) |
 | `bootstrap refused: stage=identity-provider` | Stytch refused. Usually a missing redirect URL, or `billing_not_verified_for_email` for an address outside your own domain. | Check [Stytch settings](#stytch-settings). |
 | `bootstrap refused: stage=existing-records` | The organization already exists and disagrees with what you asked for. Nothing was written. | Use the same name and domain as the first time. |
 | `agentsec-api startup refused: stage=configuration` | A setting is missing or malformed. | Run `./zasp doctor`. In production compare with [cloud launch configuration](../operations/cloud-launch-configuration.md). |
@@ -749,18 +755,18 @@ The evaluation profiles do not give you this. Do not use them where egress contr
 | Organizations, members, roles, sessions and API tokens (a token's secret is shown once, through a reveal step) | PostgreSQL |
 | Inventory metadata read from providers: agents, identities, roles, policies, tools, resources and their relationships | PostgreSQL; copies in OpenSearch and Neo4j |
 | Findings, attack paths, policies, approvals, audit records | PostgreSQL |
-| Discovery evidence and exports | The evidence bucket, encrypted with a customer-managed key |
+| Discovery evidence and retained worker-based exports | The evidence bucket, encrypted with a customer-managed key on deployments with configured evidence storage |
+| Code-to-cloud period evidence snapshots | PostgreSQL, with the selected interval and capturing member's scope |
 | References to customer credentials: a role ARN, an external ID reference, a secret name | PostgreSQL. The secret values are in Secrets Manager. |
 | Hosted gateway decision records, when the gateway is enabled | PostgreSQL, deleted after `decisionRetentionDays` |
 
 ### What it does not store
 
 - **Customer credentials in its database.** OAuth tokens and client secrets live in Secrets Manager (or in Nango for the SaaS connectors). The database holds references.
-- **Secret values it sees while reading a provider.** Collectors record names and metadata. They do not record secrets, tokens, the values of environment variables, file contents, prompts or payloads.
+- **Secret values it sees while reading a provider.** Discovery collectors retain names and metadata and omit secrets, tokens, environment-variable values, prompts, and payloads. Repository assessments can produce redacted observations and reviewed change excerpts for an eligible Fix.
 - **Passwords.** Sign-in is delegated to the identity provider.
-- **Anything in the environments it reads.** Discovery uses read-only provider APIs. The exceptions are opt-in and listed under [Optional pieces](#optional-pieces): the remediation role, and runtime discovery in a customer cluster.
 
-A new environment is created with metadata-only data controls.
+A new Environment starts with metadata-only data controls. Discovery uses read-only provider APIs. Optional runtime discovery installs components in the customer cluster. Supervised AWS remediation and the GitHub draft writer use separately granted credentials. [Optional pieces](#optional-pieces)
 
 ### Secrets on the administrator's machine
 
@@ -776,8 +782,8 @@ Written on 2026-11-14, in an environment with Go, Node.js and PostgreSQL 18, and
 | Local profile, native dependencies: `up` from nothing, `status`, `logs`, `stop`, `start`, `upgrade`, `backup`, `uninstall`, `up` again, `restore` | Run. `up` took 39 seconds with the programs already built. The API answered `/healthz` `200`, the front served `/sign-in` `200`, `/api/v1/session/bootstrap` answered `401 authentication_required`, and sign-in start answered `302` to the identity provider. `/readyz` answered `503` (`policy-history`), as expected without a search endpoint. |
 | The identity provider in that run | A loopback stand-in (`deploy/zasp/testing/fake-identity-provider.mjs`) that answers the four directory requests `bootstrap-admin` makes. It issues no session. No sign-in was completed. |
 | Local profile with Docker, through `./zasp` | **Not run.** The commands `./zasp` issues are the ones `deploy/local/real-stack/README.md` records as run on 2026-11-13 and 2026-11-14. The additions in this change (starting the planner worker with the stack, `dump`, `load`) were not run with Docker. |
-| The evaluation chart | Rendered and linted with Helm 3.16.4; structure, required values and switches checked by tests. **Never installed on a cluster.** One image assumption is marked `UNVERIFIED` in `values.yaml`. |
+| The standalone evaluation configuration | Rendered and linted with Helm 3.16.4. Tests checked structure, required values, and switches. The original evaluation instructions did not include a cluster install. |
 | The chart's start script (`files/entrypoint.sh`) | Run once outside a cluster, on a machine laid out like the pod (the same paths, the Secret's keys as files from the rendered chart, PostgreSQL on port 5432, OpenFGA, the Temporal development server, moto and the identity stand-in on loopback). Its steps `prepare`, `fga-model`, `schema` (which installed the schema and created the first organization), `api`, three worker modes, `projector`, `front`, `status`, `verify` and `bootstrap` ran; the front answered `/sign-in` with `200` and `/api/v1/session/bootstrap` with `401`. That exercises the script, not Kubernetes: the init container order, probes, volumes, image contents, LocalStack's provisioning hook, OpenSearch and Neo4j were not exercised. |
 | Running without root | Automated: the worker accepts a key path beneath the local runtime directory, and refuses it inside Kubernetes or when the directory is open to other users (`services/platform/runtimepath`, `agentsec-worker/local_runtime_root_test.go`); `./zasp doctor` asks for no root-owned directory; the rendered chart has no container running as user 0 unless `volumePermissions.enabled=true`. **Not run:** the local stack end to end with the moved paths, and the chart's `fsGroup` ownership on a real volume. |
-| The `aws` profile | **Not run.** Checked against stand-ins only. The runbook it wraps has itself never been applied to an account. |
+| The `aws` profile | The original command checks used stand-ins only. |
 | Shell scripts | `./zasp`, `deploy/zasp/lib/*.sh` and the chart's two scripts pass ShellCheck 0.11.0 with no findings. |

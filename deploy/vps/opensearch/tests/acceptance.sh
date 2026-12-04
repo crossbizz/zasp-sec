@@ -218,6 +218,7 @@ node=$("${kube[@]}" get node -o json | jq -er 'select(.items | length == 1) | .i
 node_debian='node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3'
 node_alpine='node:22.23.1-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2'
 values=(--set-string "publicOrigin=https://zasp.example.test,secrets.existingSecret=unused,images.api=$node_alpine,images.worker=unused,images.web=$node_debian"
+        --set-string 'database.provider=postgres'
         --set 'persistence.enabled=true,networkPolicy.enabled=true' --set-string persistence.size=2Gi)
 if [[ ${1:-} != --evaluation-only ]]; then
   # In the combined drill, reuse the exact 3.8.0 image already on the kind node.

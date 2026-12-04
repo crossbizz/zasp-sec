@@ -91,6 +91,18 @@ func TestLoadRuntimeConfigIsStrict(t *testing.T) {
 	}
 }
 
+func TestSupabaseRuntimePostgresAuthoritiesShareProject(t *testing.T) {
+	const endpoint = "@aws-0-us-west-2.pooler.supabase.com:5432/zasp?sslmode=verify-full"
+	const core = "postgres://zasp_svc_api.projectref" + endpoint
+	const security = "postgres://zasp_svc_security_agent_api.projectref" + endpoint
+	if !validRuntimePostgresAuthorities(core, security) {
+		t.Fatal("distinct Supabase logins in the same project were refused")
+	}
+	if validRuntimePostgresAuthorities(core, strings.Replace(security, ".projectref", ".otherproject", 1)) {
+		t.Fatal("Supabase logins in different projects were accepted on the same shared pooler")
+	}
+}
+
 func TestConnectorWorkerOwnerIsPerProcessAndBounded(t *testing.T) {
 	first, err := newConnectorWorkerOwner("agentsec-api-7c8f9d6b4f-a1b2c", bytes.NewReader(make([]byte, 8)))
 	if err != nil || first != "agentsec-api:agentsec-api-7c8f9d6b4f-a1b2c:0000000000000000" || len(first) > 128 {

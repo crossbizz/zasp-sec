@@ -1,6 +1,7 @@
 const digest = (name, value) => `registry.example/zasp/${name}@sha256:${value.repeat(64)}`;
 
 export const productionReleaseFixture = Object.freeze({
+  database: Object.freeze({ provider: "neon" }),
   host: "app.zasp.example",
   tlsSecretName: "zasp-product-tls",
   secretProviderClass: "zasp-production-secrets",

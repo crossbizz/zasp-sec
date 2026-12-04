@@ -151,6 +151,7 @@ test("local doctor lists every missing prerequisite and exits 1", () => {
     assert.equal(result.status, 1, output(result));
     for (const expected of [
       /MISSING {2}curl is not installed/, /MISSING {2}openssl is not installed/, /MISSING {2}go is not installed/, /MISSING {2}node is not installed/,
+      /MISSING {2}ZASP_REAL_STACK_DATABASE_HOST must name the external PostgreSQL host/,
       /MISSING {2}docker is not installed/, /MISSING {2}zasp\.local-stack\.test is not mapped to this machine/,
       /run: echo '127\.0\.0\.1 zasp\.local-stack\.test' \| sudo tee -a \/etc\/hosts/,
       /MISSING {2}STYTCH_PROJECT_ID is not set/, /MISSING {2}STYTCH_SECRET is not set/, /MISSING {2}STYTCH_PUBLIC_TOKEN is not set/,
@@ -164,7 +165,7 @@ test("local doctor passes when the prerequisites are present, and never prints a
   const box = sandbox({
     tools: { curl: "", openssl: "", go: "", node: "echo v0.0.0", npm: "", docker: "exit 0" },
     config: `STYTCH_PROJECT_ID=project-test-example\nSTYTCH_SECRET=${secret}\nSTYTCH_PUBLIC_TOKEN=public-token-test-example\n` +
-      "ZASP_ORGANIZATION_NAME=Example\nZASP_ORGANIZATION_DOMAIN=example.test\nZASP_ADMIN_EMAIL=admin@example.test\nOPENROUTER_API_KEY=placeholder-model-key\n",
+      "DATABASE_PROVIDER=postgres\nZASP_ORGANIZATION_NAME=Example\nZASP_ORGANIZATION_DOMAIN=example.test\nZASP_ADMIN_EMAIL=admin@example.test\nOPENROUTER_API_KEY=placeholder-model-key\n",
   });
   try {
     writeFileSync(box.hosts, "127.0.0.1 localhost\n127.0.0.1   zasp.local-stack.test # zasp\n");
@@ -202,7 +203,7 @@ test("local doctor refuses an origin the product would refuse", () => {
 });
 
 test("local doctor in native mode asks for the native programs instead of Docker", () => {
-  const box = sandbox({ config: "ZASP_DEPENDENCIES=native\n", tools: { pg_ctl: "", initdb: "" } });
+  const box = sandbox({ config: "DATABASE_PROVIDER=postgres\nZASP_DEPENDENCIES=native\n", tools: { pg_ctl: "", initdb: "" } });
   try {
     // An explicit bin directory controls native startup even on a host with PostgreSQL on PATH.
     const result = box.run(["doctor"], { ZASP_POSTGRES_BIN: join(box.base, "missing-postgres") });
@@ -220,7 +221,7 @@ test("local doctor in native mode asks for the native programs instead of Docker
 // --- profile local ---------------------------------------------------------------
 
 const localTools = { curl: "", openssl: 'if [ "$1" = dgst ]; then cat >/dev/null; echo "SHA2-256(stdin)= abc"; fi', go: "", node: "echo v0.0.0", npm: "", docker: "exit 0" };
-const localConfig = "STYTCH_PROJECT_ID=project-test-example\nSTYTCH_SECRET=secret-test-example\nSTYTCH_PUBLIC_TOKEN=public-token-test-example\n";
+const localConfig = "DATABASE_PROVIDER=postgres\nSTYTCH_PROJECT_ID=project-test-example\nSTYTCH_SECRET=secret-test-example\nSTYTCH_PUBLIC_TOKEN=public-token-test-example\n";
 // A stand-in for stack.sh that behaves like it where zasp depends on it.
 const stackStub = state => `
 case "$1" in
@@ -361,7 +362,7 @@ test("stack.sh refuses an unknown dependency mode, and native mode names the mis
     assert.equal(unknown.status, 1);
     assert.match(unknown.stderr, /must be 'docker' or 'native'/);
     const native = spawnSync(bash, [stack, "up"], { encoding: "utf8", env: {
-      ...env, ZASP_REAL_STACK_DEPENDENCIES: "native", ZASP_REAL_STACK_PG_BIN: join(box.base, "missing-postgres"),
+      ...env, DATABASE_PROVIDER: "postgres", ZASP_REAL_STACK_DEPENDENCIES: "native", ZASP_REAL_STACK_PG_BIN: join(box.base, "missing-postgres"),
     } });
     assert.equal(native.status, 1);
     assert.match(native.stderr, /PostgreSQL 18 programs \(initdb, pg_ctl\) were not found; set ZASP_REAL_STACK_PG_BIN/);
@@ -372,7 +373,7 @@ test("stack.sh native mode leaves out the workers it cannot serve", () => {
   const box = sandbox({ real: ["curl", "ps"] });
   try {
     const env = { PATH: box.bin, HOME: box.base, ZASP_REAL_STACK_STATE: box.state, ZASP_REAL_STACK_OWNER_FILE: join(box.base, "owner"), ZASP_REAL_STACK_PG_PORT: "1" };
-    const status = spawnSync(bash, [stack, "status"], { encoding: "utf8", env: { ...env, ZASP_REAL_STACK_DEPENDENCIES: "native" } });
+    const status = spawnSync(bash, [stack, "status"], { encoding: "utf8", env: { ...env, DATABASE_PROVIDER: "postgres", ZASP_REAL_STACK_DEPENDENCIES: "native" } });
     assert.equal(status.status, 0, status.stderr);
     const names = status.stdout.split("\n").map(line => line.split(/\s+/)[0]).filter(Boolean);
     assert.deepEqual(names, ["postgres", "aws-emulator", "temporal", "openfga", "api", "worker-scheduler", "worker-projection-risk", "worker-security-agent-action", "projector", "ui", "hosts"]);
@@ -384,7 +385,7 @@ test("stack.sh native mode leaves out the workers it cannot serve", () => {
 const kubeConfig = values => "ZASP_ORIGIN=https://zasp.example.test:8443\nSTYTCH_PROJECT_ID=project-test-example\nSTYTCH_SECRET=secret-test-do-not-print-abcdef\n" +
   "STYTCH_PUBLIC_TOKEN=public-token-test-example\nZASP_ORGANIZATION_NAME=Example Security\nZASP_ORGANIZATION_DOMAIN=example.test\nZASP_ADMIN_EMAIL=admin@example.test\n" +
   "ZASP_IMAGE_API=registry.example.test/zasp/zasp-api:1\nZASP_IMAGE_WORKER=registry.example.test/zasp/zasp-worker:1\nZASP_IMAGE_WEB=registry.example.test/zasp/zasp-web:1\n" +
-  `ZASP_KUBE_VALUES=${values}\n`;
+  `ZASP_KUBE_VALUES=${values}\nDATABASE_PROVIDER=postgres\n`;
 const hasOpenssl = which("openssl") !== "";
 const needsOpenssl = hasOpenssl ? {} : { skip: "openssl is not installed" };
 
@@ -579,6 +580,33 @@ function render(box, extra = []) {
   return { ...result, documents: result.status === 0 ? loadAll(result.stdout).filter(Boolean) : [] };
 }
 const pod = documents => documents.find(document => document.kind === "StatefulSet").spec.template.spec;
+
+test("evaluation installs default to the Supabase session pooler with provider CA support", needsHelm, () => {
+  const box = kubeBox();
+  try {
+    const result = box.run(["secrets", "init"], {
+      DATABASE_PROVIDER: "",
+      ZASP_KUBE_DATABASE_HOST: "aws-0-us-west-2.pooler.supabase.com:5432",
+      ZASP_KUBE_DATABASE_PROJECT_REF: "exampleref",
+      ZASP_KUBE_DATABASE_CA_SECRET: "zasp-db-ca",
+    });
+    assert.equal(result.status, 0, output(result));
+    const overrides = ["--set", "secrets.existingSecret=supabase-inputs"];
+    const rendered = render(box, overrides);
+    assert.equal(rendered.status, 0, rendered.stderr);
+    const settings = rendered.documents.find(document => document.metadata.name === "zasp-settings").data;
+    assert.equal(settings.DATABASE_PROVIDER, "supabase");
+    assert.equal(settings.ZASP_DATABASE_MODE, "external");
+    assert.equal(settings.ZASP_DATABASE_PROJECT_REF, "exampleref");
+    const spec = pod(rendered.documents);
+    assert.doesNotMatch(spec.initContainers.find(container => container.name === "database-init").args[0], /CREATE DATABASE zasp OWNER/);
+    assert.ok(spec.initContainers.find(container => container.name === "prepare").volumeMounts.some(mount => mount.name === "database-ca"));
+    assert.equal(spec.volumes.find(volume => volume.name === "database-ca").secret.secretName, "zasp-db-ca");
+    const transaction = render(box, [...overrides, "--set", "database.external.host=aws-0-us-west-2.pooler.supabase.com:6543"]);
+    assert.notEqual(transaction.status, 0);
+    assert.match(transaction.stderr, /session pooler endpoint on port 5432/);
+  } finally { box.done(); }
+});
 
 test("OpenSearch mounts its data from the existing claim on installation and upgrade", needsHelm, () => {
   const box = kubeBox();
@@ -801,6 +829,13 @@ test("aws release passes the Terraform values, then the operator's values, and d
     assert.equal(result.status, 0, output(result));
     assert.match(result.stdout, new RegExp(`would run: helm -n agentsec upgrade --install zasp \\S+/deploy/staging/product --create-namespace -f \\S+/values-terraform.json -f ${box.values} --timeout 20m`));
     assert.doesNotMatch(result.stdout, /--wait|--atomic/);
+    const custom = { DATABASE_PROVIDER: "neon" };
+    const infrastructure = box.run(["--dry-run", "install", "infrastructure"], custom);
+    const release = box.run(["--dry-run", "install", "release"], custom);
+    assert.equal(infrastructure.status, 0, output(infrastructure));
+    assert.equal(release.status, 0, output(release));
+    assert.match(infrastructure.stdout, /-var=product_database_provider=neon/);
+    assert.match(release.stdout, /--set-string database.provider=neon/);
   } finally { box.done(); }
 });
 

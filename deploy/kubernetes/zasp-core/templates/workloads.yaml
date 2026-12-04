@@ -82,6 +82,7 @@ spec:
           resources:
             {{- include "core.limits" . | nindent 12 }}
           env:
+            {{- include "core.databaseProviderEnv" $ | nindent 12 }}
             - { name: PGSSLROOTCERT, value: /var/run/secrets/zasp-db/ca.crt }
             - name: ZASP_POSTGRES_DSN
               valueFrom: { secretKeyRef: { name: zasp-core-db-verifier, key: postgres-dsn } }

@@ -15,7 +15,8 @@ func coreReleaseOperation(id string) bool {
 		"inviteMember", "listMemberInvitations", "listGroupMappings", "updateGroupMappings", "listSSOConnections",
 		"createSSOConnection", "deleteSSOConnection", "testSSOConnection", "listSCIMConnections", "createSCIMConnection", "deleteSCIMConnection",
 		"listAPITokens", "createAPIToken", "rotateAPIToken", "getAPITokenPolicy", "putAPITokenPolicy",
-		"revokeAPIToken", "listAPITokenRevealGrants", "revealAPIToken", "acknowledgeAPITokenRevealGrant":
+		"revokeAPIToken", "listAPITokenRevealGrants", "revealAPIToken", "acknowledgeAPITokenRevealGrant",
+		"putAssessmentProducerGrant", "submitAssessmentReport", "submitBuildAttestation":
 		return true
 	case "listIntegrationCatalog", "listIntegrations", "createIntegration", "getIntegration", "updateIntegration", "deleteIntegration",
 		"authorizeIntegration", "authorizeIntegrationReference", "remediateIntegrationAuthorization", "completeIntegrationOAuthCallback",
@@ -38,7 +39,8 @@ func coreReleaseOperation(id string) bool {
 		return true
 	case "listComplianceControls", "listComplianceEvidence", "getComplianceEvidence", "listComplianceEditions",
 		"listComplianceCoverage", "listComplianceCoverageEvidence", "importComplianceEdition",
-		"createComplianceExport", "getComplianceExport", "createComplianceDownloadGrant", "downloadComplianceExport":
+		"createComplianceExport", "getComplianceExport", "createComplianceDownloadGrant", "downloadComplianceExport",
+		"createCodeCloudPeriodExport", "getCodeCloudPeriodExport":
 		return true
 	case "listSessions", "getSession", "listSessionEvents", "getSessionEvent", "revokeSession", "getSessionIntent",
 		"listAuditEvents", "getOrganizationAIControls", "updateOrganizationAIControls", "getEnvironmentAIControls", "updateEnvironmentAIControls",
@@ -57,7 +59,7 @@ func coreReleaseCapabilities(granted []string) []string {
 		case "inventory.read", "inventory.write", "scope.switch", "policies.read", "policies.write", "integrations.read",
 			"integrations.write", "sensors.read", "sensors.write", "findings.read", "findings.write", "attack-paths.read",
 			"administration.read", "system.read", "identity.manage", "identity.groups.manage", "identity.scopes.manage",
-			"api-access.manage", "audit.read", "sessions.read", "sessions.revoke", "compliance.read", "compliance.exports", "data-controls.manage":
+			"api-access.manage", "audit.read", "sessions.read", "sessions.revoke", "compliance.read", "compliance.exports", "compliance.code-cloud-period", "data-controls.manage":
 			return false
 		}
 		return true
