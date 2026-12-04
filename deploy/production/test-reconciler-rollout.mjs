@@ -2,13 +2,14 @@ import { validAuditExportCIDRs } from "./audit-export-network.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { load, JSON_SCHEMA } from "js-yaml";
 import { validateTestReconcilerNetwork } from "./test-reconciler-network.mjs";
+import { databaseWorkerSettings } from "./database-rollout.mjs";
 
 const keys = ["enabled", "awsRegion", "roleArn", "databaseSecretArn", "evidenceBucket", "evidenceOwner", "evidenceKMSKeyArn", "databaseCIDRs", "stsCIDRs", "s3CIDRs", "kmsCIDRs"];
 function requireValue(condition) {
   if (!condition) throw new Error("release rejected: test reconciler authority");
 }
 
-export function validateTestReconcilerResources(resources, expected, schemaVersion) {
+export function validateTestReconcilerResources(resources, expected, schemaVersion, database) {
   requireValue(Array.isArray(resources));
   const name = "zasp-test-reconciler", marker = /zasp-test-reconciler|ZASP_TEST_RECONCILER_|security-agent-test-reconciler/;
   if (expected === undefined) {
@@ -44,16 +45,17 @@ export function validateTestReconcilerResources(resources, expected, schemaVersi
   const image = resources.find(r => r.kind === "Deployment" && r.metadata?.name === "agentsec-security-agent")?.spec?.template?.spec?.containers?.[0]?.image;
   requireValue(matches(image, /^[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$/));
   const value = (name, value) => ({ name, value });
+  const databaseWorker = databaseWorkerSettings(database);
   const container = {
     name: "worker", image, imagePullPolicy: "IfNotPresent", command: ["/bin/sh", "-ec"],
     args: ['export ZASP_POSTGRES_DSN="$(cat /var/run/secrets/zasp-test-reconciler/postgres-dsn)"; exec /app/agentsec-worker'],
     ports: [{ name: "internal", containerPort: 8081 }],
-    env: [value("ZASP_WORKER_MODE", "security-agent-test-reconciler"), value("ZASP_DATABASE_AUTHORITY", "zasp_security_agent_worker"),
+    env: [...databaseWorker.env, value("ZASP_WORKER_MODE", "security-agent-test-reconciler"), value("ZASP_DATABASE_AUTHORITY", "zasp_security_agent_worker"),
       { name: "ZASP_WORKER_ID", valueFrom: { fieldRef: { fieldPath: "metadata.name" } } },
       value("ZASP_POLL_INTERVAL", "1s"), value("ZASP_LEASE_DURATION", "60s"), value("ZASP_BATCH_SIZE", "1"), value("ZASP_SHUTDOWN_TIMEOUT", "20s"),
       value("ZASP_AWS_REGION", expected.awsRegion), value("ZASP_EVIDENCE_BUCKET", expected.evidenceBucket), value("ZASP_EVIDENCE_BUCKET_OWNER", expected.evidenceOwner), value("ZASP_EVIDENCE_KMS_KEY_ARN", expected.evidenceKMSKeyArn),
       value("ZASP_TEST_RECONCILER_ROLE_ARN", expected.roleArn), value("ZASP_TEST_RECONCILER_WEB_IDENTITY_TOKEN_FILE", "/var/run/secrets/eks.amazonaws.com/serviceaccount/token")],
-    volumeMounts: [{ name: "database", mountPath: "/var/run/secrets/zasp-test-reconciler", readOnly: true }, { name: "identity", mountPath: "/var/run/secrets/eks.amazonaws.com/serviceaccount", readOnly: true }],
+    volumeMounts: [...databaseWorker.volumeMounts, { name: "database", mountPath: "/var/run/secrets/zasp-test-reconciler", readOnly: true }, { name: "identity", mountPath: "/var/run/secrets/eks.amazonaws.com/serviceaccount", readOnly: true }],
     startupProbe: { httpGet: { path: "/healthz", port: "internal" }, failureThreshold: 30, periodSeconds: 2, timeoutSeconds: 1 },
     readinessProbe: { httpGet: { path: "/readyz", port: "internal" }, failureThreshold: 3, periodSeconds: 5, timeoutSeconds: 2 },
     livenessProbe: { httpGet: { path: "/healthz", port: "internal" }, failureThreshold: 3, periodSeconds: 10, timeoutSeconds: 2 },
@@ -68,7 +70,7 @@ export function validateTestReconcilerResources(resources, expected, schemaVersi
     ],
     securityContext: { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: { type: "RuntimeDefault" } },
     containers: [container],
-    volumes: [{ name: "database", csi: { driver: "secrets-store.csi.k8s.io", readOnly: true, volumeAttributes: { secretProviderClass: `${name}-secrets` } } },
+    volumes: [...databaseWorker.volumes, { name: "database", csi: { driver: "secrets-store.csi.k8s.io", readOnly: true, volumeAttributes: { secretProviderClass: `${name}-secrets` } } },
       { name: "identity", projected: { sources: [{ serviceAccountToken: { audience: "sts.amazonaws.com", expirationSeconds: 3600, path: "token" } }] } }],
   });
   equal(deployment.spec, { replicas: 2, revisionHistoryLimit: 3, progressDeadlineSeconds: 600,

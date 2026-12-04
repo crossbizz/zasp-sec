@@ -8,6 +8,10 @@ environment = "production"
 region      = "us-west-2"    # Decision D1. availability_zones must be in it.
 account_id  = "000000000000" # REPLACE: the twelve-digit AWS account ID.
 
+# The product database is provisioned separately. Set "neon" or "postgres"
+# here to override the Supabase default in the generated Helm values.
+product_database_provider = "supabase"
+
 # The release contract and the Helm examples assume this exact name: role names
 # are <cluster_name>-<workload> and secret names are <cluster_name>/<name>.
 cluster_name           = "zasp-production"
@@ -20,7 +24,7 @@ private_subnet_cidrs = ["10.80.0.0/20", "10.80.16.0/20"]
 # The Attack Lab subnets default to 10.80.32.0/20 and 10.80.48.0/20.
 
 # Decision D3: internet path. Two CIDRs create public subnets, an internet
-# gateway and one NAT gateway. Without them the product cannot reach Neon,
+# gateway and one NAT gateway. Without them the product cannot reach Supabase,
 # Stytch or OpenRouter and has no internet-facing load balancer.
 public_subnet_cidrs = ["10.80.64.0/24", "10.80.65.0/24"]
 
@@ -94,7 +98,7 @@ kubernetes_connector_egress_cidrs = ["203.0.113.0/28"]
 finding_ticket_egress_cidrs       = ["192.0.2.64/28"]
 attack_lab_target_egress_cidrs    = ["203.0.113.0/28"]
 # Private addresses the Attack Lab proxy reaches the product database on.
-# Neon is not inside the VPC; see "Known gaps" in the runbook.
+# Hosted PostgreSQL is outside the VPC. See "Known gaps" in the runbook.
 attack_lab_database_egress_cidrs = ["10.30.0.0/24"]
 
 tags = {

@@ -21,7 +21,6 @@ import (
 	"syscall"
 	"time"
 
-
 	"github.com/zasp-ai/zasp-sec/services/platform/apiserver"
 	"github.com/zasp-ai/zasp-sec/services/platform/bootstrap"
 )
@@ -79,12 +78,12 @@ func run(arguments []string, getenv func(string) string, output io.Writer) error
 	if err != nil {
 		return err
 	}
-	dsn := getenv("ZASP_POSTGRES_DSN")
+	dsn, err := runtimepostgres.OperatorDSN(getenv)
 	origin := strings.TrimSuffix(getenv("ZASP_PUBLIC_ORIGIN"), "/")
 	storeID, modelID := getenv("ZASP_OPENFGA_STORE_ID"), getenv("ZASP_OPENFGA_MODEL_ID")
 	mode, pinned := getenv("ZASP_DEPLOYMENT_MODE"), getenv("ZASP_ORGANIZATION_ID")
 	// The authorization store and model are bound together or not at all.
-	if dsn == "" || origin == "" || (storeID == "") != (modelID == "") || mode != "saas" && mode != "single_tenant" {
+	if err != nil || origin == "" || (storeID == "") != (modelID == "") || mode != "saas" && mode != "single_tenant" {
 		return refusal{stage: stageConfiguration}
 	}
 	// A single-tenant deployment serves exactly its configured Organization,

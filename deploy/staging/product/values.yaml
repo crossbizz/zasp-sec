@@ -428,7 +428,7 @@ schema:
   # release-specific registrations). It needs a superuser and cannot run on
   # managed PostgreSQL.
   install: baseline
-  expectedVersion: 49
+  expectedVersion: 61
   migrationTimeout: 10m
   # Baseline only. Set true once the first Organization exists (zasp-bootstrap)
   # and its provider reference is stored as the Stytch organization secret: the
@@ -446,9 +446,15 @@ approvalMaintenance:
   # Existing Kubernetes Secret whose key seed holds exactly 32 raw bytes.
   key:
     secretName: ""
+database:
+  # Product PostgreSQL authority. Use Supabase direct or session pooling on
+  # port 5432 for the operator and service DSNs in the existing Secrets.
+  provider: supabase # supabase, neon or postgres
+  # Name of a Secret in the release namespace with the database root CA as ca.crt.
+  caSecretName: ""
 postgres:
-  # Empty or tcp: PostgreSQL on the DSN's port. websocket: PostgreSQL inside
-  # TLS on port 443 of the DSN's host, for networks that allow only HTTPS egress.
+  # Empty or tcp: PostgreSQL on the DSN's port. The optional Neon websocket
+  # transport carries PostgreSQL inside TLS on port 443 of the DSN's host.
   transport: ""
 # The baseline schema creates these service logins under fixed names. The
 # installing role must be named zasp_operator.

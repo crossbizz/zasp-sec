@@ -32,6 +32,8 @@ Create secret values only in the approved secret manager. Helm values contain ob
 
 ### Schema installation
 
+The product database defaults to Supabase. Populate the existing operator and service DSN secrets with connections to the same dedicated Supabase database. Use TCP on port 5432 with the direct endpoint or the shared Session pooler. Set `database.provider: neon` or `database.provider: postgres` to use another provider and supply its DSNs. [Database setup](baseline-schema-install.md#requirements)
+
 The hosted chart's schema job has two forms, selected by `schema.install`.
 
 | `schema.install` | What the job runs | Database role |
@@ -66,6 +68,7 @@ The job does not run `register-temporal-executor-principals` or any `up-` comman
 
    | Value | Setting |
    | --- | --- |
+   | `database.provider` | `supabase` (the default), `neon`, or `postgres` |
    | `schema.install` | `baseline` (the default) |
    | `schema.expectedVersion` | `61` |
    | `runtime.sessionSearchPhase`, `rollout.discoveryScheduleReplayPhase` | `precision-intake`, `active` |
@@ -197,6 +200,8 @@ node deploy/production/discovery-schema60-transition.mjs \
   --values /absolute/path/to/release-values.yaml \
   --scheduler-image registry.example/agentsec-worker@sha256:reviewed-digest
 ```
+
+Set `database.provider: postgres` or `database.provider: neon` for this historical migration-chain release in the reviewed release values file. New Supabase installations use the baseline job.
 
 The command performs two atomic Helm applications. It first installs the
 schema-59 maintenance phase and then reads the live cluster. It refuses to

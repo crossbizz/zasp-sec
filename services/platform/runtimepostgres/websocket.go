@@ -52,8 +52,19 @@ func Connect(ctx context.Context, dsn string) (*pgx.Conn, error) {
 
 func applyTransport(config *pgconn.Config) error {
 	enabled, err := websocketTransport()
-	if err != nil || !enabled {
+	if err != nil {
 		return err
+	}
+	if supabaseHost(config.Host) && (enabled || config.Port == 6543) {
+		return errors.New("Supabase requires a direct or session-pooler PostgreSQL connection over TCP")
+	}
+	if !enabled {
+		for _, fallback := range config.Fallbacks {
+			if supabaseHost(fallback.Host) && fallback.Port == 6543 {
+				return errors.New("Supabase requires a direct or session-pooler PostgreSQL connection over TCP")
+			}
+		}
+		return nil
 	}
 	// The WebSocket is the encrypted channel, and its certificate is always
 	// verified against the DSN's host, whatever sslmode asked for. A DSN that

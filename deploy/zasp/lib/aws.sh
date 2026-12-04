@@ -29,6 +29,16 @@ aws_require_file() {
   [ -n "${!1:-}" ] || die "set $1 in $ZASP_CONFIG_FILE ($2)"
   [ -f "${!1}" ] || die "$1 names '${!1}', which does not exist ($2)"
 }
+aws_database_provider() {
+  local provider="${DATABASE_PROVIDER:-}"
+  if [ -z "$provider" ] && [ -f "$AWS_WORK/values-terraform.json" ]; then
+    provider="$(jq -er '.database.provider // "supabase"' "$AWS_WORK/values-terraform.json")" || return 1
+  fi
+  case "${provider:-supabase}" in
+    supabase|neon|postgres) printf '%s\n' "${provider:-supabase}" ;;
+    *) die "DATABASE_PROVIDER must be supabase, neon or postgres" ;;
+  esac
+}
 aws_api_image() {
   if [ -n "${ZASP_AWS_API_IMAGE:-}" ]; then
     echo "$ZASP_AWS_API_IMAGE"
@@ -105,7 +115,7 @@ aws_steps() {
 Production on AWS is a sequence of steps. ./zasp runs the ones marked [zasp];
 the others need a person and are described in docs/operations/production-aws-runbook.md.
 
-   1. Prepare the product database (role zasp_operator, database zasp)        manual, runbook step 1
+   1. Prepare the product database (Supabase by default, role zasp_operator)  manual, runbook step 1
    2. Create the AWS resources                                                [zasp] ./zasp install infrastructure --yes
    3. Reach the cluster; install the secrets store driver, ingress-nginx,
       Prometheus Operator CRDs, metrics-server and (optionally) cert-manager  manual, runbook step 3
@@ -127,8 +137,14 @@ aws_install_infrastructure() {
   aws_require_file ZASP_AWS_TFVARS "your copy of deploy/production/example.tfvars"
   require_tool terraform
   aws_work
+  local database_args=()
+  if [ -n "${DATABASE_PROVIDER:-}" ]; then
+    local provider
+    provider="$(aws_database_provider)" || die "could not determine database.provider"
+    database_args=("-var=product_database_provider=$provider")
+  fi
   run "${AWS_TERRAFORM[@]}" init -input=false -lockfile=readonly || die "terraform init failed"
-  run "${AWS_TERRAFORM[@]}" plan -input=false "-var-file=$ZASP_AWS_TFVARS" "-out=$AWS_WORK/zasp.plan" || die "terraform plan failed"
+  run "${AWS_TERRAFORM[@]}" plan -input=false "-var-file=$ZASP_AWS_TFVARS" ${database_args[@]+"${database_args[@]}"} "-out=$AWS_WORK/zasp.plan" || die "terraform plan failed"
   if [ "${ZASP_YES:-0}" != "1" ]; then
     note "the plan is in $AWS_WORK/zasp.plan. Review it, then apply it with: ./zasp install infrastructure --yes"
     return 0
@@ -207,6 +223,11 @@ aws_release_action() {
   local files=(-f "$AWS_WORK/values-terraform.json")
   [ ! -f "$AWS_WORK/values-images.yaml" ] || files+=(-f "$AWS_WORK/values-images.yaml")
   files+=(-f "$ZASP_AWS_VALUES")
+  if [ -n "${DATABASE_PROVIDER:-}" ]; then
+    local provider
+    provider="$(aws_database_provider)" || die "could not determine database.provider"
+    files+=(--set-string "database.provider=$provider")
+  fi
   if [ "${ZASP_DRY_RUN:-0}" = "1" ]; then
     say "would verify signed advisory evidence and compare the Helm render and hook set before applying"
     run "${AWS_HELM[@]}" upgrade --install "$AWS_RELEASE" "$AWS_CHART" --create-namespace "${files[@]}" --timeout 20m "$@"
@@ -226,6 +247,21 @@ aws_install_dsns() {
   [ -n "${ZASP_AWS_DATABASE_HOST:-}" ] || die "set ZASP_AWS_DATABASE_HOST in $ZASP_CONFIG_FILE (the database host the service logins use)"
   require_tool psql
   require_tool jq
+  local provider project_ref="${ZASP_AWS_DATABASE_PROJECT_REF:-}" login_suffix=""
+  provider="$(aws_database_provider)" || die "could not determine database.provider"
+  if [ "$provider" = supabase ]; then
+    local supabase_host='^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(:5432)?$'
+    [[ "$ZASP_AWS_DATABASE_HOST" =~ $supabase_host ]] || die "ZASP_AWS_DATABASE_HOST must use a Supabase direct or session pooler endpoint on port 5432"
+    local hostname
+    hostname="$(printf '%s' "${ZASP_AWS_DATABASE_HOST%%:*}" | LC_ALL=C tr 'A-Z' 'a-z')"
+    case "$hostname" in
+      *.pooler.supabase.com|*.pooler.supabase.com.)
+        [ -n "$project_ref" ] || die "set ZASP_AWS_DATABASE_PROJECT_REF for the Supabase session pooler"
+        [[ "$project_ref" =~ ^[a-z0-9]+$ ]] || die "ZASP_AWS_DATABASE_PROJECT_REF must be a Supabase project reference"
+        login_suffix=".$project_ref"
+        ;;
+    esac
+  fi
   if [ "${ZASP_DRY_RUN:-0}" = "1" ]; then
     say "would run: for each login in 'terraform output postgres_dsn_secret_logins': ALTER ROLE <login> PASSWORD <generated>; aws secretsmanager put-secret-value --secret-id <entry> --secret-string file://<private file>"
     say "would run: kubectl create secret generic zasp-temporal-executor zasp-temporal-compensation zasp-authorization-adapter zasp-approval-maintenance-dsn (key postgres-dsn)"
@@ -243,7 +279,7 @@ aws_install_dsns() {
     password="$(random_hex 24)"
     printf 'ALTER ROLE "%s" PASSWORD '"'"'%s'"'"';\n' "$login" "$password" | PGCONNECT_TIMEOUT=20 psql -X -q -v ON_ERROR_STOP=1 "$(cat "$ZASP_AWS_OPERATOR_DSN_FILE")" >/dev/null ||
       { rm -rf "$staging"; die "the password of $login was not set"; }
-    (umask 077; printf 'postgres://%s:%s@%s/zasp?sslmode=require' "$login" "$password" "$ZASP_AWS_DATABASE_HOST" > "$staging/dsn")
+    (umask 077; printf 'postgres://%s%s:%s@%s/zasp?sslmode=verify-full' "$login" "$login_suffix" "$password" "$ZASP_AWS_DATABASE_HOST" > "$staging/dsn")
     "${AWS_CLI[@]}" secretsmanager put-secret-value --secret-id "$secret" --secret-string "file://$staging/dsn" >/dev/null </dev/null || { rm -rf "$staging"; die "the DSN of $login was not stored in $secret"; }
     note "stored the DSN of $login"
   done < "$staging/logins"
@@ -339,6 +375,7 @@ aws_secrets_init() {
 # changes no setting of the deployment and touches no cluster resource.
 aws_demo() {
   local image staging status=0
+  local database_tls=()
   image="$(aws_api_image)"
   if [ "${ZASP_DRY_RUN:-0}" = "1" ]; then
     printf 'would run: docker run --rm --entrypoint /app/zasp-demo --env-file <private file> %s' "${image:-<api image>}"
@@ -350,6 +387,10 @@ aws_demo() {
   [ -n "${ZASP_AWS_HOST:-}" ] || die "set ZASP_AWS_HOST in $ZASP_CONFIG_FILE"
   [ -n "$image" ] || die "the API image is unknown: run './zasp install images' or set ZASP_AWS_API_IMAGE"
   require_tool docker
+  if [ -n "${PGSSLROOTCERT:-}" ]; then
+    aws_require_file PGSSLROOTCERT "the database CA certificate"
+    database_tls=(--volume "$PGSSLROOTCERT:/var/run/secrets/zasp-database/ca.crt:ro" --env PGSSLROOTCERT=/var/run/secrets/zasp-database/ca.crt)
+  fi
   if [ "$1" = seed ]; then
     [ -n "${STYTCH_PROJECT_ID:-}" ] && [ -n "${STYTCH_SECRET:-}" ] || die "set STYTCH_PROJECT_ID and STYTCH_SECRET in $ZASP_CONFIG_FILE"
   fi
@@ -365,7 +406,7 @@ aws_demo() {
       printf 'ZASP_OPENFGA_STORE_ID=%s\nZASP_OPENFGA_MODEL_ID=%s\n' "${ZASP_AWS_OPENFGA_STORE_ID:-}" "${ZASP_AWS_OPENFGA_MODEL_ID:-}"
     } > "$staging/env"
   )
-  docker run --rm --entrypoint /app/zasp-demo --env-file "$staging/env" "$image" "$@" || status=$?
+  docker run --rm ${database_tls[@]+"${database_tls[@]}"} --entrypoint /app/zasp-demo --env-file "$staging/env" "$image" "$@" || status=$?
   rm -rf "$staging"
   [ "$status" -eq 0 ] || die "the demo command did not finish (see the message above)"
 }
@@ -377,6 +418,7 @@ aws_bootstrap_admin() {
   [ -n "${STYTCH_PROJECT_ID:-}" ] && [ -n "${STYTCH_SECRET:-}" ] || die "set STYTCH_PROJECT_ID and STYTCH_SECRET in $ZASP_CONFIG_FILE"
   [ -n "${ZASP_AWS_OPENFGA_STORE_ID:-}" ] && [ -n "${ZASP_AWS_OPENFGA_MODEL_ID:-}" ] || die "set ZASP_AWS_OPENFGA_STORE_ID and ZASP_AWS_OPENFGA_MODEL_ID (runbook step 6)"
   local image result reference staging
+  local database_tls=()
   image="$(aws_api_image)"
   [ -n "$image" ] || die "the API image is unknown: run './zasp install images' or set ZASP_AWS_API_IMAGE"
   require_tool docker
@@ -385,6 +427,10 @@ aws_bootstrap_admin() {
     say "would run: aws secretsmanager put-secret-value --secret-id $AWS_SECRET_PREFIX/stytch-organization-id --secret-string file://<private file>"
     say "would run: helm upgrade --install ... --set schema.registerIdentityVerifiers=true"
     return 0
+  fi
+  if [ -n "${PGSSLROOTCERT:-}" ]; then
+    aws_require_file PGSSLROOTCERT "the database CA certificate"
+    database_tls=(--volume "$PGSSLROOTCERT:/var/run/secrets/zasp-database/ca.crt:ro" --env PGSSLROOTCERT=/var/run/secrets/zasp-database/ca.crt)
   fi
   # Check the exact registration-phase render and bootstrap image before a
   # container receives operator credentials or changes the first organization.
@@ -400,7 +446,7 @@ aws_bootstrap_admin() {
       printf 'ZASP_OPENFGA_STORE_ID=%s\nZASP_OPENFGA_MODEL_ID=%s\n' "$ZASP_AWS_OPENFGA_STORE_ID" "$ZASP_AWS_OPENFGA_MODEL_ID"
     } > "$staging/env"
   )
-  result="$(docker run --rm --entrypoint /app/zasp-bootstrap --env-file "$staging/env" "$image" -organization-name "$1" -domain "$2" -admin-email "$3")" ||
+  result="$(docker run --rm ${database_tls[@]+"${database_tls[@]}"} --entrypoint /app/zasp-bootstrap --env-file "$staging/env" "$image" -organization-name "$1" -domain "$2" -admin-email "$3")" ||
     { rm -rf "$staging"; die "bootstrap refused (see the stage above and docs/operations/first-organization-bootstrap.md)"; }
   reference="$(printf '%s' "$result" | sed -E 's/.*"organization_reference":"([^"]+)".*/\1/')"
   case "$reference" in

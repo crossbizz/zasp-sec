@@ -40,28 +40,31 @@ type PreflightCheck struct {
 }
 
 type PreflightInput struct {
-	IAMRole                 bool   `json:"iam_role"`
-	IRSABinding             bool   `json:"irsa_binding"`
-	S3Evidence              bool   `json:"s3_evidence"`
-	KMS                     bool   `json:"kms"`
-	Secrets                 bool   `json:"secrets"`
-	Queues                  bool   `json:"queues"`
-	DeadLetterQueue         bool   `json:"dead_letter_queue"`
-	QueuePermissions        bool   `json:"queue_permissions"`
-	OpenSearchReachable     bool   `json:"opensearch_reachable"`
-	OpenSearchIndexAccess   bool   `json:"opensearch_index_access"`
-	EKSVersionSupported     bool   `json:"eks_version_supported"`
-	FargateProfile          bool   `json:"fargate_profile"`
-	AttackLabNamespace      bool   `json:"attack_lab_namespace"`
-	PrivateNetworking       bool   `json:"private_networking"`
-	NeonMigrationCompatible bool   `json:"neon_migration_compatible"`
-	NeonPoolReachable       bool   `json:"neon_pool_reachable"`
-	StytchProjectReachable  bool   `json:"stytch_project_reachable"`
-	StytchSessionReachable  bool   `json:"stytch_session_reachable"`
-	SensorMode              string `json:"sensor_mode"`
-	KernelSupported         bool   `json:"kernel_supported"`
-	BTFPresent              bool   `json:"btf_present"`
-	TetragonSupported       bool   `json:"tetragon_supported"`
+	IAMRole                     bool   `json:"iam_role"`
+	IRSABinding                 bool   `json:"irsa_binding"`
+	S3Evidence                  bool   `json:"s3_evidence"`
+	KMS                         bool   `json:"kms"`
+	Secrets                     bool   `json:"secrets"`
+	Queues                      bool   `json:"queues"`
+	DeadLetterQueue             bool   `json:"dead_letter_queue"`
+	QueuePermissions            bool   `json:"queue_permissions"`
+	OpenSearchReachable         bool   `json:"opensearch_reachable"`
+	OpenSearchIndexAccess       bool   `json:"opensearch_index_access"`
+	EKSVersionSupported         bool   `json:"eks_version_supported"`
+	FargateProfile              bool   `json:"fargate_profile"`
+	AttackLabNamespace          bool   `json:"attack_lab_namespace"`
+	PrivateNetworking           bool   `json:"private_networking"`
+	DatabaseProvider            string `json:"database_provider,omitempty"`
+	DatabaseMigrationCompatible *bool  `json:"database_migration_compatible,omitempty"`
+	DatabasePoolReachable       *bool  `json:"database_pool_reachable,omitempty"`
+	NeonMigrationCompatible     bool   `json:"neon_migration_compatible"`
+	NeonPoolReachable           bool   `json:"neon_pool_reachable"`
+	StytchProjectReachable      bool   `json:"stytch_project_reachable"`
+	StytchSessionReachable      bool   `json:"stytch_session_reachable"`
+	SensorMode                  string `json:"sensor_mode"`
+	KernelSupported             bool   `json:"kernel_supported"`
+	BTFPresent                  bool   `json:"btf_present"`
+	TetragonSupported           bool   `json:"tetragon_supported"`
 }
 
 type PreflightReport struct {
@@ -73,13 +76,28 @@ func EvaluatePreflight(input PreflightInput) (PreflightReport, error) {
 	if !contains([]string{"disabled", "optional", "required"}, input.SensorMode) {
 		return PreflightReport{}, errPreflightRejected
 	}
+	provider := input.DatabaseProvider
+	databaseReady := input.DatabaseMigrationCompatible != nil && *input.DatabaseMigrationCompatible &&
+		input.DatabasePoolReachable != nil && *input.DatabasePoolReachable
+	// Older reports contain only the provider-specific observations.
+	if input.DatabaseMigrationCompatible == nil && input.DatabasePoolReachable == nil &&
+		(provider == "neon" || provider == "" && (input.NeonMigrationCompatible || input.NeonPoolReachable)) {
+		provider = "neon"
+		databaseReady = input.NeonMigrationCompatible && input.NeonPoolReachable
+	}
+	if provider == "" {
+		provider = "supabase"
+	}
+	if !contains([]string{"supabase", "neon", "postgres"}, provider) {
+		return PreflightReport{}, errPreflightRejected
+	}
 	checks := []PreflightCheck{
 		check("iam_irsa", input.IAMRole && input.IRSABinding, true, "allow the product role trust and bind its Kubernetes service account"),
 		check("s3_kms_secrets", input.S3Evidence && input.KMS && input.Secrets, true, "grant the product role scoped S3, KMS, and Secrets Manager access"),
 		check("sqs", input.Queues && input.DeadLetterQueue && input.QueuePermissions, true, "create the required queue/DLQ pair and grant producer/consumer actions"),
 		check("opensearch", input.OpenSearchReachable && input.OpenSearchIndexAccess, true, "allow the private endpoint and required index operations"),
 		check("eks_fargate", input.EKSVersionSupported && input.FargateProfile && input.AttackLabNamespace && input.PrivateNetworking, false, "configure the Attack Lab namespace, Fargate selector, and private endpoints"),
-		check("neon", input.NeonMigrationCompatible && input.NeonPoolReachable, true, "verify the supported schema and pooled database endpoint"),
+		check(provider, databaseReady, true, "verify the supported schema and database endpoint"),
 		check("stytch", input.StytchProjectReachable && input.StytchSessionReachable, true, "verify the Stytch project and session endpoint"),
 	}
 	sensorReady := input.SensorMode == "disabled" || input.KernelSupported && input.BTFPresent && input.TetragonSupported
@@ -280,7 +298,7 @@ type UpgradeReport struct {
 func EvaluateUpgrade(input UpgradeInput) (UpgradeReport, error) {
 	checks := []PreflightCheck{
 		check("version", compatibleVersion(input.CurrentVersion, input.TargetVersion), true, "upgrade only from the previous supported product version"),
-		check("migration", input.MigrationCompatible, true, "resolve incompatible Neon migrations before upgrade"),
+		check("migration", input.MigrationCompatible, true, "resolve incompatible database migrations before upgrade"),
 		check("bundle", input.BundleFormatCompatible, true, "upgrade policy/content bundles to the supported format"),
 		check("rollback", validReference(input.RollbackArtifactReference) && validReference(input.RecoveryReference), true, "provide immutable rollback and recovery references"),
 	}

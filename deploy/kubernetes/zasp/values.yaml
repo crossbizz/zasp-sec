@@ -5,15 +5,14 @@
 #   helm upgrade --install zasp deploy/kubernetes/zasp --namespace zasp --create-namespace -f zasp-values.yaml
 #
 # What it is. One StatefulSet with one pod. The pod runs the product (API,
-# workers, permission projector, web application behind a TLS front) and every
-# dependency: PostgreSQL, Temporal (development server), OpenFGA, OpenSearch,
-# Neo4j and LocalStack. It is the cluster form of the local stack
-# (deploy/local/real-stack): same programs, same settings.
+# workers, permission projector, web application behind a TLS front) and its
+# evaluation dependencies. The product PostgreSQL database defaults to Supabase.
+# OpenFGA, Nango and the deployment console use the pod's PostgreSQL instance.
 #
 # What it is not. The product reaches its dependencies in development mode
 # (ZASP_ENVIRONMENT=test), which exists so that AWS can be emulated. In that
 # mode the product accepts plaintext dependencies only on the loopback
-# interface, which is why everything shares one pod and nothing scales out.
+# interface. The external product database uses TLS.
 # AWS itself (STS, IAM, Secrets Manager, KMS, S3, SQS) is LocalStack: the
 # product has no other object store or queue driver. Do not keep production
 # data here. Production on AWS is deploy/staging/product (EKS, Terraform);
@@ -90,17 +89,22 @@ bootstrap:
   organizationDomain: ""
   adminEmail: ""
 
-# The product database. By default PostgreSQL runs in the pod, on loopback,
-# with a persistent volume.
 database:
+  # Supabase by default. Set postgres for the in-pod product database, or
+  # neon/postgres with external.host for an existing PostgreSQL endpoint.
+  # An empty value also accepts the legacy external.enabled switch.
+  provider: ""
+  # Optional Secret with the database's root CA under ca.crt for verify-full TLS.
+  caSecretName: ""
+  supabase:
+    # Set for the shared Supabase session pooler (the DSN login gets .<project-ref>).
+    # Leave empty for a direct connection.
+    projectRef: ""
   external:
-    # true uses a PostgreSQL you manage (16 or later, 18 is the reference).
-    # Prepare it as docs/operations/baseline-schema-install.md describes: the
-    # role zasp_operator and an empty database named zasp with C collation.
-    # After the first start set one password on every zasp_svc_* login and put
-    # it in secrets.servicePassword.
-    enabled: false
-    # host or host:port of the server, for example db.example.internal:5432.
+    # Legacy selector. New installs select a provider and set host for an external database.
+    enabled: null
+    # Supabase direct or session pooler on port 5432. The database name is zasp.
+    # Prepare zasp_operator and the C-collation database before installing.
     host: ""
 
 persistence:

@@ -48,7 +48,7 @@ const usage = `usage: zasp-demo <command> [options]
       --organization-id <id>              Only the demo of this organization.
       --dry-run                           Print what would be removed.
 
-Settings (the ones zasp-bootstrap reads): ZASP_POSTGRES_DSN (the operator), ZASP_PUBLIC_ORIGIN,
+Settings (the ones zasp-bootstrap reads): ZASP_POSTGRES_DSN or SUPABASE_MIGRATION_DATABASE_URL (the operator), ZASP_PUBLIC_ORIGIN,
 ZASP_DEPLOYMENT_MODE, ZASP_ORGANIZATION_ID, ZASP_STYTCH_BASE_URL, ZASP_STYTCH_PROJECT_ID, ZASP_STYTCH_SECRET,
 ZASP_STYTCH_ORGANIZATION_ID, ZASP_OPENFGA_STORE_ID, ZASP_OPENFGA_MODEL_ID.
 `
@@ -98,9 +98,9 @@ func bounded(timeout time.Duration) (context.Context, context.CancelFunc) {
 // seeder connects as the operator. withDirectory also builds the identity
 // provider client, which only seeding needs.
 func seeder(ctx context.Context, getenv func(string) string, output io.Writer, withDirectory bool) (*demoseed.Seeder, func(), error) {
-	dsn := getenv("ZASP_POSTGRES_DSN")
-	if dsn == "" {
-		return nil, nil, refusal{"ZASP_POSTGRES_DSN is not set (the operator DSN, as for zasp-bootstrap)"}
+	dsn, err := runtimepostgres.OperatorDSN(getenv)
+	if err != nil {
+		return nil, nil, refusal{"set ZASP_POSTGRES_DSN or SUPABASE_MIGRATION_DATABASE_URL to the operator DSN, as for zasp-bootstrap"}
 	}
 	var directory demoseed.Directory
 	if withDirectory {

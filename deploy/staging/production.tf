@@ -16,8 +16,18 @@ variable "schema_install" {
   }
 }
 
+variable "product_database_provider" {
+  description = "PostgreSQL provider for the product database. Passed to Helm as database.provider. The database and its connection secrets are provisioned separately."
+  type        = string
+  default     = "supabase"
+  validation {
+    condition     = contains(["supabase", "neon", "postgres"], var.product_database_provider)
+    error_message = "product_database_provider must be supabase, neon, or postgres."
+  }
+}
+
 variable "public_subnet_cidrs" {
-  description = "Owner decision. Two public subnet CIDRs inside vpc_cidr, disjoint from the private and Attack Lab subnets, or an empty list. Two CIDRs create an internet gateway, two public subnets tagged for internet-facing load balancers, one NAT gateway in the first availability zone and a default route for the private subnets. An empty list keeps the VPC without any internet path: the product then cannot reach Neon, Stytch, OpenRouter, GitHub, Okta, customer Kubernetes APIs or public image registries, and nothing can reach its ingress from the internet."
+  description = "Owner decision. Two public subnet CIDRs inside vpc_cidr, disjoint from the private and Attack Lab subnets, or an empty list. Two CIDRs create an internet gateway, two public subnets tagged for internet-facing load balancers, one NAT gateway in the first availability zone and a default route for the private subnets. An empty list keeps the VPC without any internet path: the product then cannot reach hosted PostgreSQL, Stytch, OpenRouter, GitHub, Okta, customer Kubernetes APIs or public image registries, and nothing can reach its ingress from the internet."
   type        = list(string)
   default     = []
   validation {
@@ -27,7 +37,7 @@ variable "public_subnet_cidrs" {
 }
 
 variable "vpc_cni_network_policy_enabled" {
-  description = "Owner decision. true turns on the VPC CNI network policy agent, so the chart's NetworkPolicy objects are enforced. They are CIDR allow-lists: every provider address (Neon, Stytch, OpenRouter, GitHub, Okta, AWS endpoints) must then be listed correctly in the Helm values or the workload loses that connection. false leaves the policies unenforced."
+  description = "Owner decision. true turns on the VPC CNI network policy agent, so the chart's NetworkPolicy objects are enforced. They are CIDR allow-lists: every provider address (product PostgreSQL, Stytch, OpenRouter, GitHub, Okta, AWS endpoints) must then be listed correctly in the Helm values or the workload loses that connection. false leaves the policies unenforced."
   type        = bool
   default     = false
 }
@@ -55,7 +65,7 @@ variable "route53_zone_id" {
 }
 
 variable "runtime_services_rds_enabled" {
-  description = "Owner decision. true creates one private, encrypted RDS PostgreSQL instance for the databases Temporal (temporal, temporal_visibility), OpenFGA (openfga) and Nango (nango) need; its master password is generated and kept in Secrets Manager. false means those four databases are provided elsewhere (for example as separate databases on Neon). The product database is never created here."
+  description = "Owner decision. true creates one private, encrypted RDS PostgreSQL instance for the databases Temporal (temporal, temporal_visibility), OpenFGA (openfga) and Nango (nango) need; its master password is generated and kept in Secrets Manager. false means those four databases are provided on another PostgreSQL server. The product database is never created here."
   type        = bool
   default     = false
 }
@@ -298,7 +308,7 @@ output "public_subnet_ids" {
 }
 
 output "nat_public_ip" {
-  description = "The single address all product egress leaves from (for a Neon IP allow-list); null without public subnets."
+  description = "The single address all product egress leaves from (for provider network allow-lists); null without public subnets."
   value       = local.public_egress_enabled ? aws_eip.nat[0].public_ip : null
 }
 
@@ -352,7 +362,8 @@ output "operator_secret_names" {
 output "helm_values" {
   description = "Non-secret Helm values for deploy/staging/product derived from this root."
   value = {
-    global = { trustedProxyCIDRs = [var.vpc_cidr] }
+    database = { provider = var.product_database_provider }
+    global   = { trustedProxyCIDRs = [var.vpc_cidr] }
     network = {
       s3CIDRs        = sort(aws_vpc_endpoint.s3.cidr_blocks)
       opensearchCIDR = var.vpc_cidr
@@ -360,8 +371,8 @@ output "helm_values" {
       connectorEgressCIDRs = {
         kubernetes = var.kubernetes_connector_egress_cidrs
         # Empty while the optional provider is disabled.
-        microsoft  = var.discovery_optional_providers.microsoft_egress_cidrs
-        azure      = var.discovery_optional_providers.azure_egress_cidrs
+        microsoft = var.discovery_optional_providers.microsoft_egress_cidrs
+        azure     = var.discovery_optional_providers.azure_egress_cidrs
         # The AI Foundry project endpoints; empty unless the deployment lists agents.
         foundry    = var.discovery_optional_providers.azure_foundry_egress_cidrs
         salesforce = var.discovery_optional_providers.salesforce_egress_cidrs

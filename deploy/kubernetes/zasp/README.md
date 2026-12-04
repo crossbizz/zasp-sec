@@ -1,3 +1,37 @@
+# Product database
+
+New installations use Supabase PostgreSQL. Prepare the `zasp` database and
+`zasp_operator` role using the [baseline schema runbook](../../../docs/operations/baseline-schema-install.md).
+Use port 5432 on the Supabase direct endpoint or session pooler. For the session
+pooler, set `database.supabase.projectRef` and use `zasp_operator.<project-ref>`
+in the operator DSN. Leave the project reference empty with the direct endpoint.
+
+```yaml
+database:
+  provider: supabase
+  caSecretName: zasp-db-ca
+  external:
+    host: aws-0-example.pooler.supabase.com:5432
+  supabase:
+    projectRef: your-project-ref
+secrets:
+  existingSecret: zasp-credentials
+```
+
+The existing Secret needs `operator-dsn` and `service-password` alongside the
+other keys in `templates/secret.yaml`. Put the Supabase root CA from the dashboard
+in the `ca.crt` key of `zasp-db-ca` and set `sslmode=verify-full` in the operator DSN.
+Use the same URL-safe password for each
+`zasp_svc_*` login created by the schema job. After the schema job creates them,
+set their passwords before the product workloads can connect. If you manage the
+Secret through private Helm values, use `secrets.operatorDsn` and
+`secrets.servicePassword`.
+
+For an existing Neon installation, set `database.provider: neon` and keep its
+host and DSNs. To use the embedded product database, set `database.provider:
+postgres` and leave `database.external.host` empty. The embedded database
+continues to serve OpenFGA, Nango and the console in the evaluation chart.
+
 # OpenSearch storage
 
 The chart starts with an embedded OpenSearch node. With `persistence.enabled: true` (the default), that node stores its indexes in the `opensearch` subdirectory of the application's existing `data` claim. Helm upgrades and pod replacements reuse this directory. Setting `persistence.enabled: false` uses temporary storage that lasts for the lifetime of the pod.

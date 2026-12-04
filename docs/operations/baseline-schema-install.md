@@ -1,6 +1,6 @@
 # Installing the product schema (baseline)
 
-`agentsec-migrate install-baseline` installs the complete product schema into an empty PostgreSQL database in one transaction. It needs no PostgreSQL superuser, so it works on managed PostgreSQL (Neon, RDS, Cloud SQL) as well as on a server you run yourself.
+`agentsec-migrate install-baseline` installs the complete product schema into an empty PostgreSQL database in one transaction. Supabase is the default provider. The same installer supports Neon and other PostgreSQL servers with the privileges and version listed below.
 
 It replaces the historical migration chain for new installations. The chain needs a superuser and cannot run on managed PostgreSQL: PostgreSQL 16 and later give the role that creates another role an administrative membership the creator cannot remove, and the chain's own checks reject that membership.
 
@@ -18,7 +18,7 @@ Create the operator and database once, as the provider's administrative role:
 
 ```sql
 CREATE ROLE zasp_operator LOGIN CREATEROLE BYPASSRLS PASSWORD '...';
--- Only when the administrative role is not a superuser (Neon, RDS, Cloud SQL):
+-- Run this grant when the administrative role is not a superuser.
 GRANT zasp_operator TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
 CREATE DATABASE zasp OWNER zasp_operator TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
 -- Only when the GRANT above was run:
@@ -27,17 +27,25 @@ REVOKE zasp_operator FROM CURRENT_USER;
 
 The `GRANT` is needed because PostgreSQL 16 and later let a role give a database to another role only if it may `SET ROLE` to it, and the role that creates `zasp_operator` receives administration of it but not that right. Without it `CREATE DATABASE` fails with `must be able to SET ROLE "zasp_operator"`. The `REVOKE` removes only the grant made here; the administrative role keeps the administration of `zasp_operator` that PostgreSQL gave it. A superuser needs neither statement.
 
-On Neon, create the role and database with SQL as shown, not through the Neon console or API: roles created by the Neon API cannot be altered afterwards. Use a direct (non-pooled) connection for installation.
+On Supabase, run the provisioning SQL while connected to the project's `postgres` database as the administrative `postgres` role. The new `zasp` database provides the required collation and keeps product tables separate from Supabase-managed schemas. It appears in PostgreSQL clients and is accessed through the product's existing service roles. [Supabase custom databases](https://supabase.com/kb/troubleshooting/manually-created-databases-are-not-visible-in-the-supabase-dashboard-4415aa)
+
+Copy the connection host from the project's **Connect** dialog. Use the direct connection if your network supports it, or the shared **Session pooler** on port 5432 for an IPv4-only network. Use the `/zasp` database in both cases. A direct connection authenticates as `zasp_operator` or `zasp_svc_*`. The shared pooler authenticates as `zasp_operator.<project-ref>` or `zasp_svc_*.<project-ref>`. Set `sslmode=verify-full` and point `PGSSLROOTCERT` to the provider CA. The migrator and long-lived service processes require a persistent session, so keep them off port 6543. [Supabase PostgreSQL connections](https://supabase.com/docs/guides/database/connecting-to-postgres)
+
+For a Neon override, create the role and database with SQL as shown and connect to the direct endpoint. The Neon console and API create roles with different privileges.
 
 Check the result as the operator: `select current_user, datcollate from pg_database where datname = current_database()` returns `zasp_operator` and `C`.
 
 ## Install
 
 ```bash
-ZASP_POSTGRES_DSN='postgres://zasp_operator:...@host/zasp?sslmode=require' /app/agentsec-migrate install-baseline
+export PGSSLROOTCERT=/path/to/supabase-ca.crt
+export ZASP_POSTGRES_DSN='postgres://zasp_operator:...@db.<project-ref>.supabase.co:5432/zasp?sslmode=verify-full'
+/app/agentsec-migrate install-baseline
 ```
 
 On success it prints `{"artifact":"<sha256>","installed":true}`. It takes a few seconds. If any step fails, nothing is left behind.
+
+With Helm, use `database.provider` to select a provider. For shell commands and installers, set `DATABASE_PROVIDER=neon` or `DATABASE_PROVIDER=postgres` to override Supabase and supply the corresponding PostgreSQL DSNs. Supabase operator commands use `SUPABASE_MIGRATION_DATABASE_URL` when `ZASP_POSTGRES_DSN` is unset. From the repository, `npm run db:migrate` ensures the baseline and `npm run db:verify` checks it.
 
 The installer:
 
@@ -81,9 +89,9 @@ On 2026-11-14 the four deployment registrations, run by hand this way over the W
 
 The hosted chart's schema job runs `ensure-baseline` as `zasp_operator`, followed by the four registrations of step 2. The command installs an empty database, upgrades an intact supported predecessor or rechecks the current catalog. With `schema.registerIdentityVerifiers: true` it also runs the two identity registrations. It does not set passwords or create the first Organization. [Production deployment](production-deployment.md#schema-installation) lists the values, the Secrets to create first, and what has and has not been checked.
 
-## Connecting where only HTTPS egress is allowed
+## Connecting to Neon where only HTTPS egress is allowed
 
-Set `ZASP_POSTGRES_TRANSPORT=websocket` on `agentsec-migrate`, `zasp-bootstrap`, the API and the workers to carry the PostgreSQL protocol inside a TLS WebSocket on port 443 of the DSN's host (path `/v2`) instead of TCP port 5432. Neon serves this endpoint. Sessions, transactions and authentication are unchanged; the server certificate is always verified against the DSN's host, and the standard `HTTPS_PROXY` setting is honoured. The DSN must name a DNS host and use `sslmode=require` or stricter. Unset, or `tcp`, is the default and is what a normal deployment uses.
+Set `DATABASE_PROVIDER=neon` and `ZASP_POSTGRES_TRANSPORT=websocket` on `agentsec-migrate`, `zasp-bootstrap`, the API and the workers to carry the PostgreSQL protocol inside a TLS WebSocket on port 443 of the DSN's host (path `/v2`). Sessions, transactions and authentication retain their PostgreSQL semantics. The server certificate is always verified against the DSN's host, and the standard `HTTPS_PROXY` setting is honoured. The DSN must name a DNS host and use `sslmode=require` or stricter. TCP is the default transport.
 
 With this setting `install-baseline` and `verify-baseline` work from an HTTPS-only network, so the script form below is needed only where WebSockets are blocked too.
 
@@ -113,6 +121,18 @@ Run the upgrade against the installed database before rolling out the V6 API wit
 Both commands read `ZASP_POSTGRES_DSN`. The upgrade recognizes the sealed pre-V2, framework, V2, V3/V4, V5 and V6 skill scanner artifacts recorded in the release. The V6 skill scanner baseline at commit `168624a8` gains organization-scoped framework editions on upgrade. It obtains the catalog lock, applies pending migrations, restores temporary grants, seals the catalog and checks readiness in one transaction. Existing tenant data and service credentials carry forward. A failed migration rolls back. Repeating the command against the current release checks readiness again. The older command names `upgrade-feature-v2`, `upgrade-feature-v3` and `upgrade-feature-v5` remain available.
 
 If the upgrade refuses an unknown artifact or reports drift, keep the database and its backup. Record the installed artifact with `verify-baseline` and identify the source version or catalog change before planning its migration.
+
+## Moving an existing Neon installation to Supabase
+
+### Empty deployment
+
+If the Neon deployment has no data to retain and no active users, use the fresh-install procedure. Prepare Supabase, run `ensure-baseline`, then set the service role passwords, bootstrap the first Organization, and register the deployment verifiers in the order described above. Select Supabase and switch the operator, API, worker, and authorization DSNs together in the rollout that starts the workloads. Check that `verify-baseline` reports `"current":true` and that the workloads are ready. [Baseline installation](#install) · [AWS installation sequence](production-aws-runbook.md#8-first-helm-install-the-schema)
+
+### Deployment with data to retain
+
+Rehearse a logical backup and restore into an isolated Supabase project before scheduling the cutover. Provision the dedicated database and the product roles and preserve the source's object ownership, grants, schema seal, sequences, and tenant data. Use PostgreSQL clients compatible with both server versions. Retain the source backup and the existing credential and signing material. [Backup, restore and rollback](backup-restore-rollback.md) · [Supabase PostgreSQL migration guide](https://supabase.com/kb/guides/migrate-from-postgres)
+
+For the cutover, quiesce every product writer, take the final backup, and restore it into the verified Supabase target. Run `verify-baseline` with the destination operator DSN. Check counts and sample records, then test representative reads and writes with the actual service roles. Switch all product DSNs, including the migration, API, workers, and authorization components, together before resuming writers. An empty destination passed to `ensure-baseline` receives a new schema and requires a separate restore to carry over existing rows.
 
 ## Reinstalling over an earlier artifact
 

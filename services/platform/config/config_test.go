@@ -190,6 +190,21 @@ func TestLoadRequiredDependencies(t *testing.T) {
 	}
 }
 
+func TestLoadDatabaseDSNReference(t *testing.T) {
+	const databaseSecret = "arn:aws:secretsmanager:us-east-1:000000000000:secret:platform/supabase-dsn"
+	source := validSource()
+	source[KeyDatabaseDSNSecretRef] = databaseSecret
+	for _, legacy := range []bool{true, false} {
+		if !legacy {
+			delete(source, KeyNeonDSNSecretRef)
+		}
+		loaded, err := Load(lookup(source))
+		if err != nil || loaded.Required().DatabaseDSNReference().String() != databaseSecret {
+			t.Fatalf("provider-neutral database secret reference was refused or overridden: %v", err)
+		}
+	}
+}
+
 func TestLoadMissingRequiredConfiguration(t *testing.T) {
 	for _, key := range []string{
 		KeyDeploymentMode,
@@ -449,7 +464,7 @@ func TestConfigRejectsInvalidDirectState(t *testing.T) {
 			return value
 		}},
 		{name: "bad secret", mutate: func(value Config) Config {
-			value.required.neonDSNReference.value = "raw-secret"
+			value.required.databaseDSNReference.value = "raw-secret"
 			return value
 		}},
 		{name: "bad region", mutate: func(value Config) Config {

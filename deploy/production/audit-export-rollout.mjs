@@ -5,6 +5,7 @@ import { load } from "js-yaml";
 import { validAuditExportCIDRs, validateAuditExportNetwork } from "./audit-export-network.mjs";
 import { validateAuditExportOperations } from "./audit-export-operations.mjs";
 import { validateAPIStartup } from "./api-startup.mjs";
+import { databaseWorkerSettings } from "./database-rollout.mjs";
 
 // These checks validate a rendered artifact, not authority to activate a live release.
 export function auditExportMigrationCommand(schemaVersion = 52) {
@@ -122,7 +123,7 @@ function strings(value) {
   return Object.values(value).flatMap(strings);
 }
 
-export function validateAuditExportResources(resources, expected, schemaVersion = 52, complianceExports, attackLabReconciler) {
+export function validateAuditExportResources(resources, expected, schemaVersion = 52, complianceExports, attackLabReconciler, database) {
   requireValue(Array.isArray(resources));
   const marker = /ZASP_AUDIT_EXPORT_|zasp_audit_export|audit-export/;
   if (expected === undefined) {
@@ -131,6 +132,8 @@ export function validateAuditExportResources(resources, expected, schemaVersion 
   }
   requireValue([52, 53, 54, 55, 56, 57, 58].includes(schemaVersion));
   const trusted = validateAuditExportNetwork(resources, expected);
+  const databaseWorker = databaseWorkerSettings(database);
+  const databaseEnv = Object.fromEntries(databaseWorker.env.map(({ name, value }) => [name, value]));
   for (const resource of validateAuditExportOperations(resources)) trusted.add(resource);
   for (const [index, name] of workerNames.entries()) {
     const role = index === 0 ? expected.writerRoleArn : expected.publisherRoleArn;
@@ -151,6 +154,7 @@ export function validateAuditExportResources(resources, expected, schemaVersion 
     equal(c.command, ["/bin/sh", "-ec"]);
     equal(c.args, ['export ZASP_POSTGRES_DSN="$(cat /var/run/secrets/zasp-export/postgres-dsn)"; exec /app/agentsec-worker']);
     expectEnvironment(c, {
+      ...databaseEnv,
       ZASP_WORKER_MODE: index === 0 ? "audit-export" : "audit-export-outbox", ZASP_DATABASE_AUTHORITY: index === 0 ? "zasp_audit_export_worker" : "zasp_audit_export_outbox",
       ZASP_WORKER_ID: { fieldRef: { fieldPath: "metadata.name" } }, ZASP_AWS_REGION: expected.awsRegion,
       ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "300s", ZASP_BATCH_SIZE: "1", ZASP_SHUTDOWN_TIMEOUT: "20s", ZASP_PROVIDER_TIMEOUT: "5s",
@@ -158,8 +162,8 @@ export function validateAuditExportResources(resources, expected, schemaVersion 
       ...(expected.queueEncryption ? { ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION: expected.queueEncryption } : {}),
       ...(index === 0 ? { ZASP_AUDIT_EXPORT_WRITER_ROLE_ARN: role, ZASP_AUDIT_EXPORT_POLICIES_JSON: expected.policies } : { ZASP_AUDIT_EXPORT_PUBLISHER_ROLE_ARN: role }),
     }, true);
-    equal(c.volumeMounts, [mount("database", "/var/run/secrets/zasp-export"), mount("identity", tokenPath)]);
-    equal(pod.volumes, [csiVolume("database", `${name}-secrets`), tokenVolume("identity", 3600)]);
+    equal(c.volumeMounts, [...databaseWorker.volumeMounts, mount("database", "/var/run/secrets/zasp-export"), mount("identity", tokenPath)]);
+    equal(pod.volumes, [...databaseWorker.volumes, csiVolume("database", `${name}-secrets`), tokenVolume("identity", 3600)]);
     equal(c.securityContext, { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 });
     equal(c.ports, [{ name: "internal", containerPort: 8081 }]);
     for (const [probe, path] of [["startupProbe", "/healthz"], ["readinessProbe", "/readyz"], ["livenessProbe", "/healthz"]]) requireValue(c[probe]?.httpGet?.path === path && c[probe]?.httpGet?.port === "internal" && c[probe].timeoutSeconds > 0 && c[probe].timeoutSeconds <= 5);

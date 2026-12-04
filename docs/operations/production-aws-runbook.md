@@ -12,7 +12,7 @@ Related guides: [Production deployment](production-deployment.md) (chart behavio
 
 | Component | Where | Created by |
 | --- | --- | --- |
-| Product database (PostgreSQL 18) | Neon, existing project | The owner. Not Terraform. |
+| Product database (PostgreSQL 16 or later) | Supabase by default | The owner provisions the project and database. |
 | Identity | Stytch B2B, existing live project | The owner |
 | Security Agent planner | OpenRouter | The owner (API key) |
 | VPC, EKS cluster and node group, Fargate profile for Attack Lab | AWS | Terraform (`deploy/staging`) |
@@ -29,17 +29,18 @@ The Terraform root is `deploy/staging`. Its name is historical: it is the only r
 
 | # | Decision | Where it is set | Notes |
 | --- | --- | --- | --- |
-| D1 | AWS region and two availability zones | `region`, `availability_zones` | Example uses `us-west-2`. Choose the region of the Neon project to keep database latency low. |
+| D1 | AWS region and two availability zones | `region`, `availability_zones` | Example uses `us-west-2`. Choose a region near the product database to keep latency low. |
 | D2 | Deployment mode | Helm `global.deploymentMode` | `saas`. `single_tenant` has never been installed. |
-| D3 | Internet path | `public_subnet_cidrs` | Two CIDRs create public subnets, an internet gateway and **one** NAT gateway (single availability zone). Empty leaves the VPC with no internet path, which cannot run the product: Neon, Stytch and OpenRouter are on the internet. |
+| D3 | Internet path | `public_subnet_cidrs` | Two CIDRs create public subnets, an internet gateway and **one** NAT gateway (single availability zone). Supabase, Stytch and OpenRouter require internet access. |
 | D4 | Cluster and search sizing | `node_*`, `node_instance_types`, `opensearch_*` | The example values are a guess, not a measured capacity plan. |
 | D5 | Public host name and TLS certificate | Helm `ingress.host`, `ingress.tlsSecretName`; `route53_zone_id` | The chart needs a Kubernetes TLS Secret and ingress-nginx. It does not use an ALB or an ACM certificate. With a Route 53 zone, cert-manager can issue the certificate; otherwise supply one. |
-| D6 | NetworkPolicy enforcement | `vpc_cni_network_policy_enabled` | The chart renders 56 NetworkPolicy objects (60 with recovery) as CIDR allow-lists. Enforcing them requires correct address lists for Neon, Stytch, OpenRouter, GitHub and Okta, which change without notice. Not enforcing them removes that layer of egress control. Recommended for a first deployment: `false`, then enforce once the lists are known. |
-| D7 | Databases for Temporal, OpenFGA and Nango | `runtime_services_rds_enabled` | `true` creates one private RDS PostgreSQL 17 instance. `false` means you provide four databases elsewhere. Temporal on Neon is untested. |
+| D6 | NetworkPolicy enforcement | `vpc_cni_network_policy_enabled` | The chart uses CIDR allow-lists for the product database and other services. Supply the address ranges for the database endpoint you actually use. |
+| D7 | Databases for Temporal, OpenFGA and Nango | `runtime_services_rds_enabled` | `true` creates one private RDS PostgreSQL 17 instance. `false` means you provide four databases separately. |
 | D8 | Graph store | `neo4j_endpoint`, `neo4j_endpoint_cidr` | The graph projection and two runtime workers need a `neo4j+s://` endpoint on port 7687 with a certificate the workers can verify. Nothing here creates one. Options: Neo4j AuraDB, or Neo4j in the cluster behind a verified certificate. Until one exists those three workloads do not become ready; the rest of the product is unaffected. |
-| D9 | Recovery workloads | Helm `recovery.canaryEnabled` | `true` adds four backup and restore workloads, which need a Neon project API key. The example sets `false`. |
+| D9 | Recovery workloads | Helm `recovery.canaryEnabled` | The default is `false`. The integrated branch recovery workloads require `database.provider: neon` and a Neon project API key. Use database-provider backups for Supabase. |
 | D10 | Terraform state | Backend configuration | `versions.tf` declares no backend, so state is a local file. Use a remote, encrypted, locked backend for production. |
 | D11 | Operator access to the cluster | Outside Terraform | Production requires a private EKS API endpoint (`endpoint_public_access = false` is enforced). `kubectl` and `helm` must run from inside the VPC: an AWS CloudShell VPC environment, a VPN, or a bastion. Terraform creates none of them. |
+| D12 | Product database provider | Terraform `product_database_provider`, Helm `database.provider` | Defaults to `supabase`. Use `neon` or `postgres` and provide DSNs for that database to override it. |
 
 ## What the owner must provide
 
@@ -49,7 +50,7 @@ The Terraform root is `deploy/staging`. Its name is historical: it is the only r
 | Domain | A host name for the product, and control of its DNS. |
 | Stytch | The **live** B2B project: project ID, secret, public token, and a webhook signing secret. Dashboard settings in step 10. The chart is fixed to `https://api.stytch.com` and to Google as the OAuth provider. |
 | OpenRouter | An API key. The chart is fixed to the model `openai/gpt-5-mini`. |
-| Neon | The project and branch, a direct (non-pooled) host name, and an administrative role that can run the SQL in step 1. If Neon's IP allow-list is on, add the NAT gateway address (Terraform output `nat_public_ip`). |
+| Supabase PostgreSQL | The project, a direct or shared session-pooler endpoint on port 5432, and an administrative role that can run the SQL in step 1. If network restrictions are enabled, add the NAT gateway address from Terraform output `nat_public_ip`. |
 | GitHub App and Okta application | Optional for sign-in, but the API and the discovery worker need syntactically valid identifiers and the three provider secrets must hold a value. Placeholders work until the connectors are used. |
 | Customer AWS roles | For each customer account, a role under the path `/zasp-reference/` that trusts the two product roles with an external ID (step 12). |
 | Tools on the operator machine | Terraform 1.15.8 exactly, Helm 3.16 or later, kubectl, AWS CLI v2, Docker with buildx, `psql`, `openssl`, `jq`. |
@@ -92,9 +93,9 @@ export ACCOUNT_ID=<twelve digits> HOST=<public host name>
 export TF="terraform -chdir=deploy/staging"
 ```
 
-### 1. Prepare the Neon database
+### 1. Prepare the product database
 
-As Neon's administrative role, on a direct connection, with SQL (roles created through the Neon console or API cannot be altered later):
+Connect to the Supabase project's `postgres` database as its administrative role. Use the direct endpoint or the shared Session pooler on port 5432, then run:
 
 ```sql
 CREATE ROLE zasp_operator LOGIN CREATEROLE BYPASSRLS PASSWORD '<generated>';
@@ -103,13 +104,13 @@ CREATE DATABASE zasp OWNER zasp_operator TEMPLATE template0 LC_COLLATE 'C' LC_CT
 REVOKE zasp_operator FROM CURRENT_USER;
 ```
 
-Neon's administrative role is not a superuser. Without the `GRANT`, `CREATE DATABASE` fails with `must be able to SET ROLE "zasp_operator"`; the `REVOKE` removes that grant again.
+The `GRANT` allows the administrative role to create a database owned by `zasp_operator`. The `REVOKE` removes the temporary grant.
 
-The operator DSN is `postgres://zasp_operator:<password>@<direct host>/zasp?sslmode=require`.
+Use the direct endpoint for the complete AWS deployment. The operator DSN is `postgres://zasp_operator:<password>@<direct-host>:5432/zasp?sslmode=verify-full`. For the schema job and services that support the shared Session pooler, use a connection such as `postgres://zasp_operator.<project-ref>:<password>@<session-pooler-host>:5432/zasp?sslmode=verify-full`. Download the project's database CA certificate and set `PGSSLROOTCERT` to its path for operator commands. Create a Secret with key `ca.crt` in namespace `agentsec` and set `database.caSecretName` in Helm to mount the certificate for the schema job and runtime workloads. [Supabase PostgreSQL connections](https://supabase.com/docs/guides/database/connecting-to-postgres) · [Supabase TLS](https://supabase.com/docs/guides/platform/ssl-enforcement)
 
 Verify: `psql "$OPERATOR_DSN" -Atc "select current_user, datcollate from pg_database where datname = current_database()"` prints `zasp_operator|C`.
 
-The baseline guide records that the production Neon project already had the schema installed on 2026-11-12. If so, skip the statements. The chart's schema job upgrades an intact supported baseline in place or verifies an already-current installation. Confirm the resulting artifact reports `"current":true` in step 8. [Supported schema upgrades](baseline-schema-install.md#upgrading-an-existing-baseline)
+For an empty Neon deployment, prepare Supabase as a fresh database and switch all product DSNs in one rollout. If the existing database has data to retain, restore it into the destination before switching DSNs. The chart's schema job upgrades an intact supported baseline in place or verifies an already-current installation. Confirm the resulting artifact reports `"current":true` in step 8. [Neon cutover procedures](baseline-schema-install.md#moving-an-existing-neon-installation-to-supabase) · [Supported schema upgrades](baseline-schema-install.md#upgrading-an-existing-baseline)
 
 ### 2. Create the AWS resources
 
@@ -241,7 +242,8 @@ Names below are relative to `zasp-production/`.
 | `connectors/aws/external-id/<id>`, `connectors/kubernetes/*/<id>` | Per-customer references (step 12) |
 | `connectors/microsoft/client-secret/<id>`, `connectors/salesforce/client-secret/<id>` | Only with the optional provider enabled: the customer's OAuth client secret (steps 13 and 14) |
 | `projection/neo4j/auth/runtime`, `projection/neo4j/auth/schema` | Neo4j credentials (decision D8) |
-| `zasp-recovery/neon/project-api-key`, `zasp/red-team/targets/readiness-0001` | Only with recovery enabled; Red Team readiness target credential |
+| `zasp-recovery/neon/project-api-key` | Only with Neon branch recovery enabled |
+| `zasp/red-team/targets/readiness-0001` | Red Team readiness target credential |
 
 The chart reads eight objects from Kubernetes, not through the driver. Create them in namespace `agentsec` before the first install; the names are the ones in `values-production.example.yaml`:
 
@@ -272,10 +274,11 @@ helm upgrade --install zasp deploy/staging/product --namespace agentsec \
 
 Do not pass `--wait` or `--atomic`: the workloads cannot become ready yet. The pre-install job `agentsec-schema-v61` installs or verifies the schema and registers four verifiers, as `zasp_operator`.
 
-Verify, from a machine that can reach Neon:
+Verify from a machine that can reach the product database:
 
 ```sh
-docker run --rm -e ZASP_POSTGRES_DSN="$OPERATOR_DSN" --entrypoint /app/agentsec-migrate "$API_IMAGE" verify-baseline
+docker run --rm -e ZASP_POSTGRES_DSN="$OPERATOR_DSN" -e PGSSLROOTCERT=/zasp-postgres-ca.crt \
+  -v "$PGSSLROOTCERT:/zasp-postgres-ca.crt:ro" --entrypoint /app/agentsec-migrate "$API_IMAGE" verify-baseline
 # {"sealed":true,"intact":true,"artifact":"<sha256>","current":true}
 psql "$OPERATOR_DSN" -Atc "select count(*) from pg_roles where rolname like 'zasp_svc_%'"   # 31
 ```
@@ -284,10 +287,10 @@ If the job fails, `kubectl -n agentsec logs job/agentsec-schema-v61` shows one `
 
 ### 9. Service login passwords and DSNs
 
-For each login, set a password as the operator and store its DSN. `postgres_dsn_secret_logins` maps each Secrets Manager entry to its login:
+For each login, set a password as the operator and store its DSN. `postgres_dsn_secret_logins` maps each Secrets Manager entry to its PostgreSQL role. When using the Supabase shared Session pooler, set `DATABASE_PROJECT_REF` to the project reference so the login in the DSN includes the required suffix. Use direct DSNs for the Red Team adapter, its compensation principal, and the Attack Lab proxy. They require their exact PostgreSQL role names in the DSNs.
 
 ```sh
-NEON_HOST=<direct host>
+DATABASE_HOST=<direct-or-session-pooler-host>
 $TF output -json postgres_dsn_secret_logins | jq -r 'to_entries[] | "\(.key) \(.value)"' |
 while read -r secret login; do
   password="$(openssl rand -hex 24)"
@@ -295,8 +298,9 @@ while read -r secret login; do
   psql "$OPERATOR_DSN" -v ON_ERROR_STOP=1 -v login="$login" -v password="$password" -q <<'SQL'
 ALTER ROLE :"login" PASSWORD :'password';
 SQL
+  wire_login="$login${DATABASE_PROJECT_REF:+.$DATABASE_PROJECT_REF}"
   aws secretsmanager put-secret-value --secret-id "$secret" \
-    --secret-string "postgres://$login:$password@$NEON_HOST/zasp?sslmode=require" >/dev/null
+    --secret-string "postgres://$wire_login:$password@$DATABASE_HOST:5432/zasp?sslmode=verify-full" >/dev/null
 done
 ```
 
@@ -322,11 +326,12 @@ In the Stytch dashboard for the live project ([provider prerequisites](first-org
 - Billing verified. Without it Stytch sends invitations only to the account owner's own email domain.
 - Google enabled as an OAuth provider (the chart's sign-in start is fixed to Google).
 
-Then, from a machine that can reach Neon and Stytch:
+Then, from a machine that can reach the product database and Stytch:
 
 ```sh
 docker run --rm --entrypoint /app/zasp-bootstrap \
   -e ZASP_POSTGRES_DSN="$OPERATOR_DSN" -e ZASP_PUBLIC_ORIGIN="https://$HOST" \
+  -e PGSSLROOTCERT=/zasp-postgres-ca.crt -v "$PGSSLROOTCERT:/zasp-postgres-ca.crt:ro" \
   -e ZASP_DEPLOYMENT_MODE=saas -e ZASP_ORGANIZATION_ID= \
   -e ZASP_STYTCH_BASE_URL=https://api.stytch.com -e ZASP_STYTCH_PROJECT_ID -e ZASP_STYTCH_SECRET \
   -e ZASP_OPENFGA_STORE_ID=<store> -e ZASP_OPENFGA_MODEL_ID=<model> \
@@ -644,7 +649,7 @@ A run that ends as `needs_human` names why in its last error: `remediation_role_
 | --- | --- |
 | A Helm upgrade made things worse | `helm -n agentsec rollback zasp <revision>`. The schema job is an install and upgrade hook and does not run on rollback; the database is not touched. |
 | The schema job refused | Nothing was changed: `install-baseline` is one transaction. Fix the cause and repeat. |
-| The schema must be removed | Drop and recreate the empty database ([the steps](baseline-schema-install.md#reinstalling-over-an-earlier-artifact)), or restore a Neon branch from before the install. There is no down-migration, and a sealed catalog cannot be altered and re-sealed. |
+| The schema must be removed | Restore a verified backup from before the install, or recreate the database only for an intentional reset. [Reset procedure](baseline-schema-install.md#reinstalling-over-an-earlier-artifact) |
 | A release with a different baseline artifact | Not supported in place. Either replace the database as in the row above, which discards its data, or make a reviewed schema change ending in `zasp_baseline.accept`. |
 | Terraform change went wrong | `terraform plan` against the previous variables and apply. Secrets Manager entries are deleted with a 30-day recovery window, KMS keys with a 30-day window; recreating an entry of the same name inside the window fails until it is restored or force-deleted. S3 buckets with objects, the RDS instance (deletion protection) and the OpenSearch domain do not delete cleanly. |
 | A leaked or wrong service password | Repeat step 9 for that login and restart its workload. |
@@ -668,7 +673,7 @@ With `example.tfvars`. Prices are rough list prices from memory for `us-west-2`,
 | KMS keys | 6 | 6 plus requests |
 | S3, SQS, ECR storage, CloudWatch, Route 53, Fargate (per Attack Lab run) | usage | small at first |
 
-Roughly 1,600 to 2,200 per month before traffic, plus Neon, Stytch, OpenRouter and any Neo4j service.
+Roughly 1,600 to 2,200 per month before traffic, plus the product database, Stytch, OpenRouter and any Neo4j service.
 
 ## Not yet verified, and known gaps
 
@@ -684,7 +689,7 @@ Deployment:
 - Whether nodes in the private subnets join the cluster is untested. The VPC has no `ec2` interface endpoint, so without the NAT gateway the VPC CNI cannot reach the EC2 API.
 - `single_tenant` mode is unproven: never installed, and it needs its own release evidence.
 - `postgres.transport: websocket` is rendered but not accepted by the release contract. Event ingest and gateway control need PostgreSQL on port 5432.
-- The Attack Lab proxy's database egress rule allows private CIDRs only (`attack_lab_database_egress_cidrs`). Neon is on the internet, so the proxy cannot reach the product database as configured.
+- The Attack Lab proxy's database egress rule allows private CIDRs only (`attack_lab_database_egress_cidrs`). A public Supabase or Neon endpoint falls outside that rule.
 - Attack Lab needs EKS Fargate and has never run.
 - The evidence bucket lacks bucket-owner enforcement and a TLS-only bucket policy.
 - One NAT gateway is a single-zone dependency for all egress.

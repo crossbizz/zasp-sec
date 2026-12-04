@@ -1,4 +1,5 @@
 {{- define "core.apiEnv" -}}
+{{ include "core.databaseProviderEnv" . }}
 - { name: ZASP_ENVIRONMENT, value: production }
 - { name: ZASP_DEPLOYMENT_MODE, value: saas }
 - { name: ZASP_PUBLIC_ORIGIN, value: {{ .Values.publicOrigin | quote }} }

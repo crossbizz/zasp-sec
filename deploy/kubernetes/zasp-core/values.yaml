@@ -3,6 +3,9 @@ installationID: ""
 publicOrigin: ""
 # Required name of the existing Secret for this installation's administrator console.
 deploymentAdminExistingSecretName: ""
+# The runtime and verifier Secrets hold Supabase direct or session pooler DSNs.
+database:
+  provider: supabase # supabase, neon or postgres
 # Pre-create this dockerconfigjson Secret in zasp for private GHCR images.
 # Sites using a different registry credential can override the name.
 imagePullSecret: ghcr-pull
