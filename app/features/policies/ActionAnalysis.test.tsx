@@ -57,6 +57,30 @@ it("keeps missing destinations and action outcomes explicit for a reader", async
   expect(put).not.toHaveBeenCalled();
   expect(() => readAnalysis({ ...initial, agent_id: session }, agent)).toThrow();
 });
+
+it("keeps the declared CRM capability visible when destination execution is unknown", async () => {
+  const record: AgentActionAnalysis = {
+    ...initial,
+    pending: 0,
+    analyzed: 2,
+    unknown_destination: 1,
+    settings: {
+      ...initial.settings,
+      allowed_operations: ["crm.lookup", "crm.update"],
+      blocked_transitions: [{ from: "crm.lookup", to: "crm.update" }],
+    },
+    findings: [{ ...initial.findings[0], operation: "crm.update", previous_operation: "crm.lookup", issues: ["sequence_outside_purpose"] }],
+  };
+  const client = { GET: async () => ok(record) } as unknown as APIClient;
+  render(<APIProvider client={client}><ActionAnalysis agent={agent} canManage={false} disabled={false} /></APIProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Inspect workload action analysis" }));
+  expect(await screen.findByLabelText("Allowed operations", { exact: false })).toHaveValue("crm.lookup\ncrm.update");
+  expect(screen.getByText("Restricted sequence")).toBeVisible();
+  expect(screen.getByText(/reported destination unknown/)).toBeVisible();
+  expect(screen.getByText(/Destination execution and effective provider grants remain unknown from workload evidence/)).toBeVisible();
+  expect(screen.getByText(decision)).toBeVisible();
+});
+
 it("previews a bounded declaration, then submits it only with the current revision", async () => {
   const put = vi.fn(async (_path: string, params: { body: AgentActionAnalysis["settings"] }) =>
     ok({ ...initial, settings: params.body, revision: 2 }),

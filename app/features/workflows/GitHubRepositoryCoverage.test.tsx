@@ -110,6 +110,33 @@ describe("GitHub assessment coverage", () => {
     expect(submissions[1].headers.get("Idempotency-Key")).toBe(submissions[0].headers.get("Idempotency-Key"));
   });
 
+  it("T-G03-b retains the confirmed owner until a reviewer explicitly chooses the conflicting suggestion", async () => {
+    const user = userEvent.setup();
+    const repository = { ...repositories[0], owner_suggestion: "Repository Maintainers" };
+    const submissions: unknown[] = [];
+    const fetch = vi.fn(async (request: Request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === listPath) return json({ items: [repository] });
+      expect(pathname).toBe(`${listPath}/${repository.id}/assessments`);
+      submissions.push(await request.json());
+      return json({ id: id(36), repository_id: repository.id, status: "queued", revision });
+    });
+    render(<APIProvider client={createAPIClient({ fetch, generateCorrelationID: () => id(30), getCSRFToken: () => "c".repeat(32) })}>
+      <GitHubRepositoryCoverage integrationID={integrationID} scope={scope} canWrite onNavigate={vi.fn()} />
+    </APIProvider>);
+    expect(await screen.findByText(/Owner Support Platform/)).toBeVisible();
+    expect(screen.getByText("Suggested owner Repository Maintainers · Awaiting review")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: `Assess ${repository.full_name}` }));
+    const owner = screen.getByRole("textbox", { name: /^Confirmed owner/ });
+    expect(owner).toHaveValue("Support Platform");
+    await user.click(screen.getByRole("button", { name: "Use suggested owner Repository Maintainers" }));
+    expect(owner).toHaveValue("Repository Maintainers");
+    expect(submissions).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Request assessment" }));
+    expect(await screen.findByText(id(36))).toBeVisible();
+    expect(submissions).toEqual([{ scan_enabled: true, revision, lockfile_path: "package-lock.json", owner: "Repository Maintainers" }]);
+  });
+
   it("T-E01 shows five eligible repositories, the two completed assessments, and the interrupted run", async () => {
     let access: "allowed" | "empty" | "denied" = "allowed";
     const completedAt = "2026-12-03T16:10:00+00:00";

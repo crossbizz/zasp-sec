@@ -211,7 +211,13 @@ jobs:
           mapfile -t packages < <(node scripts/platform-go-test-packages.mjs)
           test "${#packages[@]}" -gt 0
           printf 'Testing %s\n' "${packages[@]}"
-          go test -C services/platform -race -count=1 -timeout=25m "${packages[@]}"
+          results="$RUNNER_TEMP/platform-packages.jsonl"
+          go test -C services/platform -race -count=1 -timeout=25m -json "${packages[@]}" > "$results" 2>&1 || {
+            status=$?
+            failure=$(python3 .github/scripts/go_failure.py < "$results")
+            printf '::error title=Platform Go packages::%s\n' "${failure#failure=}"
+            exit "$status"
+          }
           # Latency budgets are skipped under -race; measure them without it.
           go test -C services/platform -count=1 -run 'IsFast$' ./guardrail
       - name: Verify the apiserver feature tests
