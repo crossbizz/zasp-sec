@@ -99,14 +99,18 @@ BEGIN
     WHEN latest.interrupted THEN 'unknown' ELSE coalesce(latest.status,'unassessed') END,
    'reason',CASE WHEN r.active IS DISTINCT FROM true THEN 'repository_access_unverified'
     WHEN latest.interrupted THEN 'assessment_interrupted' ELSE latest.receipt->>'reason' END,
-   'assessment_id',latest.id,'revision',latest.revision,'last_complete_revision',complete.revision,'last_completed_at',complete.finished_at,
+   'assessment_id',latest.id,'revision',latest.revision,'lockfile_path',CASE WHEN r.active
+    AND octet_length(latest.lockfile_path)<=512 AND latest.lockfile_path=btrim(latest.lockfile_path)
+    AND latest.lockfile_path~'(^|/)package-lock[.]json$' AND latest.lockfile_path!~'(^/|//|(^|/)[.]{1,2}(/|$)|[[:cntrl:]]|\\)'
+    THEN latest.lockfile_path END,
+   'last_complete_revision',complete.revision,'last_completed_at',complete.finished_at,
    'owner',s.confirmed_owner,'owner_suggestion',nullif(latest.receipt->>'owner_suggestion',''),
    'pull_checks',zasp_code_cloud.github_check_repository_summary(o,w,e,i,r.id),
    'native_assessment',CASE WHEN r.active AND s.enabled AND jsonb_typeof(latest.receipt->'native_assessment')='object'
     THEN (latest.receipt->'native_assessment')-'occurrences' END)) AS row
   FROM zasp_code_cloud.github_repositories(o,w,e,i) r
   LEFT JOIN zasp_code_cloud.github_selections s ON (s.organization_id,s.workspace_id,s.environment_id,s.integration_id,s.repository_id)=(o,w,e,i,r.id)
-  LEFT JOIN LATERAL (SELECT h.id,h.status,h.revision,h.receipt,(h.status='running' AND h.lease_expires_at<=statement_timestamp()) AS interrupted
+  LEFT JOIN LATERAL (SELECT h.id,h.status,h.revision,h.lockfile_path,h.receipt,(h.status='running' AND h.lease_expires_at<=statement_timestamp()) AS interrupted
    FROM zasp_code_cloud.github_assessments h WHERE (h.organization_id,h.workspace_id,h.environment_id,h.integration_id,h.repository_id)=(o,w,e,i,r.id) ORDER BY h.requested_at DESC,h.id DESC LIMIT 1) latest ON true
   LEFT JOIN LATERAL (SELECT h.revision,h.finished_at FROM zasp_code_cloud.github_assessments h WHERE (h.organization_id,h.workspace_id,h.environment_id,h.integration_id,h.repository_id,h.status)=(o,w,e,i,r.id,'complete') ORDER BY h.requested_at DESC,h.id DESC LIMIT 1) complete ON true
   WHERE zasp_authorization80.allowed(o,w,e,'tool',r.id) OR zasp_authorization80.allowed(o,w,e,'asset',r.id)

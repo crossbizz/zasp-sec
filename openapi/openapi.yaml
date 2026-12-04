@@ -11253,6 +11253,7 @@ components:
               reason: { type: string }
               assessment_id: { $ref: '#/components/schemas/ProductID' }
               revision: { type: string, pattern: '^[0-9a-f]{40}$' }
+              lockfile_path: { type: string, minLength: 1, maxLength: 512, description: Repository-relative npm lockfile path used by the latest assessment while repository access is confirmed. }
               last_complete_revision: { type: string, pattern: '^[0-9a-f]{40}$' }
               last_completed_at: { type: string, format: date-time }
               owner_suggestion: { type: string }

@@ -592,7 +592,7 @@ export function decodeGitHubRepositoryCoverage(value: unknown): GitHubCoverage {
   let previous = "";
   for (const value of array(page.items, 1000)) {
     const item = exactRecord(value, ["id", "full_name", "scan_enabled", "coverage"],
-      ["provider_repository_id", "default_branch", "reason", "assessment_id", "revision", "last_complete_revision", "last_completed_at", "owner", "owner_suggestion", "application_id", "native_assessment", "pull_checks"]);
+      ["provider_repository_id", "default_branch", "reason", "assessment_id", "revision", "lockfile_path", "last_complete_revision", "last_completed_at", "owner", "owner_suggestion", "application_id", "native_assessment", "pull_checks"]);
     productID(item.id);
     if ((item.id as string) <= previous || typeof item.scan_enabled !== "boolean") fail();
     previous = item.id as string;
@@ -621,6 +621,14 @@ export function decodeGitHubRepositoryCoverage(value: unknown): GitHubCoverage {
     }
     for (const key of ["default_branch", "owner", "owner_suggestion"]) if (item[key] !== undefined) printableString(item[key], 1, 256);
     for (const key of ["revision", "last_complete_revision"]) if (item[key] !== undefined && (typeof item[key] !== "string" || !gitCommit.test(item[key]))) fail();
+    if (item.lockfile_path !== undefined) {
+      printableString(item.lockfile_path, 1, 512);
+      const path = item.lockfile_path;
+      const parts = path.split("/");
+      if (!item.assessment_id || !item.revision || item.coverage === "unassessed" || item.coverage === "stale" ||
+          path.trim() !== path || path.includes("\\") || parts.at(-1) !== "package-lock.json" ||
+          parts.some(part => !part || part === "." || part === "..")) fail();
+    }
   }
   return value as GitHubCoverage;
 }

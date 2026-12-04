@@ -7236,6 +7236,8 @@ export type components = {
                 readonly last_complete_revision?: string;
                 /** Format: date-time */
                 readonly last_completed_at?: string;
+                /** @description Repository-relative npm lockfile path used by the latest assessment while repository access is confirmed. */
+                readonly lockfile_path?: string;
                 readonly native_assessment?: components["schemas"]["GitHubNativeAssessmentCoverage"];
                 readonly owner?: string;
                 readonly owner_suggestion?: string;

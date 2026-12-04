@@ -110,9 +110,49 @@ describe("GitHub assessment coverage", () => {
     expect(submissions[1].headers.get("Idempotency-Key")).toBe(submissions[0].headers.get("Idempotency-Key"));
   });
 
+  it("T-R09 retains the exact nested lockfile on reassessment and requests an explicit path for older coverage", async () => {
+    const user = userEvent.setup();
+    const lockfile = "services/export/package-lock.json";
+    const withPath = { ...repositories[1], assessment_id: id(32), lockfile_path: lockfile };
+    const older = { ...repositories[0], assessment_id: id(31) };
+    const attempts: { repository: string; path: string; revision: string; key: string | null }[] = [];
+    const fetch = vi.fn(async (request: Request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === listPath) return json({ items: [older, withPath] });
+      const repository = pathname.split("/").at(-2)!;
+      const body = await request.json() as { lockfile_path: string; revision: string };
+      attempts.push({ repository, path: body.lockfile_path, revision: body.revision, key: request.headers.get("Idempotency-Key") });
+      if (attempts.length === 1) throw new TypeError("Failed to fetch");
+      return json({ id: id(33), repository_id: repository, status: "queued", revision });
+    });
+    render(<APIProvider client={createAPIClient({ fetch, generateCorrelationID: () => id(30), getCSRFToken: () => "c".repeat(32) })}>
+      <GitHubRepositoryCoverage integrationID={integrationID} scope={scope} canWrite onNavigate={vi.fn()} />
+    </APIProvider>);
+    await user.click(await screen.findByRole("button", { name: "Assess northstar/billing-worker" }));
+    expect(screen.getByRole("textbox", { name: "Commit SHA" })).toHaveValue(revision);
+    expect(screen.getByRole("textbox", { name: "npm lockfile path" })).toHaveValue(lockfile);
+    await user.click(screen.getByRole("button", { name: "Request assessment" }));
+    await user.click(await screen.findByRole("button", { name: "Retry retained assessment request" }));
+    expect(await screen.findByText(id(33))).toBeVisible();
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toMatchObject({ repository: withPath.id, path: lockfile, revision, key: expect.any(String) });
+    expect(attempts[1]).toEqual(attempts[0]);
+
+    await user.click(await screen.findByRole("button", { name: "Assess northstar/support-api" }));
+    const input = screen.getByRole("textbox", { name: /^npm lockfile path/ });
+    expect(input).toHaveValue("");
+    expect(screen.getByText("The previous path is unavailable. Enter the lockfile path before requesting an assessment.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Request assessment" }));
+    expect(attempts).toHaveLength(2);
+    await user.type(input, "packages/api/package-lock.json");
+    await user.click(screen.getByRole("button", { name: "Request assessment" }));
+    expect(await screen.findByText(id(33))).toBeVisible();
+    expect(attempts[2]).toMatchObject({ repository: older.id, path: "packages/api/package-lock.json", revision });
+  });
+
   it("T-G03-b retains the confirmed owner until a reviewer explicitly chooses the conflicting suggestion", async () => {
     const user = userEvent.setup();
-    const repository = { ...repositories[0], owner_suggestion: "Repository Maintainers" };
+    const repository = { ...repositories[0], assessment_id: id(30), lockfile_path: "package-lock.json", owner_suggestion: "Repository Maintainers" };
     const submissions: unknown[] = [];
     const fetch = vi.fn(async (request: Request) => {
       const { pathname } = new URL(request.url);

@@ -17,6 +17,10 @@ func TestE01GitHubCoverageOnInstalledBaselinePostgres(t *testing.T) {
 	integration, connection, credential := b.id(), b.id(), b.id()
 	completeRevision, interruptedRevision := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	interrupted := b.id()
+	const completedPath = "services/export/package-lock.json"
+	const interruptedPath = "services/billing/package-lock.json"
+	const deniedPath = "team-private/service/package-lock.json"
+	const historicalInvalidPath = "obsolete/../package-lock.json"
 	var repoIDs [6]string
 	b.seed(func() {
 		b.exec(`INSERT INTO zasp_integrations(organization_id,workspace_id,environment_id,id,kind,connector_version,display_name,configuration,state)
@@ -49,14 +53,23 @@ VALUES($1,$2,$3,$4,$5,'github','github:repository:'||$6::bigint::text,$7,'presen
 			}
 			b.exec(`INSERT INTO zasp_code_cloud.github_selections(organization_id,workspace_id,environment_id,integration_id,repository_id,enabled,selected_by)
 VALUES($1,$2,$3,$4,$5,true,$6)`, b.o, b.w, b.e, integration, repoIDs[n], viewer.identity.PrincipalID.String())
+			lockfile := "package-lock.json"
+			switch n {
+			case 0:
+				lockfile = completedPath
+			case 1:
+				lockfile = historicalInvalidPath
+			case 5:
+				lockfile = deniedPath
+			}
 			b.exec(`INSERT INTO zasp_code_cloud.github_assessments(organization_id,workspace_id,environment_id,integration_id,repository_id,id,actor,revision,lockfile_path,credential_id,installation_id,owner_id,provider_repository_id,status,requested_at,finished_at,receipt)
-SELECT $1,$2,$3,$4,$5,$6,$7,$8,'package-lock.json',$9,123456,101,$10,'complete',created_at+interval '1 hour',created_at+interval '2 hours','{}'
+SELECT $1,$2,$3,$4,$5,$6,$7,$8,$11,$9,123456,101,$10,'complete',created_at+interval '1 hour',created_at+interval '2 hours','{}'
 FROM zasp_connector_credentials WHERE (organization_id,workspace_id,environment_id,id)=($1,$2,$3,$9)`,
-				b.o, b.w, b.e, integration, repoIDs[n], b.id(), viewer.identity.PrincipalID.String(), completeRevision, credential, n+1)
+				b.o, b.w, b.e, integration, repoIDs[n], b.id(), viewer.identity.PrincipalID.String(), completeRevision, credential, n+1, lockfile)
 		}
 		b.exec(`INSERT INTO zasp_code_cloud.github_assessments(organization_id,workspace_id,environment_id,integration_id,repository_id,id,actor,revision,lockfile_path,credential_id,installation_id,owner_id,provider_repository_id,status,lease,lease_expires_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,'package-lock.json',$9,123456,101,3,'running',gen_random_uuid(),now()-interval '5 minutes')`,
-			b.o, b.w, b.e, integration, repoIDs[2], interrupted, viewer.identity.PrincipalID.String(), interruptedRevision, credential)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$10,$9,123456,101,3,'running',gen_random_uuid(),now()-interval '5 minutes')`,
+			b.o, b.w, b.e, integration, repoIDs[2], interrupted, viewer.identity.PrincipalID.String(), interruptedRevision, credential, interruptedPath)
 		b.exec(`UPDATE zasp_code_cloud.github_assessments SET receipt='{"native_assessment":{"rule_pack":"zasp-native-rules-1","code":{"engine":"opengrep","version":"2.1.0","scope":"first_party_go","coverage":"complete","files":1},"iac":{"engine":"trivy","version":"0.77.0","scope":"first_party_dockerfile","coverage":"not_applicable","files":0},"excluded_files":2,"unsupported_files":1,"archive_partial":false,"occurrences":[{"path":"fixture-private-native-detail.go"}]}}' WHERE organization_id=$1 AND repository_id=$2`, b.o, repoIDs[0])
 	})
 	checker := b.authorizer.Checker
@@ -79,6 +92,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,'package-lock.json',$9,123456,101,3,'running',gen
 			ID, Coverage, Reason string
 			Enabled              bool            `json:"scan_enabled"`
 			Assessment           string          `json:"assessment_id"`
+			LockfilePath         string          `json:"lockfile_path"`
 			LastRevision         string          `json:"last_complete_revision"`
 			LastCompleted        string          `json:"last_completed_at"`
 			NativeAssessment     json.RawMessage `json:"native_assessment"`
@@ -99,6 +113,10 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,'package-lock.json',$9,123456,101,3,'running',gen
 	}
 	complete, enabled, unknown, unassessed := 0, 0, 0, 0
 	for _, item := range body.Items {
+		wantLockfile := map[string]string{repoIDs[0]: completedPath, repoIDs[2]: interruptedPath}[item.ID]
+		if item.LockfilePath != wantLockfile {
+			t.Fatalf("T-R09 repository %s returned lockfile %q, want %q", item.ID, item.LockfilePath, wantLockfile)
+		}
 		if item.ID == repoIDs[0] && (!strings.Contains(string(item.NativeAssessment), "opengrep") || strings.Contains(string(item.NativeAssessment), "fixture-private-native-detail")) ||
 			item.ID != repoIDs[0] && len(item.NativeAssessment) != 0 {
 			t.Fatalf("native scope was missing or included unneeded source details: %s", item.NativeAssessment)
@@ -118,7 +136,8 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,'package-lock.json',$9,123456,101,3,'running',gen
 			}
 		}
 	}
-	if complete != 2 || enabled != 3 || unknown != 1 || unassessed != 2 || strings.Contains(response.Body.String(), repoIDs[5]) {
+	if complete != 2 || enabled != 3 || unknown != 1 || unassessed != 2 || strings.Contains(response.Body.String(), repoIDs[5]) ||
+		strings.Contains(response.Body.String(), deniedPath) || strings.Contains(response.Body.String(), historicalInvalidPath) {
 		t.Fatalf("coverage counts crossed authorization or conflated history: %s", response.Body)
 	}
 	onboarding := body.Onboarding
@@ -136,5 +155,13 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,'package-lock.json',$9,123456,101,3,'running',gen
 	withoutTiming := b.serve(handler, viewer, "listGitHubRepositories", http.MethodGet, "/api/v1/integrations/"+integration+"/repositories", map[string]string{"id": integration}, "", nil)
 	if withoutTiming.Code != http.StatusOK || strings.Contains(withoutTiming.Body.String(), `"onboarding"`) || !strings.Contains(withoutTiming.Body.String(), repoIDs[0]) {
 		t.Fatalf("T-P03 an inconsistent timing record withheld repository coverage: %d %s", withoutTiming.Code, withoutTiming.Body)
+	}
+	b.seed(func() {
+		b.exec(`UPDATE zasp_inventory_source_observations SET attributes=attributes||'{"archived":true}'::jsonb
+WHERE (organization_id,workspace_id,environment_id,integration_id,entity_id)=($1,$2,$3,$4,$5)`, b.o, b.w, b.e, integration, repoIDs[0])
+	})
+	stale := b.serve(handler, viewer, "listGitHubRepositories", http.MethodGet, "/api/v1/integrations/"+integration+"/repositories", map[string]string{"id": integration}, "", nil)
+	if stale.Code != http.StatusOK || strings.Contains(stale.Body.String(), completedPath) || !strings.Contains(stale.Body.String(), interruptedPath) {
+		t.Fatalf("T-R09 stale source exposed a lockfile or affected another row: %d %s", stale.Code, stale.Body)
 	}
 }

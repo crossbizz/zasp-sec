@@ -65,6 +65,10 @@ function coverageReason(reason: string) {
   return reason.replaceAll("_", " ");
 }
 
+function hasPriorAssessment(item: Repository) {
+  return item.coverage !== "unassessed" || item.assessment_id !== undefined || item.revision !== undefined;
+}
+
 export function GitHubRepositoryCoverage({ integrationID, repositoryID, scope, canWrite, onNavigate }: {
   integrationID: string; repositoryID?: string; scope: ActivityScope; canWrite: boolean; onNavigate(path: string): void;
 }) {
@@ -132,6 +136,7 @@ export function GitHubRepositoryCoverage({ integrationID, repositoryID, scope, c
             {item.reason && <p>{coverageReason(item.reason)}</p>}
             {item.assessment_id && <p>Latest assessment <code>{item.assessment_id}</code></p>}
             {item.revision && <p>Requested revision <code>{item.revision}</code></p>}
+            {item.lockfile_path && <p>Requested lockfile <code>{item.lockfile_path}</code></p>}
             {item.last_complete_revision && <p>Last complete revision <code>{item.last_complete_revision}</code></p>}
             {item.last_completed_at && <p>Last completed <Time value={item.last_completed_at} /></p>}
             {item.pull_checks && <PullCheckCoverage checks={item.pull_checks} />}
@@ -139,7 +144,10 @@ export function GitHubRepositoryCoverage({ integrationID, repositoryID, scope, c
             {item.application_id && <Button type="button" onClick={() => onNavigate(activityLink({ kind: "application", id: item.application_id! }, scope))}>Open application</Button>}
             {canWrite && item.coverage !== "stale" && <div className="button-row">
               <Button type="button" disabled={attempt.isUnresolved} onClick={() => {
-                setTarget(item); setRevision(item.revision || ""); setLockfile("package-lock.json"); setOwner(item.owner ?? "");
+                setTarget(item);
+                setRevision(item.revision ?? "");
+                setLockfile(item.lockfile_path ?? (hasPriorAssessment(item) ? "" : "package-lock.json"));
+                setOwner(item.owner ?? "");
               }}>Assess {item.full_name}</Button>
               {item.scan_enabled && <Button type="button" disabled={attempt.isUnresolved} onClick={() => void request({ repositoryID: item.id, body: { scan_enabled: false } })}>Disable assessments for {item.full_name}</Button>}
             </div>}
@@ -153,14 +161,15 @@ export function GitHubRepositoryCoverage({ integrationID, repositoryID, scope, c
     }}>
       <h4>Assess {visibleTarget.full_name}</h4>
       <Field label="Commit SHA" value={revision} required pattern="[0-9a-f]{40}" maxLength={40} disabled={attempt.isUnresolved} onChange={event => setRevision(event.target.value)} />
-      <Field label="npm lockfile path" value={lockfile} required maxLength={512} disabled={attempt.isUnresolved} onChange={event => setLockfile(event.target.value)} />
+      <Field label="npm lockfile path" value={lockfile} required maxLength={512} disabled={attempt.isUnresolved} onChange={event => setLockfile(event.target.value)}
+        hint={hasPriorAssessment(visibleTarget) && !visibleTarget.lockfile_path ? "The previous path is unavailable. Enter the lockfile path before requesting an assessment." : undefined} />
       <Field label="Confirmed owner" value={owner} maxLength={128} disabled={attempt.isUnresolved} onChange={event => setOwner(event.target.value)}
         hint="Leave blank to continue with an unassigned repository." />
       {visibleTarget.owner_suggestion && visibleTarget.owner_suggestion !== owner &&
         <Button type="button" disabled={attempt.isUnresolved} onClick={() => setOwner(visibleTarget.owner_suggestion!)}>
           Use suggested owner {visibleTarget.owner_suggestion}
         </Button>}
-      <Button type="submit" disabled={attempt.isUnresolved}>Request assessment</Button>
+      <Button type="submit" disabled={attempt.isUnresolved || !lockfile.trim()}>Request assessment</Button>
       <Button type="button" disabled={attempt.isUnresolved} onClick={() => setTarget(undefined)}>Cancel</Button>
     </form>}
     {receipt && repositories.some(item => item.id === receipt.repository_id) && <p role="status">{receipt.status === "disabled" ? "Assessments disabled." : <>Assessment {receipt.status} · Receipt <code>{receipt.id}</code></>}</p>}
