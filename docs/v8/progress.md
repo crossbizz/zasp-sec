@@ -6,6 +6,7 @@ Release pending. Record fixture results and live partner receipts independently.
 
 - December 3, 2026. Read the product requirements, implementation plan and demo. The starting branch contains the three planning references. Implementation started on the selected-revision assessment, Findings and Fix production views, verification evidence and independent CI imports. The designated partner environment and buyer decisions remain unidentified.
 - December 3, 2026. Signed report fixtures passed for the exact producer and subject, tampering, retry identity, redacted SARIF and digest-bound CycloneDX. The normal private handoff authorizes the web, API and site-worker images. Durable changes to the sealed PostgreSQL catalog require a separate operator baseline upgrade. GitHub, Slack and Drive searches returned no designated pilot information.
+- December 3, 2026. The release requester confirmed there is no designated partner environment and authorized mocks and LocalStack. Provider fixture results will be reported as such. The exact-SHA production deployment receipt still requires the private Helm workflow.
 
 ## Release gates
 
@@ -31,8 +32,8 @@ Historical production baseline is `90b1c97daf0ac5cfc156108229e41ca6640cca7a`. It
 | **R04** Fetch a scoped snapshot | — | T-R04 | Pending | — | Applicable |
 | **R05** Scan npm dependencies | — | T-R05 | Pending | — | Applicable |
 | **R06** Scan and redact secrets | — | T-R06 | Pending | — | Applicable |
-| **R07** Authenticate CI intake | — | T-R07 | Pending | — | Applicable |
-| **R08** Normalize CI results | — | T-R08 | Pending | — | Applicable |
+| **R07** Authenticate CI intake | `014313c0` | T-R07 | Component fixtures pass for scoped signing, rejection and retry identity. Private API intake and transactional persistence pending. | No live producer. | Applicable |
+| **R08** Normalize CI results | `014313c0` | T-R08 | Component fixtures pass for SARIF 2.1.0 and digest-bound CycloneDX npm metadata. Product ingestion pending. | No live producer. | Applicable |
 | **R09** Render first-use coverage and ownership | — | T-R09 | Pending | — | Applicable |
 | **R10** Connect the pilot AWS account | — | T-R10 | Pending | Pending. Designated AWS account and region, approved read-only posture, ECR and EKS grants, and scoped reader receipts. | Applicable |
 | **G01** Migrate repository identities | — | T-G01-a, T-G01-b | Pending | — | Applicable |
@@ -54,7 +55,7 @@ Historical production baseline is `90b1c97daf0ac5cfc156108229e41ca6640cca7a`. It
 | **E01** Publish coverage by environment | — | T-E01 | Pending | — | Applicable |
 | **E02** Route findings and ticket events | — | T-E02 | Pending | Pending. Authorized ticket destination and owner route for the M1 live handoff. Retain acknowledgement and replay reconciliation. | Applicable |
 | **E03** Export a period evidence pack | — | T-E03 | Pending | — | Applicable |
-| **E04** Import independent assessment evidence | — | T-E04 | Pending | — | Applicable |
+| **E04** Import independent assessment evidence | `014313c0` | T-E04 | Redaction and scoped attribution fixtures pass. Intake persistence, reporting and export check pending. | No live producer. | Applicable |
 | **P01** Capability grants and scoped access | — | T-P01 | Pending | — | Applicable |
 | **P02** Retention and deletion | — | T-P02 | Pending | — | Applicable |
 | **P03** Measure onboarding and coverage | — | T-P03 | Pending | Pending. Agreed partner repository cohort, signed-in onboarding timestamps and baseline duration measurements. | Applicable |
