@@ -1,3 +1,5 @@
+//go:build !siteworker
+
 package githubdiscovery
 
 import (
@@ -19,10 +21,6 @@ import (
 )
 
 const (
-	OpenGrepVersion = "2.1.0"
-	TrivyVersion    = "0.77.0"
-	NativeRulePack  = "zasp-native-rules-1"
-
 	openGrepSHA256 = "d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974"
 	trivySHA256    = "ced1c210b96d6c27142c6d08b2abcd5a818cc3248c9d98deb23e8f93ed39ac37"
 	goTLSRule      = "zasp.go.tls-peer-validation-disabled"
@@ -67,37 +65,6 @@ func matchesNativeScanner(name, expected string) bool {
 	hash := sha256.New()
 	count, err := io.Copy(hash, io.LimitReader(file, info.Size()+1))
 	return err == nil && count == info.Size() && hex.EncodeToString(hash.Sum(nil)) == expected
-}
-
-type NativeAssessment struct {
-	RulePack         string          `json:"rule_pack"`
-	Code             NativeCoverage  `json:"code"`
-	IaC              NativeCoverage  `json:"iac"`
-	ExcludedFiles    int             `json:"excluded_files"`
-	UnsupportedFiles int             `json:"unsupported_files"`
-	ArchivePartial   bool            `json:"archive_partial"`
-	Occurrences      []NativeFinding `json:"occurrences"`
-}
-
-type NativeCoverage struct {
-	Engine  string `json:"engine"`
-	Version string `json:"version"`
-	Scope   string `json:"scope"`
-	Status  string `json:"coverage"`
-	Files   int    `json:"files"`
-}
-
-type NativeFinding struct {
-	Rule             string `json:"rule"`
-	Title            string `json:"title"`
-	OriginalSeverity string `json:"original_severity"`
-	Severity         string `json:"severity"`
-	Path             string `json:"path"`
-	Line             int    `json:"line"`
-	Engine           string `json:"engine"`
-	EngineVersion    string `json:"engine_version"`
-	RuleVersion      string `json:"rule_version"`
-	Applicability    string `json:"applicability"`
 }
 
 func (s *NativeScanner) scanRepository(ctx context.Context, scratch, source string, staged map[string]bool, archivePartial bool) NativeAssessment {
@@ -146,12 +113,6 @@ func (s *NativeScanner) scanRepository(ctx context.Context, scratch, source stri
 		result.Occurrences = append(result.Occurrences, findings...)
 	}
 	return result
-}
-
-func UnavailableNativeAssessment() *NativeAssessment {
-	return &NativeAssessment{RulePack: NativeRulePack, ArchivePartial: true, Occurrences: []NativeFinding{},
-		Code: NativeCoverage{Engine: "opengrep", Version: OpenGrepVersion, Scope: "first_party_go", Status: "unknown"},
-		IaC:  NativeCoverage{Engine: "trivy", Version: TrivyVersion, Scope: "first_party_dockerfile", Status: "unknown"}}
 }
 
 func excludedNativeSource(name string) bool {

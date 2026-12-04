@@ -37,6 +37,9 @@ func buildSiteWorkerRuntime(ctx context.Context, config workerRuntimeConfig) (wo
 	if config.RemediationRoleARN != "" || config.RemediationTokenFile != "" || config.RemediationSecretPrefix != "" {
 		return workerRuntimeDependencies{}, errWorkerConfiguration
 	}
+	if config.GitHubOpenGrepScannerFile != "" || config.GitHubTrivyScannerFile != "" {
+		return workerRuntimeDependencies{}, errWorkerConfiguration
+	}
 
 	connectCtx, cancel := context.WithTimeout(ctx, minDuration(config.LeaseDuration/2, 5*time.Second))
 	defer cancel()

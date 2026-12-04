@@ -110,6 +110,7 @@ source worker services/platform/agentsec-worker/audit_queue_encryption.go
 source worker services/platform/agentsec-worker/authorization_worker_discovery.go
 source worker services/platform/agentsec-worker/authorization_worker_discovery_runtime.go
 source worker services/platform/agentsec-worker/authorization_worker_runtime.go
+source worker services/platform/agentsec-worker/code_cloud_projection.go
 source worker services/platform/agentsec-worker/compliance_export_config.go
 source worker services/platform/agentsec-worker/compliance_export_database.go
 source worker services/platform/agentsec-worker/discovery_artifact_cache.go
@@ -291,6 +292,7 @@ source worker services/platform/apiserver/reference_authorization_handler.go
 source worker services/platform/apiserver/reference_authorization_repository.go
 source worker services/platform/apiserver/reference_connector_registry.go
 source worker services/platform/apiserver/repository.go
+source worker services/platform/apiserver/repository_inventory.go
 source worker services/platform/apiserver/risk_handler.go
 source worker services/platform/apiserver/risk_repository.go
 source worker services/platform/apiserver/router.go
@@ -391,6 +393,8 @@ source worker services/platform/connectors/githubdiscovery/betterleaks_assessmen
 source worker services/platform/connectors/githubdiscovery/collection.go
 source worker services/platform/connectors/githubdiscovery/collection_api.go
 source worker services/platform/connectors/githubdiscovery/installation_delivery.go
+source worker services/platform/connectors/githubdiscovery/native_assessment_siteworker.go
+source worker services/platform/connectors/githubdiscovery/native_assessment_types.go
 source worker services/platform/connectors/githubdiscovery/npm_assessment.go
 source worker services/platform/connectors/githubdiscovery/npm_snapshot.go
 source worker services/platform/connectors/githubdiscovery/oauth.go
@@ -445,6 +449,7 @@ source worker services/platform/connectors/salesforcediscovery/collection_api.go
 source worker services/platform/connectors/ticketwebhook/closure.go
 source worker services/platform/delegation/issuer/authority.go
 source worker services/platform/delegation/token.go
+source worker services/platform/deploymentverification/cloud_drift.go
 source worker services/platform/deploymentverification/rollout.go
 source worker services/platform/domain/evidence.go
 source worker,reconciler services/platform/domain/ids.go
@@ -454,6 +459,7 @@ source worker services/platform/endpointprotocol/endpoint.go
 source worker services/platform/endpointprotocol/pretool.go
 source worker services/platform/evidencepack/evidencepack.go
 source worker services/platform/fixplan/npm.go
+source worker services/platform/fixplan/npm_proposal.go
 source worker services/platform/fixplan/plan.go
 source worker services/platform/graphstore/action_evidence.go
 source worker services/platform/graphstore/neo4jstore/action_evidence_schema.go
