@@ -4,6 +4,11 @@ Release pending. Record fixture results and live partner receipts independently.
 
 ## Progress log
 
+- December 3, 2026. The signed PostgreSQL, product-route and upgraded-database selection passed all 13 checks. The restricted site-worker link profile and 65-commit history scan passed. All 3,281 web tests passed on `d7fa21dd`. The build and scoped checks passed in hosted navigation CI. The Chromium audit exposed a review fixture that returned the ordinary Findings list in response to the new risk exceptions query. Commit `18d4574c` adds the exact occurrence and verifies its evidence and scoped review link. Local Chromium passed the full 424-screen capture with zero layout defects, including the four affected viewport and theme combinations. [Hosted audit finding](https://github.com/crossbizz/zasp-sec/actions/runs/47274292730/job/144844191723)
+
+- December 3, 2026. The complete local `npm run verify` passed on `0f53d725`, including 3,277 web tests, 443 release contract tests, the production web build and compiled import check.
+
+
 - December 3, 2026. Approvals now opens the exact visible occurrence exception, repository assessment retries keep the selected lockfile, and application inventory opens shared assets under current authorization. The combined local run passed 124 focused browser and UI contract tests, all 69 OpenAPI tests, type checking, and documentation checks. The preceding push `0f53d725` passed all 3,277 web tests. [Previous push CI](https://github.com/crossbizz/zasp-sec/actions/runs/47272179252) · [Previous branch acceptance](https://github.com/crossbizz/zasp-sec/actions/runs/47272179253)
 
 - December 3, 2026. The combined schema sealed at `a0e0dc5c39008195d31a27a55af89577141ecd58e9491ca6e0ce1e2090371f25`. PostgreSQL 18.7 matched 147 readiness predicates and 17,954 structural facts. The exact deployed V7 artifact upgraded and accepted the repeat operation, preserved its reviewed row and matched the fresh catalog at `85db69c436c97eb49001b3cb137e2e341c4877d48e9fdd4f5c0dcf284e1b5ca4`.
