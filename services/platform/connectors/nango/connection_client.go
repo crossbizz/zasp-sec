@@ -96,6 +96,10 @@ func newProductionConnectionClientWithHTTP(resolver ServiceSecretResolver, clien
 }
 
 func (client *ProductionConnectionClient) StartOAuth(ctx context.Context, request OAuthStartRequest) (OAuthAuthorization, error) {
+	return client.startOAuth(ctx, request, map[string]string{"origin": "zasp"})
+}
+
+func (client *ProductionConnectionClient) startOAuth(ctx context.Context, request OAuthStartRequest, tags map[string]string) (OAuthAuthorization, error) {
 	if client == nil || client.resolver == nil || client.client == nil || ctx == nil || ctx.Err() != nil || !validOAuthStartRequest(request) {
 		return OAuthAuthorization{}, ErrInvalid
 	}
@@ -105,7 +109,7 @@ func (client *ProductionConnectionClient) StartOAuth(ctx context.Context, reques
 		return OAuthAuthorization{}, ErrConnection
 	}
 	body, err := json.Marshal(map[string]any{
-		"end_user":             map[string]any{"id": nangoEndUserID(request.Binding), "tags": map[string]string{"origin": "zasp"}},
+		"end_user":             map[string]any{"id": nangoEndUserID(request.Binding), "tags": tags},
 		"organization":         map[string]string{"id": nangoOrganizationID(request.Binding)},
 		"allowed_integrations": []string{request.ConnectorKey},
 	})
