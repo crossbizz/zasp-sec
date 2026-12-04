@@ -12923,19 +12923,20 @@ components:
                   introduced: { type: integer, minimum: 0 }
                   compatibility: { type: string, minLength: 1, maxLength: 512 }
                   edit: { $ref: '#/components/schemas/FindingFixEdit' }
-        cloud:
-          type: object
-          additionalProperties: false
-          required: [occurrence_id, account_id, resource_id, revision, current_state, desired_state, rollback, read_back]
-          properties:
-            occurrence_id: { $ref: '#/components/schemas/ProductID' }
-            account_id: { type: string, pattern: '^[0-9]{12}$' }
-            resource_id: { type: string, minLength: 1, maxLength: 512 }
-            revision: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
-            current_state: { type: string, minLength: 1, maxLength: 512 }
-            desired_state: { type: string, minLength: 1, maxLength: 512 }
-            rollback: { type: string, minLength: 1, maxLength: 512 }
-            read_back: { type: string, minLength: 1, maxLength: 512 }
+        cloud: { $ref: '#/components/schemas/FindingFixCloudPlan' }
+    FindingFixCloudPlan:
+      type: object
+      additionalProperties: false
+      required: [occurrence_id, account_id, resource_id, revision, current_state, desired_state, rollback, read_back]
+      properties:
+        occurrence_id: { $ref: '#/components/schemas/ProductID' }
+        account_id: { type: string, pattern: '^[0-9]{12}$' }
+        resource_id: { type: string, minLength: 1, maxLength: 512 }
+        revision: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        current_state: { type: string, minLength: 1, maxLength: 512 }
+        desired_state: { type: string, minLength: 1, maxLength: 512 }
+        rollback: { type: string, minLength: 1, maxLength: 512 }
+        read_back: { type: string, minLength: 1, maxLength: 512 }
     FindingFixSelection:
       type: object
       additionalProperties: false
@@ -12960,6 +12961,19 @@ components:
         attempt_id: { $ref: '#/components/schemas/ProductID' }
         decision: { type: string, enum: [request_changes, resubmit, approve] }
         reason: { type: string, minLength: 1, maxLength: 512 }
+        reviewed_plan_version:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          description: Current plan version acknowledged by the reviewer. Required when approving an amended plan.
+        amendment:
+          type: object
+          description: Present on resubmission when the requester updates instructions for the existing provider scope.
+          additionalProperties: false
+          required: [rollback, read_back]
+          properties:
+            rollback: { type: string, minLength: 1, maxLength: 512 }
+            read_back: { type: string, minLength: 1, maxLength: 512 }
     FindingFixAttempt:
       type: object
       additionalProperties: false
@@ -12975,6 +12989,8 @@ components:
         revision: { type: string, pattern: '^([0-9a-f]{40}|sha256:[0-9a-f]{64})$' }
         selection: { $ref: '#/components/schemas/FindingFixSelection' }
         external_receipt: { type: [string, 'null'], maxLength: 256 }
+        cloud_plan: { $ref: '#/components/schemas/FindingFixCloudPlan' }
+        review_feedback: { type: string, minLength: 1, maxLength: 512, description: Feedback for the requester and designated reviewer when changes are pending. }
         verification: { type: string, const: pending }
         available_actions: { type: array, maxItems: 2, uniqueItems: true, items: { type: string, enum: [request_changes, resubmit, approve] } }
         created_at: { type: string, format: date-time }

@@ -22,7 +22,7 @@ const (
 	currentFixWorkSQL   = `SELECT zasp_authorization80.finding_fix_work($1,$2,$3,$4,$5)`
 	currentFixReplaySQL = `SELECT zasp_authorization80.finding_fix_replay($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`
 	currentFixSubmitSQL = `SELECT zasp_authorization80.finding_fix_submit($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`
-	currentFixReviewSQL = `SELECT zasp_authorization80.finding_fix_review($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`
+	currentFixReviewSQL = `SELECT zasp_authorization80.finding_fix_review($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12)`
 )
 
 var findingFixRevisionPattern = regexp.MustCompile(`^([0-9a-f]{40}|sha256:[0-9a-f]{64})$`)
@@ -41,26 +41,30 @@ type FindingFixWork struct {
 }
 
 type FindingFixAttempt struct {
-	ID               string            `json:"id"`
-	FindingID        string            `json:"finding_id"`
-	ProposalID       string            `json:"proposal_id"`
-	ProposalVersion  int64             `json:"proposal_version"`
-	Version          int64             `json:"version"`
-	ActorID          string            `json:"actor_id"`
-	State            string            `json:"state"`
-	Revision         string            `json:"revision"`
-	Selection        fixplan.Selection `json:"selection"`
-	ExternalReceipt  *string           `json:"external_receipt"`
-	Verification     string            `json:"verification"`
-	AvailableActions []string          `json:"available_actions"`
-	CreatedAt        time.Time         `json:"created_at"`
-	UpdatedAt        time.Time         `json:"updated_at"`
+	ID               string             `json:"id"`
+	FindingID        string             `json:"finding_id"`
+	ProposalID       string             `json:"proposal_id"`
+	ProposalVersion  int64              `json:"proposal_version"`
+	Version          int64              `json:"version"`
+	ActorID          string             `json:"actor_id"`
+	State            string             `json:"state"`
+	Revision         string             `json:"revision"`
+	Selection        fixplan.Selection  `json:"selection"`
+	ExternalReceipt  *string            `json:"external_receipt"`
+	CloudPlan        *fixplan.CloudPlan `json:"cloud_plan,omitempty"`
+	ReviewFeedback   string             `json:"review_feedback,omitempty"`
+	Verification     string             `json:"verification"`
+	AvailableActions []string           `json:"available_actions"`
+	CreatedAt        time.Time          `json:"created_at"`
+	UpdatedAt        time.Time          `json:"updated_at"`
 }
 
 type FindingFixReview struct {
-	AttemptID string `json:"attempt_id"`
-	Decision  string `json:"decision"`
-	Reason    string `json:"reason"`
+	AttemptID           string                  `json:"attempt_id"`
+	Decision            string                  `json:"decision"`
+	Reason              string                  `json:"reason"`
+	Amendment           *fixplan.CloudAmendment `json:"amendment,omitempty"`
+	ReviewedPlanVersion *int64                  `json:"reviewed_plan_version,omitempty"`
 }
 
 type findingFixSubmit struct {
@@ -177,7 +181,9 @@ func (h *riskHTTPHandler) reviewFindingFix(w http.ResponseWriter, r *http.Reques
 		err = readFixBody(r, &input)
 	}
 	if err != nil || !validProductID(input.AttemptID) || !validFixReason(input.Reason) ||
-		!stringIn(input.Decision, "request_changes", "resubmit", "approve") {
+		!stringIn(input.Decision, "request_changes", "resubmit", "approve") ||
+		input.Amendment != nil && (input.Decision != "resubmit" || !input.Amendment.Valid()) ||
+		input.ReviewedPlanVersion != nil && (input.Decision != "approve" || *input.ReviewedPlanVersion != version) {
 		writeFixResult(w, r, 0, nil, errors.Join(ErrRepositoryOperation, err))
 		return
 	}
@@ -217,7 +223,14 @@ func readFixBody(r *http.Request, body any) error {
 			_, err = auditExportClosedObject(raw, maximumBody, "proposal_id", "revision", "occurrence_ids", "candidate_id")
 		}
 	case *FindingFixReview:
-		_, err = auditExportClosedObject(raw, maximumBody, "attempt_id", "decision", "reason")
+		if _, err = auditExportClosedObject(raw, maximumBody, "attempt_id", "decision", "reason"); err != nil {
+			var fields map[string]json.RawMessage
+			if fields, err = auditExportClosedObject(raw, maximumBody, "attempt_id", "decision", "reason", "amendment"); err == nil {
+				_, err = auditExportClosedObject(fields["amendment"], maximumBody, "rollback", "read_back")
+			} else {
+				_, err = auditExportClosedObject(raw, maximumBody, "attempt_id", "decision", "reason", "reviewed_plan_version")
+			}
+		}
 	default:
 		return ErrRepositoryOperation
 	}
@@ -330,7 +343,19 @@ func (repository *PostgresRepository) ReviewFindingFix(ctx context.Context, iden
 	if err != nil {
 		return FindingFixAttempt{}, err
 	}
-	raw, err := repository.database.QueryJSON(ctx, currentFixReviewSQL, append(args, input.AttemptID, version, key, input.Decision, input.Reason)...)
+	var amendment any
+	if input.Amendment != nil {
+		raw, err := json.Marshal(input.Amendment)
+		if err != nil {
+			return FindingFixAttempt{}, ErrRepositoryOperation
+		}
+		amendment = json.RawMessage(raw)
+	}
+	var reviewedVersion any
+	if input.ReviewedPlanVersion != nil {
+		reviewedVersion = *input.ReviewedPlanVersion
+	}
+	raw, err := repository.database.QueryJSON(ctx, currentFixReviewSQL, append(args, input.AttemptID, version, key, input.Decision, input.Reason, amendment, reviewedVersion)...)
 	return decodeFixAttempt(raw, err, id)
 }
 
@@ -358,6 +383,9 @@ func validFixAttempt(value FindingFixAttempt, id string) bool {
 		validProductID(value.ActorID) && value.ProposalVersion > 0 && value.Version > 0 &&
 		value.Verification == "pending" && stringIn(value.State, "queued", "awaiting_owner", "changes_requested", "approved", "draft_opened", "failed") &&
 		findingFixRevisionPattern.MatchString(value.Revision) && validFixSelection(value.Selection) &&
+		(value.CloudPlan == nil || value.CloudPlan.Valid() && value.CloudPlan.Revision == value.Revision && len(value.Selection.OccurrenceIDs) == 1 &&
+			value.CloudPlan.OccurrenceID == value.Selection.OccurrenceIDs[0] && stringIn(value.State, "awaiting_owner", "changes_requested", "approved")) &&
+		(value.ReviewFeedback == "" || value.State == "changes_requested" && validFixReason(value.ReviewFeedback)) &&
 		validFixActions(value.AvailableActions, value.State) && !value.CreatedAt.IsZero() && !value.UpdatedAt.Before(value.CreatedAt) &&
 		(value.ExternalReceipt == nil || len(*value.ExternalReceipt) <= 256 && strings.TrimSpace(*value.ExternalReceipt) == *value.ExternalReceipt)
 }

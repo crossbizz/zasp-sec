@@ -191,6 +191,9 @@ VALUES($1,$2,$3,$4,$5,1,'cloud',$6,$7)`, b.o, b.w, b.e, finding, proposalID, bod
 		return attempt
 	}
 	original := call(requester, "submitFindingFix", http.MethodPost, "fix-submit-once-0001", 1, submission, http.StatusAccepted)
+	if original.CloudPlan == nil || *original.CloudPlan != *proposal.Cloud {
+		t.Fatalf("attempt did not capture the original immutable plan: %#v", original.CloudPlan)
+	}
 	for _, key := range []string{"fix-submit-once-0001", "fix-submit-equivalent-02"} {
 		replay := call(requester, "submitFindingFix", http.MethodPost, key, 1, submission, http.StatusAccepted)
 		if replay.ID != original.ID || replay.State != "awaiting_owner" || len(replay.AvailableActions) != 0 {
@@ -204,18 +207,52 @@ VALUES($1,$2,$3,$4,$5,1,'cloud',$6,$7)`, b.o, b.w, b.e, finding, proposalID, bod
 	}
 	review(requester, "fix-self-review-0001", 1, "approve", http.StatusForbidden)
 	changes := review(reviewer, "fix-change-review-01", 1, "request_changes", http.StatusOK)
-	if changes.ID != original.ID || changes.State != "changes_requested" || changes.Version != 2 {
+	if changes.ID != original.ID || changes.State != "changes_requested" || changes.Version != 2 || changes.ReviewFeedback != "Review exact attachment scope" {
 		t.Fatalf("unexpected change request: %#v", changes)
 	}
-	resubmitted := review(requester, "fix-resubmit-review-1", 2, "resubmit", http.StatusOK)
-	if resubmitted.ID != original.ID || resubmitted.State != "awaiting_owner" || resubmitted.Version != 3 {
+	amendment := func(actor installedPrincipal, key string, expected int64, plan string, status int) FindingFixAttempt {
+		t.Helper()
+		return call(actor, "reviewFindingFix", http.MethodPatch, key, expected,
+			fmt.Sprintf(`{"attempt_id":%q,"decision":"resubmit","reason":"Review the updated rollback and read-back","amendment":%s}`, original.ID, plan), status)
+	}
+	const patch = `{"rollback":"Restore only the named attachment","read_back":"Reread both the named role and its attachment"}`
+	amendment(reviewer, "fix-reviewer-amend-01", 2, patch, http.StatusForbidden)
+	amendment(requester, "fix-scope-edit-denied", 2, `{"rollback":"Restore the attachment","read_back":"Check attachment","resource_id":"other-target"}`, http.StatusBadRequest)
+	resubmitted := amendment(requester, "fix-resubmit-review-1", 2, patch, http.StatusOK)
+	updated := *proposal.Cloud
+	updated.Rollback = "Restore only the named attachment"
+	updated.ReadBack = "Reread both the named role and its attachment"
+	if resubmitted.ID != original.ID || resubmitted.State != "awaiting_owner" || resubmitted.Version != 3 || resubmitted.CloudPlan == nil || *resubmitted.CloudPlan != updated {
 		t.Fatalf("unexpected resubmission: %#v", resubmitted)
 	}
-	approved := review(reviewer, "fix-approve-review-01", 3, "approve", http.StatusOK)
-	replayed := review(reviewer, "fix-approve-review-01", 3, "approve", http.StatusOK)
+	duplicate := amendment(requester, "fix-resubmit-review-1", 2, patch, http.StatusOK)
+	if duplicate.ID != original.ID || duplicate.CloudPlan == nil || *duplicate.CloudPlan != updated || duplicate.Version != 3 {
+		t.Fatalf("amendment replay changed the attempt: %#v", duplicate)
+	}
+	amendment(requester, "fix-resubmit-review-1", 2, `{"rollback":"Different instructions","read_back":"Same scope"}`, http.StatusConflict)
+	read = b.serve(handler, reviewer, "getFindingFix", http.MethodGet, path, params, "", nil)
+	if read.Code != http.StatusOK || json.Unmarshal(read.Body.Bytes(), &work) != nil || len(work.Attempts) != 1 ||
+		work.Attempts[0].CloudPlan == nil || *work.Attempts[0].CloudPlan != updated {
+		t.Fatalf("independent reviewer did not see the amended plan: %d %s", read.Code, read.Body)
+	}
+	review(reviewer, "fix-prior-revision-review", 2, "approve", http.StatusConflict)
+	review(reviewer, "fix-cached-review-no-ack", 3, "approve", http.StatusConflict)
+	review(requester, "fix-repeat-self-review-1", 3, "approve", http.StatusForbidden)
+	approve := func(key string, version int64, status int) FindingFixAttempt {
+		return call(reviewer, "reviewFindingFix", http.MethodPatch, key, version,
+			fmt.Sprintf(`{"attempt_id":%q,"decision":"approve","reason":"Review the current plan","reviewed_plan_version":%d}`, original.ID, version), status)
+	}
+	approve("fix-acknowledged-prior", 2, http.StatusConflict)
+	approved := approve("fix-approve-review-01", 3, http.StatusOK)
+	replayed := approve("fix-approve-review-01", 3, http.StatusOK)
 	if approved.ID != original.ID || approved.State != "approved" || approved.Verification != "pending" ||
-		approved.Version != 4 || replayed.ID != approved.ID || replayed.Version != approved.Version || approved.ExternalReceipt != nil {
+		approved.Version != 4 || replayed.ID != approved.ID || replayed.Version != approved.Version || approved.ExternalReceipt != nil ||
+		approved.CloudPlan == nil || *approved.CloudPlan != updated {
 		t.Fatalf("approval did not preserve pending verification and replay identity: %#v / %#v", approved, replayed)
+	}
+	amendment(requester, "fix-edit-after-approval", 4, `{"rollback":"Different instructions","read_back":"Same scope"}`, http.StatusConflict)
+	if saved := b.text(`SELECT preview#>>'{cloud_plan,rollback}' FROM zasp_code_cloud.fix_attempts WHERE (organization_id,workspace_id,environment_id,attempt_id)=($1,$2,$3,$4)`, b.o, b.w, b.e, original.ID); saved != proposal.Cloud.Rollback {
+		t.Fatalf("amendment rewrote the original plan: %s", saved)
 	}
 	if state := b.text(`SELECT status FROM zasp_risk_findings WHERE (organization_id,workspace_id,environment_id,id)=($1,$2,$3,$4)`, b.o, b.w, b.e, finding); state != "open" {
 		t.Fatalf("approval changed finding disposition: %s", state)

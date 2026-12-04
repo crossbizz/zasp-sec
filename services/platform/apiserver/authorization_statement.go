@@ -103,7 +103,7 @@ var authorizationStatementRules = []authorizationStatementRule{
 	{currentFixSubmitSQL, []string{"submitFindingFix"}, 10, 4, 5, "finding"},
 	{currentFixClaimSQL, []string{"submitFindingFix"}, 7, 4, 5, "finding"},
 	{currentFixFinishSQL, []string{"submitFindingFix"}, 8, 4, 5, "finding"},
-	{currentFixReviewSQL, []string{"reviewFindingFix"}, 10, 4, 5, "finding"},
+	{currentFixReviewSQL, []string{"reviewFindingFix"}, 12, 4, 5, "finding"},
 	{postgresRiskFindingGetSQL, []string{"getFinding"}, 4, 0, 4, "finding"},
 	{postgresRiskAttackPathGetSQL, []string{"getAttackPath"}, 4, 0, 4, "attack_path"},
 	{postgresRiskBreakOptionsGetSQL, []string{"getAttackPathBreakOptions"}, 4, 0, 4, "attack_path"},

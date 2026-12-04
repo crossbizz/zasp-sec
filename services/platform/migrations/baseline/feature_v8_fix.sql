@@ -116,6 +116,10 @@ CREATE TABLE IF NOT EXISTS zasp_code_cloud.fix_review_events (
 );
 ALTER TABLE zasp_code_cloud.fix_review_events OWNER TO zasp_discovery_authority;
 REVOKE ALL ON TABLE zasp_code_cloud.fix_review_events FROM PUBLIC;
+ALTER TABLE zasp_code_cloud.fix_review_events ADD COLUMN IF NOT EXISTS amendment jsonb;
+ALTER TABLE zasp_code_cloud.fix_review_events ADD COLUMN IF NOT EXISTS reviewed_plan_version bigint;
+CREATE OR REPLACE TRIGGER immutable_fix_review_events BEFORE UPDATE OR DELETE OR TRUNCATE ON zasp_code_cloud.fix_review_events
+ FOR EACH STATEMENT EXECUTE FUNCTION zasp_temporal67.immutable();
 
 DO $fix_ownership$
 DECLARE relation_name text;
@@ -256,6 +260,18 @@ $function$;
 ALTER FUNCTION zasp_code_cloud.fix_occurrences_visible(text,text,text,text,jsonb) OWNER TO zasp_discovery_authority;
 REVOKE ALL ON FUNCTION zasp_code_cloud.fix_occurrences_visible(text,text,text,text,jsonb) FROM PUBLIC;
 
+CREATE OR REPLACE FUNCTION zasp_code_cloud.fix_cloud_plan(v zasp_code_cloud.fix_attempts) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $function$
+ SELECT (v.preview->'cloud_plan')||coalesce((
+  SELECT r.amendment FROM zasp_code_cloud.fix_review_events r
+  WHERE (r.organization_id,r.workspace_id,r.environment_id,r.attempt_id)=(v.organization_id,v.workspace_id,v.environment_id,v.attempt_id)
+   AND r.amendment IS NOT NULL AND r.version<=v.version
+  ORDER BY r.version DESC LIMIT 1
+ ),'{}'::jsonb)
+$function$;
+ALTER FUNCTION zasp_code_cloud.fix_cloud_plan(zasp_code_cloud.fix_attempts) OWNER TO zasp_discovery_authority;
+REVOKE ALL ON FUNCTION zasp_code_cloud.fix_cloud_plan(zasp_code_cloud.fix_attempts) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION zasp_code_cloud.fix_attempt_value(v zasp_code_cloud.fix_attempts,actor text) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $function$
  SELECT jsonb_build_object('id',v.attempt_id,'finding_id',v.finding_id,'proposal_id',v.proposal_id,
@@ -266,6 +282,11 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $function$
    WHEN v.state='awaiting_owner' AND actor<>v.actor_id AND actor=v.reviewer_id THEN jsonb_build_array('request_changes','approve')
    WHEN v.state='changes_requested' AND actor=v.actor_id THEN jsonb_build_array('resubmit')
    ELSE '[]'::jsonb END)
+  ||CASE WHEN v.preview ? 'cloud_plan' THEN jsonb_build_object('cloud_plan',zasp_code_cloud.fix_cloud_plan(v)) ELSE '{}'::jsonb END
+  ||coalesce((SELECT jsonb_build_object('review_feedback',r.reason)
+    FROM zasp_code_cloud.fix_review_events r
+    WHERE (r.organization_id,r.workspace_id,r.environment_id,r.attempt_id,r.version)=(v.organization_id,v.workspace_id,v.environment_id,v.attempt_id,v.version)
+     AND r.decision='request_changes' AND v.state='changes_requested' AND actor IN(v.actor_id,v.reviewer_id)),'{}'::jsonb)
 $function$;
 ALTER FUNCTION zasp_code_cloud.fix_attempt_value(zasp_code_cloud.fix_attempts,text) OWNER TO zasp_discovery_authority;
 REVOKE ALL ON FUNCTION zasp_code_cloud.fix_attempt_value(zasp_code_cloud.fix_attempts,text) FROM PUBLIC;
@@ -386,12 +407,13 @@ BEGIN
  IF body_source IS NULL THEN
   IF NOT COALESCE(proposal.category='cloud' AND revision_value=proposal.body#>>'{cloud,revision}'
    AND jsonb_array_length(selected->'occurrence_ids')=1 AND selected#>>'{occurrence_ids,0}'=proposal.body#>>'{cloud,occurrence_id}'
-   AND proposal.reviewer_id IS NOT NULL AND proposal.reviewer_id<>actor,false)
+   AND proposal.reviewer_id IS NOT NULL AND proposal.reviewer_id<>actor
+   AND (NOT (preview_value ? 'cloud_plan') OR preview_value->'cloud_plan'=proposal.body->'cloud'),false)
   THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='fix cloud owner authority unavailable';END IF;
   attempt_state:='awaiting_owner';
   expected_edits:='[]'::jsonb;
  ELSE
-  IF proposal.category='cloud'
+  IF proposal.category='cloud' OR preview_value ? 'cloud_plan'
   THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='mapped cloud source writer unqualified';END IF;
   IF revision_value IS DISTINCT FROM body_source#>>'{source,revision}'
   THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix source revision changed';END IF;
@@ -440,7 +462,9 @@ BEGIN
   VALUES (o,w,e,f,proposal_value,attempt_value,actor,proposal.reviewer_id,expected,revision_value,selected,preview_value,attempt_state,binding_generation)
   RETURNING * INTO attempt;
  ELSE
-  IF attempt.preview IS DISTINCT FROM preview_value THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix request replay conflict';END IF;
+  IF attempt.preview-'cloud_plan' IS DISTINCT FROM preview_value-'cloud_plan' OR
+   (attempt.preview ? 'cloud_plan' AND preview_value ? 'cloud_plan' AND attempt.preview->'cloud_plan' IS DISTINCT FROM preview_value->'cloud_plan')
+  THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix request replay conflict';END IF;
  END IF;
  INSERT INTO zasp_code_cloud.fix_request_keys (organization_id,workspace_id,environment_id,actor_id,request_key,attempt_id)
  VALUES(o,w,e,actor,request_value,attempt.attempt_id);
@@ -453,11 +477,11 @@ REVOKE ALL ON FUNCTION zasp_authorization80.finding_fix_submit(text,text,text,te
 GRANT EXECUTE ON FUNCTION zasp_authorization80.finding_fix_submit(text,text,text,text,text,text,bigint,text,text,jsonb) TO zasp_discovery_api;
 
 CREATE OR REPLACE FUNCTION zasp_authorization80.finding_fix_review(o text,w text,e text,actor text,f text,
- attempt_value text,expected bigint,request_value text,decision_value text,reason_value text) RETURNS jsonb
+ attempt_value text,expected bigint,request_value text,decision_value text,reason_value text,amendment_value jsonb,reviewed_plan_version bigint) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $function$
 DECLARE
  p jsonb; attempt zasp_code_cloud.fix_attempts%ROWTYPE; prior zasp_code_cloud.fix_review_events%ROWTYPE;
- proposal zasp_code_cloud.fix_proposals%ROWTYPE; next_state text;
+ proposal zasp_code_cloud.fix_proposals%ROWTYPE; next_state text; current_plan jsonb;
 BEGIN
  p:=zasp_authorization80.product_request(o,w,e,actor,'reviewFindingFix','manage_findings','finding',f,true,false,false,true);
  IF NOT zasp_code_cloud.finding_visible(o,w,e,f) THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='fix finding authority unavailable';END IF;
@@ -465,8 +489,16 @@ BEGIN
   AND request_value ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$'
   AND decision_value IN ('request_changes','resubmit','approve')
   AND octet_length(reason_value) BETWEEN 1 AND 512 AND reason_value !~ '[[:cntrl:]]'
-  AND btrim(reason_value)=reason_value,false)
+  AND btrim(reason_value)=reason_value
+  AND (reviewed_plan_version IS NULL OR decision_value='approve' AND reviewed_plan_version=expected),false)
  THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='invalid fix review';END IF;
+ IF amendment_value IS NOT NULL AND NOT COALESCE(decision_value='resubmit' AND jsonb_typeof(amendment_value)='object'
+  AND amendment_value-ARRAY['rollback','read_back']='{}'::jsonb
+  AND jsonb_typeof(amendment_value->'rollback')='string' AND jsonb_typeof(amendment_value->'read_back')='string'
+  AND octet_length(amendment_value->>'rollback') BETWEEN 1 AND 512 AND octet_length(amendment_value->>'read_back') BETWEEN 1 AND 512
+  AND btrim(amendment_value->>'rollback')=amendment_value->>'rollback' AND btrim(amendment_value->>'read_back')=amendment_value->>'read_back'
+  AND amendment_value->>'rollback' !~ '[[:cntrl:]]' AND amendment_value->>'read_back' !~ '[[:cntrl:]]',false)
+ THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='invalid fix amendment';END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws(chr(31),o,w,e,actor,'fix-review',request_value),0));
  SELECT a.* INTO attempt FROM zasp_code_cloud.fix_attempts a
  WHERE (a.organization_id,a.workspace_id,a.environment_id,a.finding_id,a.attempt_id)=(o,w,e,f,attempt_value) FOR UPDATE;
@@ -479,7 +511,8 @@ BEGIN
  SELECT v.* INTO prior FROM zasp_code_cloud.fix_review_events v
  WHERE (v.organization_id,v.workspace_id,v.environment_id,v.actor_id,v.request_key)=(o,w,e,actor,request_value);
  IF FOUND THEN
-  IF (prior.attempt_id,prior.version,prior.decision,prior.reason) IS DISTINCT FROM (attempt_value,expected+1,decision_value,reason_value)
+  IF (prior.attempt_id,prior.version,prior.decision,prior.reason,prior.amendment,prior.reviewed_plan_version)
+   IS DISTINCT FROM (attempt_value,expected+1,decision_value,reason_value,amendment_value,reviewed_plan_version)
   THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix review replay conflict';END IF;
   PERFORM zasp_authorization80.product_settled(p);
   RETURN zasp_code_cloud.fix_attempt_value(attempt,actor);
@@ -489,6 +522,7 @@ BEGIN
   AND a.category='cloud' AND NOT (a.body ? 'source')
   AND a.body#>>'{cloud,revision}'=attempt.revision
   AND a.reviewer_id=attempt.reviewer_id
+  AND (NOT (attempt.preview ? 'cloud_plan') OR a.body->'cloud'=attempt.preview->'cloud_plan')
  FOR SHARE;
  IF NOT FOUND OR attempt.version<>expected THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix review changed';END IF;
  PERFORM 1 FROM public.zasp_risk_findings a
@@ -505,14 +539,32 @@ BEGIN
   WHEN decision_value='request_changes' AND attempt.state='awaiting_owner' THEN 'changes_requested'
  END;
  IF next_state IS NULL THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix review changed';END IF;
+ IF decision_value='approve' AND reviewed_plan_version IS NULL AND EXISTS (
+  SELECT FROM zasp_code_cloud.fix_review_events v
+  WHERE (v.organization_id,v.workspace_id,v.environment_id,v.attempt_id)=(o,w,e,attempt_value) AND v.amendment IS NOT NULL
+ ) THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix review needs the current amended plan';END IF;
+ IF amendment_value IS NOT NULL THEN
+  current_plan:=zasp_code_cloud.fix_cloud_plan(attempt);
+  IF current_plan IS NULL OR current_plan @> amendment_value
+  THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix review amendment changed';END IF;
+ END IF;
  UPDATE zasp_code_cloud.fix_attempts a SET state=next_state,version=a.version+1,updated_at=transaction_timestamp()
  WHERE (a.organization_id,a.workspace_id,a.environment_id,a.attempt_id)=(o,w,e,attempt_value)
  RETURNING * INTO attempt;
- INSERT INTO zasp_code_cloud.fix_review_events (organization_id,workspace_id,environment_id,attempt_id,version,actor_id,request_key,decision,reason)
- VALUES(o,w,e,attempt.attempt_id,attempt.version,actor,request_value,decision_value,reason_value);
+ INSERT INTO zasp_code_cloud.fix_review_events (organization_id,workspace_id,environment_id,attempt_id,version,actor_id,request_key,decision,reason,amendment,reviewed_plan_version)
+ VALUES(o,w,e,attempt.attempt_id,attempt.version,actor,request_value,decision_value,reason_value,amendment_value,reviewed_plan_version);
  PERFORM zasp_authorization80.product_settled(p);
  RETURN zasp_code_cloud.fix_attempt_value(attempt,actor);
 END $function$;
+ALTER FUNCTION zasp_authorization80.finding_fix_review(text,text,text,text,text,text,bigint,text,text,text,jsonb,bigint) OWNER TO zasp_discovery_authority;
+REVOKE ALL ON FUNCTION zasp_authorization80.finding_fix_review(text,text,text,text,text,text,bigint,text,text,text,jsonb,bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION zasp_authorization80.finding_fix_review(text,text,text,text,text,text,bigint,text,text,text,jsonb,bigint) TO zasp_discovery_api;
+
+CREATE OR REPLACE FUNCTION zasp_authorization80.finding_fix_review(o text,w text,e text,actor text,f text,
+ attempt_value text,expected bigint,request_value text,decision_value text,reason_value text) RETURNS jsonb
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $legacy$
+ SELECT zasp_authorization80.finding_fix_review(o,w,e,actor,f,attempt_value,expected,request_value,decision_value,reason_value,NULL::jsonb,NULL::bigint)-ARRAY['cloud_plan','review_feedback']
+$legacy$;
 ALTER FUNCTION zasp_authorization80.finding_fix_review(text,text,text,text,text,text,bigint,text,text,text) OWNER TO zasp_discovery_authority;
 REVOKE ALL ON FUNCTION zasp_authorization80.finding_fix_review(text,text,text,text,text,text,bigint,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION zasp_authorization80.finding_fix_review(text,text,text,text,text,text,bigint,text,text,text) TO zasp_discovery_api;

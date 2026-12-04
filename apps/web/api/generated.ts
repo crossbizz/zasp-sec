@@ -6725,6 +6725,7 @@ export type components = {
         readonly FindingFixAttempt: {
             readonly actor_id: components["schemas"]["ProductID"];
             readonly available_actions: readonly ("request_changes" | "resubmit" | "approve")[];
+            readonly cloud_plan?: components["schemas"]["FindingFixCloudPlan"];
             /** Format: date-time */
             readonly created_at: string;
             readonly external_receipt: string | null;
@@ -6732,6 +6733,8 @@ export type components = {
             readonly id: components["schemas"]["ProductID"];
             readonly proposal_id: components["schemas"]["ProductID"];
             readonly proposal_version: number;
+            /** @description Feedback for the requester and designated reviewer when changes are pending. */
+            readonly review_feedback?: string;
             readonly revision: string;
             readonly selection: components["schemas"]["FindingFixSelection"];
             /** @enum {string} */
@@ -6741,6 +6744,16 @@ export type components = {
             /** @constant */
             readonly verification: "pending";
             readonly version: number;
+        };
+        readonly FindingFixCloudPlan: {
+            readonly account_id: string;
+            readonly current_state: string;
+            readonly desired_state: string;
+            readonly occurrence_id: components["schemas"]["ProductID"];
+            readonly read_back: string;
+            readonly resource_id: string;
+            readonly revision: string;
+            readonly rollback: string;
         };
         readonly FindingFixEdit: {
             readonly after: readonly string[];
@@ -6752,16 +6765,7 @@ export type components = {
         readonly FindingFixProposal: {
             /** @enum {string} */
             readonly category: "dependencies" | "code" | "containers" | "cloud";
-            readonly cloud?: {
-                readonly account_id: string;
-                readonly current_state: string;
-                readonly desired_state: string;
-                readonly occurrence_id: components["schemas"]["ProductID"];
-                readonly read_back: string;
-                readonly resource_id: string;
-                readonly revision: string;
-                readonly rollback: string;
-            };
+            readonly cloud?: components["schemas"]["FindingFixCloudPlan"];
             /** @enum {string} */
             readonly confidence: "high" | "moderate" | "owner_review";
             readonly container?: {
@@ -6803,10 +6807,17 @@ export type components = {
             readonly version: number;
         };
         readonly FindingFixReview: {
+            /** @description Present on resubmission when the requester updates instructions for the existing provider scope. */
+            readonly amendment?: {
+                readonly read_back: string;
+                readonly rollback: string;
+            };
             readonly attempt_id: components["schemas"]["ProductID"];
             /** @enum {string} */
             readonly decision: "request_changes" | "resubmit" | "approve";
             readonly reason: string;
+            /** @description Current plan version acknowledged by the reviewer. Required when approving an amended plan. */
+            readonly reviewed_plan_version?: number;
         };
         readonly FindingFixSelection: {
             readonly candidate_id?: string;
@@ -10440,6 +10451,7 @@ export type Finding = components['schemas']['Finding'];
 export type FindingAcceptanceInput = components['schemas']['FindingAcceptanceInput'];
 export type FindingExceptionRequest = components['schemas']['FindingExceptionRequest'];
 export type FindingFixAttempt = components['schemas']['FindingFixAttempt'];
+export type FindingFixCloudPlan = components['schemas']['FindingFixCloudPlan'];
 export type FindingFixEdit = components['schemas']['FindingFixEdit'];
 export type FindingFixProposal = components['schemas']['FindingFixProposal'];
 export type FindingFixReview = components['schemas']['FindingFixReview'];

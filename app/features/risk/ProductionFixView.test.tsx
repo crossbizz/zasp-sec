@@ -133,6 +133,48 @@ describe("production Fix review", () => {
     expect(verification).toHaveTextContent("Independent production evidence is pending.");
   });
 
+  it("T-F16 resubmits revised Cloud review instructions under the same attempt", async () => {
+    const revision = `sha256:${"a".repeat(64)}`;
+    const finding: Finding = { ...base, finding_type: "cloud", occurrences: [{ ...first, revision, location: "AWS / billing fixture role" }] };
+    const plan = {
+      occurrence_id: first.id, account_id: "123456789012", resource_id: "billing-fixture-role", revision,
+      current_state: "Named attachment exists", desired_state: "Named attachment removed", rollback: "Restore the named attachment", read_back: "Check the named attachment",
+    };
+    const proposal: FindingFixProposal = { id: id(12), finding_id: finding.id, category: "cloud", version: 1, confidence: "owner_review", reason: "Review the named attachment", cloud: plan };
+    const attempt: FindingFixAttempt = {
+      id: id(14), finding_id: finding.id, proposal_id: proposal.id, actor_id: id(15), proposal_version: 1, version: 2, state: "changes_requested",
+      revision, selection: { occurrence_ids: [first.id] }, external_receipt: null, verification: "pending", cloud_plan: plan,
+      review_feedback: "Clarify the independent read-back",
+      available_actions: ["resubmit"], created_at: now, updated_at: now,
+    };
+    const amended: FindingFixAttempt = { ...attempt, version: 3, state: "awaiting_owner", available_actions: [], review_feedback: undefined, cloud_plan: { ...plan, read_back: "Check the role and its named attachment" } };
+    const work = { items: [proposal], attempts: [attempt], writable_proposal_ids: [proposal.id] };
+    const fixAPI = {
+      read: vi.fn<FindingFixAPI["read"]>().mockResolvedValueOnce(work).mockResolvedValue({ ...work, attempts: [amended] }),
+      submit: vi.fn<FindingFixAPI["submit"]>(), review: vi.fn<FindingFixAPI["review"]>().mockResolvedValue(amended),
+    };
+    const { user } = fixture(finding, { fixAPI, canWrite: true });
+    const resubmit = await screen.findByRole("button", { name: "Resubmit review" });
+    expect(screen.getByText("Reviewer feedback Clarify the independent read-back")).toBeVisible();
+    await user.type(screen.getByRole("textbox", { name: "Review reason" }), "Apply the reviewer’s request");
+    expect(resubmit).toBeDisabled();
+    const readBack = screen.getByRole("textbox", { name: "Revise required read-back" });
+    await user.clear(readBack);
+    await user.type(readBack, "Check the role and its named attachment");
+    await user.click(resubmit);
+    await screen.findByText("Check the role and its named attachment", { selector: "dd" });
+    const current = await screen.findByRole("region", { name: "Current Cloud review plan" });
+    expect(current).toHaveTextContent("Check the role and its named attachment");
+    expect(current).toHaveTextContent("billing-fixture-role");
+    expect(screen.getByRole("region", { name: "Fix attempt history" })).toHaveTextContent("Production verification pending");
+    expect(screen.queryByRole("button", { name: "Approve plan" })).toBeNull();
+    expect(fixAPI.submit).not.toHaveBeenCalled();
+    expect(fixAPI.review).toHaveBeenCalledWith(finding.id, 2, {
+      attempt_id: attempt.id, decision: "resubmit", reason: "Apply the reviewer’s request",
+      amendment: { rollback: "Restore the named attachment", read_back: "Check the role and its named attachment" },
+    }, { idempotencyKey: expect.any(String) });
+  });
+
   it("T-F12 reviews the immutable manifest and registry lockfile change before drafting", async () => {
     const revision = "1".repeat(40);
     const packageName = "@fixture/request-kit";

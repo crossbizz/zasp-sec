@@ -99,6 +99,17 @@ type CloudPlan struct {
 	ReadBack     string `json:"read_back"`
 }
 
+// CloudAmendment revises review instructions while keeping the observed
+// provider scope and intended state fixed.
+type CloudAmendment struct {
+	Rollback string `json:"rollback"`
+	ReadBack string `json:"read_back"`
+}
+
+func (p CloudAmendment) Valid() bool {
+	return boundedText(p.Rollback, 512) && boundedText(p.ReadBack, 512)
+}
+
 type Proposal struct {
 	ID         string            `json:"id"`
 	FindingID  string            `json:"finding_id"`
@@ -118,13 +129,14 @@ type Selection struct {
 }
 
 type Preview struct {
-	FindingID  string    `json:"finding_id"`
-	ProposalID string    `json:"proposal_id"`
-	Category   string    `json:"category"`
-	Version    int64     `json:"version"`
-	Revision   string    `json:"revision"`
-	Selection  Selection `json:"selection"`
-	Edits      []Edit    `json:"edits"`
+	FindingID  string     `json:"finding_id"`
+	ProposalID string     `json:"proposal_id"`
+	Category   string     `json:"category"`
+	Version    int64      `json:"version"`
+	Revision   string     `json:"revision"`
+	Selection  Selection  `json:"selection"`
+	Edits      []Edit     `json:"edits"`
+	CloudPlan  *CloudPlan `json:"cloud_plan,omitempty"`
 }
 
 func (p Proposal) Validate() error {
@@ -149,7 +161,7 @@ func (p Proposal) Validate() error {
 			return nil
 		}
 	case Cloud:
-		if p.Dependency == nil && p.Container == nil && p.Cloud != nil && validCloudPlan(*p.Cloud) &&
+		if p.Dependency == nil && p.Container == nil && p.Cloud != nil && p.Cloud.Valid() &&
 			(p.Source == nil || allHaveEdits(p.Source.Targets)) {
 			return nil
 		}
@@ -220,7 +232,7 @@ func boundedText(value string, limit int) bool {
 		strings.TrimSpace(value) == value && strings.IndexFunc(value, unicode.IsControl) < 0
 }
 
-func validCloudPlan(p CloudPlan) bool {
+func (p CloudPlan) Valid() bool {
 	if !productID.MatchString(p.OccurrenceID) || !accountID.MatchString(p.AccountID) || !digestID.MatchString(p.Revision) {
 		return false
 	}
@@ -291,6 +303,8 @@ func Select(p Proposal, selection Selection, eligible map[string]bool) (Preview,
 			return Preview{}, ErrInvalid
 		}
 		result.Revision = p.Cloud.Revision
+		plan := *p.Cloud
+		result.CloudPlan = &plan
 		return result, nil
 	}
 	result.Revision = p.Source.Source.Revision

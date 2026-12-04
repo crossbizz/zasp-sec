@@ -10,7 +10,9 @@ export type FindingFixAPI = Readonly<{
 
 function requireAttempt(value: FindingFixAttempt, id: string, attemptID?: string): FindingFixAttempt {
   if (value.finding_id !== id || attemptID !== undefined && value.id !== attemptID || value.verification !== "pending" ||
-    !Array.isArray(value.selection?.occurrence_ids) || !Array.isArray(value.available_actions)) {
+    !Array.isArray(value.selection?.occurrence_ids) || !Array.isArray(value.available_actions) ||
+    value.cloud_plan !== undefined && (value.cloud_plan.revision !== value.revision || value.selection.occurrence_ids.length !== 1 ||
+      value.cloud_plan.occurrence_id !== value.selection.occurrence_ids[0])) {
     throw new APITransportError("invalid_response", "Fix attempt authority did not match the requested finding");
   }
   return value;
