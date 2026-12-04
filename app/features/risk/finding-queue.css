@@ -11,12 +11,6 @@
   margin: 0;
 }
 
-.finding-queue button[aria-pressed="true"] {
-  background: var(--brand-100);
-  color: var(--blue-text);
-  border-color: var(--brand);
-}
-
 .finding-queue__filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
