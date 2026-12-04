@@ -273,6 +273,7 @@ const OPERATIONS = {
 
   listFindings: ["findings", "list"],
   listAdvisoryImpact: ["findings", "listAdvisoryImpact"],
+  reviewAdvisorySourceLink: ["findings", "reviewAdvisorySourceLink"],
   getFinding: ["findings", "get"],
   updateFinding: ["findings", "update"],
   acceptFindingRisk: ["findings", "acceptRisk"],

@@ -93,6 +93,8 @@ func (handler *riskHTTPHandler) serveAuthorizedHTTP(writer http.ResponseWriter, 
 		handler.home(writer, request, identity)
 	case "listFindings":
 		handler.findingPage(writer, request, identity, routed)
+	case "reviewAdvisorySourceLink":
+		handler.reviewAdvisorySourceLink(writer, request, identity, routed)
 	case "listAdvisoryImpact":
 		handler.advisoryInventory(writer, request, identity)
 	case "getFinding":

@@ -124,6 +124,7 @@ var coreOperations = withBrowserExpectedScope([]coreOperation{
 	{OperationDefinition{"GET", "/api/v1/recovery/restores/{id}", "getRecoveryRestore", "view", []string{"BrowserSession", "ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/home/summary", "getHomeSummary", "view", []string{"BrowserSession", "ProductAPIToken"}}, inventoryDependency},
 	{OperationDefinition{"GET", "/api/v1/findings", "listFindings", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
+	{OperationDefinition{"POST", "/api/v1/advisory-impact/{workloadId}/source-links/{repositoryId}/review", "reviewAdvisorySourceLink", "manage_findings", []string{"BrowserSession"}}, riskDependency},
 	{OperationDefinition{"GET", "/api/v1/advisory-impact", "listAdvisoryImpact", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
 	{OperationDefinition{"GET", "/api/v1/findings/{id}", "getFinding", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},
 	{OperationDefinition{"GET", "/api/v1/findings/{id}/fix", "getFindingFix", "view", []string{"BrowserSession", "ProductAPIToken"}}, riskDependency},

@@ -216,6 +216,9 @@ screens:
       - id: view_advisory_workload_impact
         operation_id: listAdvisoryImpact
         availability: available
+      - id: review_advisory_source_link
+        operation_id: reviewAdvisorySourceLink
+        availability: available
       - id: view_finding
         operation_id: getFinding
         availability: available

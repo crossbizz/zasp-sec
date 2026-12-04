@@ -766,7 +766,7 @@ describe("production workflow concurrency contract", () => {
         if (operation?.operationId) operations.set(operation.operationId, { path, method, operation });
       }
     }
-    assert.equal(operations.size, 306);
+    assert.equal(operations.size, 307);
     for (const operation of ["listComplianceEditions", "importComplianceEdition", "listComplianceCoverage", "listComplianceCoverageEvidence"]) assert.ok(operations.has(operation));
     for (const operationId of ["getSingleTestCleanupRecovery", "requestSingleTestCleanupRecovery"]) {
       assert.ok(operations.has(operationId), operationId);
@@ -1146,6 +1146,23 @@ describe("production workflow concurrency contract", () => {
     assert.deepEqual(schemas.AdvisoryInventoryEvidence.properties.impact.enum, ["affected", "assessed_without_match"]);
     assert.ok(schemas.AdvisoryInventoryEvidence.required.includes("digest"));
     assert.ok(schemas.AdvisoryInventoryEvidence.required.includes("container_name"));
+  });
+
+  it("T-G08-b publishes exact browser review separately from advisory evidence", () => {
+    const path = document.paths["/api/v1/advisory-impact/{workloadId}/source-links/{repositoryId}/review"];
+    assert.deepEqual(path.parameters.map(parameter => parameter.name), ["workloadId", "repositoryId"]);
+    assert.ok(path.parameters.every(parameter => parameter.in === "path" && parameter.required));
+    assert.equal(path.post.operationId, "reviewAdvisorySourceLink");
+    assert.deepEqual(path.post.security, [{ BrowserSession: [], BrowserExpectedScope: [] }]);
+    assert.deepEqual(path.post.parameters.map(parameter => parameter.$ref.split("/").at(-1)), ["CSRFToken", "IdempotencyKey", "ResourceVersion"]);
+    const schemas = document.components.schemas;
+    assert.deepEqual(schemas.AdvisorySourceLinkReviewInput.required, ["basis_digest", "reason"]);
+    assert.equal(schemas.AdvisorySourceLinkSuggestion.properties.kind.const, "suggestion");
+    assert.equal(schemas.AdvisorySourceLinkReceipt.properties.kind.const, "human_source_association");
+    assert.deepEqual(schemas.AdvisorySourceLinkReceipt.required.slice(-4), ["receipt_id", "reason", "reviewer_id", "reviewed_at"]);
+    assert.ok(!schemas.AdvisorySourceLinkReceipt.properties.impact);
+    assert.deepEqual(path.post.responses["200"].content["application/json"].schema, { $ref: "#/components/schemas/AdvisorySourceLinkReceipt" });
+    assert.deepEqual(schemas.AdvisoryInventoryRow.properties.source_link, { $ref: "#/components/schemas/AdvisorySourceLink" });
   });
 
   it("T-F03 publishes independent scoped finding filters and an optional reconciled summary", () => {

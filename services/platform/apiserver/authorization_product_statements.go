@@ -101,7 +101,8 @@ var productStatementRules = map[string]productStatementRule{
 	postgresSaaSSignInConsumeSQL:     {operations: []string{"completeIntegrationOAuthCallback"}, arguments: 6, scope: 1, actor: 4, browserOnly: true},
 	postgresSaaSSignInFinishSQL:      {operations: []string{"completeIntegrationOAuthCallback"}, arguments: 7, scope: 1, actor: 4, browserOnly: true},
 
-	currentFindingMutateSQL: {operations: []string{"updateFinding", "acceptFindingRisk"}, arguments: 13, scope: 3, actor: 6, object: 2, kind: "finding", check: productFindingMutationAllowed},
+	advisorySourceLinkReviewSQL: {operations: []string{"reviewAdvisorySourceLink"}, arguments: 10, scope: 1, actor: 4, object: 5, parameter: "workloadId", browserOnly: true, check: advisorySourceLinkStatementAllowed},
+	currentFindingMutateSQL:     {operations: []string{"updateFinding", "acceptFindingRisk"}, arguments: 13, scope: 3, actor: 6, object: 2, kind: "finding", check: productFindingMutationAllowed},
 }
 
 // productStatementAllowed admits the statements above. It reports handled for

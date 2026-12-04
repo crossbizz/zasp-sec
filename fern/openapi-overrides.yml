@@ -1519,6 +1519,16 @@ paths:
         cursor: $request.cursor
         next_cursor: $response.page_info.next_cursor
         results: $response.items
+  /api/v1/advisory-impact/{workloadId}/source-links/{repositoryId}/review:
+    post:
+      tags:
+        - Findings
+      x-fern-sdk-group-name: findings
+      x-fern-sdk-method-name: reviewAdvisorySourceLink
+      description: |-
+        Both objects require access in the current scope. The receipt records human routing context independently of package exposure and build provenance.
+
+        Authentication: a browser session only. An API token is refused.
   /api/v1/findings:
     get:
       tags:

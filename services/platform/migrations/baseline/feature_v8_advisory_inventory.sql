@@ -26,7 +26,8 @@ BEGIN
   SELECT x.* FROM candidates x ORDER BY x.id LIMIT n
  ), items AS (
   SELECT v.id,jsonb_strip_nulls(jsonb_build_object('workload_id',v.id,'workload_name',v.display_name,'workload_kind',v.product_kind,
-   'impact',CASE WHEN proof.impact='affected' THEN 'affected' ELSE 'unknown' END,'evidence',proof.value)) AS data
+   'impact',CASE WHEN proof.impact='affected' THEN 'affected' ELSE 'unknown' END,'evidence',proof.value,
+   'source_link',zasp_code_cloud.advisory_source_link(o,w,e,v.id))) AS data
   FROM page v LEFT JOIN LATERAL (
    SELECT assessed.impact,jsonb_build_object('finding_id',t.finding_id,'occurrence_id',t.occurrence_id,
     'container_name',t.target->>'container_name','digest',t.target->>'replacement_digest','impact',assessed.impact,

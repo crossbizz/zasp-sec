@@ -59,7 +59,12 @@ function QueryScope({ children }: { children: ReactNode }) {
   return children;
 }
 
-function fixture(scopeRows: readonly GroupedFinding[] = groups, onNavigate = vi.fn(), selectedID?: string, authorized = () => true) {
+function fixture(scopeRows: readonly GroupedFinding[] = groups, onNavigate = vi.fn(), selectedID?: string, authorized = () => true, canWrite = false) {
+  const reviewReason = "Platform maintains this job.";
+  const sourceSuggestion = { kind: "suggestion", workload_id: id(452), repository_id: id(453), repository_name: "northstar-labs/batch-export",
+    basis: "workload_repository_name_match", basis_digest: `sha256:${"b".repeat(64)}`, version: 1 };
+  let sourceLink: object = sourceSuggestion;
+  let firstReviewKey: string | null = null;
   const fetch = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
     const query = url.searchParams;
@@ -67,6 +72,23 @@ function fixture(scopeRows: readonly GroupedFinding[] = groups, onNavigate = vi.
     if (!authorized()) return json({
       code: "authorization_rejected", message: "Authorization rejected", correlation_id: id(201), retryable: false,
     }, { status: 403 });
+    if (url.pathname === `/api/v1/advisory-impact/${id(452)}/source-links/${id(453)}/review`) {
+      expect(request.method).toBe("POST");
+      expect(request.headers.get("If-Match")).toBe('"1"');
+      expect(request.headers.get("X-CSRF-Token")).toBe("source-review-csrf");
+      const body = await request.json();
+      expect(body).toEqual({ basis_digest: sourceSuggestion.basis_digest, reason: reviewReason });
+      const key = request.headers.get("Idempotency-Key");
+      expect(key).toBeTruthy();
+      sourceLink = { ...sourceSuggestion, kind: "human_source_association", version: 2, receipt_id: id(454),
+        reason: reviewReason, reviewer_id: id(455), reviewed_at: recent };
+      if (firstReviewKey === null) {
+        firstReviewKey = key;
+        throw new TypeError("Response lost before acknowledgement");
+      }
+      expect(key).toBe(firstReviewKey);
+      return json(sourceLink, { headers: { ETag: '"2"' } });
+    }
     if (url.pathname === "/api/v1/advisory-impact") {
       expect(query.get("advisory")).toBe("ZADV-026");
       const evidence = { finding_id: groups[0].id, occurrence_id: groups[0].occurrences![1].id, container_name: "api",
@@ -74,7 +96,7 @@ function fixture(scopeRows: readonly GroupedFinding[] = groups, onNavigate = vi.
       return json({ advisory: "ZADV-026", items: [
         { workload_id: id(450), workload_kind: "runtime", workload_name: "Support Assistant", impact: "affected", evidence: { ...evidence, impact: "affected" } },
         { workload_id: id(451), workload_kind: "asset", workload_name: "Billing Worker", impact: "unknown", evidence: { ...evidence, impact: "assessed_without_match" } },
-        { workload_id: id(452), workload_kind: "runtime", workload_name: "batch-export", impact: "unknown" },
+        { workload_id: id(452), workload_kind: "runtime", workload_name: "batch-export", impact: "unknown", source_link: sourceLink },
       ], page_info: { has_more: false, next_cursor: null } });
     }
     if (url.pathname.startsWith("/api/v1/findings/")) {
@@ -117,9 +139,9 @@ function fixture(scopeRows: readonly GroupedFinding[] = groups, onNavigate = vi.
       },
     });
   });
-  const client = createAPIClient({ fetch, generateCorrelationID: () => id(201) });
+  const client = createAPIClient({ fetch, generateCorrelationID: () => id(201), getCSRFToken: () => "source-review-csrf" });
   render(<APIProvider client={client}><QueryScope>
-    <ProductionRiskView path="/violations" canWrite={false} onNavigate={onNavigate} selectedID={selectedID} activityScope={scope} />
+    <ProductionRiskView path="/violations" canWrite={canWrite} onNavigate={onNavigate} selectedID={selectedID} activityScope={scope} />
   </QueryScope></APIProvider>);
   return fetch;
 }
@@ -287,5 +309,32 @@ describe("production findings queue", () => {
     const unassessed = within(workloads).getByRole("row", { name: /batch-export Unknown/ });
     expect(unassessed).toBeVisible();
     expect(within(unassessed).queryByRole("button", { name: "Open finding" })).toBeNull();
+    expect(within(unassessed).getByText("Suggested repository · name match")).toBeVisible();
+    expect(within(unassessed).queryByText("Review source association")).toBeNull();
+  });
+
+  it("T-G08-b retains a human source association and keeps workload exposure unknown", async () => {
+    const fetch = fixture(groups, vi.fn(), undefined, () => true, true);
+    await screen.findByText("5 groups · 11 occurrences");
+    await act(async () => {
+      fireEvent.change(screen.getByRole("textbox", { name: "Advisory ID" }), { target: { value: "ZADV-026" } });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check workload impact" }));
+    const workloads = await screen.findByRole("table", { name: "Workload impact for ZADV-026" });
+    const row = within(workloads).getByRole("row", { name: /batch-export Unknown/ });
+    expect(within(row).getByText("northstar-labs/batch-export")).toBeVisible();
+    fireEvent.click(within(row).getByText("Review source association"));
+    fireEvent.change(within(row).getByRole("textbox", { name: "Reason" }), { target: { value: "Platform maintains this job." } });
+    fireEvent.click(within(row).getByRole("button", { name: "Confirm source association" }));
+    fireEvent.click(await within(row).findByRole("button", { name: "Retry source association review" }));
+    expect(await within(row).findByText("Human-confirmed association")).toBeVisible();
+    expect(within(row).getByText("Unknown")).toBeVisible();
+    expect(within(row).getByText("Current evidence unavailable")).toBeVisible();
+    expect(within(row).getByText("Platform maintains this job.")).toBeVisible();
+    expect(within(row).getByText(id(455))).toBeVisible();
+    expect(within(row).getByText(id(454))).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh workload evidence" }));
+    expect(await screen.findByRole("row", { name: /batch-export Unknown.*Human-confirmed association/ })).toBeVisible();
+    expect(fetch.mock.calls.filter(([request]) => request.method === "POST")).toHaveLength(2);
   });
 });

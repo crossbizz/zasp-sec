@@ -363,6 +363,8 @@ func currentRequiredPermissions(operation, primary string) []string {
 		return []string{"view", "view_audit", "view_compliance"}
 	case "createCodeCloudPeriodExport", "getCodeCloudPeriodExport":
 		return []string{"view", "view_compliance"}
+	case "reviewAdvisorySourceLink":
+		return []string{"view", primary}
 	default:
 		return []string{primary}
 	}

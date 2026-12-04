@@ -25,6 +25,7 @@ type advisoryInventoryRow struct {
 	WorkloadName string                     `json:"workload_name"`
 	WorkloadKind string                     `json:"workload_kind"`
 	Impact       string                     `json:"impact"`
+	SourceLink   *advisorySourceLink        `json:"source_link,omitempty"`
 	Evidence     *advisoryInventoryEvidence `json:"evidence,omitempty"`
 }
 
@@ -52,7 +53,7 @@ func (page advisoryInventoryPage) valid(q advisoryInventoryQuery) bool {
 	for _, row := range page.Items {
 		if !validProductID(row.WorkloadID) || row.WorkloadID <= prior || !printableInventoryString(row.WorkloadName, 1, 256, false) ||
 			!stringIn(row.WorkloadKind, "runtime", "asset") || !stringIn(row.Impact, "affected", "unknown") ||
-			row.Impact == "affected" && row.Evidence == nil {
+			row.Impact == "affected" && row.Evidence == nil || row.SourceLink != nil && !row.SourceLink.valid(row.WorkloadID) {
 			return false
 		}
 		prior = row.WorkloadID

@@ -608,6 +608,29 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/advisory-impact/{workloadId}/source-links/{repositoryId}/review": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly repositoryId: components["schemas"]["ProductID"];
+                readonly workloadId: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Confirm a suggested workload and repository association
+         * @description Both objects require access in the current scope. The receipt records human routing context independently of package exposure and build provenance.
+         */
+        readonly post: operations["reviewAdvisorySourceLink"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/agents": {
         readonly parameters: {
             readonly query?: never;
@@ -4876,10 +4899,45 @@ export type components = {
             readonly evidence?: components["schemas"]["AdvisoryInventoryEvidence"];
             /** @enum {string} */
             readonly impact: "affected" | "unknown";
+            readonly source_link?: components["schemas"]["AdvisorySourceLink"];
             readonly workload_id: components["schemas"]["ProductID"];
             /** @enum {string} */
             readonly workload_kind: "asset" | "runtime";
             readonly workload_name: string;
+        };
+        readonly AdvisorySourceLink: components["schemas"]["AdvisorySourceLinkSuggestion"] | components["schemas"]["AdvisorySourceLinkReceipt"];
+        readonly AdvisorySourceLinkReceipt: {
+            /** @constant */
+            readonly basis: "workload_repository_name_match";
+            readonly basis_digest: string;
+            /** @constant */
+            readonly kind: "human_source_association";
+            readonly reason: string;
+            readonly receipt_id: components["schemas"]["ProductID"];
+            readonly repository_id: components["schemas"]["ProductID"];
+            readonly repository_name: string;
+            /** Format: date-time */
+            readonly reviewed_at: string;
+            readonly reviewer_id: components["schemas"]["ProductID"];
+            /** @constant */
+            readonly version: 2;
+            readonly workload_id: components["schemas"]["ProductID"];
+        };
+        readonly AdvisorySourceLinkReviewInput: {
+            readonly basis_digest: string;
+            readonly reason: string;
+        };
+        readonly AdvisorySourceLinkSuggestion: {
+            /** @constant */
+            readonly basis: "workload_repository_name_match";
+            readonly basis_digest: string;
+            /** @constant */
+            readonly kind: "suggestion";
+            readonly repository_id: components["schemas"]["ProductID"];
+            readonly repository_name: string;
+            /** @constant */
+            readonly version: 1;
+            readonly workload_id: components["schemas"]["ProductID"];
         };
         readonly AgentAccess: {
             readonly agent_id: components["schemas"]["ProductID"];
@@ -10313,6 +10371,10 @@ export type AddonVersionPage = components['schemas']['AddonVersionPage'];
 export type AdvisoryInventoryEvidence = components['schemas']['AdvisoryInventoryEvidence'];
 export type AdvisoryInventoryPage = components['schemas']['AdvisoryInventoryPage'];
 export type AdvisoryInventoryRow = components['schemas']['AdvisoryInventoryRow'];
+export type AdvisorySourceLink = components['schemas']['AdvisorySourceLink'];
+export type AdvisorySourceLinkReceipt = components['schemas']['AdvisorySourceLinkReceipt'];
+export type AdvisorySourceLinkReviewInput = components['schemas']['AdvisorySourceLinkReviewInput'];
+export type AdvisorySourceLinkSuggestion = components['schemas']['AdvisorySourceLinkSuggestion'];
 export type AgentAccess = components['schemas']['AgentAccess'];
 export type AgentActionAnalysis = components['schemas']['AgentActionAnalysis'];
 export type AgentEvidencePack = components['schemas']['AgentEvidencePack'];
@@ -12156,6 +12218,45 @@ export interface operations {
                 };
             };
             readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly reviewAdvisorySourceLink: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Quoted current durable resource version. */
+                readonly "If-Match": components["parameters"]["ResourceVersion"];
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            readonly path: {
+                readonly repositoryId: components["schemas"]["ProductID"];
+                readonly workloadId: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["AdvisorySourceLinkReviewInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Persisted source association or exact replay. */
+            readonly 200: {
+                headers: {
+                    readonly ETag: components["headers"]["WorkflowETag"];
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["AdvisorySourceLinkReceipt"];
+                };
+            };
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly 428: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };

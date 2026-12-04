@@ -8,6 +8,7 @@ feature_v8_period_evidence.sql
 feature_v8_applications.sql
 feature_v8_fix.sql
 feature_v8_verification.sql
+feature_v8_advisory_source_links.sql
 feature_v8_advisory_inventory.sql
 feature_v8_dispositions.sql
 feature_v8_finding_projection.sql

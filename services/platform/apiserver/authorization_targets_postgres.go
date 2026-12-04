@@ -86,6 +86,9 @@ func (r *PostgresAuthorizationResolver) ResolveAuthorization(ctx context.Context
 	if route.OperationID == "listWorkforceInventory" {
 		return r.workforceTargets(ctx, identity, route)
 	}
+	if route.OperationID == "reviewAdvisorySourceLink" {
+		return r.advisorySourceLinkTargets(ctx, identity, route)
+	}
 	if route.OperationID == "listGitHubRepositories" || route.OperationID == "requestGitHubRepositoryAssessment" {
 		return r.githubRepositoryTargets(ctx, identity, route)
 	}

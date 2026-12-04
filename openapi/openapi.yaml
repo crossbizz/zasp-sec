@@ -3807,6 +3807,28 @@ paths:
         '200': { description: Authorized workload coverage for one advisory., content: { application/json: { schema: { $ref: '#/components/schemas/AdvisoryInventoryPage' } } } }
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/advisory-impact/{workloadId}/source-links/{repositoryId}/review:
+    parameters:
+      - { name: workloadId, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+      - { name: repositoryId, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    post:
+      operationId: reviewAdvisorySourceLink
+      security: [{ BrowserSession: [], BrowserExpectedScope: [] }]
+      summary: Confirm a suggested workload and repository association
+      description: Both objects require access in the current scope. The receipt records human routing context independently of package exposure and build provenance.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ResourceVersion'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AdvisorySourceLinkReviewInput' } } }
+      responses:
+        '200': { description: Persisted source association or exact replay., headers: { ETag: { $ref: '#/components/headers/WorkflowETag' } }, content: { application/json: { schema: { $ref: '#/components/schemas/AdvisorySourceLinkReceipt' } } } }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '428': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/findings:
     get:
       operationId: listFindings
@@ -12852,6 +12874,45 @@ components:
         deployment_observed_at: { type: string, format: date-time }
         assessment_observed_at: { type: string, format: date-time }
         fresh_until: { type: string, format: date-time }
+    AdvisorySourceLinkReviewInput:
+      type: object
+      additionalProperties: false
+      required: [basis_digest, reason]
+      properties:
+        basis_digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        reason: { type: string, minLength: 1, maxLength: 512 }
+    AdvisorySourceLink:
+      oneOf:
+        - $ref: '#/components/schemas/AdvisorySourceLinkSuggestion'
+        - $ref: '#/components/schemas/AdvisorySourceLinkReceipt'
+    AdvisorySourceLinkSuggestion:
+      type: object
+      additionalProperties: false
+      required: [kind, workload_id, repository_id, repository_name, basis, basis_digest, version]
+      properties:
+        kind: { type: string, const: suggestion }
+        workload_id: { $ref: '#/components/schemas/ProductID' }
+        repository_id: { $ref: '#/components/schemas/ProductID' }
+        repository_name: { type: string, minLength: 1, maxLength: 256 }
+        basis: { type: string, const: workload_repository_name_match }
+        basis_digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        version: { type: integer, const: 1 }
+    AdvisorySourceLinkReceipt:
+      type: object
+      additionalProperties: false
+      required: [kind, workload_id, repository_id, repository_name, basis, basis_digest, version, receipt_id, reason, reviewer_id, reviewed_at]
+      properties:
+        kind: { type: string, const: human_source_association }
+        workload_id: { $ref: '#/components/schemas/ProductID' }
+        repository_id: { $ref: '#/components/schemas/ProductID' }
+        repository_name: { type: string, minLength: 1, maxLength: 256 }
+        basis: { type: string, const: workload_repository_name_match }
+        basis_digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        version: { type: integer, const: 2 }
+        receipt_id: { $ref: '#/components/schemas/ProductID' }
+        reason: { type: string, minLength: 1, maxLength: 512 }
+        reviewer_id: { $ref: '#/components/schemas/ProductID' }
+        reviewed_at: { type: string, format: date-time }
     AdvisoryInventoryRow:
       type: object
       additionalProperties: false
@@ -12862,6 +12923,7 @@ components:
         workload_kind: { type: string, enum: [asset, runtime] }
         impact: { type: string, enum: [affected, unknown] }
         evidence: { $ref: '#/components/schemas/AdvisoryInventoryEvidence' }
+        source_link: { $ref: '#/components/schemas/AdvisorySourceLink' }
     AdvisoryInventoryPage:
       type: object
       additionalProperties: false

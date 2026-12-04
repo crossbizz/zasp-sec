@@ -93,6 +93,7 @@
   {"ID":"getRecoveryRestore","Method":"GET","Path":"/api/v1/recovery/restores/{id}","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
   {"ID":"getHomeSummary","Method":"GET","Path":"/api/v1/home/summary","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
   {"ID":"listFindings","Method":"GET","Path":"/api/v1/findings","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
+  {"ID":"reviewAdvisorySourceLink","Method":"POST","Path":"/api/v1/advisory-impact/{workloadId}/source-links/{repositoryId}/review","Permission":"manage_findings","Relation":"manage_findings","Surface":"core","Security":["BrowserSession"],"FreshAuth":false},
   {"ID":"listAdvisoryImpact","Method":"GET","Path":"/api/v1/advisory-impact","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
   {"ID":"getFinding","Method":"GET","Path":"/api/v1/findings/{id}","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
   {"ID":"getFindingFix","Method":"GET","Path":"/api/v1/findings/{id}/fix","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
