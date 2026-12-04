@@ -434,7 +434,8 @@ func (s session) reconcile(ctx context.Context, change fixplan.DraftChange) (fix
 	if err != nil {
 		return initial, err
 	}
-	if initial.DraftHead != change.ExpectedHead || initial.PullRequestID != change.ExistingPR || initial.Closed {
+	if initial.DraftHead != change.ExpectedHead || initial.PullRequestID != change.ExistingPR || initial.Closed ||
+		change.ExistingPRURL != "" && initial.PullRequestURL != change.ExistingPRURL {
 		return initial, fixplan.ErrDraftConflict
 	}
 	checkBase := func() error {

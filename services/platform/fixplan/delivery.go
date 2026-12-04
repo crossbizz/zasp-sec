@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
@@ -40,6 +41,11 @@ type DraftFile struct {
 	Content []byte
 }
 
+type RecordedDraft struct {
+	PullRequestURL string   `json:"pull_request_url"`
+	OccurrenceIDs  []string `json:"occurrence_ids"`
+}
+
 // DraftProvider must use a dedicated Fix credential limited to Grant, perform
 // provider read-back, and implement atomic non-force branch updates. Find
 // includes merged and closed requests and validates the reserved branch's
@@ -56,6 +62,7 @@ type DraftChange struct {
 	BaseRevision  string
 	ExpectedHead  string
 	ExistingPR    int64
+	ExistingPRURL string
 	OccurrenceIDs []string
 	CandidateID   string
 	Files         []DraftFile
@@ -65,16 +72,16 @@ type DraftChange struct {
 // patch, and reuses an existing draft even after a lost provider response.
 // Calling with a superset can add explicitly reviewed files to a compatible
 // open draft. Unrelated or unrecorded branch changes are refused.
-func DeliverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant, proposal Proposal, selection Selection, eligible map[string]bool) (DraftLookup, error) {
-	return deliverDraft(ctx, provider, grant, proposal, selection, eligible, false)
+func DeliverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant, proposal Proposal, selection Selection, eligible map[string]bool, recorded *RecordedDraft) (DraftLookup, error) {
+	return deliverDraft(ctx, provider, grant, proposal, selection, eligible, recorded, false)
 }
 
 // RecoverDraft verifies the receipt of an existing draft during a write pause.
-func RecoverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant, proposal Proposal, selection Selection, eligible map[string]bool) (DraftLookup, error) {
-	return deliverDraft(ctx, provider, grant, proposal, selection, eligible, true)
+func RecoverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant, proposal Proposal, selection Selection, eligible map[string]bool, recorded *RecordedDraft) (DraftLookup, error) {
+	return deliverDraft(ctx, provider, grant, proposal, selection, eligible, recorded, true)
 }
 
-func deliverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant, proposal Proposal, selection Selection, eligible map[string]bool, recoverOnly bool) (DraftLookup, error) {
+func deliverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant, proposal Proposal, selection Selection, eligible map[string]bool, recorded *RecordedDraft, recoverOnly bool) (DraftLookup, error) {
 	if ctx == nil || provider == nil || ctx.Err() != nil || grant.Scope.Validate() != nil ||
 		grant.GitHubRepositoryID < 1 || grant.InstallationID < 1 || grant.Generation < 1 ||
 		proposal.Source == nil || proposal.Category == Cloud || grant.RepositoryID != proposal.Source.Source.RepositoryID {
@@ -95,6 +102,14 @@ func deliverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant
 	draft, err := provider.Find(ctx, grant, branch)
 	if err != nil {
 		return DraftLookup{}, err
+	}
+	var expectedURL string
+	if recorded != nil {
+		expectedURL = recorded.PullRequestURL
+		if draft.PullRequestID < 1 || draft.PullRequestURL != expectedURL || !strings.HasSuffix(expectedURL, "/pull/"+strconv.FormatInt(draft.PullRequestID, 10)) ||
+			!allSelectedInDraft(recorded.OccurrenceIDs, draft.AppliedOccurrences) {
+			return DraftLookup{}, ErrDraftConflict
+		}
 	}
 	if draft.PullRequestID < 0 || draft.PullRequestID == 0 && (draft.Closed || len(draft.AppliedOccurrences) > 0 && draft.DraftHead == "") ||
 		draft.DraftHead != "" && (!revisionID.MatchString(draft.DraftHead) || draft.BaseRevision != preview.Revision || draft.CandidateID != selection.CandidateID) ||
@@ -141,12 +156,13 @@ func deliverDraft(ctx context.Context, provider DraftProvider, grant WriterGrant
 	// base/head comparison inside Reconcile, immediately before mutation.
 	result, err := provider.Reconcile(ctx, grant, DraftChange{
 		Branch: branch, BaseRevision: preview.Revision, ExpectedHead: draft.DraftHead, ExistingPR: draft.PullRequestID,
-		OccurrenceIDs: selected, CandidateID: selection.CandidateID, Files: files,
+		ExistingPRURL: expectedURL, OccurrenceIDs: selected, CandidateID: selection.CandidateID, Files: files,
 	})
 	if err != nil {
 		return DraftLookup{}, err
 	}
 	if result.PullRequestID < 1 || draft.PullRequestID > 0 && result.PullRequestID != draft.PullRequestID ||
+		expectedURL != "" && result.PullRequestURL != expectedURL ||
 		result.BaseRevision != preview.Revision || !revisionID.MatchString(result.DraftHead) ||
 		result.CandidateID != selection.CandidateID || result.Closed || !slices.Equal(result.AppliedOccurrences, selected) {
 		return DraftLookup{}, ErrDraftConflict

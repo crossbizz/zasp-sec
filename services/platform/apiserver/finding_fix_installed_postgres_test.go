@@ -17,6 +17,7 @@ type installedFixDraft struct {
 	revision string
 	result   fixplan.DraftLookup
 	writes   []fixplan.DraftChange
+	lookups  int
 }
 
 func (d *installedFixDraft) CurrentRevision(_ context.Context, grant fixplan.WriterGrant) (string, error) {
@@ -27,11 +28,12 @@ func (d *installedFixDraft) CurrentRevision(_ context.Context, grant fixplan.Wri
 }
 
 func (d *installedFixDraft) Find(context.Context, fixplan.WriterGrant, string) (fixplan.DraftLookup, error) {
+	d.lookups++
 	return d.result, nil
 }
 
 func (d *installedFixDraft) ReadFile(_ context.Context, _ fixplan.WriterGrant, revision, file string) ([]byte, error) {
-	if revision != d.revision || file != "src/first.ts" {
+	if revision != d.revision || (file != "src/first.ts" && file != "src/second.ts") {
 		return nil, fixplan.ErrStale
 	}
 	return []byte("log(event, email);\n"), nil
@@ -39,9 +41,13 @@ func (d *installedFixDraft) ReadFile(_ context.Context, _ fixplan.WriterGrant, r
 
 func (d *installedFixDraft) Reconcile(_ context.Context, _ fixplan.WriterGrant, change fixplan.DraftChange) (fixplan.DraftLookup, error) {
 	d.writes = append(d.writes, change)
+	head := strings.Repeat("b", 40)
+	if change.ExistingPR != 0 {
+		head = strings.Repeat("c", 40)
+	}
 	d.result = fixplan.DraftLookup{
 		PullRequestID: 42, PullRequestURL: "https://github.com/fixture/selected/pull/42",
-		BaseRevision: change.BaseRevision, DraftHead: strings.Repeat("b", 40), AppliedOccurrences: change.OccurrenceIDs,
+		BaseRevision: change.BaseRevision, DraftHead: head, AppliedOccurrences: change.OccurrenceIDs,
 	}
 	return fixplan.DraftLookup{}, context.DeadlineExceeded
 }
@@ -130,6 +136,53 @@ VALUES($1,$2,$3,$4,23,71,2,$5,true,transaction_timestamp(),transaction_timestamp
 		*original.ExternalReceipt != provider.result.PullRequestURL || len(provider.writes) != 1 || len(provider.writes[0].Files) != 1 ||
 		provider.writes[0].Files[0].Path != "src/first.ts" || string(provider.writes[0].Files[0].Content) != "log(event);\n" {
 		t.Fatalf("unexpected delivery or replay: %#v / %#v, writes %#v", original, replay, provider.writes)
+	}
+
+	const followUp = "fix-code-submit-0002"
+	handler.fixReadOnly = false
+	payload = fmt.Sprintf(`{"proposal_id":%q,"revision":%q,"occurrence_ids":[%q]}`, proposalID, revision, second)
+	wrong := accepted
+	wrong.PullRequestID, wrong.PullRequestURL = 43, "https://github.com/fixture/selected/pull/43"
+	missingLocation := accepted
+	missingLocation.AppliedOccurrences = []string{second}
+	for _, unverifiable := range []fixplan.DraftLookup{{}, wrong, missingLocation} {
+		provider.result = unverifiable
+		call(requester, followUp, http.StatusConflict)
+		if len(provider.writes) != 1 {
+			t.Fatalf("unverified follow-up wrote at the provider: %#v", provider.writes)
+		}
+	}
+	provider.result = accepted
+	for _, drift := range []struct {
+		version  int
+		revision string
+	}{{2, revision}, {1, strings.Repeat("d", 40)}} {
+		lookups := provider.lookups
+		b.exec(`UPDATE zasp_code_cloud.fix_attempts SET proposal_version=$1,revision=$2 WHERE attempt_id=$3`, drift.version, drift.revision, original.ID)
+		call(requester, followUp, http.StatusConflict)
+		if provider.lookups != lookups || len(provider.writes) != 1 {
+			t.Fatal("inconsistent recorded proposal reached the provider")
+		}
+	}
+	b.exec(`UPDATE zasp_code_cloud.fix_attempts SET proposal_version=1,revision=$1 WHERE attempt_id=$2`, revision, original.ID)
+	handler.fixReadOnly = true
+	queued := call(requester, followUp, http.StatusAccepted)
+	if queued.State != "queued" || queued.ExternalReceipt != nil || len(provider.writes) != 1 {
+		t.Fatalf("paused follow-up changed the provider: %#v", queued)
+	}
+	handler.fixReadOnly = false
+	call(requester, followUp, http.StatusServiceUnavailable)
+	added := call(requester, followUp, http.StatusAccepted)
+	replay = call(requester, followUp, http.StatusAccepted)
+	if added.ID != queued.ID || added.ID != replay.ID || added.State != "draft_opened" || added.Verification != "pending" ||
+		added.ExternalReceipt == nil || *added.ExternalReceipt != *original.ExternalReceipt || len(provider.writes) != 2 {
+		t.Fatalf("follow-up did not reuse the original PR and receipt: %#v / %#v", added, replay)
+	}
+	change := provider.writes[1]
+	if change.ExistingPR != 42 || change.ExistingPRURL != *original.ExternalReceipt || len(change.Files) != 2 ||
+		change.Files[0].Path != "src/first.ts" || change.Files[1].Path != "src/second.ts" ||
+		string(change.Files[0].Content) != "log(event);\n" || string(change.Files[1].Content) != "log(event);\n" {
+		t.Fatalf("follow-up did not preserve exactly the two reviewed files: %#v", change)
 	}
 }
 

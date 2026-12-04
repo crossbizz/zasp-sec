@@ -46,7 +46,8 @@ func (f *draftFixture) Reconcile(_ context.Context, grant WriterGrant, change Dr
 		return DraftLookup{}, ErrDraftConflict
 	}
 	f.calls = append(f.calls, change)
-	f.draft = DraftLookup{PullRequestID: 218, BaseRevision: change.BaseRevision, DraftHead: strings.Repeat("b", 40), AppliedOccurrences: change.OccurrenceIDs, CandidateID: change.CandidateID}
+	f.draft = DraftLookup{PullRequestID: 218, PullRequestURL: "https://github.com/fixture/selected/pull/218", BaseRevision: change.BaseRevision,
+		DraftHead: strings.Repeat("b", 40), AppliedOccurrences: change.OccurrenceIDs, CandidateID: change.CandidateID}
 	if f.lostOnce {
 		f.lostOnce = false
 		return DraftLookup{}, context.DeadlineExceeded
@@ -77,26 +78,28 @@ func TestT_F11T_F14DraftRecoveryAndExplicitAddition(t *testing.T) {
 	grant := draftGrant(t)
 	eligible := map[string]bool{id(4): true, id(5): true}
 	selected := Selection{OccurrenceIDs: []string{id(4)}}
-	if _, err := DeliverDraft(context.Background(), fixture, grant, proposal, selected, eligible); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := DeliverDraft(context.Background(), fixture, grant, proposal, selected, eligible, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("lost receipt fixture = %v", err)
 	}
-	receipt, err := DeliverDraft(context.Background(), fixture, grant, proposal, selected, eligible)
+	receipt, err := DeliverDraft(context.Background(), fixture, grant, proposal, selected, eligible, nil)
 	if err != nil || receipt.PullRequestID != 218 || len(fixture.calls) != 1 ||
 		len(fixture.calls[0].Files) != 1 || fixture.calls[0].Files[0].Path != "src/first.ts" {
 		t.Fatalf("duplicate request or unselected writes = %#v, %v, %#v", receipt, err, fixture.calls)
 	}
 	delete(eligible, id(5))
-	if _, err = DeliverDraft(context.Background(), fixture, grant, proposal, Selection{OccurrenceIDs: []string{id(5)}}, eligible); !errors.Is(err, ErrStale) || len(fixture.calls) != 1 {
+	if _, err = DeliverDraft(context.Background(), fixture, grant, proposal, Selection{OccurrenceIDs: []string{id(5)}}, eligible, nil); !errors.Is(err, ErrStale) || len(fixture.calls) != 1 {
 		t.Fatalf("excluded occurrence dispatched: %v", err)
 	}
 	eligible[id(5)] = true
-	receipt, err = DeliverDraft(context.Background(), fixture, grant, proposal, Selection{OccurrenceIDs: []string{id(5)}}, eligible)
+	recorded := &RecordedDraft{PullRequestURL: receipt.PullRequestURL, OccurrenceIDs: selected.OccurrenceIDs}
+	receipt, err = DeliverDraft(context.Background(), fixture, grant, proposal, Selection{OccurrenceIDs: []string{id(5)}}, eligible, recorded)
 	if err != nil || receipt.PullRequestID != 218 || len(fixture.calls) != 2 ||
-		!reflect.DeepEqual(fixture.calls[1].OccurrenceIDs, []string{id(4), id(5)}) || fixture.calls[1].ExistingPR != 218 {
+		!reflect.DeepEqual(fixture.calls[1].OccurrenceIDs, []string{id(4), id(5)}) || fixture.calls[1].ExistingPR != 218 ||
+		fixture.calls[1].ExistingPRURL != recorded.PullRequestURL {
 		t.Fatalf("addition did not reuse the draft: %#v, %v", receipt, err)
 	}
 	fixture.available = false
-	if _, err = DeliverDraft(context.Background(), fixture, grant, proposal, selected, eligible); !errors.Is(err, ErrWriterUnavailable) || len(fixture.calls) != 2 {
+	if _, err = DeliverDraft(context.Background(), fixture, grant, proposal, selected, eligible, nil); !errors.Is(err, ErrWriterUnavailable) || len(fixture.calls) != 2 {
 		t.Fatalf("revoked grant reused provider access: %v", err)
 	}
 }

@@ -572,12 +572,40 @@ ALTER FUNCTION zasp_authorization80.finding_fix_review(text,text,text,text,text,
 REVOKE ALL ON FUNCTION zasp_authorization80.finding_fix_review(text,text,text,text,text,text,bigint,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION zasp_authorization80.finding_fix_review(text,text,text,text,text,text,bigint,text,text,text) TO zasp_discovery_api;
 
+-- A proposal's reserved branch survives edits to its version. Once a Code
+-- attempt settles, every later delivery must preserve its recorded draft.
+CREATE OR REPLACE FUNCTION zasp_code_cloud.fix_recorded_code_draft(v zasp_code_cloud.fix_attempts) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,public AS $recorded$
+DECLARE receipt text; consistent boolean; locations jsonb;
+BEGIN
+ WITH prior AS MATERIALIZED (
+  SELECT a.proposal_version,a.revision,a.preview,a.external_receipt,a.selection->'occurrence_ids' AS occurrences
+  FROM zasp_code_cloud.fix_attempts a
+  WHERE (a.organization_id,a.workspace_id,a.environment_id,a.finding_id,a.proposal_id,a.state)=
+   (v.organization_id,v.workspace_id,v.environment_id,v.finding_id,v.proposal_id,'draft_opened')
+ )
+ SELECT min(a.external_receipt),coalesce(bool_and(coalesce(
+   (a.proposal_version,a.revision,a.preview->>'category')=(v.proposal_version,v.revision,'code')
+   AND a.external_receipt ~ '^https://github[.]com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}/pull/[1-9][0-9]{0,18}$'
+   AND zasp_code_cloud.fix_occurrences_visible(v.organization_id,v.workspace_id,v.environment_id,v.finding_id,a.occurrences),false)),true)
+  AND count(DISTINCT a.external_receipt)<=1,
+  (SELECT jsonb_agg(DISTINCT occurrence.id ORDER BY occurrence.id) FROM prior row
+   CROSS JOIN LATERAL jsonb_array_elements_text(row.occurrences) AS occurrence(id))
+ INTO receipt,consistent,locations FROM prior a;
+ IF NOT consistent OR coalesce(jsonb_array_length(locations),0)>32
+ THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix code draft evidence changed';END IF;
+ IF receipt IS NULL THEN RETURN NULL;END IF;
+ RETURN jsonb_build_object('pull_request_url',receipt,'occurrence_ids',locations);
+END $recorded$;
+ALTER FUNCTION zasp_code_cloud.fix_recorded_code_draft(zasp_code_cloud.fix_attempts) OWNER TO zasp_discovery_authority;
+REVOKE ALL ON FUNCTION zasp_code_cloud.fix_recorded_code_draft(zasp_code_cloud.fix_attempts) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION zasp_authorization80.finding_fix_claim(o text,w text,e text,actor text,f text,
  attempt_value text,lease_value text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $function$
 DECLARE
  p jsonb; attempt zasp_code_cloud.fix_attempts%ROWTYPE; proposal zasp_code_cloud.fix_proposals%ROWTYPE;
- binding zasp_code_cloud.fix_writer_bindings%ROWTYPE; selected jsonb; selectors jsonb;
+ binding zasp_code_cloud.fix_writer_bindings%ROWTYPE; selected jsonb; selectors jsonb; recorded jsonb;
 BEGIN
  p:=zasp_authorization80.product_request(o,w,e,actor,'submitFindingFix','manage_findings','finding',f,true,false,false,true);
  IF NOT zasp_code_cloud.finding_visible(o,w,e,f)
@@ -626,11 +654,21 @@ BEGIN
   ORDER BY c.occurrence_id FOR SHARE
  ) x;
  IF NOT selectors @> selected THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix occurrence changed';END IF;
+ IF proposal.category='code' THEN
+  PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws(chr(31),o,w,e,f,proposal.proposal_id,'code-fix-delivery'),0));
+  IF EXISTS(SELECT FROM zasp_code_cloud.fix_attempts a
+   WHERE (a.organization_id,a.workspace_id,a.environment_id,a.finding_id,a.proposal_id,a.state)=(o,w,e,f,proposal.proposal_id,'queued')
+   AND a.delivery_deadline>clock_timestamp()) THEN RETURN 'null'::jsonb;END IF;
+  recorded:=zasp_code_cloud.fix_recorded_code_draft(attempt);
+  IF recorded IS NOT NULL AND NOT selectors @> (recorded->'occurrence_ids')
+  THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='fix code draft scope changed';END IF;
+ END IF;
  UPDATE zasp_code_cloud.fix_attempts a SET delivery_lease=lease_value,delivery_deadline=clock_timestamp()+interval '4 minutes'
  WHERE (a.organization_id,a.workspace_id,a.environment_id,a.attempt_id)=(o,w,e,attempt_value);
  PERFORM zasp_authorization80.product_settled(p);
  RETURN jsonb_build_object('proposal',proposal.body,'selection',attempt.selection,'eligible',selectors,
-  'repository_id',binding.repository_id,'installation_id',binding.installation_id,'github_repository_id',binding.github_repository_id,'generation',binding.generation);
+  'repository_id',binding.repository_id,'installation_id',binding.installation_id,'github_repository_id',binding.github_repository_id,'generation',binding.generation,
+  'recorded_draft',recorded);
 END $function$;
 ALTER FUNCTION zasp_authorization80.finding_fix_claim(text,text,text,text,text,text,text) OWNER TO zasp_discovery_authority;
 REVOKE ALL ON FUNCTION zasp_authorization80.finding_fix_claim(text,text,text,text,text,text,text) FROM PUBLIC;
@@ -654,6 +692,8 @@ BEGIN
  WHERE (a.organization_id,a.workspace_id,a.environment_id,a.finding_id,a.attempt_id,a.delivery_lease)=(o,w,e,f,attempt_value,lease_value)
   AND a.delivery_deadline>clock_timestamp() AND a.state='queued'
   AND zasp_code_cloud.fix_occurrences_visible(o,w,e,f,a.selection->'occurrence_ids')
+  AND CASE WHEN receipt_value IS NOT NULL AND a.preview->>'category'='code' THEN
+   coalesce(zasp_code_cloud.fix_recorded_code_draft(a)->>'pull_request_url',receipt_value)=receipt_value ELSE true END
   AND EXISTS (SELECT FROM zasp_code_cloud.fix_request_keys k
     WHERE (k.organization_id,k.workspace_id,k.environment_id,k.attempt_id,k.actor_id)=(o,w,e,attempt_value,actor))
  RETURNING * INTO attempt;

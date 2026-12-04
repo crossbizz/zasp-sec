@@ -17,13 +17,14 @@ const (
 var fixReceiptPattern = regexp.MustCompile(`^https://github[.]com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}/pull/[1-9][0-9]{0,18}$`)
 
 type fixDraftClaim struct {
-	Proposal     fixplan.Proposal  `json:"proposal"`
-	Selection    fixplan.Selection `json:"selection"`
-	Eligible     []string          `json:"eligible"`
-	RepositoryID string            `json:"repository_id"`
-	Installation int64             `json:"installation_id"`
-	GitHubRepo   int64             `json:"github_repository_id"`
-	Generation   int64             `json:"generation"`
+	Proposal     fixplan.Proposal       `json:"proposal"`
+	Selection    fixplan.Selection      `json:"selection"`
+	Eligible     []string               `json:"eligible"`
+	RepositoryID string                 `json:"repository_id"`
+	Installation int64                  `json:"installation_id"`
+	GitHubRepo   int64                  `json:"github_repository_id"`
+	Generation   int64                  `json:"generation"`
+	Recorded     *fixplan.RecordedDraft `json:"recorded_draft"`
 }
 
 type fixDraftRepository interface {
@@ -51,7 +52,7 @@ func deliverFindingFixDraft(ctx context.Context, repository fixDraftRepository, 
 	draft, deliveryErr := deliver(ctx, provider, fixplan.WriterGrant{
 		Scope: identity.Scope, RepositoryID: claim.RepositoryID, GitHubRepositoryID: claim.GitHubRepo,
 		InstallationID: claim.Installation, Generation: claim.Generation,
-	}, claim.Proposal, claim.Selection, eligible)
+	}, claim.Proposal, claim.Selection, eligible, claim.Recorded)
 	var receipt *string
 	if deliveryErr == nil && fixReceiptPattern.MatchString(draft.PullRequestURL) {
 		receipt = &draft.PullRequestURL
@@ -95,6 +96,10 @@ func (repository *PostgresRepository) ClaimFindingFixDraft(ctx context.Context, 
 		claim.Proposal.Source == nil || claim.RepositoryID != claim.Proposal.Source.Source.RepositoryID ||
 		!validFixSelection(claim.Selection) || len(claim.Eligible) == 0 || len(claim.Eligible) > 32 ||
 		claim.Installation < 1 || claim.GitHubRepo < 1 || claim.Generation < 1 {
+		return nil, ErrRepositoryUnavailable
+	}
+	if claim.Recorded != nil && (claim.Proposal.Category != fixplan.Code || !fixReceiptPattern.MatchString(claim.Recorded.PullRequestURL) ||
+		!validFixSelection(fixplan.Selection{OccurrenceIDs: claim.Recorded.OccurrenceIDs})) {
 		return nil, ErrRepositoryUnavailable
 	}
 	return &claim, nil
