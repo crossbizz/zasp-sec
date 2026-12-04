@@ -1,0 +1,123 @@
+---
+title: Next.js and Prisma
+description: Protect Next.js 14-16 App Router and Pages Router apps without Webpack bundler bypasses, and hook Prisma raw queries and driver adapters.
+---
+
+Next.js bundles server routes with Webpack by default. If a database driver or AI SDK gets bundled into `.next/server/chunks/`, Node's module loader never sees the external package import and runtime hooks can be bypassed.
+
+`@zasp/firewall/next` solves this cleanly with a Next.js config plugin, Node runtime instrumentation, route wrappers, and automatic bundler bypass detection.
+
+## Next.js setup (`>=14.0.0,<17.0.0`)
+
+<Steps>
+  <Step title="Wrap next.config.mjs with withZaspFirewall()">
+    `withZaspFirewall()` adds all hooked database drivers, LLM SDKs, LangChain, and MCP packages to `serverExternalPackages` and writes `.next/zasp-next-manifest.json` during `next build` so the runtime can verify externalization.
+
+    ```js title="next.config.mjs"
+    import { withZaspFirewall } from "@zasp/firewall/next";
+
+    export default withZaspFirewall({
+      // your existing Next.js configuration
+    });
+    ```
+  </Step>
+
+  <Step title="Initialize in instrumentation.ts">
+    Register Zasp Firewall when the Node.js server runtime boots. Edge runtime invocations are a safe no-op.
+
+    ```ts title="instrumentation.ts"
+    export async function register() {
+      if (process.env.NEXT_RUNTIME === "nodejs") {
+        const { registerZaspNext } = await import("@zasp/firewall/next");
+        registerZaspNext();
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Wrap App Router or Pages Router handlers">
+    Use `withZaspRoute` for App Router handlers (`app/api/.../route.ts`) and `withZaspPagesApi` for Pages Router API routes (`pages/api/...`). Both bind request inputs, enforce ingress and rate-limit rules, and translate `FirewallBlockedError` into HTTP `403` or `429` JSON responses.
+
+    <CodeBlocks>
+    ```ts title="App Router (app/api/orders/route.ts)"
+    import { withZaspRoute } from "@zasp/firewall/next";
+
+    export const GET = withZaspRoute(
+      async (request: Request) => {
+        const url = new URL(request.url);
+        const search = url.searchParams.get("q") ?? "";
+        // Database, LLM, and MCP calls inside this handler are protected
+        return Response.json({ search });
+      },
+      { route: "/api/orders" },
+    );
+    ```
+
+    ```ts title="Pages Router (pages/api/legacy-orders.ts)"
+    import type { NextApiRequest, NextApiResponse } from "next";
+    import { withZaspPagesApi } from "@zasp/firewall/next";
+
+    export default withZaspPagesApi(
+      async (req: NextApiRequest, res: NextApiResponse) => {
+        res.status(200).json({ ok: true });
+      },
+      { route: "/api/legacy-orders" },
+    );
+    ```
+    </CodeBlocks>
+  </Step>
+</Steps>
+
+## Automatic bundler bypass detection
+
+If your application builds `.next` without `withZaspFirewall()` (or a custom bundler config accidentally inlines a hooked dependency), both `registerZaspNext()` at startup and `npx zasp-firewall doctor` scan the Next.js build output and emit a clear warning listing every bundled package that bypassed externalization.
+
+```bash
+npx zasp-firewall doctor
+```
+
+Two environment variables control bypass checks for custom build setups:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ZASP_NEXT_DIST_DIR` | `.next` | Custom Next.js `distDir` inspected for `.next/zasp-next-manifest.json` and bundled chunks |
+| `ZASP_NEXT_EXTERNALIZED` | unset | Set to `1` to acknowledge manual externalization when not using `withZaspFirewall()` |
+
+## Prisma (`@prisma/client >=5.0.0,<8.0.0`)
+
+Prisma's generated model methods use parameterized queries and pass through cleanly. When applications drop down to raw SQL, Zasp Firewall hooks every Prisma raw execution surface automatically:
+
+- `$queryRaw` and `$executeRaw`
+- `$queryRawUnsafe` and `$executeRawUnsafe`
+- Extended clients created via `prisma.$extends(...)`
+- SQL driver adapters including `@prisma/adapter-better-sqlite3` and `@prisma/adapter-pg`
+
+When a query runs through a Prisma raw method, Zasp Firewall inspects it once at the Prisma boundary and suppresses duplicate checks on the underlying SQL driver so events and latency are never double-counted.
+
+```ts title="app/api/search/route.ts"
+import { PrismaClient } from "@prisma/client";
+import { withZaspRoute } from "@zasp/firewall/next";
+import { setTenant } from "@zasp/firewall";
+
+const prisma = new PrismaClient();
+
+export const GET = withZaspRoute(
+  async (request: Request) => {
+    const url = new URL(request.url);
+    const term = url.searchParams.get("term") ?? "";
+    const tenantId = request.headers.get("x-tenant-id") ?? "";
+    setTenant(tenantId);
+
+    // Unsafe string interpolation is caught by sql_injection before the DB runs it
+    const rows = await prisma.$queryRawUnsafe(
+      `SELECT id, title FROM orders WHERE tenant_id = '${tenantId}' AND title = '${term}'`,
+    );
+    return Response.json({ rows });
+  },
+  { route: "/api/search" },
+);
+```
+
+<Note>
+Pair `setTenant()` with `[tenant_idor]` in `zasp-firewall.toml` to verify that raw SQL queries against multi-tenant tables always scope to the active tenant column. See [Access control, rate limiting, and tenant IDOR](/firewall/features/access-control-and-idor).
+</Note>

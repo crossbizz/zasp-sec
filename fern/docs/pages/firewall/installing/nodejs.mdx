@@ -1,0 +1,129 @@
+---
+title: Node.js
+description: Install and preload @zasp/firewall in ESM and CommonJS Node.js applications for Express, Fastify, database drivers, LLM SDKs, and MCP.
+---
+
+`@zasp/firewall` supports **Node.js 18-24**. The package bundles the compiled Rust WebAssembly core inside `dist/` and has zero runtime dependencies.
+
+## Install
+
+```bash
+npm install @zasp/firewall
+```
+
+## Activation (ESM and CommonJS)
+
+Preloading `@zasp/firewall/register` before your application imports frameworks or database drivers hooks every supported package with zero changes to your source code.
+
+<CodeBlocks>
+```bash title="ESM (--import)"
+node --import @zasp/firewall/register app.mjs
+```
+
+```bash title="CommonJS (--require)"
+node --require @zasp/firewall/register app.cjs
+```
+
+```bash title="Environment variable (NODE_OPTIONS)"
+NODE_OPTIONS="--import @zasp/firewall/register" node app.mjs
+```
+</CodeBlocks>
+
+If you prefer explicit initialization inside your entrypoint, call `protect()` before importing frameworks or drivers:
+
+```js title="index.mjs"
+import { protect } from "@zasp/firewall";
+
+protect();
+```
+
+<Note>
+Calling `protect()` after a framework or database driver has already been imported via ESM static `import` statements cannot intercept modules that were already bound. Prefer `--import @zasp/firewall/register` for ESM applications.
+</Note>
+
+## Web frameworks
+
+### Express (`>=4.17.0,<6.0.0`)
+
+Express is auto-hooked on `express.application.handle`, `express.json`, and `express.urlencoded` (including raw-body prototype pollution inspection before JSON parsing). The firewall attaches its 4-argument error middleware before user and APM error handlers so blocked requests return HTTP `403` or `429` cleanly.
+
+```js title="app.mjs"
+import express from "express";
+import Database from "better-sqlite3";
+
+const db = new Database(":memory:");
+const app = express();
+app.use(express.json());
+
+app.get("/users", (req, res) => {
+  const name = String(req.query.name ?? "");
+  res.json({ rows: db.prepare(`SELECT id, name FROM users WHERE name = '${name}'`).all() });
+});
+
+app.listen(3000);
+```
+
+Start with `node --import @zasp/firewall/register app.mjs`.
+
+Manual middleware helpers are also exported if you need explicit Express wiring:
+
+```js
+import { zaspExpressMiddleware, zaspExpressErrorMiddleware } from "@zasp/firewall";
+
+app.use(zaspExpressMiddleware());
+// ... routes ...
+app.use(zaspExpressErrorMiddleware());
+```
+
+### Fastify (`>=4.0.0,<6.0.0`)
+
+Fastify is auto-hooked through both the module loader and Node's `diagnostics_channel`. You can also register hooks explicitly using `zaspFastifyPlugin` or `attachFastifyHooks(app)`:
+
+```js title="server.mjs"
+import Fastify from "fastify";
+import { zaspFastifyPlugin } from "@zasp/firewall";
+
+const app = Fastify();
+await app.register(zaspFastifyPlugin);
+```
+
+### Next.js (`>=14.0.0,<17.0.0`)
+
+Next.js bundles server chunks with Webpack, which requires keeping hooked drivers external via `@zasp/firewall/next`. See the dedicated [Next.js and Prisma guide](/firewall/installing/nextjs-and-prisma).
+
+## Supported database drivers, OS sinks, and AI SDKs
+
+### Database drivers and ORMs
+
+| Package | Protection | Supported versions |
+| --- | --- | --- |
+| `pg` | SQL injection (`postgres`), Tenant IDOR | `>=8.0.0,<9.0.0` |
+| `mysql2` | SQL injection (`mysql`), Tenant IDOR | `>=3.0.0,<4.0.0` |
+| `better-sqlite3` | SQL injection (`sqlite`), Tenant IDOR | `>=9.0.0,<14.0.0` |
+| `mongodb` | NoSQL injection | `>=5.0.0,<8.0.0` |
+| `@prisma/client` | SQL injection (raw queries and driver adapters) | `>=5.0.0,<8.0.0` |
+
+### OS and network sinks
+
+- **Shell**: `child_process` (`exec`, `execSync`, `execFile`, `execFileSync`, `spawn`, `spawnSync`, `fork`)
+- **Filesystem**: `fs` and `fs/promises` read, write, open, and path operations
+- **SSRF**: `dns`, `net`, and global `fetch` (including post-DNS IP and redirect validation)
+- **Ingress**: Prototype pollution checks across JSON bodies, query parameters, and URL-encoded forms
+
+### LLM SDKs, LangChain, and MCP
+
+| Package | Supported versions | Covered operations |
+| --- | --- | --- |
+| `openai` | `>=4.0.0,<9.0.0` | Chat Completions, Responses API, streaming |
+| `@anthropic-ai/sdk` | `>=0.20.0,<3.0.0` | Messages API, streaming, `tool_result` and `document` blocks |
+| `@aws-sdk/client-bedrock-runtime` | `>=3.500.0,<4.0.0` | `Converse`, `ConverseStream`, `InvokeModel`, `InvokeModelWithResponseStream` |
+| `@google/genai` | `>=0.1.0,<5.0.0` | `generateContent`, `generateContentStream` |
+| `@mistralai/mistralai` | `>=1.0.0,<6.0.0` | Chat completions and streaming |
+| `@langchain/core` | `>=0.1.0,<3.0.0` | `StructuredTool`, `Tool`, `DynamicTool`, `DynamicStructuredTool` |
+| `@modelcontextprotocol/sdk` | `>=1.0.0,<3.0.0` | Client and server over stdio, Streamable HTTP, and SSE (`tools/list` and `tools/call`) |
+
+## Verify your installation
+
+```bash
+npx zasp-firewall doctor
+```

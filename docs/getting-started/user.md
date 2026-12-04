@@ -716,7 +716,7 @@ Under **Risk**, select **Fix**. Open the same finding and review the proposed ch
 
 Check **Fix history** when available. A merged PR, closed ticket or approved cloud change tracks progress on the change. Production verification requires fresh evidence of removal within the affected scope. For an image rollout, compare every eligible running or still-serving workload with the replacement digest and its assessment. If two of three eligible instances switch, verification remains pending. For a cloud change, check the exact original condition with the independent provider reader. Save the current provider receipt and reopen the investigation if a rollback returns the exposure.
 
-[Code-to-cloud guide](/code-to-cloud#review-the-change) · [Remediation and approvals](/concepts/remediation-and-approvals)
+[Code-to-cloud guide](../../fern/docs/pages/getting-started/code-to-cloud.mdx#review-the-change) · [Remediation and approvals](../../fern/docs/pages/concepts/remediation-and-approvals.mdx)
 
 ### Frameworks
 

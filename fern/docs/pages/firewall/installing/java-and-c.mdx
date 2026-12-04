@@ -1,0 +1,115 @@
+---
+title: Java and C ABI
+description: Embed the Rust zasp-core detection engine in Java 22+ via Foreign Function & Memory (FFM) or in any language with C FFI via libzasp_ffi.
+---
+
+Teams running Java, Go, C, C++, Ruby, or custom services can embed the exact same Rust `zasp-core` detection engine through `libzasp_ffi` (`crates/zasp-ffi`).
+
+Every `extern "C"` entrypoint wraps calls in `std::panic::catch_unwind` and checks for null pointers so native calls never panic across the FFI boundary and always fail open on malformed input. `crates/zasp-core` itself stays `#![forbid(unsafe_code)]`.
+
+## Build `libzasp_ffi`
+
+Build the release shared library (`libzasp_ffi.so` on Linux, `libzasp_ffi.dylib` on macOS, `zasp_ffi.dll` on Windows) from the `zasp-firewall` repository:
+
+```bash
+cargo build -p zasp-ffi --release
+```
+
+The C11 header is at `crates/zasp-ffi/include/zasp_firewall.h`.
+
+## Java 22+ Foreign Function & Memory (FFM)
+
+`packages/java` provides a zero-runtime-dependency Java 22+ wrapper (`io.zasp.firewall.ZaspFirewall`) built on `java.lang.foreign`. It implements `AutoCloseable`, frees every native JSON verdict string via `zasp_string_free`, and fails open into an inert instance (`isActive() == false`) if the native library cannot be loaded.
+
+```java title="OrderRepository.java"
+import io.zasp.firewall.FirewallBlockedError;
+import io.zasp.firewall.Verdict;
+import io.zasp.firewall.ZaspFirewall;
+import java.util.List;
+
+try (ZaspFirewall fw = ZaspFirewall.create()) {
+    // Throw FirewallBlockedError if userInput alters SQL structure
+    fw.enforceSql("postgres", sql, List.of(userInput));
+
+    // Scan LLM text for PII, secrets, or prompt injection
+    Verdict scan = fw.scanGuardrails("input", promptText);
+    String safePrompt = scan.isRedacted() ? scan.getRedactedText() : promptText;
+
+    // Apply live policy TOML or remote config JSON at runtime
+    fw.applyPolicyToml(policyToml);
+}
+```
+
+Launch the JVM with native access enabled and point `zasp.ffi.library.path` at the compiled library:
+
+```bash
+java \
+  --enable-native-access=ALL-UNNAMED \
+  -Dzasp.ffi.library.path=/path/to/libzasp_ffi.dylib \
+  -cp your-app.jar com.example.Main
+```
+
+### Java `ZaspFirewall` methods
+
+| Method | Behavior |
+| --- | --- |
+| `ZaspFirewall.create()` / `create(Path)` | Loads `libzasp_ffi` and allocates an engine; returns an inert fail-open instance if loading fails |
+| `isActive()` / `version()` | Reports whether the native engine is open and returns the `zasp-core` version |
+| `applyPolicyToml(String)` | Strictly parses and atomically swaps a `zasp-firewall.toml` document |
+| `applyRemoteConfigJson(String)` | Strictly validates and atomically swaps a `zasp.firewall.config/v1` JSON document |
+| `checkSql(dialect, sql, inputs)` / `enforceSql(...)` | Evaluates SQL injection across `postgres`, `mysql`, `sqlite`, or `generic` |
+| `checkShell(command, inputs)` | Evaluates shell command injection |
+| `checkPath(path, inputs)` | Evaluates path traversal across POSIX and Windows encodings |
+| `checkSsrf(url, inputs, resolvedIps)` | Evaluates SSRF against URL schemes, hostnames, and resolved IPs |
+| `scanGuardrails(direction, text)` | Runs the 11 AI guardrail rules on `"input"`, `"output"`, or `"tool_result"` |
+| `checkMcpCall(requestJson)` | Authorizes an MCP `tools/call` against registry, risk class, role, and description rules |
+
+## C ABI (`zasp_firewall.h`)
+
+Any language that speaks C FFI can call `libzasp_ffi` directly. Every `zasp_engine_check_*` and `zasp_engine_scan_*` function returns a heap-allocated UTF-8 JSON verdict string that the caller frees with `zasp_string_free`.
+
+```c title="example.c"
+#include <stdio.h>
+#include "zasp_firewall.h"
+
+int main(void) {
+    ZaspEngine *engine = zasp_engine_new();
+    if (!engine) return 1;
+
+    char *sql_verdict = zasp_engine_check_sql(
+        engine,
+        "postgres",
+        "SELECT * FROM users WHERE name = 'alice' OR 1=1--'",
+        "[\"alice' OR 1=1--\"]"
+    );
+    printf("SQL verdict: %s\n", sql_verdict);
+    zasp_string_free(sql_verdict);
+
+    char *llm_verdict = zasp_engine_scan_guardrails(
+        engine,
+        "input",
+        "Customer SSN is 123-45-6789"
+    );
+    printf("Guardrail verdict: %s\n", llm_verdict);
+    zasp_string_free(llm_verdict);
+
+    zasp_engine_free(engine);
+    return 0;
+}
+```
+
+### C ABI function summary
+
+| Symbol | Purpose |
+| --- | --- |
+| `zasp_version()` | Static semantic version string (do not free) |
+| `zasp_engine_new()` / `zasp_engine_free(engine)` | Create and destroy a thread-safe `ZaspEngine` |
+| `zasp_engine_apply_policy_toml(engine, buf, len)` | Atomically apply `zasp-firewall.toml` (`0` on success, `-1` preserves previous policy) |
+| `zasp_engine_apply_remote_config_json(engine, buf, len)` | Atomically apply `zasp.firewall.config/v1` JSON (`0` on success, `-1` preserves previous policy) |
+| `zasp_engine_check_sql(engine, dialect, sql, inputs_json)` | Dialect-aware SQL injection check |
+| `zasp_engine_check_shell(engine, command, inputs_json)` | Shell injection check |
+| `zasp_engine_check_path(engine, path, inputs_json)` | Path traversal check |
+| `zasp_engine_check_ssrf(engine, url, inputs_json, resolved_ips_json)` | SSRF check on URL and resolved IPs |
+| `zasp_engine_scan_guardrails(engine, direction, text)` | AI PII, secret, and prompt-injection scan (includes `redacted_text` on redaction) |
+| `zasp_engine_check_mcp_call(engine, request_json)` | MCP server registry, risk, role, and description authorization |
+| `zasp_string_free(ptr)` | Free any string returned by `zasp_engine_*` |

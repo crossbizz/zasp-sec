@@ -4,6 +4,8 @@ Release pending. Record fixture results and live partner receipts independently.
 
 ## Progress log
 
+- December 4, 2026. Reconciled the documentation changes from `main` at `d5ea920`, preserving the Firewall documentation alongside the v8 Code-to-cloud guides and API reference. The re-integration changes documentation only. The combined revision needs exact-head CI before merge. [Firewall docs merge](https://github.com/crossbizz/zasp-sec/pull/88)
+
 - December 4, 2026. Integrated the Supabase changes from `main` at `56670add` and the published Fern sources at `7c00c91c`. Helm rendered the legacy Neon profile and the Supabase profile with and without GitHub assessment enrollment. Local PostgreSQL 18.7 upgraded the exact `90b1c97d` and `56670add` predecessors, preserved each reviewed record, accepted a repeat upgrade, and matched the fresh v8 catalog at `35a9114575c8e50958dedf0c9f602b24547558c8381ae9055c146a0b89bd5920`. The Supabase DSN selection used a local database. [Supabase merge](https://github.com/crossbizz/zasp-sec/pull/86) · [Staging gate correction](https://github.com/crossbizz/zasp-sec/pull/87)
 
 - December 4, 2026. The core release registers signed CI intake and period snapshot routes under their existing permissions. The console reads a separate capability for database-backed period snapshots. Hosted ingress matches the exact API body limits for signed CI assessment reports and enrolled GitHub installation deliveries. The focused core route, signed intake, Helm ingress, 132 console and 69 OpenAPI tests passed. Fern validated the combined source. The Indreo organization is identified. The authorized repository and App installation, selected Zasp Environment, AWS and CRM read-back, delivery receipts, and buyer decision remain pending.
