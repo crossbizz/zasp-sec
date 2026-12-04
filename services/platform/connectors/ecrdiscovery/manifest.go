@@ -63,6 +63,7 @@ type Manifest struct {
 	SubjectDigest string
 	ImageDigest   string
 	MediaType     string
+	Platform      Platform
 	Config        Descriptor
 	Layers        []Descriptor
 	ObservedAt    time.Time
@@ -121,7 +122,7 @@ func ReadManifest(ctx context.Context, client Client, source Source, runningDige
 		}
 	}
 	return Manifest{Source: source, SubjectDigest: runningDigest, ImageDigest: imageDigest, MediaType: document.MediaType,
-		Config: document.Config, Layers: document.Layers, ObservedAt: time.Now().UTC()}, nil
+		Platform: platform, Config: document.Config, Layers: document.Layers, ObservedAt: time.Now().UTC()}, nil
 }
 
 func readDocument(ctx context.Context, client Client, src Source, digest string, expectedSize int64) (manifestDocument, error) {
