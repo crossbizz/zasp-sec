@@ -1,13 +1,13 @@
 ---
 title: Google Cloud
-description: Connect an organization, a folder or a project with a read-only service account, preferably through workload identity federation.
+description: Connect a Google Cloud organization, folder or project through a read-only Google Service Account connection in Nango.
 ---
 
-This connector is optional and off by default. Your operator enables it in the deployment.
+Google Cloud discovery is optional and off by default. Your operator enables the collector in the API and discovery worker and configures a Google Service Account integration in the Nango environment the deployment uses.
 
 ## What is found
 
-For the organization, folder or project an integration names, every active project below it is read.
+The collector reads active projects it can list within the configured organization, folder or project, up to the collection limit.
 
 | Record | Google API |
 | --- | --- |
@@ -71,7 +71,7 @@ One service account for discovery, with these read-only roles on the organizatio
 
 | Role | Needed for |
 | --- | --- |
-| `roles/browser` | Listing projects and folders, reading project IAM policies |
+| `roles/browser` | Listing projects and folders |
 | `roles/aiplatform.viewer` | Reasoning engines, endpoints |
 | `roles/dialogflow.viewer` | Conversational Agents |
 | `roles/discoveryengine.viewer` | Gemini Enterprise agents |
@@ -81,43 +81,32 @@ One service account for discovery, with these read-only roles on the organizatio
 | `roles/modelarmor.viewer` | Model Armor floor setting and templates |
 | `roles/logging.privateLogViewer` | Data access audit logs |
 
-A role that is left out costs only that line of coverage.
+Grant `roles/browser` so discovery can list the target scope. After authorization, missing service permissions appear in the coverage report for the affected reads.
 
-Model invocations appear in the audit log only where data access audit logs are enabled for the Vertex AI API in the project. Without them every agent is still listed; only the time a service account last called a model is unknown.
+Model invocations appear in the audit log when Vertex AI data access audit logs are enabled in the project. Without those logs, the last model invocation time is unknown and agents detected only through invocation evidence may be absent.
 
-### How Zasp reaches the service account
+## Connect through Nango
 
-**Workload identity federation (recommended).** Nothing is stored.
+In the Nango environment configured for Zasp, your operator creates a **Google Service Account** integration with `google-service-account` as both the integration ID and provider template. Create a connection using the discovery service account email and private key. Set **Scopes** to `https://www.googleapis.com/auth/cloud-platform` and leave **Delegated Access Email Address** blank. The Google Cloud IAM roles limit what the service account can read. Give the Zasp administrator the connection ID and keep the key in Nango. When the key rotates in Google Cloud, update it on the same Nango connection.
 
-<Steps>
-  <Step title="Create a pool and a provider">
-    Create a workload identity pool and, in it, an AWS provider for the AWS account your Zasp deployment runs in.
-  </Step>
-  <Step title="Allow impersonation">
-    Grant `roles/iam.workloadIdentityUser` on the service account to the principals of the pool that map to the deployment's connector role and its discovery worker role. Your operator gives you both roles.
-  </Step>
-  <Step title="Note the provider's resource name">
-    It has the form `//iam.googleapis.com/projects/<project number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`.
-  </Step>
-</Steps>
+A deployment can use a separately managed Nango service. In that setup, the Zasp API and discovery worker connect over private HTTPS and use the same Nango environment service key. The operator enables the Google Cloud collector and allows Nango's requests to Google's token and discovery APIs. [Administrator guide](/administrator-guide)
 
-Zasp signs an AWS identity request with its own role, Google verifies the signature with AWS, and a one-hour token of the service account is issued. No key exists.
+1. Open **Integrations**, choose **Add a source**, and select **Google Cloud**. The catalog shows the connector when the operator enables the collector and its Nango integration.
+2. Enter the scope and the connection reference.
 
-**A service account key.** Only where federation is not possible. Create a JSON key and hand it to your operator, who stores it outside the product. Rotate it in Google Cloud and have the stored value replaced.
+   | Field | Value |
+   | --- | --- |
+   | **Organization, folder or project** | `organizations/<number>`, `folders/<number>`, or `projects/<project id>` |
+   | **Nango connection** | `ref:nango/connection/<connection-id>` |
 
-## What your operator does
+3. Authorize. Zasp verifies that the service account can read the exact configured scope through Nango. On success, the integration shows **Google Cloud scope**.
+4. Run a sync and review **Agent discovery coverage** for missing permissions and unavailable APIs.
 
-The operator enables the connector in the deployment and admits the address ranges of Google's APIs for it. For workload identity federation the operator gives you the deployment's two roles, and stores nothing. For a key, the operator stores the key file you hand over and gives you its reference.
+### Existing federated and direct connections
 
-## Configure
+Existing integrations can continue to use workload identity federation. In this mode, the deployment's API connector role and discovery worker role impersonate the approved service account. They use the workload identity provider resource name and a `ref:gcp/workload-identity/<project id>/<service account name>` reference. Google issues a short-lived token for the service account.
 
-| Field | Value |
-| --- | --- |
-| Organization, folder or project | `organizations/<number>`, `folders/<number>` or `projects/<project id>` |
-| Service account | With federation: `ref:gcp/workload-identity/<project id>/<service account name>`. With a key: `ref:gcp/service-account-key/<name>`. |
-| Workload identity provider | With federation only: the provider's resource name |
-
-Authorizing obtains a token and reads the organization, folder or project you named. The integration becomes active only if both succeed.
+Existing `ref:gcp/service-account-key/<name>` references continue to use the original connector secret store. If you are moving an active direct connection to Nango, create the Nango-backed integration and confirm its first sync before retiring the old connection and its credential.
 
 ## Coverage lines you may see
 
@@ -125,11 +114,11 @@ Each Google API with a gap is one line.
 
 | Line | Meaning | Change |
 | --- | --- | --- |
-| "at least one project refused the read-only service account" | A role is missing | Grant the role the line names |
+| "at least one project refused the read-only service account" | A role is missing for the affected API in at least one project | Grant the role the line names at the appropriate scope |
 | "the API is switched off in every project that was read" | Nothing could be listed there | Nothing, unless you expected agents |
 | Inherited IAM roles | The IAM policy of a folder or the organization above a project could not be read | Grant `roles/iam.securityReviewer` on the organization |
 
-A rejected token, throttling or a server error fails the sync, and it is retried.
+A rejected token, throttling, or a server error can fail the sync. Check the connection in Nango and retry after the provider or credential recovers.
 
 ## Limits to know
 
@@ -139,4 +128,4 @@ A rejected token, throttling or a server error fails the sync, and it is retried
 
 ## Status
 
-This connector has not been run against a real Google Cloud organization. The role names are Google's predefined roles as known to the authors: confirm each in the IAM console before granting.
+The Google Cloud collector was exercised with provider fixtures and PostgreSQL. Live Google Cloud organization read-back remains unverified. Confirm the role names and scope in the IAM console when enrolling an account.

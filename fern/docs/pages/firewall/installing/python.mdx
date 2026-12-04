@@ -1,0 +1,148 @@
+---
+title: Python
+description: Install and configure Zasp Firewall for FastAPI, Flask, Django, Python database drivers, LLM SDKs, and MCP servers.
+---
+
+`zasp-firewall` supports **Python 3.10-3.13**. Prebuilt wheels include the compiled Rust `zasp-core` engine via PyO3 and have zero third-party runtime dependencies.
+
+## Install
+
+```bash
+pip install zasp-firewall
+```
+
+## Two ways to activate
+
+### Option 1: Zero-code CLI wrapper
+
+Launch any Python server or script under `zasp-firewall run --` without editing application files. The wrapper injects a `sitecustomize.py` bootstrap (`PYTHONPATH` prepend and `ZASP_FIREWALL_AUTO_PROTECT=1`) that calls `zasp_firewall.protect()` automatically before user imports run:
+
+```bash
+zasp-firewall run -- uvicorn app:app --host 0.0.0.0 --port 8000
+zasp-firewall run -- gunicorn -w 4 app:app
+zasp-firewall run -- python manage.py runserver
+```
+
+### Option 2: Call `protect()` in code
+
+Call `zasp_firewall.protect()` once at startup before importing your web framework or drivers. Calling `protect()` more than once is safe and idempotent.
+
+```python
+import zasp_firewall
+
+zasp_firewall.protect()
+```
+
+## Web frameworks
+
+Every framework hook verifies the installed package version against its tested semver range before patching.
+
+### FastAPI (`>=0.100.0,<1.0.0`)
+
+Auto-hooked when `FastAPI()` is instantiated. Installs `ZaspASGIFirewallMiddleware` and registers a `FirewallBlockedError` exception handler that returns JSON HTTP `403` (or `429` for rate limits) without letting blocked attacks bubble up as HTTP `500` errors.
+
+```python title="main.py"
+import zasp_firewall
+
+zasp_firewall.protect()
+
+from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+```
+
+For manual ASGI registration without auto-hooking:
+
+```python
+from zasp_firewall import ZaspASGIFirewallMiddleware
+
+app.add_middleware(ZaspASGIFirewallMiddleware)
+```
+
+### Flask (`>=2.0.0,<4.0.0`)
+
+Auto-hooked on `Flask.wsgi_app` and Flask's exception handlers so `FirewallBlockedError` returns JSON `403` or `429` cleanly.
+
+```python title="app.py"
+import zasp_firewall
+
+zasp_firewall.protect()
+
+from flask import Flask
+
+app = Flask(__name__)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+```
+
+### Django (`>=4.2.0,<7.0.0`)
+
+Auto-hooked on `django.core.handlers.base.BaseHandler` for both synchronous (`get_response`) and asynchronous (`get_response_async`) views.
+
+Call `zasp_firewall.protect()` at the top of `wsgi.py`, `asgi.py`, or `manage.py`, or run your server via `zasp-firewall run --`:
+
+```python title="wsgi.py"
+import zasp_firewall
+
+zasp_firewall.protect()
+
+import os
+from django.core.wsgi import get_wsgi_application
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
+application = get_wsgi_application()
+```
+
+<Note>
+Prefork servers such as Gunicorn (`gunicorn -w 4`) are supported. `zasp-core` holds no background threads or open sockets, and the Python agent's background exporter and policy watcher re-initialize safely after `fork()`.
+</Note>
+
+## Supported database drivers, OS sinks, and AI SDKs
+
+All drivers and SDKs below are auto-hooked when imported after `protect()`.
+
+### Database drivers
+
+| Package | Protection | Supported versions |
+| --- | --- | --- |
+| `sqlite3` | SQL injection (`sqlite`), Tenant IDOR | Python 3.10-3.13 stdlib |
+| `psycopg2` / `psycopg2-binary` | SQL injection (`postgres`), Tenant IDOR | `>=2.8.0,<3.0.0` |
+| `psycopg` / `psycopg-binary` | SQL injection (`postgres`), Tenant IDOR | `>=3.1.0,<4.0.0` |
+| `asyncpg` | SQL injection (`postgres`), Tenant IDOR | `>=0.27.0,<1.0.0` |
+| `PyMySQL` | SQL injection (`mysql`), Tenant IDOR | `>=1.0.0,<2.0.0` |
+| `pymongo` | NoSQL injection | `>=4.0.0,<5.0.0` |
+| `motor` | NoSQL injection | `>=3.0.0,<4.0.0` |
+
+### OS and network sinks
+
+- **Shell**: `subprocess` (`run`, `Popen`, `call`, `check_call`, `check_output`) and `os` (`system`, `popen`, `exec*`, `spawn*`)
+- **Filesystem**: `builtins.open`, `io.open`, `os.open`, `pathlib.Path`
+- **SSRF**: `socket.getaddrinfo`, TCP `socket.connect`, and HTTP redirects (`urllib`, `http.client`)
+
+### LLM SDKs, LangChain, and MCP
+
+| Package | Supported versions | Covered operations |
+| --- | --- | --- |
+| `openai` | `>=1.0.0,<5.0.0` | Chat Completions, Responses API, sync/async/streaming |
+| `anthropic` | `>=0.20.0,<4.0.0` | Messages API, streaming, `tool_result` and `document` blocks |
+| `botocore` (`boto3`) | `>=1.34.0,<2.0.0` | AWS Bedrock `Converse`, `ConverseStream`, `InvokeModel`, `InvokeModelWithResponseStream` |
+| `google-genai` | `>=0.1.0,<5.0.0` | `generate_content`, `generate_content_stream` (sync and async) |
+| `mistralai` | `>=1.0.0,<5.0.0` | Chat completions and streaming (sync and async) |
+| `langchain-core` | `>=0.1.0,<3.0.0` | `BaseTool`, `StructuredTool`, and custom tool subclasses (`invoke`/`ainvoke`/`run`/`arun`) |
+| `mcp` | `>=1.0.0,<4.0.0` | Client and server over stdio, Streamable HTTP, and SSE (`list_tools` and `call_tool`) |
+
+## Verify your installation
+
+Run `zasp-firewall doctor` in your project environment to inspect active hooks, incompatible package versions, policy file syntax, and optional Zasp Console connectivity:
+
+```bash
+zasp-firewall doctor
+```

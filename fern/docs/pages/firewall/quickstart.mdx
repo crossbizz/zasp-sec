@@ -1,0 +1,209 @@
+---
+title: Protect your app in 60 seconds
+description: Install Zasp Firewall in Python or Node.js, block your first attack, and verify active hooks with zero account, token, or sidecar.
+---
+
+Zasp Firewall runs standalone out of the box in `block` mode. No account, no token, no sidecar, and zero outbound network traffic are required to protect your application.
+
+<Tabs>
+  <Tab title="Python">
+    <Steps>
+      <Step title="Install zasp-firewall">
+        Requires Python 3.10-3.13. Prebuilt wheels bundle the compiled Rust core with zero runtime dependencies.
+
+        ```bash
+        pip install zasp-firewall
+        ```
+      </Step>
+      <Step title="Enable protection in one line (or zero code changes)">
+        Call `zasp_firewall.protect()` once before importing your web framework, or leave your source untouched and launch via `zasp-firewall run --`.
+
+        ```python title="app.py"
+        import sqlite3
+        import zasp_firewall
+
+        zasp_firewall.protect()
+
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        db = sqlite3.connect(":memory:", check_same_thread=False)
+        db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+        db.execute("INSERT INTO users (name) VALUES ('alice')")
+        db.commit()
+
+
+        @app.get("/users")
+        def get_user(name: str):
+            sql = f"SELECT id, name FROM users WHERE name = '{name}'"
+            return {"rows": db.execute(sql).fetchall()}
+        ```
+
+        Start the app with either command:
+
+        ```bash
+        # Option A: app.py calls zasp_firewall.protect()
+        uvicorn app:app --port 8000
+
+        # Option B: zero code changes (remove the zasp_firewall import from app.py)
+        zasp-firewall run -- uvicorn app:app --port 8000
+        ```
+      </Step>
+      <Step title="Test a benign request vs an attack">
+        Send one normal request and one SQL injection payload:
+
+        ```bash
+        # Benign query -> 200 OK
+        curl -i "http://127.0.0.1:8000/users?name=alice"
+
+        # SQL injection -> 403 Forbidden
+        curl -i "http://127.0.0.1:8000/users?name=alice%27%20OR%201%3D1--"
+        ```
+
+        The attack is blocked before `sqlite3` executes the query and returns JSON without leaking rule internals:
+
+        ```json
+        {"error": "request_blocked", "request_id": "req_0195a3c4..."}
+        ```
+      </Step>
+      <Step title="Run diagnostics">
+        Confirm active hooks, local policy validity, and standalone status:
+
+        ```bash
+        zasp-firewall doctor
+        ```
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="Node.js">
+    <Steps>
+      <Step title="Install @zasp/firewall">
+        Requires Node.js 18-24. Ships with the compiled Rust WebAssembly core and zero runtime dependencies.
+
+        ```bash
+        npm install @zasp/firewall
+        ```
+      </Step>
+      <Step title="Preload via --import (zero code changes)">
+        Create a standard Express and `better-sqlite3` app with no firewall imports:
+
+        ```js title="app.mjs"
+        import express from "express";
+        import Database from "better-sqlite3";
+
+        const db = new Database(":memory:");
+        db.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)");
+        db.exec("INSERT INTO users (name) VALUES ('alice')");
+
+        const app = express();
+        app.get("/users", (req, res) => {
+          const name = String(req.query.name ?? "");
+          res.json({ rows: db.prepare(`SELECT id, name FROM users WHERE name = '${name}'`).all() });
+        });
+        app.listen(3000);
+        ```
+
+        Start Node with the preload register hook:
+
+        ```bash
+        node --import @zasp/firewall/register app.mjs
+        ```
+      </Step>
+      <Step title="Test a benign request vs an attack">
+        Send one normal request and one SQL injection payload:
+
+        ```bash
+        # Benign query -> 200 OK
+        curl -i "http://127.0.0.1:3000/users?name=alice"
+
+        # SQL injection -> 403 Forbidden
+        curl -i "http://127.0.0.1:3000/users?name=alice%27%20OR%201%3D1--"
+        ```
+
+        The attack returns `403 Forbidden` with a clean error payload:
+
+        ```json
+        {"error": "request_blocked", "request_id": "req_0195a3c4..."}
+        ```
+      </Step>
+      <Step title="Run diagnostics">
+        Verify active hooks, supported versions, Next.js externalization, and policy status:
+
+        ```bash
+        npx zasp-firewall doctor
+        ```
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+## Expected startup and diagnostic output
+
+On startup, Zasp Firewall writes one compact line listing the active mode, hooked packages, and reporting state:
+
+```text
+zasp-firewall 0.1.0 active · mode=block · hooks: sqlite3, subprocess, os, file_open, socket, dns, fastapi · zasp: not configured (findings in this log)
+```
+
+When a request is blocked, the log records the rule ID, route, correlated input source, application callsite (`file:line`), and request ID without printing the SQL query or request payload:
+
+```text
+zasp-firewall BLOCKED sql_injection · GET /users · input query.name · app.py:18 · req_4f8c9a12b3d0
+```
+
+Running `zasp-firewall doctor` validates every installed hook and local policy file and exits `0` when ready:
+
+```text
+zasp-firewall doctor · python 3.12.8 · agent 0.1.0 · core 0.1.0
+hooked: sqlite3@3.12.8, subprocess@3.12.8, os@3.12.8, file_open@3.12.8, socket@3.12.8, dns@3.12.8, fastapi@0.115.0
+unsupported: none
+policy: default built-in policy (mode=block)
+zasp: not configured (standalone mode, 0 outbound connections)
+All good
+```
+
+## Roll out safely in monitor mode
+
+If you want to observe detections in production before enforcing blocks, start in `monitor` mode with one environment variable:
+
+```bash
+export ZASP_FIREWALL_MODE=monitor
+```
+
+Or drop a `zasp-firewall.toml` file beside your app. Edits reload live in the background without restarting your process:
+
+```toml title="zasp-firewall.toml"
+[firewall]
+mode = "block" # "block" | "monitor" | "off"
+
+[rules]
+sql_injection = "block"
+shell_injection = "block"
+path_traversal = "block"
+ssrf = "block"
+nosql_injection = "block"
+prototype_pollution = "block"
+
+[guardrails]
+"pii.us_ssn" = "redact"
+"secret.private_key" = "block"
+tool_result_injection_mode = "block"
+```
+
+## Optional next steps
+
+<CardGroup cols={2}>
+  <Card title="Add local JSONL logs or Zasp Console" icon="server" href="/firewall/operations/console-and-exporters">
+    Export schema-validated metadata events locally with `ZASP_FIREWALL_LOG_FILE` or connect to Zasp Console with `ZASP_URL` and `ZASP_TOKEN`.
+  </Card>
+  <Card title="Protect LLM SDKs and MCP servers" icon="shield" href="/firewall/features/agentic-and-mcp">
+    Stop indirect prompt injection in tool results, filter poisoned MCP tool descriptions, and enforce per-role tool policies.
+  </Card>
+  <Card title="Configure Next.js and Prisma" icon="code" href="/firewall/installing/nextjs-and-prisma">
+    Keep server drivers external with `withZaspFirewall()` and protect App Router, Pages Router, and Prisma raw queries.
+  </Card>
+  <Card title="Learn how detection works" icon="microchip" href="/firewall/how-it-works">
+    Understand input correlation, fail-open circuit breakers, metadata-only privacy, and measured latency budgets.
+  </Card>
+</CardGroup>

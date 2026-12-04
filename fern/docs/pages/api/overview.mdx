@@ -3,9 +3,9 @@ title: Using the API
 description: Authentication, scope, pagination, changing things safely, and errors.
 ---
 
-The Zasp API is the API the web application itself uses. Its contract is the OpenAPI file `openapi/openapi.yaml` in the repository, and this reference is generated from it.
+The web application uses the same Zasp API documented here. This reference is generated from the v7 OpenAPI contract. The code-to-cloud guide covers the operations added in v8. [V7 OpenAPI contract](https://github.com/crossbizz/zasp-sec/blob/90b1c97daf0ac5cfc156108229e41ca6640cca7a/openapi/openapi.yaml) · [Code-to-cloud API](/api/code-to-cloud)
 
-Every path starts with `/api/v1` at the address of your deployment.
+REST paths in this reference start with `/api/v1` at the address of your deployment. The product MCP endpoint uses `/mcp`.
 
 ## Authentication
 
@@ -16,7 +16,7 @@ There are two ways to authenticate. Each operation says which it accepts.
 | API token | Scripts, gateways and the SDKs | `Authorization: Bearer <token>` |
 | Browser session | The web application | A host-only session cookie, with the header `X-Zasp-Expected-Scope`, and for changes `X-CSRF-Token` and a same-origin `Origin` |
 
-Of the 190 operations, 116 accept an API token. The other 74 need a browser session, and their description says so: sign-in and scope switching, identity administration, API token management, console sessions, audit and compliance exports, and data controls.
+The security section of each operation tells you which credential to use. Sign-in, scope switching, identity administration, API token management, console sessions, audit and compliance exports, and data controls include operations that require a browser session.
 
 An operation that accepts both lists the browser-only headers as optional. A token request omits them.
 
@@ -56,7 +56,7 @@ The SDKs follow the cursor for you.
 
 ## Changing things
 
-A request that changes something takes two headers.
+For a versioned mutation that lists both of these headers in the API reference, send both.
 
 | Header | Meaning |
 | --- | --- |
@@ -109,15 +109,20 @@ A refused request returns a product error:
 | --- | --- |
 | Inventory | Agents, tools, MCP servers, identities, runtimes, assets, search |
 | Integrations | Integrations, their authorization, syncs and coverage; optional sensors |
-| Exposure | Findings and attack paths |
+| Exposure | Findings, attack paths and relationship verification |
 | Testing | Red team tests, runs and the probe library; attack lab |
 | Protection | Guardrails, the hosted gateway and its traffic routes, policies |
 | Security Agents | Definitions, runs and approvals |
 | Investigation and compliance | Sessions, compliance evidence and exports, the audit log |
 | Administration | Organization, workspaces, environments, members, single sign-on, SCIM, API tokens, data controls, system, recovery |
 | Browser session | The sign-in flow of the web application |
+| CLI sign-in | Browser-approved, scoped sign-in for findings submission from `zaspctl` |
 
 The hosted gateway's traffic routes (`/api/v1/gateway/mcp/...` and `/api/v1/gateway/llm/...`) are called by agents, with an MCP client or a model SDK, not by automation. They are documented here for completeness.
+
+## Read relationship evidence
+
+Call `GET /api/v1/relationship-graph` with the inventory object's `root_id`. Use `direction` to choose incoming, outgoing or both and `state` to filter by verification state. Follow the response cursor for additional relationships. The API checks access to both endpoints before filtering or paginating. Each visible relationship includes the latest verification state, its evidence coverage and up to 25 history records. [Inventory model](/concepts/inventory-model)
 
 ## SDKs
 

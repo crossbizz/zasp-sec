@@ -1,0 +1,54 @@
+---
+title: Code-to-cloud
+description: How to assess a selected revision, triage findings, review fixes, and verify a production change with current evidence.
+---
+
+## Start with a repository or CI report
+
+1. Connect a GitHub organization through the configured Nango GitHub App. If GitHub requires organization approval, have an administrator grant the intended repository selection. Check which repositories Zasp can read.
+2. Open **Inventory → Repositories** and review the assessment state. Select the repository, commit and npm lockfile path. Confirm an owner or leave ownership for review.
+3. Check the assessed revision and outcome. A complete result applies to the selected inputs and checks. Partial or interrupted work identifies what still needs assessment. Retrying an earlier assessment preserves its saved revision and lockfile path when available.
+
+A CI producer can submit a signed SARIF report or digest-bound CycloneDX SBOM under its enrolled scope. Use a dedicated intake token for that producer. [GitHub integration](/integrations/github) · [API tokens and SDKs](/guides/api-tokens-and-sdks)
+
+## Assessments and coverage
+
+| Assessment | Evidence |
+| --- | --- |
+| npm dependencies | Zasp matches the selected lockfile against a pinned npm advisory snapshot. |
+| Secrets | Betterleaks runs on the selected GitHub snapshot in the configured discovery worker. Findings retain redacted evidence. |
+| Code and Dockerfile configuration | The opted-in discovery worker invokes Opengrep for curated Go checks and Trivy for curated Dockerfile configuration checks. Both use configured executables inside the worker container. |
+| CI and container evidence | Imported SARIF and CycloneDX preserve the declared input scope. Image component coverage requires evidence for the exact digest. |
+
+Separate an unassessed input from a completed assessment that found no match. Passive web and API observations and retests require separate activation.
+
+## Triage and route a finding
+
+Open **Risk → Findings**. Read **Why refined?** to see why a group appears in **Zasp refined**. Switch to **All findings** to review the rest of your visible queue. Apply or remove **Recently discovered** without changing the selected view. Group counts and occurrence counts use the current scope and filters.
+
+Open the affected occurrence and use its evidence, owner and exact location to decide the next action. If your role allows, route it to a configured ticket destination or request a time-bound risk exception. Independent reviewers can open the occurrence from the risk exception list in **Approvals**. [Findings and frameworks](/concepts/findings-and-frameworks) · [Evidence delivery](/integrations/evidence-delivery)
+
+## Review the change
+
+Open **Risk → Fix** for the same finding. Review the scope and preview before submitting.
+
+| Category | What to verify in the review |
+| --- | --- |
+| Dependencies | The affected npm package, the proposed version, and the manifest and lockfile changes. |
+| Code | The selected locations, files, and exact source revision. |
+| Containers | The reviewed Dockerfile mapping, base image digest, chosen replacement and advisory impact. |
+| Cloud | The account, resource, proposed state, rollback and independent read-back. An owner can revise the plan under the original request. |
+
+An eligible draft uses a separate GitHub writer grant. If the submission is interrupted, retry the original selection to reuse its attempt and provider receipt. Follow the manual handoff if the writer or source mapping is unavailable. [Remediation and approvals](/concepts/remediation-and-approvals)
+
+## Verify the running workload
+
+PR merge, ticket closure and approval record change progress. Production verification is a separate state. For an image change, compare current eligible workload instances with the replacement digest and its current assessment. Two of three eligible instances leaves verification pending. Stale evidence prevents new verification, and an observed rollback can reopen the finding.
+
+A base image change in source and the built image running in the workload have separate digests. A signed build attestation can link a commit to an image digest when the enrolled signer and independent workload evidence qualify it. **Applications** shows the lineage for repository and workload members you can access. [AWS integration](/integrations/aws) · [Inventory model](/concepts/inventory-model)
+
+## Export a period snapshot
+
+Where period exports are enabled, choose UTC dates in **Compliance** and capture evidence for the selected Environment. The report records eligible and assessed assets, coverage gaps, exceptions, and dated occurrence evidence. Downloading checks current access to those records. Use the same authorized snapshot ID with configured delivery commands. [Compliance](/concepts/compliance) · [Evidence delivery](/integrations/evidence-delivery)
+
+For endpoint permissions and request schemas, see the [Code-to-cloud API](/api/code-to-cloud).

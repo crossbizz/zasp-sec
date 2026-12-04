@@ -1,0 +1,81 @@
+---
+title: Zasp console, exporters, and APM
+description: Run standalone with zero network traffic, write local JSONL audit logs, ship metadata telemetry to Zasp Console, enable ETag remote policy polling, and coexist with OpenTelemetry and Sentry.
+---
+
+Zasp Firewall is **standalone by default**. You never need a Zasp account, token, or outbound network connection to run every classic, AI guardrail, MCP, ingress, and tenant IDOR detector in production.
+
+When you want local audit files, centralized fleet visibility, or remote kill switches, opt into exporters without changing application code.
+
+## 1. Standalone mode (zero network)
+
+When `ZASP_URL` and `ZASP_TOKEN` are unset:
+
+- Zero outbound HTTP connections are made.
+- Local `zasp-firewall.toml` files live-reload automatically on change.
+- Startup and detection summaries print to application logs with zero payload leakage.
+
+## 2. Local JSONL audit export
+
+Write schema-validated metadata records directly to disk without running any collector or remote server:
+
+```bash
+export ZASP_FIREWALL_LOG_FILE=/var/log/zasp-events.jsonl
+```
+
+Or configure `[reporting].file_path` inside `zasp-firewall.toml`.
+
+Each line is a JSON object tagged with `"kind"`: `"events"`, `"heartbeat"`, or `"inventory"`. In the default `metadata_only` reporting mode, the exporter strips any `evidence` field and never writes raw SQL queries, prompts, tool arguments, or secrets.
+
+If both `ZASP_FIREWALL_LOG_FILE` and `ZASP_URL` + `ZASP_TOKEN` are configured, Zasp Firewall automatically composes both exporters (`CompositeExporter`) and writes to disk and HTTPS in parallel.
+
+## 3. Optional Zasp Console reporting
+
+Set both `ZASP_URL` and `ZASP_TOKEN` to ship gzipped metadata telemetry to Zasp Console over HTTPS:
+
+```bash
+export ZASP_URL="https://api.zasp.example"
+export ZASP_TOKEN="zasp_live_..."
+export ZASP_SERVICE="checkout-api"
+```
+
+| Endpoint | Payload | Contents |
+| --- | --- | --- |
+| `POST /api/v1/firewall/events` | Gzipped JSON batches (up to 100 events) | Rule ID, action, sink, route, callsite, actor/agent/tenant IDs, payload byte size, SHA-256 hash |
+| `POST /api/v1/firewall/heartbeat` | Periodic liveness (`60`s default) | Agent/core versions, active hooks, effective mode, sink latency percentiles, active policy hash, `events_dropped` |
+| `POST /api/v1/firewall/inventory` | Discovered runtime surface | Observed HTTP routes, LLM providers and models, sanitized MCP servers (base command/host only) and tool names |
+
+### Non-blocking delivery guarantees
+
+- Runs off the request hot path on a background daemon thread (Python) or `.unref()` timer (Node.js).
+- Respects HTTP `Retry-After` headers with exponential backoff on `429` and `5xx`.
+- Uses a bounded drop-oldest ring buffer (default `1000` events) so a console outage never causes unbounded memory growth or blocks HTTP traffic.
+- `shutdown(timeout_ms=500)` flushes queued batches within a strict 500 ms cap on graceful exit.
+- `ZASP_TOKEN` is always scrubbed as `[REDACTED_TOKEN]` if an HTTP error is logged.
+
+## 4. Opt-in remote policy polling (`ETag` and kill switch)
+
+Remote policy polling stays disabled by default even when reporting is configured. Opt in explicitly when you want central policy updates and instant fleet-wide kill switches:
+
+```bash
+export ZASP_URL="https://api.zasp.example"
+export ZASP_TOKEN="zasp_live_..."
+export ZASP_FIREWALL_REMOTE_POLICY=1
+export ZASP_FIREWALL_REMOTE_POLICY_INTERVAL_SECS=30
+```
+
+How remote polling behaves:
+
+- Sends `GET /api/v1/firewall/config` with `Authorization: Bearer <token>` and `If-None-Match: <etag>` on subsequent polls.
+- Treats `304 Not Modified` as a zero-churn no-op.
+- Strictly validates every `200 OK` JSON response against `zasp.firewall.config/v1` inside `zasp-core` before swapping atomically and advertising the active `config_etag` in heartbeats.
+- Preserves the previous valid policy intact on timeouts, network failures, `401`/`429`/`5xx` responses, or malformed JSON.
+- Setting `enabled: false` or `kill_switch: true` in the remote config disables enforcement across connected instances on the next poll; flipping it back re-enables blocking immediately.
+
+## 5. OpenTelemetry and Sentry APM coexistence
+
+Zasp Firewall is tested alongside OpenTelemetry and Sentry in **both initialization orders** (APM initialized first and Zasp Firewall initialized first):
+
+- Distributed traces, HTTP spans, and database spans continue recording normally.
+- Intentional `FirewallBlockedError` blocks are intercepted by Zasp Firewall middleware before reaching Sentry or application `500` handlers, so blocked attacks do not flood your error alerts.
+- Real application exceptions continue propagating to OpenTelemetry and Sentry unchanged.

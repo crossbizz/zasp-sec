@@ -1,0 +1,82 @@
+.fern-footer-nav.fern-footer-nav--simple {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-inline: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.fern-footer-nav.fern-footer-nav--simple > :is(.fern-footer-prev, .fern-footer-next) {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-content: start;
+  align-items: start;
+  gap: 0.25rem;
+  min-height: 3.75rem;
+  padding: 0.625rem 0.875rem;
+  overflow: visible;
+  border: 1px solid var(--grayscale-a6);
+  border-radius: 0.625rem;
+  background: var(--grayscale-a2);
+  text-decoration: none;
+}
+
+.fern-footer-nav.fern-footer-nav--simple > .fern-footer-prev {
+  grid-column: 1;
+  justify-items: start;
+}
+
+.fern-footer-nav.fern-footer-nav--simple > .fern-footer-next {
+  grid-column: 2;
+  justify-items: end;
+}
+
+.fern-footer-nav.fern-footer-nav--simple > :is(.fern-footer-prev, .fern-footer-next):hover {
+  border-color: var(--accent-a8);
+  background: var(--accent-a2);
+}
+
+.fern-footer-nav.fern-footer-nav--simple > :is(.fern-footer-prev, .fern-footer-next):focus-visible {
+  outline: 2px solid var(--accent-9);
+  outline-offset: 2px;
+}
+
+.fern-footer-nav.fern-footer-nav--simple > :is(.fern-footer-prev, .fern-footer-next) > span:first-child {
+  margin: 0;
+}
+
+.fern-footer-nav.fern-footer-nav--simple > :is(.fern-footer-prev, .fern-footer-next) > span:first-child > span {
+  display: block;
+  color: var(--grayscale-a11);
+  font-size: 0.75rem;
+}
+
+.fern-footer-nav.fern-footer-nav--simple > :is(.fern-footer-prev, .fern-footer-next) > span:first-child > svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  transform: none;
+  transition: none;
+}
+
+.fern-footer-nav.fern-footer-nav--simple > :is(.fern-footer-prev, .fern-footer-next) > div:last-child {
+  padding-inline: 0;
+}
+
+.fern-footer-nav.fern-footer-nav--simple > :is(.fern-footer-prev, .fern-footer-next) > div:last-child > div {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+@media (max-width: 32rem) {
+  .fern-footer-nav.fern-footer-nav--simple {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fern-footer-nav.fern-footer-nav--simple > :is(.fern-footer-prev, .fern-footer-next) {
+    grid-column: 1;
+  }
+}

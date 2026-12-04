@@ -1,0 +1,106 @@
+---
+title: AI and LLM guardrails
+description: Block secrets, redact PII across streaming SSE chunks, stop indirect prompt injection, and discover LLM models across OpenAI, Anthropic, Bedrock, Gemini, and Mistral.
+---
+
+Zasp Firewall inspects outbound LLM prompts (`input`), untrusted tool and retrieval blocks (`tool_result`), and inbound model completions (`output`) inside your application process with zero proxy hop.
+
+All 11 built-in guardrail rules execute in linear time inside Rust `zasp-core` (`~270-280 us` P99 on a 32 KB payload).
+
+## The 11 built-in guardrail rules
+
+| Rule ID | Category | Default (`input` / `output`) | Default (`tool_result`) |
+| --- | --- | --- | --- |
+| `secret.private_key` | Secret | `block` | `block` |
+| `secret.aws_access_key` | Secret | `block` | `block` |
+| `secret.generic_api_key` | Secret | `redact` | `redact` |
+| `pii.us_ssn` | PII | `redact` | `redact` |
+| `pii.credit_card` | PII | `redact` | `redact` |
+| `pii.email` | PII | `redact` | `redact` |
+| `pii.phone` | PII | `redact` | `redact` |
+| `injection.instruction_override` | Prompt injection | `monitor` | `block` |
+| `injection.role_switch` | Prompt injection | `monitor` | `block` |
+| `injection.prompt_extraction` | Prompt injection | `monitor` | `block` |
+| `injection.jailbreak` | Prompt injection | `monitor` | `block` |
+
+### Precedence and deterministic redaction
+
+- **Precedence**: When multiple rules match the same text, `block` overrides `redact`, and `redact` overrides `monitor`.
+- **Pre-network blocking**: Block-mode secrets (`secret.private_key`, `secret.aws_access_key`) and blocked `tool_result` prompt injections raise `FirewallBlockedError` before any HTTP request leaves your process to the LLM provider.
+- **Idempotent redaction**: Matched spans are replaced deterministically with `[REDACTED:<rule id>]`, for example `[REDACTED:pii.us_ssn]` or `[REDACTED:secret.generic_api_key]`. Existing `[REDACTED:...]` markers are skipped so re-scanning never double-redacts.
+- **Luhn validation**: `pii.credit_card` verifies candidates with the Luhn checksum so ordinary 16-digit order numbers or IDs are not altered.
+
+## Cross-chunk streaming redaction
+
+Streaming LLM responses deliver tokens one fragment at a time. A secret key, SSN, or credit card number is frequently split across two or more SSE chunks (`"123-45"` in chunk 1, `"-6789"` in chunk 2).
+
+Zasp Firewall wraps streaming iterators with the Rust `StreamScanner`, which holds back a sliding tail of up to 256 bytes aligned on valid UTF-8 character boundaries before releasing each chunk, then flushes the final tail when the stream closes. Split secrets and PII are redacted identically to non-streaming responses without buffering the entire completion.
+
+## Covered LLM SDKs
+
+All SDKs below are auto-hooked in both Python and Node.js across synchronous, asynchronous, and streaming methods:
+
+| Provider | Python SDK | Node.js SDK | Covered APIs |
+| --- | --- | --- | --- |
+| OpenAI | `openai` | `openai` | Chat Completions, Responses API, streaming |
+| Anthropic | `anthropic` | `@anthropic-ai/sdk` | Messages API, streaming, `tool_result` and `document` blocks |
+| AWS Bedrock | `botocore` (`boto3`) | `@aws-sdk/client-bedrock-runtime` | `Converse`, `ConverseStream`, `InvokeModel`, `InvokeModelWithResponseStream` |
+| Google GenAI | `google-genai` | `@google/genai` | `generate_content` / `generateContent` and streaming |
+| Mistral | `mistralai` | `@mistralai/mistralai` | Chat completions and streaming |
+
+### Example: Redacting PII before it reaches OpenAI
+
+No changes to your OpenAI client code are needed once `protect()` or `--import @zasp/firewall/register` is active:
+
+<CodeBlocks>
+```python title="Python"
+import zasp_firewall
+
+zasp_firewall.protect()
+
+from openai import OpenAI
+
+client = OpenAI()
+# Outbound email and SSN are replaced with [REDACTED:pii.email] and [REDACTED:pii.us_ssn]
+# before the request hits OpenAI's API.
+response = client.chat.completions.create(
+    model="gpt-4o-mini",
+    messages=[{"role": "user", "content": "Draft a reply to alice@example.com for SSN 123-45-6789"}],
+)
+```
+
+```js title="Node.js (node --import @zasp/firewall/register app.mjs)"
+import OpenAI from "openai";
+
+const client = new OpenAI();
+const response = await client.chat.completions.create({
+  model: "gpt-4o-mini",
+  messages: [{ role: "user", content: "Draft a reply to alice@example.com for SSN 123-45-6789" }],
+});
+```
+</CodeBlocks>
+
+## Customizing guardrail policy
+
+Override any rule mode or tighten prompt-injection handling in `zasp-firewall.toml`:
+
+```toml title="zasp-firewall.toml"
+[guardrails]
+"pii.us_ssn" = "block"
+"pii.credit_card" = "redact"
+"pii.email" = "monitor"
+"pii.phone" = "redact"
+"secret.private_key" = "block"
+"secret.aws_access_key" = "block"
+"secret.generic_api_key" = "block"
+"injection.instruction_override" = "block"
+tool_result_injection_mode = "block"
+```
+
+## Optional ONNX classifier for paraphrased injections
+
+To add offline ML scoring for paraphrased prompt injections alongside the 11 deterministic rules, install `zasp-firewall[ml]` (Python) or `@zasp/firewall-ml` (Node.js). See [Optional ONNX classifier](/firewall/installing/onnx-classifier).
+
+## Automatic LLM discovery
+
+Every hooked LLM call automatically records the provider name and model identifier (such as `openai` / `gpt-4o-mini` or `anthropic` / `claude-3-7-sonnet`) in your Zasp Firewall inventory (`zasp.firewall.inventory/v1`) without capturing prompts, completions, or API keys.

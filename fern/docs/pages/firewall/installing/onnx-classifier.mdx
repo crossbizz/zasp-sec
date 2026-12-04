@@ -1,0 +1,104 @@
+---
+title: Optional ONNX classifier
+description: Add offline SHA-256-pinned ONNX prompt-injection scoring for paraphrased attacks with sub-millisecond latency and worker-thread isolation.
+---
+
+The built-in `injection.*` rules in `zasp-core` run in linear time with zero ML dependencies and catch literal instruction overrides, role switches, prompt extraction attempts, and jailbreaks.
+
+When you also want to catch **paraphrased or subtly reworded prompt injections** without sending prompts to an external API, install the optional offline ONNX classifier package. Base installations remain completely free of `onnxruntime` and keep their base memory footprint unchanged until you opt in.
+
+## Install
+
+<CodeBlocks>
+```bash title="Python"
+pip install "zasp-firewall[ml]"
+```
+
+```bash title="Node.js"
+npm install @zasp/firewall-ml
+```
+</CodeBlocks>
+
+## Security and performance guarantees
+
+- **100% offline, zero external model downloads**: Both packages ship `prompt_injection_v1.onnx` (`256.6 KB`) locally.
+- **SHA-256 model pinning**: Before creating an ONNX Runtime session, the loader verifies the model file digest against `PINNED_MODEL_SHA256` (`f55f1df24d1b1575f3dbe99fe59ea32c3118bc39ca31836dabb68d3126729ead`). Tampered or mismatched model files fail open instead of loading.
+- **Non-blocking execution**: Node.js runs inference inside a dedicated `worker_threads` worker (`.unref()`'d so it never blocks process shutdown) to keep the main event loop clear. Python runs inference on a bounded `ThreadPoolExecutor`.
+- **20 ms fail-open deadline**: Every classification enforces `DEFAULT_DEADLINE_MS = 20` ms. Any timeout, load error, or runtime failure returns `allow` so your app keeps serving traffic.
+- **Core-owned policy verdicts**: The classifier only produces a numeric probability in `[0.0, 1.0]`. Threshold evaluation, rule mode (`monitor`, `block`, `off`), `tool_result` escalation, kill switch, and metadata-only event formatting all stay inside `zasp-core` (`ml.prompt_injection`), guaranteeing identical verdicts across Python and Node.js.
+
+## Measured performance
+
+| Metric | Python (`zasp-firewall[ml]`) | Node.js (`@zasp/firewall-ml`) |
+| --- | --- | --- |
+| P50 latency | ~0.21 ms | ~0.05 ms |
+| P99 latency | ~0.30 ms | ~0.36 ms (under 0.4 ms) |
+| Added RSS memory | ~36 MB | ~51 MB |
+| Cross-language score difference | `0.0` (exact parity) | `0.0` (exact parity) |
+
+## Usage
+
+<Tabs>
+  <Tab title="Python">
+    ```python
+    from zasp_firewall.ml import OnnxPromptInjectionClassifier
+
+    classifier = OnnxPromptInjectionClassifier(
+        mode="monitor",      # "monitor" (default) | "block" | "off"
+        threshold=0.50,      # probability threshold in (0.0, 1.0]
+        deadline_ms=20.0,    # fail-open timeout budget
+    )
+
+    result = classifier.classify(
+        text,
+        direction="tool_result",  # escalates to block on untrusted tool results
+        provider="openai",
+        model="gpt-4o",
+    )
+
+    if result.action == "block":
+        raise RuntimeError(f"Blocked by {result.rule_id} (score={result.score:.2f})")
+    ```
+  </Tab>
+
+  <Tab title="Node.js">
+    ```ts
+    import { OnnxPromptInjectionClassifier } from "@zasp/firewall-ml";
+
+    const classifier = new OnnxPromptInjectionClassifier({
+      mode: "monitor",     // "monitor" (default) | "block" | "off"
+      threshold: 0.5,      // probability threshold in (0.0, 1.0]
+      deadlineMs: 20,      // fail-open timeout budget
+    });
+
+    await classifier.init();
+
+    const result = await classifier.classify(text, {
+      direction: "tool_result",
+      provider: "openai",
+      model: "gpt-4o",
+    });
+
+    if (result.action === "block") {
+      throw new Error(`Blocked by ${result.ruleId} (score=${result.score.toFixed(2)})`);
+    }
+
+    await classifier.close();
+    ```
+  </Tab>
+</Tabs>
+
+## Policy configuration
+
+Configure `ml.prompt_injection` mode and threshold directly in `zasp-firewall.toml`:
+
+```toml title="zasp-firewall.toml"
+[guardrails]
+"ml.prompt_injection" = "monitor"     # escalates to "block" on tool_result
+ml_injection_threshold = 0.50         # float in (0.0, 1.0]
+tool_result_injection_mode = "block"
+```
+
+<Note>
+Just like heuristic `injection.*` rules, `ml.prompt_injection` defaults to `monitor` on direct user prompts and escalates to `block` on untrusted `tool_result` content so legitimate user questions about AI security are not interrupted while indirect prompt injection is stopped.
+</Note>

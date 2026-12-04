@@ -1,0 +1,86 @@
+---
+title: How Zasp Firewall works
+description: Architecture of the shared Rust detection core, input-correlated detection, fail-open circuit breakers, metadata-only privacy, and measured performance.
+---
+
+Zasp Firewall separates **detection and policy evaluation** from **runtime instrumentation**. Every decision is made inside one Rust crate (`zasp-core`), while thin language packages handle framework middleware, sink hooks, request context propagation, and optional background reporting.
+
+## One Rust detection core across every language
+
+All rules, SQL and shell tokenizers, SQL AST checks, streaming redactors, MCP risk classifiers, rate-limit counters, and TOML/JSON policy validators live in `crates/zasp-core`.
+
+- **Zero unsafe code**: `zasp-core` enforces `#![forbid(unsafe_code)]` and avoids `unwrap`, `expect`, and `panic!` on runtime paths.
+- **Zero I/O and zero threads**: The core never touches sockets, files, clocks beyond caller-provided timestamps, or OS threads. It compiles cleanly to `wasm32-unknown-unknown` and survives `fork()` safely in prefork servers like Gunicorn.
+- **Thin language bindings**: Python loads `zasp-core` natively via PyO3 (`zasp_firewall._core`), Node.js runs the compiled WebAssembly module, and C and Java 22+ call into `libzasp_ffi`.
+- **Cross-language parity**: Every corpus case is evaluated in Rust, Python, and Node.js with zero verdict mismatches across languages.
+
+```text
+Incoming HTTP request / Agent turn
+  │
+  ├─► Language middleware captures request inputs (query, path, headers, cookies, body)
+  │   and enforces ingress controls (IP/CIDR, user, bot, rate limits)
+  │
+  ├─► Application code calls a hooked sink (SQL, shell, fs, HTTP/DNS, LLM SDK, MCP)
+  │
+  └─► Thin hook forwards sink payload + captured inputs to Rust zasp-core
+        ├─► allow   -> original sink runs unchanged
+        ├─► redact  -> sanitized payload / stream chunk continues
+        ├─► monitor -> metadata event queued off hot path; original sink runs
+        └─► block   -> FirewallBlockedError (HTTP 403/429) or MCP CallToolResult(isError=True)
+```
+
+## Input-correlated detection eliminates false positives
+
+Classic runtime rules (`sql_injection`, `shell_injection`, `path_traversal`, `ssrf`, `nosql_injection`) do not match static regex patterns against your application code. They activate only when a value captured from the current request appears inside a sink argument and changes the sink's parsed structure.
+
+- **No request input, ~4 ns fast path**: Background jobs, startup migrations, and static queries without correlated request input exit immediately.
+- **Parameterized queries pass untouched**: Bound values (`$1`, `?`) never alter the SQL token stream.
+- **Benign punctuation stays allowed**: Strings like `O'Reilly` inside an escaped SQL literal (`'O''Reilly'`), `"$100 price"` in MongoDB, or semicolons passed as positional arguments to `subprocess.run([...], shell=False)` do not trigger blocks.
+
+AI guardrails and MCP governance evaluate LLM prompts, tool results, streamed responses, tool descriptions, and tool calls directly so both direct user input and indirect untrusted tool or RAG outputs are covered.
+
+## Fail-open architecture and circuit breakers
+
+A security agent must never take down the application it protects. Zasp Firewall enforces fail-open guarantees at four layers:
+
+1. **Non-block error isolation**: Every hook wraps its check logic in error handling that re-raises only intentional `FirewallBlockedError` blocks. Any other exception lets the original driver, SDK, or OS call run unchanged.
+2. **Per-check deadline**: Each check runs under `ZASP_CHECK_DEADLINE_MS` (default `25` ms; ONNX classifier default `20` ms). If a budget is exceeded, the check fails open.
+3. **Per-hook circuit breaker**: If an individual hook encounters repeated internal failures, its circuit breaker opens and bypasses only that hook while all other hooks and the application keep serving traffic.
+4. **Compatibility version gating**: Before patching any third-party package, the agent checks its installed version against a tested semver compatibility table. Out-of-range packages log a warning and remain unhooked instead of risking runtime breakage.
+
+<Note>
+Every sink hook ships with automated fault-injection tests verifying that internal core or serialization failures produce zero application-visible errors.
+</Note>
+
+## Metadata-only privacy by default
+
+Raw customer data stays inside your process boundary. In the default `reporting.mode = "metadata_only"`, events, logs, heartbeats, and inventory records never contain:
+
+- SQL query strings or bind values
+- LLM prompts, system prompts, or model completions
+- HTTP request bodies or cookies
+- MCP tool call arguments, tool outputs, stdio CLI arguments, or environment variables
+- `ZASP_TOKEN` values (automatically scrubbed as `[REDACTED_TOKEN]`)
+
+Instead, each event records only structured metadata: rule ID, action, sink package and operation, route, correlated input source name, callsite (`file:line`), actor/agent/tenant IDs, payload byte length, and SHA-256 hash.
+
+## Standalone by default, hot-path clean
+
+- **Zero network by default**: Unless both `ZASP_URL` and `ZASP_TOKEN` are set, Zasp Firewall makes zero outbound HTTP connections.
+- **Nothing blocks the request path except detection**: File writes, local TOML live-reload watchers, HTTPS event batching, heartbeats, and opt-in remote policy polling run off the hot path on background daemon threads (Python) or `.unref()` timers (Node.js).
+- **Bounded memory**: Event queues use a drop-oldest ring buffer (default `1000` events) and rate-limit tables cap active buckets at `10,000` with oldest-bucket eviction so traffic spikes or IP rotation cannot exhaust memory.
+
+## Measured performance benchmarks
+
+Measured by the automated performance evaluation gate on `main` across Python and Node.js:
+
+| Metric | Measured value | Notes |
+| --- | --- | --- |
+| No-input allow fast path | ~4 ns | Static sink call with no request inputs |
+| 4 KB classic sink check (P99) | ~24-33 us | Dialect-aware SQL, shell, path, or SSRF evaluation |
+| 32 KB LLM guardrail scan (P99) | ~270-280 us | All 11 linear-time PII, secret, and injection rules |
+| Added HTTP request latency (P99) | ~0.11-0.17 ms | End-to-end middleware + sink check on FastAPI / Express |
+| Throughput impact | ~1.0-2.3% | Under sustained HTTP load |
+| Added resident memory | ~7-16 MB | Base agent with Rust core loaded, zero ML dependencies |
+| Optional ONNX classifier latency (P99) | under 0.4 ms | Offline `prompt_injection_v1.onnx`, worker-thread isolated in Node.js |
+| Optional ONNX classifier memory | ~50 MB RSS | Loaded only when `zasp-firewall[ml]` or `@zasp/firewall-ml` is installed |

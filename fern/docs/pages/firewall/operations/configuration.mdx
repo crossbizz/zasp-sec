@@ -1,0 +1,176 @@
+---
+title: Configuration and policy file
+description: Environment variables, live-reloading zasp-firewall.toml reference, rule precedence, and validation guarantees.
+---
+
+Zasp Firewall starts with zero configuration files. Out of the box, it enforces classic sink rules in `block` mode, blocks private keys and AWS keys on LLM traffic, redacts PII and generic API keys, monitors heuristic prompt injection (escalating to `block` on untrusted `tool_result`), and makes zero outbound network calls.
+
+Use environment variables for deployment settings and `zasp-firewall.toml` for fine-grained policy.
+
+## Core environment variables
+
+Five environment variables cover most production deployments:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ZASP_FIREWALL_MODE` | `block` | Global mode (`block`, `monitor`, or `off`) when `[firewall].mode` is omitted from TOML |
+| `ZASP_FIREWALL_DISABLED` | unset | Set to `1`, `true`, or `yes` to disable all enforcement immediately (local kill switch) |
+| `ZASP_FIREWALL_POLICY_FILE` | `./zasp-firewall.toml` (if present) | Path to a local TOML policy file |
+| `ZASP_FIREWALL_LOG_FILE` | unset | Path to append local JSONL metadata events (`events`, `heartbeat`, `inventory`) |
+| `ZASP_SERVICE` | current directory name (or `app`) | Service identifier attached to events and heartbeats |
+
+### Additional runtime and platform variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ZASP_CHECK_DEADLINE_MS` | `25` | Per-check deadline in ms; checks exceeding this budget fail open |
+| `ZASP_POLICY_POLL_INTERVAL_MS` | `250` | Local TOML policy poll interval in ms (clamped to `20`-`60000`) |
+| `ZASP_URL` | unset | Optional Zasp platform base URL (no HTTP calls unless `ZASP_TOKEN` is also set) |
+| `ZASP_TOKEN` | unset | Optional Zasp bearer token (automatically redacted as `[REDACTED_TOKEN]` in logs) |
+| `ZASP_FLUSH_INTERVAL_MS` | `1000` | Background event batch flush interval in ms (clamped to `20`-`60000`) |
+| `ZASP_HEARTBEAT_INTERVAL_MS` | `60000` (`[reporting].heartbeat_seconds`) | Override heartbeat interval in ms |
+| `ZASP_FIREWALL_REMOTE_POLICY` | unset (`false`) | Set to `1`, `true`, or `yes` to opt into `GET /api/v1/firewall/config` polling |
+| `ZASP_FIREWALL_REMOTE_POLICY_INTERVAL_SECS` | `30` | Remote policy poll interval in seconds |
+| `ZASP_FIREWALL_REMOTE_POLICY_INTERVAL_MS` | `30000` | Remote policy poll interval in ms (overrides `_SECS`, minimum `20`) |
+| `ZASP_NEXT_DIST_DIR` | `.next` | Next.js build output directory scanned for bundler bypasses (Node.js) |
+| `ZASP_NEXT_EXTERNALIZED` | unset | Set to `1` to acknowledge manual Next.js externalization without a manifest (Node.js) |
+
+Container and Kubernetes metadata (`CONTAINER_ID`, `POD_NAME` or `K8S_POD_NAME`, `POD_NAMESPACE` or `K8S_NAMESPACE`) are captured automatically when present.
+
+## Live policy reload without restarting
+
+1. At startup, the agent applies environment defaults and loads `ZASP_FIREWALL_POLICY_FILE` (or `./zasp-firewall.toml` if present).
+2. A background watcher checks the file off the request hot path and reloads whenever the SHA-256 content digest changes.
+3. Every candidate policy is parsed and validated strictly inside `zasp-core` before swapping atomically.
+4. Invalid TOML, unknown sections, unknown keys, or out-of-range numbers are rejected with a warning log while the previous valid policy stays active with zero traffic interruption.
+
+## Complete `zasp-firewall.toml` reference
+
+Only the top-level sections documented below are accepted. Unknown sections or keys fail strict validation.
+
+```toml title="zasp-firewall.toml"
+[firewall]
+mode = "block"          # "block" | "monitor" | "off"
+enabled = true          # false activates kill_switch
+kill_switch = false     # true disables all rules immediately
+version = 1             # optional integer >= 0 (auto-increments if omitted)
+
+[rules]
+sql_injection = "block"
+shell_injection = { mode = "block", failure_mode = "open" }
+path_traversal = "block"
+ssrf = "block"
+nosql_injection = "block"
+prototype_pollution = "block"
+# Nested tables flatten with dots:
+# [rules.pii]
+# us_ssn = "block"
+
+[guardrails]
+"pii.us_ssn" = "redact"
+"pii.credit_card" = "redact"
+"pii.email" = "redact"
+"pii.phone" = "redact"
+"secret.private_key" = "block"
+"secret.aws_access_key" = "block"
+"secret.generic_api_key" = "redact"
+"injection.instruction_override" = "monitor"
+"injection.role_switch" = "monitor"
+"injection.prompt_extraction" = "monitor"
+"injection.jailbreak" = "monitor"
+"ml.prompt_injection" = "monitor"
+tool_result_injection_mode = "block" # "block" | "redact" | "monitor" | "off"
+ml_injection_threshold = 0.50        # float in (0.0, 1.0]; or ml_injection_threshold_bps = 5000
+
+[[exceptions]]          # alias: [[overrides]]
+route = "/internal/reports"
+method = "POST"
+rule = "sql_injection"  # alias: rule_id
+mode = "monitor"        # defaults to "off" when omitted
+
+[[exceptions]]
+route = "/admin/export"
+role = "analyst"
+sink_package = "psycopg2"
+service = "billing"
+mode = "off"
+
+[mcp]
+unapproved_servers = "refuse"        # "allow" | "monitor" | "refuse" (aliases: "block", "deny")
+denied_tool_risks = ["execute"]      # read, network, write, destructive, credentials, execute, unclassified
+max_risk = "write"
+default_deny = false
+scan_descriptions = true
+scan_arguments = true
+
+[mcp.tool_risks]
+run_migration = "destructive"
+"docs-mcp:export_all" = "write"
+
+[[mcp.registry]]
+identity = "docs-mcp"                # exact match or glob (*, ?)
+status = "approved"                  # "approved" | "unapproved" | "blocked" (alias: "revoked")
+
+[[mcp.registry]]
+identity = "untrusted-*"
+status = "blocked"
+
+[mcp.roles.viewer]
+allow_tools = ["docs-mcp:read_*", "search_*"]
+deny_tools = ["*:delete_*"]
+denied_tool_risks = ["destructive", "execute"]
+max_risk = "read"
+default_deny = true
+
+[ingress]               # aliases: [access], [blocked]
+blocked_users = ["usr_suspended"]    # alias: user_ids
+blocked_ips = ["203.0.113.0/24"]     # alias: ip_cidrs (strict IPv4/IPv6 CIDR)
+blocked_bots = ["bad-scraper"]       # alias: bots (case-insensitive substring)
+block_known_scanners = true          # 16 built-in scanner signatures
+trusted_proxies = ["10.0.0.0/8"]     # CIDRs allowed to supply X-Forwarded-For
+trust_forwarded_headers = false      # only honor X-Forwarded-For from trusted proxies when true
+mode = "block"                       # "block" | "monitor" | "off"
+
+[[rate_limits]]
+route = "/login"                     # exact path, "/prefix/*", or "*"
+method = "POST"                      # optional HTTP method or "*"
+key = "ip"                           # "ip" | "user" | "ip_or_user"
+max_requests = 10                    # integer >= 1
+window_secs = 60                     # integer in 1..=86400
+mode = "block"                       # optional: "block" | "monitor" | "off"
+
+[attack_wave]
+enabled = true
+mode = "monitor"                     # "monitor" (default) | "block" (opt-in) | "off"
+threshold = 5                        # detections per source inside window_secs (1..=100000)
+window_secs = 60                     # sliding window in seconds (1..=86400)
+cooldown_secs = 300                  # cooldown in seconds (1..=86400)
+
+[tenant_idor]
+mode = "monitor"                     # "monitor" (default) | "block" | "off"
+protected_tables = [
+  "orders",                                                    # defaults tenant_column to "tenant_id"
+  { table = "invoices", tenant_column = "org_id" },
+  { table = "payments", tenant_column = "tenant_id", schema = "billing" },
+]
+
+[reporting]
+mode = "metadata_only"               # "metadata_only" (default) | "full"
+heartbeat_seconds = 60               # integer in 5..=86400
+file_path = "./zasp-events.jsonl"    # alias: log_file
+
+[limits]
+check_deadline_ms = 25               # integer in 1..=60000
+event_buffer_capacity = 1000         # integer in 1..=100000 (drop-oldest ring buffer)
+max_payload_scan_bytes = 262144      # integer in 1024..=10485760 (256 KB default)
+```
+
+## Rule override precedence
+
+When evaluating any check, `zasp-core` resolves the effective rule mode in this exact order:
+
+1. Global kill switch (`enabled = false`, `kill_switch = true`, or `ZASP_FIREWALL_DISABLED=1`) returns `off`.
+2. Matching `[[exceptions]]` / `[[overrides]]` entry (last matching entry wins; every specified criterion must match).
+3. Explicit entry in `[rules]` or `[guardrails]`.
+4. Section-level mode (`[ingress].mode`, `[[rate_limits]].mode`, `[attack_wave].mode`, `[tenant_idor].mode`).
+5. Global `[firewall].mode` (`tenant_idor` and `attack_wave` keep their `monitor` default unless explicitly set to `block`).
