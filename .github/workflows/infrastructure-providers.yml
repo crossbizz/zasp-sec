@@ -225,6 +225,25 @@ jobs:
           node-version: 22.23.1
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install the pinned Kubernetes smoke tools
+        run: |
+          tools_dir=$(mktemp -d "$RUNNER_TEMP/nango-smoke.XXXXXX")
+          read -r kind_url kind_sha < <(node --input-type=module -e '
+            import { KIND_PINS } from "./deploy/local/run.mjs";
+            const asset = KIND_PINS.kind.assets["linux/amd64"];
+            console.log(asset.url, asset.sha256);
+          ')
+          curl --fail --location --retry 3 --max-time 120 -o "$tools_dir/kind" "$kind_url"
+          printf '%s  %s\n' "$kind_sha" "$tools_dir/kind" | sha256sum --check -
+          curl --fail --location --retry 3 --max-time 120 -o "$tools_dir/kubectl" \
+            https://dl.k8s.io/release/v1.35.5/bin/linux/amd64/kubectl
+          printf '%s  %s\n' 90f75ea6ecc9ea5633262e1c0b83a40560003b30fc94a04cb099404fcef0c224 "$tools_dir/kubectl" | sha256sum --check -
+          curl --fail --location --retry 3 --max-time 120 -o "$tools_dir/helm.tgz" \
+            https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz
+          printf '%s  %s\n' d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983 "$tools_dir/helm.tgz" | sha256sum --check -
+          tar -xzf "$tools_dir/helm.tgz" -C "$tools_dir" linux-amd64/helm
+          chmod +x "$tools_dir/kind" "$tools_dir/kubectl"
+          printf '%s\n' "$tools_dir" "$tools_dir/linux-amd64" >> "$GITHUB_PATH"
       - name: Boot the chart's Nango database and dashboard in a disposable kind cluster
         id: smoke
         run: node deploy/zasp/testing/kubernetes-nango-smoke.mjs

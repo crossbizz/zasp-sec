@@ -72,7 +72,7 @@ export const KIND_PINS = deepFreeze({
         url: "https://github.com/kubernetes-sigs/kind/releases/download/v0.32.0/kind-darwin-arm64",
       },
       "linux/amd64": {
-        sha256: "6e811cf0a7422033e7442f78b767464a8ba19b2d96c78659652077f67172192b",
+        sha256: "50030de23cf40a18505f20426f6a8506bedf13c6e509244bd1fa9463721b0f54",
         url: "https://github.com/kubernetes-sigs/kind/releases/download/v0.32.0/kind-linux-amd64",
       },
       "linux/arm64": {
