@@ -125,7 +125,7 @@ func fixtureResponse(status int, json string) *http.Response {
 }
 
 func TestT_E06OnlyAuthorizedPrincipalRoutesReceiveProtectedGroups(t *testing.T) {
-	ctx, directory := context.Background(), t.TempDir()
+	ctx, directory := context.Background(), filepath.Join(t.TempDir(), "receipts")
 	var support, billing routeFixture
 	pubA, pubB := support.publisher(t, 1, ""), billing.publisher(t, 2, "")
 	for _, pair := range []struct {
@@ -182,7 +182,7 @@ func TestT_E06CurrentAccessAndLostAcknowledgement(t *testing.T) {
 		t.Run(want.mode, func(t *testing.T) {
 			var fixture routeFixture
 			client := fixture.publisher(t, 1, want.mode)
-			directory := t.TempDir()
+			directory := filepath.Join(t.TempDir(), "receipts")
 			first, err := client.publish(context.Background(), directory, fixture.snapshot)
 			second, replayErr := client.publish(context.Background(), directory, fixture.snapshot)
 			if err != nil || replayErr != nil || first != second || first.State != want.state || first.Reason != want.reason || fixture.posts != want.posts {
@@ -222,5 +222,16 @@ func TestT_E06RejectsSharedCredentialMaterial(t *testing.T) {
 	}
 	if _, _, err := load(file); err == nil {
 		t.Fatal("accepted a group-readable token file")
+	}
+	shared := filepath.Join(directory, "shared-receipts")
+	if err := os.Mkdir(shared, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(shared, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := lockDirectory(shared, strings.Repeat("b", 64)); err == nil {
+		lock.Close()
+		t.Fatal("accepted a group-readable receipt directory")
 	}
 }
