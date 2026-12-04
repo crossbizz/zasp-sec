@@ -373,11 +373,12 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
   if (authorizationTemporal) for (const entry of set) {
     if (entry[0].startsWith("secrets.") && entry[0].endsWith("ObjectName") && entry[1].startsWith("zasp/production/")) entry[1] = "zasp-production/" + entry[1].slice("zasp/production/".length).replaceAll("/", "-");
   }
-  return {set, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices, recoveryEnabled: Boolean(recovery)};
+  const database = { provider: databaseProvider, caSecretName: value.database?.caSecretName };
+  return {set, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices, recoveryEnabled: Boolean(recovery), database};
 }
 
 export async function renderRelease(value, options = { schemaVersion: 49 }) {
-  const {set, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices, recoveryEnabled} = hostedReleaseInputs(value, options);
+  const {set, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices, recoveryEnabled, database} = hostedReleaseInputs(value, options);
   const chart = path.join(root, "deploy/staging/product");
   const valueArgs = [];
   for (const [key, entry] of set) valueArgs.push("--set-string", `${key}=${entry.replaceAll("\\", "\\\\").replaceAll(",", "\\,")}`);
@@ -405,7 +406,7 @@ export async function renderRelease(value, options = { schemaVersion: 49 }) {
     throw new Error("release rejected");
   }
   if (resources.length < 20 || resources.some((resource) => !resource?.apiVersion || !resource?.kind || !resource?.metadata?.name)) throw new Error("release rejected");
-  validateRenderedRelease(resources, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, recoveryEnabled);
+  validateRenderedRelease(resources, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, recoveryEnabled, database);
   return Object.freeze(resources);
 }
 
@@ -594,7 +595,7 @@ function validRelease(value, openbaoClients) {
   return value.telemetry.backend === "newrelic" && value.telemetry.endpoint === "https://otlp.nr-data.net";
 }
 
-export function validateRenderedRelease(resources, platformAccountID, schemaVersion = 49, sessionSearchPhase = "compatibility", expectedAuditExports, expectedTestReconciler, expectedComplianceExports, expectedAttackLabReconciler, expectedEvidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, recoveryEnabled = true) {
+export function validateRenderedRelease(resources, platformAccountID, schemaVersion = 49, sessionSearchPhase = "compatibility", expectedAuditExports, expectedTestReconciler, expectedComplianceExports, expectedAttackLabReconciler, expectedEvidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, recoveryEnabled = true, database) {
   const accountPattern = /^[0-9]{12}$/;
   if (!Array.isArray(resources) || !accountPattern.test(platformAccountID) || platformAccountID === "000000000000" || (authorizationTemporal ? schemaVersion !== 61 || sessionSearchPhase !== "precision-intake" || discoveryScheduleReplayPhase !== "active" : !validSessionSearchPhase(schemaVersion, sessionSearchPhase) || !validDiscoveryScheduleReplayPhase(schemaVersion, discoveryScheduleReplayPhase))) throw new Error("release rejected");
   const auditExports = normalizeAuditExports(expectedAuditExports, platformAccountID, schemaVersion, sessionSearchPhase);
@@ -603,11 +604,11 @@ export function validateRenderedRelease(resources, platformAccountID, schemaVers
   const attackLabReconciler = normalizeAttackLabReconciler(expectedAttackLabReconciler, platformAccountID, schemaVersion, sessionSearchPhase);
   validateAttackLabWorkflowReadiness(resources, Boolean(attackLabReconciler));
   validateExportWorkflowReadiness(resources, Boolean(evidenceExportWorkflow));
-  validateAttackLabReconcilerResources(resources, attackLabReconciler, schemaVersion);
-  validateComplianceExportResources(resources, complianceExports, schemaVersion, attackLabReconciler, Boolean(evidenceExportWorkflow));
-  validateAuditExportResources(resources, auditExports, schemaVersion, complianceExports, attackLabReconciler);
+  validateAttackLabReconcilerResources(resources, attackLabReconciler, schemaVersion, database);
+  validateComplianceExportResources(resources, complianceExports, schemaVersion, attackLabReconciler, Boolean(evidenceExportWorkflow), database);
+  validateAuditExportResources(resources, auditExports, schemaVersion, complianceExports, attackLabReconciler, database);
   const testReconciler = normalizeTestReconciler(expectedTestReconciler, platformAccountID, schemaVersion, sessionSearchPhase);
-  validateTestReconcilerResources(resources, testReconciler, schemaVersion);
+  validateTestReconcilerResources(resources, testReconciler, schemaVersion, database);
   const deployments = new Map(resources.filter(({ kind }) => kind === "Deployment").map((resource) => [resource.metadata?.name, resource]));
   const deploymentIdentities = new Map([
     ["web", "agentsec-web"],

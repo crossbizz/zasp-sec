@@ -25,6 +25,7 @@ class OpenSearchPlanTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         options = ["helm", "template", RELEASE, str(CHART), "--namespace", NAMESPACE, "--is-upgrade", "--set",
+                   "database.provider=postgres,"
                    "images.api=fixture/api,images.web=fixture/web,images.worker=fixture/worker,"
                    "publicOrigin=https://fixture.example.test,secrets.existingSecret=test-inputs"]
         # Keep a Secret in both manifests to check that unrelated private data is immutable.

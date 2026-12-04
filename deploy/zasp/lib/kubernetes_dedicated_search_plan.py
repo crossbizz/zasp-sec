@@ -39,7 +39,9 @@ def _reference_values(old, release, namespace):
         node["appArmorProfile"] = pod["securityContext"]["appArmorProfile"]
     # Use only the installed fields that affect the search auxiliaries. Release Secrets and
     # settings on unrelated app containers never enter the reference templates.
+    # The bundled database lets Helm render without the site's database settings.
     return {"publicOrigin": "https://fixture.example.test", "secrets": {"existingSecret": "fixture-inputs"},
+            "database": {"provider": "postgres"},
             "images": {"api": "fixture/api", "web": "fixture/web", "worker": "fixture/worker",
                        "opensearch": search["image"], "pullPolicy": search["imagePullPolicy"],
                        "pullSecrets": pod.get("imagePullSecrets", [])},
