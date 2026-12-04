@@ -17,4 +17,4 @@ How to read the table:
 - The findings about MCP servers are raised on the agents that use a server, for every source that records which agent uses which server.
 - "None" under activity means the agent's activity is unknown, not that it is inactive. Two things give activity for an agent of any source: routing its traffic through the [hosted gateway](/concepts/guardrails-and-gateway), and the optional runtime sensor.
 - Red team tests, guardrails, the hosted gateway and compliance evidence do not depend on the source.
-- The deployed release exposes provider changes for the supported AWS actions. The v8 preview adds reviewable changes and separately authorized GitHub draft requests. [Code-to-cloud preview](/code-to-cloud-preview)
+- Supported AWS actions and GitHub draft requests use separate provider grants. Review the scope and proposed change before submitting. [Code-to-cloud guide](/code-to-cloud)

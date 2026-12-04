@@ -514,7 +514,7 @@ All of the commands in this section were run in the authoring environment for th
 
 ### Enroll a CI assessment producer
 
-**V8 preview.** In the approved pilot Environment, give each CI producer a dedicated intake token and enroll its Ed25519 public key for the approved repository or exact image digest. Keep the private key and original signed report in CI. Record the producer grant and intake receipt with the Environment and immutable subject. To stop new submissions, revoke the grant or the dedicated token. [Enroll and submit signed CI evidence](/guides/api-tokens-and-sdks#submit-signed-ci-evidence)
+In the target Environment, give each CI producer a dedicated intake token and enroll its Ed25519 public key for the approved repository or exact image digest. Keep the private key and original signed report in CI. Record the producer grant and intake receipt with the Environment and immutable subject. To stop new submissions, revoke the grant or the dedicated token. [Enroll and submit signed CI evidence](/guides/api-tokens-and-sdks#submit-signed-ci-evidence)
 
 ### Start, stop, status
 
@@ -567,7 +567,7 @@ git pull
 
 Locally this stops the processes, rebuilds the programs and web application, upgrades the schema and restarts the deployment. On Kubernetes and AWS it runs the chart with your values. Build and reference the new images first (`--build-images` on Kubernetes and `./zasp install images` on AWS).
 
-The baseline migration upgrades supported, intact releases in place and preserves organizations, members, API tokens, and integrations. It stops on catalog drift or an unknown artifact. The V8 candidate was rehearsed from the exact deployed V7 baseline, including a repeat upgrade and comparison with a fresh V8 install. Check the installed artifact and prepare a verified recovery checkpoint before a catalog-changing rollout. [Supported schema upgrades](../operations/baseline-schema-install.md#upgrading-an-existing-baseline)
+The baseline migration upgrades supported, intact releases in place and preserves organizations, members, API tokens, and integrations. It stops on catalog drift or an unknown artifact. V8 upgrade tests used the V7 baseline, including a repeat upgrade and comparison with a fresh V8 install. Check the installed artifact and prepare a verified recovery checkpoint before a catalog-changing rollout. [Supported schema upgrades](../operations/baseline-schema-install.md#upgrading-an-existing-baseline)
 
 To verify the installed artifact locally, run
 
@@ -654,14 +654,14 @@ The evaluation chart supports `securityAgent.planner` and the bundled SaaS conne
 
 ### Qualify code-to-cloud coverage
 
-**V8 preview.** Use the already authorized pilot scope for each qualification. Fixture results document product behavior. Live qualification requires a provider receipt for the approved installation or account.
+Use the authorized scope for each qualification. Collect a provider receipt for the approved installation or account.
 
 1. Confirm organization administration and the read-only discovery grant for the approved GitHub repositories. Authorize PR reads, Checks publication, and the optional draft writer separately. A pending Nango connection can resume after organization approval. [GitHub setup and authorization recovery](/integrations/github)
-2. Verify the exact ECR image digest against the independent EKS reader's cluster, namespace, and running workload evidence. Review the replacement image assessment and the complete eligible workload set, including endpoints that can still serve. While an old digest remains eligible, verification stays pending. A stale or incomplete read leaves current coverage unknown. A confirmed return of the affected digest reopens a verified occurrence. [Rollout verification](/code-to-cloud-preview#verify-the-running-workload)
+2. Verify the exact ECR image digest against the independent EKS reader's cluster, namespace, and running workload evidence. Review the replacement image assessment and the complete eligible workload set, including endpoints that can still serve. While an old digest remains eligible, verification stays pending. A stale or incomplete read leaves current coverage unknown. A confirmed return of the affected digest reopens a verified occurrence. [Rollout verification](/code-to-cloud#verify-the-running-workload)
 3. For a Container Fix draft, confirm the reviewed source binding to the repository commit, Dockerfile path and line, file hash, and current base image digest. A missing, stale, or revoked binding leaves a manual handoff and blocks new draft writes. Production verification uses separate evidence for the built image and rollout. [Container Fix source evidence](https://github.com/crossbizz/zasp-sec/blob/7254e7fe60572857565d4bbd718dc7657ca88153/docs/v8/container-fix-source.md)
-4. For period reporting, capture the snapshot in the selected Environment and retain its ID with the reporting period. A downstream delivery requires its own approved destination and receipt. Review any access or coverage gap before sharing the evidence. [Compliance period evidence](/concepts/compliance#code-to-cloud-period-evidence-v8-preview)
+4. For period reporting, capture the snapshot in the selected Environment and retain its ID with the reporting period. A downstream delivery requires its own approved destination and receipt. Review any access or coverage gap before sharing the evidence. [Compliance period evidence](/concepts/compliance#code-to-cloud-period-evidence)
 
-Record public CI, live provider evidence, and required approvals against the exact release revision. Record ticket and PR receipts independently from read-back used to verify the affected scope. [V8 release tracking](https://github.com/crossbizz/zasp-sec/pull/85)
+Record ticket and PR receipts independently from provider read-back used to verify the affected scope.
 
 ### PostHog product analytics
 
@@ -750,17 +750,17 @@ The evaluation profiles do not give you this. Do not use them where egress contr
 | Inventory metadata read from providers: agents, identities, roles, policies, tools, resources and their relationships | PostgreSQL; copies in OpenSearch and Neo4j |
 | Findings, attack paths, policies, approvals, audit records | PostgreSQL |
 | Discovery evidence and retained worker-based exports | The evidence bucket, encrypted with a customer-managed key on deployments with configured evidence storage |
-| Code-to-cloud period evidence snapshots (V8 preview) | PostgreSQL, with the selected interval and capturing member's scope |
+| Code-to-cloud period evidence snapshots | PostgreSQL, with the selected interval and capturing member's scope |
 | References to customer credentials: a role ARN, an external ID reference, a secret name | PostgreSQL. The secret values are in Secrets Manager. |
 | Hosted gateway decision records, when the gateway is enabled | PostgreSQL, deleted after `decisionRetentionDays` |
 
 ### What it does not store
 
 - **Customer credentials in its database.** OAuth tokens and client secrets live in Secrets Manager (or in Nango for the SaaS connectors). The database holds references.
-- **Secret values it sees while reading a provider.** Discovery collectors retain names and metadata and omit secrets, tokens, environment-variable values, prompts, and payloads. V8 preview assessments can produce redacted observations and reviewed change excerpts for an eligible Fix.
+- **Secret values it sees while reading a provider.** Discovery collectors retain names and metadata and omit secrets, tokens, environment-variable values, prompts, and payloads. Repository assessments can produce redacted observations and reviewed change excerpts for an eligible Fix.
 - **Passwords.** Sign-in is delegated to the identity provider.
 
-A new Environment starts with metadata-only data controls. Discovery uses read-only provider APIs. Optional runtime discovery installs components in the customer cluster. Supervised AWS remediation and the preview GitHub draft writer use separately granted credentials. [Optional pieces](#optional-pieces)
+A new Environment starts with metadata-only data controls. Discovery uses read-only provider APIs. Optional runtime discovery installs components in the customer cluster. Supervised AWS remediation and the GitHub draft writer use separately granted credentials. [Optional pieces](#optional-pieces)
 
 ### Secrets on the administrator's machine
 

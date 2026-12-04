@@ -1,11 +1,7 @@
 ---
-title: Code-to-cloud preview
+title: Code-to-cloud
 description: How to assess a selected revision, triage findings, review fixes, and verify a production change with current evidence.
 ---
-
-<Note>
-This guide covers the Zasp v8 release candidate. Use its workflows in an evaluation deployment configured for the candidate. The live provider and buyer acceptance checks are pending. [V8 preview API](/api/code-to-cloud-preview) · [Production API reference](/api/overview)
-</Note>
 
 ## Start with a repository or CI report
 
@@ -24,7 +20,7 @@ A CI producer can submit a signed SARIF report or digest-bound CycloneDX SBOM un
 | Code and Dockerfile configuration | The opted-in discovery worker invokes Opengrep for curated Go checks and Trivy for curated Dockerfile configuration checks. Both use configured executables inside the worker container. |
 | CI and container evidence | Imported SARIF and CycloneDX preserve the declared input scope. Image component coverage requires evidence for the exact digest. |
 
-Separate an unassessed input from a completed assessment that found no match. Passive web and API observations and retests are buyer-triggered work outside this preview.
+Separate an unassessed input from a completed assessment that found no match. Passive web and API observations and retests require separate activation.
 
 ## Triage and route a finding
 
@@ -53,4 +49,6 @@ A base image change in source and the built image running in the workload have s
 
 ## Export a period snapshot
 
-On an evaluation deployment with period export enabled, choose UTC dates in **Compliance** and capture evidence for the selected Environment. The report records eligible and assessed assets, coverage gaps, exceptions, and dated occurrence evidence. Downloading checks current access to those records. Use the same authorized snapshot ID with configured delivery commands. [Compliance](/concepts/compliance) · [Evidence delivery](/integrations/evidence-delivery)
+Where period exports are enabled, choose UTC dates in **Compliance** and capture evidence for the selected Environment. The report records eligible and assessed assets, coverage gaps, exceptions, and dated occurrence evidence. Downloading checks current access to those records. Use the same authorized snapshot ID with configured delivery commands. [Compliance](/concepts/compliance) · [Evidence delivery](/integrations/evidence-delivery)
+
+For endpoint permissions and request schemas, see the [Code-to-cloud API](/api/code-to-cloud).

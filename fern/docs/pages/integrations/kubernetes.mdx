@@ -89,7 +89,7 @@ Open the sensor and review **Heartbeat coverage**, **Event rate**, and **Drops**
 
 ### Execution and image identity
 
-The Tetragon 1.8 acceptance test checks that a live exec event identifies the expected Pod and container. It compares the event's image name and image ID with Kubernetes `status.containerStatuses`, which may report an image as a digest. The production sensor normalizes the Kubernetes workload and process identities for runtime lineage. Build provenance and production verification of an approved change require independent evidence of the build and the digest running across eligible workloads. [Tetragon runtime-signal CI](https://github.com/crossbizz/zasp-sec/actions/runs/46491239195/job/142104093598) · [Rollout verification preview](/code-to-cloud-preview#verify-the-running-workload)
+The Tetragon 1.8 acceptance test checks that a live exec event identifies the expected Pod and container. It compares the event's image name and image ID with Kubernetes `status.containerStatuses`, which may report an image as a digest. The production sensor normalizes the Kubernetes workload and process identities for runtime lineage. Build provenance and production verification of an approved change require independent evidence of the build and the digest running across eligible workloads. [Tetragon runtime-signal CI](https://github.com/crossbizz/zasp-sec/actions/runs/46491239195/job/142104093598) · [Rollout verification](/code-to-cloud#verify-the-running-workload)
 
 ### Optional: discover model and MCP egress
 

@@ -46,9 +46,9 @@ A supervised action becomes an approval request before any provider is touched. 
 
 Every decision stays in the approval history, and every run has an audit trail.
 
-## Risk exceptions preview
+## Risk exceptions
 
-The v8 release candidate adds occurrence-level risk exceptions. The flow has been tested with fixture data. Production deployment is pending.
+Risk exceptions apply to individual occurrences of code-to-cloud findings. You need findings write access to submit a request.
 
 1. Open a code-to-cloud finding and expand the occurrence you want to review. Choose **Request risk exception** and enter a reason and expiry. Pending review leaves that occurrence active.
 2. In **Protect** → **Approvals**, choose **Risk exceptions**. Find the request by its finding and location, check its evidence and expiry, then open the exact occurrence in Findings.
@@ -56,13 +56,9 @@ The v8 release candidate adds occurrence-level risk exceptions. The flow has bee
 
 In Findings, use **Assign owner** from an occurrence to update the group's owner. Assignment preserves the existing deadline. Clear the owner field to leave the group unassigned.
 
-## Fix preview
+## Fix
 
-<Note>
-**Risk** → **Fix** is in the v8 release candidate. The review flows have been tested with fixtures. Live GitHub draft delivery, AWS read-back, and production rollout qualification are pending.
-</Note>
-
-Open a finding using **Open in Fix**, or select a group in **Risk** → **Fix**. The available proposals and actions depend on the evidence, provider configuration, and your access. When a proposal is unavailable, use **Review handoff** to share instructions with the owner.
+Where **Fix** is available, use **Open in Fix** from a finding or select a group in **Risk** → **Fix**. The available proposals and actions depend on the evidence, provider configuration, and your access. When a proposal is unavailable, use **Review handoff** to share instructions with the owner.
 
 | Category | What to review |
 | --- | --- |

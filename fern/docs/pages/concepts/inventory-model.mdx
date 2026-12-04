@@ -29,17 +29,13 @@ The inventory holds five kinds of record.
 
 Every record names its provider (`aws`, `kubernetes`, `github`, `okta`, `microsoft`, `salesforce`, `gcp` or `saas`), its source kind, how it was found and when it was last seen.
 
-## Applications and repositories preview
+## Applications and repositories
 
-<Note>
-These inventory views are in the v8 release candidate. Scoped inventory and build lineage have been tested with fixture data. Live partner qualification and production deployment are pending.
-</Note>
-
-Open **Inventory** → **Applications** and select an application. Its detail shows the owner, linked assets you can read, and the evidence ID and observation time for each visible member. Select a member to open its inventory detail. With findings access, **Open application findings** opens the Findings queue filtered to the same application.
+Where **Applications** is available in **Inventory**, select an application to see the owner, linked assets you can read, and the evidence ID and observation time for each visible member. Select a member to open its inventory detail. With findings access, **Open application findings** opens the Findings queue filtered to the same application.
 
 When qualifying evidence is available, **Verified build lineage** shows the repository and workload, source commit, image digest, and build receipt. Both endpoints must be visible to you. The receipt associates the build with a digest. Use the rollout evidence to check which replicas are running the assessed replacement. [Production verification](/concepts/remediation-and-approvals#verify-the-production-result)
 
-Open **Inventory** → **Repositories** to browse authorized GitHub repository records. A repository retains the same inventory identity wherever it is linked to an application or finding. To connect GitHub and select a repository for assessment, see [GitHub](/integrations/github).
+Where **Inventory** → **Repositories** is available, use it to browse GitHub repository records you can read. A repository retains the same inventory identity wherever it is linked to an application or finding. To connect GitHub and select a repository for assessment, see [GitHub](/integrations/github).
 
 ## Relationships
 

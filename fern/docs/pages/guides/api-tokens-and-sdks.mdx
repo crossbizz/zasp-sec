@@ -48,7 +48,7 @@ The API Access page lists each token with its expiry and the time it was last us
 
 ## Submit signed CI evidence
 
-Production currently runs v7. Signed CI assessment and build attestation intake are features of the pending v8 release. The steps below apply to a deployment running the v8 preview.
+Enroll a producer in the target Environment before submitting a signed assessment or build attestation. [Code-to-cloud API](/api/code-to-cloud)
 
 ### Enroll a producer
 
@@ -100,7 +100,7 @@ Client libraries exist for four languages. They are generated from the API contr
 | Go | `sdks/go` | `client.NewClient` |
 | Java | `sdks/java` | `Zasp.builder()` |
 
-Each SDK includes token-authorized operations from the contract it was generated against. Call HTTP directly for newer operations missing from your SDK, including `GET /api/v1/relationship-graph` in the current checked-in SDKs. [Production API reference](/api/overview) · [V8 preview API](/api/code-to-cloud-preview)
+Each SDK includes token-authorized operations from the contract it was generated against. Call HTTP directly for newer operations missing from your SDK, including `GET /api/v1/relationship-graph` in the current checked-in SDKs. [API overview](/api/overview) · [Code-to-cloud API](/api/code-to-cloud)
 
 ### Install from source
 

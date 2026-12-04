@@ -11,7 +11,7 @@ ends: the product answers at an address and you have an invitation.
 
 Names in bold are the labels you see in the web application.
 
-For the v8 candidate, see the [Code-to-cloud preview](/code-to-cloud-preview). It covers the new repository and application views, finding review, Fix, and period evidence.
+For repository and application inventory, finding review, Fix, and period evidence, see the [Code-to-cloud guide](/code-to-cloud).
 
 ## What Zasp is
 

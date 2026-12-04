@@ -160,13 +160,9 @@ A second role lets Zasp make two approved changes in the account. It is separate
 - A Lambda function is named from the network signal only when exactly one function uses that subnet and security group set.
 - Each new account also needs a change on the deployment side: the operator registers the role's ARN and stores the external ID.
 
-## Code-to-cloud preview
+## Code-to-cloud
 
-<Note>
-V8 ECR and EKS evidence readers were exercised with provider fixtures. Live AWS read-back, production enrollment and scheduling are pending.
-</Note>
-
-The preview pilot uses one approved AWS account and region, one ECR repository and a selected EKS workload and container. The operator enrolls repository-scoped registry reads and namespace-scoped Kubernetes reads. The separate read-only AWS discovery and optional remediation roles above serve the deployed workflows.
+An enrollment covers one approved AWS account and region, one ECR repository and a selected EKS workload and container. Your operator enrolls repository-scoped registry reads and namespace-scoped Kubernetes reads. Confirm both reads against the live workload and registry in that account before using them for verification.
 
 1. Read the current selected workload and container through the enrolled Kubernetes reader. Its evidence identifies the exact digest running on the workload.
 2. Match that fresh workload evidence to the ECR repository and digest. The registry reader retrieves the exact image manifest. A tag by itself cannot identify the assessed image.

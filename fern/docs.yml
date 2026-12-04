@@ -12,6 +12,19 @@ instances:
 
 title: Zasp
 
+css: ./docs/styles/pagination.css
+
+theme:
+  footer-nav: minimal
+
+redirects:
+  - source: /code-to-cloud-preview
+    destination: /code-to-cloud
+    permanent: true
+  - source: /api/code-to-cloud-preview
+    destination: /api/code-to-cloud
+    permanent: true
+
 colors:
   accent-primary:
     light: "#174EA6"
@@ -45,9 +58,9 @@ navigation:
           - page: User guide
             path: ../docs/getting-started/user.md
             slug: user-guide
-          - page: Code-to-cloud preview
-            path: ./docs/pages/getting-started/code-to-cloud-preview.mdx
-            slug: code-to-cloud-preview
+          - page: Code-to-cloud
+            path: ./docs/pages/getting-started/code-to-cloud.mdx
+            slug: code-to-cloud
 
       - section: Concepts
         slug: concepts
@@ -132,9 +145,9 @@ navigation:
           - page: Using the API
             path: ./docs/pages/api/overview.mdx
             slug: overview
-          - page: V8 preview API
-            path: ./docs/pages/api/code-to-cloud-preview.mdx
-            slug: code-to-cloud-preview
+          - page: Code-to-cloud API
+            path: ./docs/pages/api/code-to-cloud.mdx
+            slug: code-to-cloud
       - api: API Reference
         skip-slug: true
         paginated: true

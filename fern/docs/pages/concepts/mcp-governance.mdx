@@ -95,9 +95,9 @@ Clients with `manage_workflows` may use `propose_policy` to save a draft using a
 Eligible browser sessions can use `request_containment` with the ID of an existing pending session-isolation approval, or `trigger_verification` with the ID of an open remediated case. These tools return a scoped human review URL. The approval form rechecks its target and requires a fresh browser session. Case verification requires owner-approved signed evidence.
 
 
-### v8 preview code-to-cloud reads
+### Code-to-cloud reads
 
-Production currently runs v7. These tools are part of the pending v8 release. On a v8 preview deployment, use the same `/mcp` endpoint and a product API token with `view` in the target Environment. Pass the requested ProductID as `id`.
+For the code-to-cloud tools, use `/mcp` and a product API token with `view` in the target Environment. Pass the requested ProductID as `id`.
 
 | Tool | Product read | Result |
 | --- | --- | --- |
