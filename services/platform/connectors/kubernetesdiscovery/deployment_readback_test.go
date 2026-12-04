@@ -120,7 +120,7 @@ func TestKubernetesDeploymentReadbackIncludesDrainingEndpoint(t *testing.T) {
 		if index == 0 {
 			wantDigest = "sha256:" + strings.Repeat("1", 64)
 		}
-		if !instance.Eligible || instance.Digest != wantDigest {
+		if !instance.Eligible || instance.Digest != wantDigest || instance.ImageRepository != "ecr.example/support" {
 			t.Fatalf("replica %d: %+v", index, instance)
 		}
 	}
@@ -195,7 +195,7 @@ func TestKubernetesDeploymentReadbackDoesNotUseLocalConfigDigestAsManifest(t *te
 	}
 	ctx := deploymentReadbackContext(t, target, func(context.Context) error { return nil })
 	value, err := api.ReadDeployment(ctx, []byte("synthetic-kubernetes-test-token"), target)
-	if err != nil || !value.Instances[0].Eligible || value.Instances[0].Digest != "" {
+	if err != nil || !value.Instances[0].Eligible || value.Instances[0].Digest != "" || value.Instances[0].ImageRepository != "" {
 		t.Fatalf("local image ID falsely supplied a manifest digest: %+v, %v", value, err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 var (
 	ErrEvidence             = errors.New("invalid deployment verification evidence")
 	digestPattern           = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	imageRepositoryPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,319}$`)
 	containerNamePattern    = regexp.MustCompile(`^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$`)
 	componentNamePattern    = regexp.MustCompile(`^[A-Za-z0-9@][A-Za-z0-9._/@-]{0,255}$`)
 	componentVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+:-]{0,127}$`)
@@ -94,9 +95,10 @@ type Observation struct {
 
 type Instance struct {
 	// UID identifies one workload replica, including replicas still draining.
-	UID      string `json:"uid"`
-	Digest   string `json:"digest"`
-	Eligible bool   `json:"eligible"`
+	UID             string `json:"uid"`
+	Digest          string `json:"digest"`
+	Eligible        bool   `json:"eligible"`
+	ImageRepository string `json:"image_repository,omitempty"`
 }
 
 type Deployment struct {
@@ -211,7 +213,8 @@ func (rollout *Rollout) validateDeployment(value Deployment, now time.Time) erro
 	}
 	seen := make(map[string]struct{}, len(value.Instances))
 	for _, instance := range value.Instances {
-		if !componentVersionPattern.MatchString(instance.UID) || (instance.Digest != "" && !digestPattern.MatchString(instance.Digest)) {
+		if !componentVersionPattern.MatchString(instance.UID) || (instance.Digest != "" && !digestPattern.MatchString(instance.Digest)) ||
+			instance.ImageRepository != "" && (instance.Digest == "" || !imageRepositoryPattern.MatchString(instance.ImageRepository)) {
 			return ErrEvidence
 		}
 		if _, exists := seen[instance.UID]; exists {

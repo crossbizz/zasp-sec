@@ -18,7 +18,7 @@ import (
 
 const rolloutPageLimit = 10
 
-var pullableImageIDPattern = regexp.MustCompile(`^([A-Za-z0-9._:/-]+)@(sha256:[0-9a-f]{64})$`)
+var pullableImageIDPattern = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._:/-]*)@(sha256:[0-9a-f]{64})$`)
 
 type DeploymentReadbackRequest struct {
 	Scope                                    domain.Scope
@@ -133,11 +133,13 @@ func (api *KubernetesCollectionAPI) ReadDeployment(ctx context.Context, credenti
 	for _, pod := range pods {
 		for _, owner := range pod.Metadata.Owners {
 			if owner.Controller && owner.APIVersion == "apps/v1" && owner.Kind == "ReplicaSet" && replicaSetIDs[owner.UID] {
-				digest, single := pod.containerDigest(target.ContainerName)
+				digest, repository, single := pod.containerImage(target.ContainerName)
 				if !single {
 					return DeploymentReadback{}, providercollection.StableProviderFailure(collection.FailureMalformed)
 				}
-				instances[pod.Metadata.UID] = deploymentverification.Instance{UID: pod.Metadata.UID, Digest: digest, Eligible: pod.readyPod()}
+				instances[pod.Metadata.UID] = deploymentverification.Instance{
+					UID: pod.Metadata.UID, Digest: digest, Eligible: pod.readyPod(), ImageRepository: repository,
+				}
 				break
 			}
 		}
@@ -224,23 +226,26 @@ func (resource rolloutResource) readyPod() bool {
 	return false
 }
 
-func (resource rolloutResource) containerDigest(container string) (string, bool) {
-	var digest string
+func (resource rolloutResource) containerImage(container string) (string, string, bool) {
+	var digest, repository string
 	found := false
 	for _, status := range resource.Status.ContainerStatuses {
 		if status.Name != container {
 			continue
 		}
 		if found {
-			return "", false
+			return "", "", false
 		}
 		found = true
 		match := pullableImageIDPattern.FindStringSubmatch(strings.TrimPrefix(status.ImageID, "docker-pullable://"))
 		if match != nil && !strings.Contains(match[1], "://") {
 			digest = match[2]
+			if len(match[1]) <= 320 {
+				repository = match[1]
+			}
 		}
 	}
-	return digest, true
+	return digest, repository, true
 }
 
 func trueCondition(condition *bool) bool { return condition != nil && *condition }

@@ -28,7 +28,8 @@ type KubernetesReader interface {
 type RolloutStore interface {
 	Target(context.Context, deploymentverification.Key) (deploymentverification.Target, error)
 	ApplyDeployment(context.Context, deploymentverification.Key, deploymentverification.Deployment, time.Time) (deploymentverification.Status, error)
-	ApplyAssessment(context.Context, deploymentverification.Key, deploymentverification.Assessment, time.Time) (deploymentverification.Status, error)
+	RunningImageTarget(context.Context, deploymentverification.Key, deploymentverification.RunningImage, time.Time) (deploymentverification.Target, error)
+	ApplyRunningImageAssessment(context.Context, deploymentverification.Key, deploymentverification.RunningImage, deploymentverification.Assessment, time.Time) (deploymentverification.Status, error)
 }
 
 type Observer struct {
@@ -82,6 +83,7 @@ type NPMImageReader struct {
 
 type ImageReadback struct {
 	EffectID, RunningDigest string
+	DeploymentEvidenceID    domain.ProductID
 	Grant                   assessmentreport.Grant
 	Envelope                assessmentreport.Envelope
 	Report, Signature       []byte
@@ -95,14 +97,21 @@ func (observer Observer) ObserveNPMImage(ctx context.Context, key deploymentveri
 	if err := collection.RequireScopedProductEffect(ctx, request.EffectID, key.Scope); err != nil {
 		return empty, err
 	}
-	target, err := observer.Store.Target(ctx, key)
+	source := reader.Source
+	running := deploymentverification.RunningImage{
+		DeploymentEvidenceID: request.DeploymentEvidenceID,
+		Digest:               request.RunningDigest,
+		Repository:           source.AccountID + ".dkr.ecr." + source.Region + ".amazonaws.com/" + source.Repository,
+		EffectID:             request.EffectID,
+	}
+	target, err := observer.Store.RunningImageTarget(ctx, key, running, observer.Clock().UTC())
 	if err != nil {
 		return empty, err
 	}
 	if position.ReaderID != target.AssessmentReaderID || request.Grant.ProducerID != target.AssessmentReaderID || request.Grant.Subject.ImageDigest != target.ReplacementDigest || target.Ecosystem != "npm" {
 		return empty, deploymentverification.ErrEvidence
 	}
-	manifest, providerErr := ecrdiscovery.ReadManifest(ctx, guardedRegistry{reader.Registry}, reader.Source, request.RunningDigest, reader.Platform)
+	manifest, providerErr := ecrdiscovery.ReadManifest(ctx, guardedRegistry{reader.Registry}, source, running.Digest, reader.Platform)
 	now := observer.Clock().UTC()
 	value := deploymentverification.Assessment{
 		Observation: position.observation(key.Scope, now, now),
@@ -125,7 +134,7 @@ func (observer Observer) ObserveNPMImage(ctx context.Context, key deploymentveri
 	}
 	now = observer.Clock().UTC()
 	value.IngestedAt = now
-	status, err := observer.Store.ApplyAssessment(ctx, key, value, now)
+	status, err := observer.Store.ApplyRunningImageAssessment(ctx, key, running, value, now)
 	if err != nil {
 		return empty, err
 	}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/collection"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
 
@@ -83,7 +84,19 @@ func (store *Store) ApplyDeployment(ctx context.Context, key Key, value Deployme
 }
 
 func (store *Store) ApplyAssessment(ctx context.Context, key Key, value Assessment, now time.Time) (Status, error) {
+	return store.applyAssessment(ctx, key, value, now, nil)
+}
+
+func (store *Store) applyAssessment(ctx context.Context, key Key, value Assessment, now time.Time, image *RunningImage) (Status, error) {
 	return store.update(ctx, key, now, nil, func(rollout *Rollout) (*Receipt, bool, error) {
+		if image != nil {
+			if err := collection.RequireScopedProductEffect(ctx, image.EffectID, key.Scope); err != nil {
+				return nil, false, err
+			}
+			if err := rollout.requireRunningImage(*image, now); err != nil {
+				return nil, false, err
+			}
+		}
 		before := rollout.assessment.Cursor
 		receipt, err := rollout.RecordAssessment(value, now)
 		return receipt, rollout.assessment.Cursor != before, err
