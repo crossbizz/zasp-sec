@@ -234,6 +234,14 @@ func productIntegrationPathAllowed(g RequestAuthorization, _ []any) bool {
 	return id != "" && authorizationNativeTargetAllowed(g, "integration", id)
 }
 
+func advisorySourceLinkStatementAllowed(g RequestAuthorization, args []any) bool {
+	workload, workloadOK := args[4].(string)
+	repository, repositoryOK := args[5].(string)
+	return workloadOK && repositoryOK && validProductID(workload) && validProductID(repository) &&
+		repository == g.PathParameters["repositoryId"] && authorizationNativeTargetAllowed(g, "tool", repository) &&
+		(authorizationNativeTargetAllowed(g, "runtime", workload) || authorizationNativeTargetAllowed(g, "asset", workload))
+}
+
 // The inventory kind is the one the operation reads, and the entity of the
 // path is an allowed target of that kind.
 func productInventoryDetailAllowed(g RequestAuthorization, args []any) bool {

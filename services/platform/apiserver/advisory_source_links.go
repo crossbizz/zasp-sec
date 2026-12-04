@@ -122,14 +122,6 @@ func (r *PostgresRepository) reviewAdvisorySourceLink(ctx context.Context, ident
 	return result, nil
 }
 
-func advisorySourceLinkStatementAllowed(g RequestAuthorization, args []any) bool {
-	workload, workloadOK := args[4].(string)
-	repository, repositoryOK := args[5].(string)
-	return workloadOK && repositoryOK && validProductID(workload) && validProductID(repository) &&
-		repository == g.PathParameters["repositoryId"] && authorizationNativeTargetAllowed(g, "tool", repository) &&
-		(authorizationNativeTargetAllowed(g, "runtime", workload) || authorizationNativeTargetAllowed(g, "asset", workload))
-}
-
 func (r *PostgresAuthorizationResolver) advisorySourceLinkTargets(ctx context.Context, identity RequestIdentity, route RoutedOperation) (AuthorizationTargets, error) {
 	workload, repository := route.PathParameters["workloadId"], route.PathParameters["repositoryId"]
 	if !validProductID(workload) || !validProductID(repository) {
