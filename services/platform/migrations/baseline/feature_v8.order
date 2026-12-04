@@ -6,6 +6,7 @@ feature_v8_repository_inventory.sql
 feature_v8_github_events.sql
 feature_v8_period_evidence.sql
 feature_v8_applications.sql
+feature_v8_container_fix_sources.sql
 feature_v8_fix.sql
 feature_v8_verification.sql
 feature_v8_advisory_source_links.sql

@@ -158,7 +158,7 @@ function ProposalReview({ proposal, finding, writable, api, reload }: {
     </Select>}
     {candidate && <p>{candidate.fixed} fixed · {candidate.remaining} remaining · {candidate.introduced} introduced. {candidate.compatibility} <code>{candidate.replacement_digest}</code></p>}
     {proposal.container && !ready && <p>Reload the finding and confirm the Dockerfile revision and build evidence for the current occurrence before reviewing this change.</p>}
-    {proposal.container && ready && !writable && <p>Draft submission is unavailable. Review the source and draft permissions with the repository owner or share the selected change.</p>}
+    {proposal.container && ready && !writable && <p>Draft submission is unavailable. Ask the repository owner to confirm the Dockerfile and draft permissions for this revision, or share the selected change.</p>}
     <Button disabled={!ready || disabled} onClick={() => setShowPreview(true)}>{proposal.source ? "Review exact diff" : "Review planned scope"}</Button>
     {showPreview && ready && <section aria-label="Selected fix preview" className="fix-review__handoff">
       <h4>Selected fix preview</h4>

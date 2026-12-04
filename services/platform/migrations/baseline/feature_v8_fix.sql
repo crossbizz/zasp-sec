@@ -304,7 +304,8 @@ BEGIN
    WHERE (b.organization_id,b.workspace_id,b.environment_id,b.repository_id,b.revision)=
     (o,w,e,a.body#>>'{source,source,repository_id}',a.body#>>'{source,source,revision}')
    AND b.active AND b.observed_at<=transaction_timestamp() AND b.expires_at>transaction_timestamp()
-  ) ELSE a.reviewer_id IS NOT NULL AND a.reviewer_id<>actor END) AS qualified
+  ) AND (a.category<>'containers' OR zasp_code_cloud.container_fix_source_current(o,w,e,f,a.body,transaction_timestamp()))
+  ELSE a.reviewer_id IS NOT NULL AND a.reviewer_id<>actor END) AS qualified
   FROM zasp_code_cloud.fix_proposals a
   WHERE (a.organization_id,a.workspace_id,a.environment_id,a.finding_id)=(o,w,e,f)
   AND zasp_code_cloud.fix_proposal_current(a)
@@ -425,6 +426,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='fix writer authority unavailable';END IF;
   attempt_state:='queued';
   IF proposal.category='containers' THEN
+   PERFORM zasp_code_cloud.lock_container_fix_source(o,w,e,f,proposal.body);
    SELECT jsonb_build_array(candidate->'edit') INTO expected_edits
    FROM jsonb_array_elements(proposal.body#>'{container,candidates}') AS choices(candidate)
    WHERE candidate->>'id'=selected->>'candidate_id';
@@ -606,6 +608,12 @@ BEGIN
   AND b.active AND b.observed_at<=clock_timestamp() AND b.expires_at>clock_timestamp()
  FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='fix writer authority unavailable';END IF;
+ IF proposal.category='containers' THEN
+  PERFORM zasp_code_cloud.lock_container_fix_source(o,w,e,f,proposal.body);
+  IF NOT EXISTS(SELECT FROM jsonb_array_elements(proposal.body#>'{container,candidates}') item
+   WHERE item->>'id'=attempt.selection->>'candidate_id' AND jsonb_build_array(item->'edit')=attempt.preview->'edits')
+  THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='container fix selection changed';END IF;
+ END IF;
  selected:=attempt.selection->'occurrence_ids';
  IF NOT zasp_code_cloud.fix_occurrences_visible(o,w,e,f,selected)
  THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='fix occurrence authority unavailable';END IF;
