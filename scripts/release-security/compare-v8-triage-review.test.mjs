@@ -83,3 +83,14 @@ test('T-P07 fixture refuses unequal queues, evidence outside the snapshot, and c
   assert.equal(changed.status, 1);
   assert.match(changed.stderr, /different snapshot/);
 });
+
+test('T-P07 malformed private input stays out of diagnostics', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'zasp-triage-invalid-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'input.json');
+  writeFileSync(file, 'private fixture content');
+  const result = spawnSync(process.execPath, [script, '--snapshot', file, '--reviews', file], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, 'Invalid review labels JSON\n');
+  assert.equal(result.stdout, '');
+});

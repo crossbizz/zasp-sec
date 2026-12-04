@@ -9,6 +9,14 @@ function demand(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+function readJSON(raw, label) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(`Invalid ${label} JSON`);
+  }
+}
+
 function readIDs(rows, label) {
   demand(Array.isArray(rows) && rows.every(id => typeof id === 'string' && productID.test(id)), `Invalid ${label} IDs`);
   const unique = new Set(rows);
@@ -50,7 +58,7 @@ function summarize(ids, reviews) {
 }
 
 function compare(snapshotBytes, labels) {
-  const snapshot = JSON.parse(snapshotBytes);
+  const snapshot = readJSON(snapshotBytes, 'snapshot');
   const digest = `sha256:${createHash('sha256').update(snapshotBytes).digest('hex')}`;
   demand(labels?.snapshot_digest === digest, 'Review labels identify a different snapshot');
   const scope = snapshot?.scope;
@@ -99,7 +107,7 @@ async function main() {
   const { values } = parseArgs({ options: { snapshot: { type: 'string' }, reviews: { type: 'string' } } });
   demand(values.snapshot && values.reviews, 'Usage: node scripts/release-security/compare-v8-triage-review.mjs --snapshot FILE --reviews FILE');
   const [snapshot, labels] = await Promise.all([readFile(values.snapshot), readFile(values.reviews, 'utf8')]);
-  process.stdout.write(`${JSON.stringify(compare(snapshot, JSON.parse(labels)), null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify(compare(snapshot, readJSON(labels, 'review labels')), null, 2)}\n`);
 }
 
 main().catch(error => {
