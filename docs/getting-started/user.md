@@ -11,14 +11,16 @@ ends: the product answers at an address and you have an invitation.
 
 Names in bold are the labels you see in the web application.
 
+For the v8 candidate, see the [Code-to-cloud preview](/code-to-cloud-preview). It covers the new repository and application views, finding review, Fix, and period evidence.
+
 ## What Zasp is
 
 Zasp finds the AI agents in your organization, shows what each one can reach,
 reports where that is a risk, and lets you test and control them.
 
-It is agentless. Nothing is installed in your cloud accounts, clusters or
-repositories. Zasp reads provider APIs with read credentials that you grant, and
-it reads logs your providers already keep.
+Agentless discovery uses provider APIs and logs with read credentials you grant.
+Gateway enforcement, installed sensors and approved provider changes use their
+own setup and permissions.
 
 Which providers you connect is your choice. No provider is required. Where Zasp
 itself runs is a separate matter, and is the administrator's: see the
@@ -690,8 +692,9 @@ What you can do with a finding, if your role may change findings:
 - **Create ticket**. It sends a signed ticket request to the Environment's
   Generic Webhook integration, so that integration must exist.
 
-A finding closes by itself when a later sync no longer sees the condition. You
-do not close it by hand.
+A later complete sync can resolve a provider finding when it verifies that the
+condition is gone. Review current coverage before using a missing observation
+as evidence of removal. For the v8 workflow, see [Remediation and approvals](/concepts/remediation-and-approvals).
 
 ### Frameworks
 

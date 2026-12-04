@@ -29,6 +29,18 @@ The inventory holds five kinds of record.
 
 Every record names its provider (`aws`, `kubernetes`, `github`, `okta`, `microsoft`, `salesforce`, `gcp` or `saas`), its source kind, how it was found and when it was last seen.
 
+## Applications and repositories preview
+
+<Note>
+These inventory views are in the v8 release candidate. Scoped inventory and build lineage have been tested with fixture data. Live partner qualification and production deployment are pending.
+</Note>
+
+Open **Inventory** → **Applications** and select an application. Its detail shows the owner, linked assets you can read, and the evidence ID and observation time for each visible member. Select a member to open its inventory detail. With findings access, **Open application findings** opens the Findings queue filtered to the same application.
+
+When qualifying evidence is available, **Verified build lineage** shows the repository and workload, source commit, image digest, and build receipt. Both endpoints must be visible to you. The receipt associates the build with a digest. Use the rollout evidence to check which replicas are running the assessed replacement. [Production verification](/concepts/remediation-and-approvals#verify-the-production-result)
+
+Open **Inventory** → **Repositories** to browse authorized GitHub repository records. A repository retains the same inventory identity wherever it is linked to an application or finding. To connect GitHub and select a repository for assessment, see [GitHub](/integrations/github).
+
 ## Relationships
 
 Records are connected. An agent's detail shows them:
@@ -43,6 +55,16 @@ Records are connected. An agent's detail shows them:
 | Everything else | **Relationships** |
 
 Relationships are also what an [attack path](/concepts/findings-and-frameworks#attack-paths) is built from.
+
+### Investigate relationship evidence
+
+Open an agent, identity, runtime, or tool and expand **Investigate relationships**. For other inventory assets, open the asset from console search. Select an object in the diagram or its keyboard-accessible list. Follow outgoing relationships from an agent or incoming relationships to a resource. Use **Relationship state** → **All states** to include surviving, removed, and unknown relationships. **Load more** retrieves the next page.
+
+Under **Access and changes**, open a relationship and compare its **Provider record**, **Authority scope**, **Last confirmed observation**, and **Last checked**. Results and counts include relationships whose endpoints you can read. Two grants with the same endpoints have separate records and histories.
+
+- **Configured** records a grant the provider returned. **Gateway decision** records a gateway allow or deny. To confirm successful use, look for runtime or destination evidence that identifies the caller, operation, and result on that route.
+- **Removed** records a verified change to the exact grant. Check **Verification history** for its before and after observations and the supporting discovery sync or Zasp run when shown. A grant seen again after verified removal is recorded as a recurrence.
+- **Currently unknown** means the latest check could not establish the current state. The last confirmed observation remains available. Open **Connector coverage** to see which provider scope had an incomplete or denied read.
 
 ## Management state
 

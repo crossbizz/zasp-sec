@@ -1,6 +1,6 @@
 ---
 title: Kubernetes
-description: Connect one cluster with a read-only credential. What is found without installing anything, and what the optional runtime sensor adds.
+description: Connect a cluster for read-only inventory and enroll optional Tetragon 1.8 runtime telemetry.
 ---
 
 ## What is found
@@ -21,15 +21,15 @@ Values of environment variables and ConfigMap data are compared in memory and dr
 | | |
 | --- | --- |
 | Findings specific to it | None |
-| Activity without anything installed | None without the optional runtime sensor, which is installed software |
+| Runtime activity | Optional process, file and connection events from the installed Tetragon sensor |
 | MCP servers | Workloads that are MCP servers, and the agents linked to them |
-| Changes Zasp can make after approval | None. Fix a finding at the provider. |
+| Changes after approval | Apply cluster changes through your Kubernetes deployment process. |
 
 The general findings, attack paths, red team tests, guardrails, the hosted gateway and compliance evidence are the same for every source. All sources side by side: [What each source gives you](/integrations/overview#what-each-source-gives-you).
 
 ## What you grant
 
-A read-only credential for the cluster, bound to `get`, `list` and `watch` on the inventory resources. The built-in `view` ClusterRole is enough.
+A read-only credential for the cluster, bound to `get`, `list` and `watch` on the inventory resources. Check that it can list Roles, ClusterRoles, RoleBindings, and ClusterRoleBindings for identity inventory. The built-in `view` ClusterRole covers workload reads. Add the read permissions for RBAC inventory if your cluster's role lacks them.
 
 The credential, the cluster's endpoint and its CA are stored by your operator outside the browser. You receive a reference of the form `ref:kubernetes/connection/<name>`.
 
@@ -71,25 +71,31 @@ Authorizing uses the stored endpoint and CA, verifies the server version and rea
 | --- | --- | --- |
 | MCP server links | The credential may not list Services | Allow `list` on `services` |
 | MCP server links from ConfigMaps | The credential may not list ConfigMaps | Allow `list` on `configmaps` |
-| Runtime agent discovery | The credential may not list ConfigMaps, so the optional sensor's observations are not read | Allow `list` on `configmaps` |
+| Runtime agent discovery | The credential may not list ConfigMaps that hold optional egress-discovery observations | Allow `list` on `configmaps` |
 
 If access is denied altogether, the integration says: "Kubernetes inventory access was denied. Grant the documented get, list, and watch permissions, then run Test connection again."
 
 ## Runtime coverage is separate
 
-The integration's detail has a card about runtime coverage. On the agentless path it says that runtime coverage is not enrolled. That is expected: inventory sync does not include runtime sensor telemetry.
+The integration details show **Cluster scope** for the authorized inventory connection and **Environment Runtime sensors** for the selected Environment's Tetragon enrollments. A healthy count requires an active enrollment, a healthy heartbeat within the last five minutes, and reported kernel BTF support. Missing heartbeats and unsupported kernels leave runtime coverage incomplete. Check individual sensor health in **Sensors** and verify the intended cluster and nodes in the customer-edge deployment.
 
-## Optional: the runtime sensor
+## Optional: Tetragon 1.8 runtime telemetry
 
-The runtime sensor is installed software. It is not part of the agentless path.
+After approving the customer-edge installation, a member with workflow-management permission and a fresh browser sign-in can open **Sensors**, choose **Enroll sensor**, and select **Tetragon**. Save the one-time token in a Kubernetes Secret under the key `token`. The operator deploys the matching Tetragon 1.8.0 and Zasp customer-edge charts using the Secret name and enrollment binding. Enrollment grants intake authority for that sensor and Environment. [Customer-edge installation and upgrade](https://github.com/crossbizz/zasp-sec/blob/90b1c97daf0ac5cfc156108229e41ca6640cca7a/docs/operations/production-deployment.md#install-the-customer-edge)
 
-It adds one pod per node that watches DNS answers and connection events on the node. A workload that was given an address for a model API or a remote MCP server, and then connected to it, is recorded under the name of that service. That finds workloads whose pod template says nothing about AI.
+The supported chart requires Kubernetes 1.30 or later and Linux nodes with the required kernel support. Its Tetragon DaemonSet uses a privileged init container to mount the BPF filesystem. The node-local producer checks the Tetragon server version and reads approved telemetry through its Unix socket. Observations include process execution and exit, selected file activity and TCP connections. The producer omits process arguments and working directories from forwarded observations.
 
-What it stores: the workload and the name of the matched service, in a ConfigMap in the cluster. No name, address, payload or pod name outside the catalog is kept.
+Open the sensor and review **Heartbeat coverage**, **Event rate**, and **Drops**. Before promoting an upgrade, check readiness of both DaemonSets on the intended nodes and confirm that process, file, and connection events from an approved test workload reach the sensor. A healthy heartbeat confirms sensor availability. Workload coverage needs observed events in the intended scope.
 
-What it does not see: a workload that reaches the model through an HTTP proxy, DNS over HTTPS, and pods on the host network.
+### Execution and image identity
 
-Installing it is an operator task, described in the operations documents of the repository.
+The Tetragon 1.8 acceptance test checks that a live exec event identifies the expected Pod and container. It compares the event's image name and image ID with Kubernetes `status.containerStatuses`, which may report an image as a digest. The production sensor normalizes the Kubernetes workload and process identities for runtime lineage. Build provenance and production verification of an approved change require independent evidence of the build and the digest running across eligible workloads. [Tetragon runtime-signal CI](https://github.com/crossbizz/zasp-sec/actions/runs/46491239195/job/142104093598) · [Rollout verification preview](/code-to-cloud-preview#verify-the-running-workload)
+
+### Optional: discover model and MCP egress
+
+The separate egress-discovery pod on each node correlates DNS answers with Tetragon TCP connections. It helps find workloads whose Pod templates have no AI signals. The pod stores workload identity and the matched model API or MCP service's catalog name in a ConfigMap. Raw DNS names, addresses, payloads, and Pod names are omitted from those observations. The next inventory sync imports them when the discovery credential can list ConfigMaps.
+
+Coverage is limited for proxied traffic, DNS over HTTPS or TCP, host-networked Pods, and network interfaces outside the node's capture boundary. [Egress-discovery setup](https://github.com/crossbizz/zasp-sec/blob/90b1c97daf0ac5cfc156108229e41ca6640cca7a/docs/operations/production-aws-runbook.md#15-turn-on-runtime-agent-discovery-in-a-customer-cluster)
 
 ## Limits to know
 
@@ -98,4 +104,4 @@ Installing it is an operator task, described in the operations documents of the 
 
 ## Status
 
-This connector has not been run against a real cluster. It was tested against recorded API shapes.
+The agentless connector was tested with recorded Kubernetes API responses. The Tetragon 1.8 signal workflow passed on a disposable Kubernetes node. Each customer-edge installation has its own enrollment and readiness evidence. [Tetragon 1.8 release change](https://github.com/crossbizz/zasp-sec/pull/82)

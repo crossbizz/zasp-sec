@@ -1,9 +1,9 @@
 ---
 title: Remediation and approvals
-description: Security Agents, supervised execution, who may approve, and the changes Zasp can make today, which are in AWS accounts.
+description: How to review Security Agent actions, risk exceptions, and code-to-cloud fixes.
 ---
 
-Zasp reads by default. It changes something only through a Security Agent, and only after a person approved the change.
+Zasp reads by default. A supervised Security Agent needs human approval before making a provider change.
 
 ## Security Agents
 
@@ -46,9 +46,42 @@ A supervised action becomes an approval request before any provider is touched. 
 
 Every decision stays in the approval history, and every run has an audit trail.
 
+## Risk exceptions preview
+
+The v8 release candidate adds occurrence-level risk exceptions. The flow has been tested with fixture data. Production deployment is pending.
+
+1. Open a code-to-cloud finding and expand the occurrence you want to review. Choose **Request risk exception** and enter a reason and expiry. Pending review leaves that occurrence active.
+2. In **Protect** → **Approvals**, choose **Risk exceptions**. Find the request by its finding and location, check its evidence and expiry, then open the exact occurrence in Findings.
+3. An independent reviewer with workflow permission and access to the occurrence can use **Approve exception** or **Decline exception** and record a reason. Approval covers the selected occurrence and its reviewed evidence. Expiry returns the occurrence to active work. A decline leaves it active.
+
+In Findings, use **Assign owner** from an occurrence to update the group's owner. Assignment preserves the existing deadline. Clear the owner field to leave the group unassigned.
+
+## Fix preview
+
+<Note>
+**Risk** → **Fix** is in the v8 release candidate. The review flows have been tested with fixtures. Live GitHub draft delivery, AWS read-back, and production rollout qualification are pending.
+</Note>
+
+Open a finding using **Open in Fix**, or select a group in **Risk** → **Fix**. The available proposals and actions depend on the evidence, provider configuration, and your access. When a proposal is unavailable, use **Review handoff** to share instructions with the owner.
+
+| Category | What to review |
+| --- | --- |
+| Dependencies | Check the advisory, current and replacement versions, transitive changes, and source validation. Review the exact diff, including affected manifest and lockfile changes. |
+| Code | Select eligible occurrences on the recorded revision. **Review exact diff** shows the selected locations. The draft includes the reviewed selection. |
+| Containers | Use **Replacement image** to compare the current and candidate base digests and the fixed, remaining, and introduced issues. Review the exact Dockerfile diff. Draft delivery requires current evidence for the Dockerfile at that revision and a qualified repository writer. |
+| Cloud | Use **Review planned scope** to inspect the AWS account, resource, current and desired state, rollback, and required read-back. Choose **Request owner review** when available. Reviewers can request revisions before approving the current plan. |
+
+For a qualified source proposal, use **Request draft pull request** after reviewing the diff. If a response is lost, **Retry original fix submission** retains the original selection and attempt. **Fix history** shows the attempt and its recorded result.
+
+### Verify the production result
+
+Open **Production verification** on the finding. A merged PR, closed ticket, or approved cloud plan records change progress. Verification needs a fresh, independent read of the affected production scope.
+
+For a workload rollout, confirm the assessed replacement image digest on every eligible replica. Two of three replicas on the replacement is a partial rollout and verification stays pending. A stale read leaves current coverage unknown and preserves the last verification receipt. A fresh read that confirms a rollback reopens the affected occurrence. Use **Verification history** to inspect the deployment and assessment evidence behind each receipt.
+
 ## Remediation in a customer's AWS account
 
-Remediation actions exist for AWS only today. A finding of any other source is fixed at the provider, by following the fix the finding names. Security Agents, simulation, execution controls and approvals above do not depend on the source.
+The following supervised Security Agent actions apply to AWS. For other provider findings, use the fix instructions in the finding to make the change at the provider.
 
 Two actions change an AWS account:
 

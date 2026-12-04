@@ -45,6 +45,9 @@ navigation:
           - page: User guide
             path: ../docs/getting-started/user.md
             slug: user-guide
+          - page: Code-to-cloud preview
+            path: ./docs/pages/getting-started/code-to-cloud-preview.mdx
+            slug: code-to-cloud-preview
 
       - section: Concepts
         slug: concepts
@@ -104,6 +107,9 @@ navigation:
           - page: SaaS platforms
             path: ./docs/pages/integrations/saas-platforms.mdx
             slug: saas-platforms
+          - page: Evidence delivery
+            path: ./docs/pages/integrations/evidence-delivery.mdx
+            slug: evidence-delivery
 
       - section: Guides
         slug: guides
@@ -126,6 +132,9 @@ navigation:
           - page: Using the API
             path: ./docs/pages/api/overview.mdx
             slug: overview
+          - page: V8 preview API
+            path: ./docs/pages/api/code-to-cloud-preview.mdx
+            slug: code-to-cloud-preview
       - api: API Reference
         skip-slug: true
         paginated: true
@@ -260,4 +269,7 @@ navigation:
                 contents: []
           - section: Browser session
             referenced-packages: [browserSession]
+            contents: []
+          - section: CLI sign-in
+            referenced-packages: [cliAuth]
             contents: []

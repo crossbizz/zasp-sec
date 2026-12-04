@@ -74,12 +74,12 @@ Each agent has a last known activity and one of three states.
 
 Activity comes from a runtime event attributed to the agent, from the time the provider's audit log last shows it invoking a model (AWS and Google Cloud), from the hosted gateway when the agent's traffic goes through it, or from the collection that last saw it reach an AI endpoint.
 
-## What is never recorded
+## What discovery retains
 
-Collectors never record secrets, tokens, values of environment variables, file contents, prompts or payloads. Skills and instruction files are recorded by path only.
+Discovery retains inventory evidence such as provider identifiers, signal names, and skill and instruction file paths. The optional v8 repository assessment reads a selected source snapshot and returns redacted findings. [Code-to-cloud preview](/code-to-cloud-preview)
 
 ## Limits to know
 
 - Each provider has limits of its own, listed on its [integration page](/integrations/overview).
 - A workload that reaches a model through an HTTP proxy is not attributed: the proxy resolves the name.
-- No connector has been run against a real provider account. The shapes were tested against recorded responses and emulators.
+- Review each integration's validation status and the current coverage for the account you connect. [Integrations overview](/integrations/overview)

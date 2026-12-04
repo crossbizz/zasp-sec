@@ -1,0 +1,40 @@
+---
+title: Evidence delivery
+description: Route tickets and scoped period evidence to enrolled destinations in the Code-to-cloud preview.
+---
+
+<Note>
+These V8 Code-to-cloud workflows require operator enrollment and an approved destination. Tests used mocked providers. Live delivery and provider-side acknowledgements remain pending.
+</Note>
+
+## Route a finding ticket
+
+Use the Environment's Generic Webhook integration for an approved HTTPS ticket destination. Your operator configures the destination and signing secret reference. In **Integrations**, run **Test signed delivery** and confirm that the receiver verified the signature and accepted the test. The product's test receipt records its own signed send and the endpoint's response.
+
+For the Linear preview, ask your operator to enroll the bridge for one approved Linear workspace, team and project. Create a ticket from the authorized finding and retain its delivery receipt. If the acknowledgement is lost, retry the original request. The bridge uses the retained delivery ID to reuse the same issue and preserve any reassignment made in Linear.
+
+The bridge checks current issue status within the enrolled project before it reports a signed closure to Zasp. A closure records the provider outcome and requests verification. Production verification stays pending until independent evidence verifies the exposure was addressed. [Remediation and approvals](/concepts/remediation-and-approvals)
+
+## Capture period evidence
+
+On a preview deployment with period exports enabled, choose the Environment and date range in **Compliance**. The end date is excluded and both boundaries use UTC. Choose **Capture evidence snapshot** and record the **Evidence snapshot ID**. The same authorized actor can retrieve the original snapshot during its seven-day window while access is current. The server checks access to the snapshot's scoped records again at retrieval.
+
+Give your operator the snapshot ID for an enrolled delivery. The Slack, SIEM and Drata commands use the original actor's current product session, stored privately on the approved operator host. Configure the same `organization_id`, `workspace_id`, `environment_id`, `export_actor` and `product_origin` for the route. Set `product_session_file` to an absolute path for the private session file. Each command reads the scoped snapshot through the product API. The command receipts are available on that host. Product scheduling and in-product receipt views for these three commands are pending.
+
+## Send a private Slack digest
+
+The `zasp-slack-digest` operator command supports a private, unshared channel with exactly the enrolled human recipient and delivery bot. Use a separate route and snapshot per recipient. The digest gives summary counts and links for at most 12 authorized finding groups. Before posting, the command rechecks the private channel and membership, the original snapshot and each linked finding.
+
+Invoke `zasp-slack-digest -publish -route <route-file> -snapshot-id <snapshot-id>` for an approved send. A `sent` receipt includes the Slack channel and message timestamp. If the send outcome is unknown, the receipt preserves that uncertainty. Verify the channel history before deciding whether a new send is appropriate.
+
+## Deliver redacted events to a SIEM
+
+The `zasp-siem-publish` operator command uses a selected snapshot ID, an approved HTTPS intake, and the receiver's shared signing key. It reads the snapshot with current product access and rechecks the finding before each new send. Each event carries a stable event ID, finding and Environment IDs, event time and a scoped Zasp link.
+
+Invoke `zasp-siem-publish -config <config-file> -snapshot-id <snapshot-id>`. The receiver deduplicates by event ID and can return a matching acknowledgement. A `sent` receipt still awaits acknowledgement. A permanent rejection records a failed receipt with no acknowledgement. Use the original snapshot ID, endpoint and receipt directory when retrying. The command preserves the event ID after a lost response or when product access is restored.
+
+## Deliver control evidence to Drata
+
+After an approved Drata selection, enroll a dedicated Custom Connection for one workspace and resource, and map a published custom monitoring test to the approved control. The `zasp-drata-evidence` operator command checks that mapping, re-reads the exact authorized snapshot, and sends the selected period and SOC 2 Security finding-review coverage counts.
+
+Invoke `zasp-drata-evidence -config <config-file> -snapshot-id <snapshot-id>`. A successful response contains the Drata record ID. Confirm the record is visible under the approved monitoring test and control. If the provider grant or product session needs renewal, restore access and use the same snapshot ID and mapping. The stable record key lets Drata reconcile retries against the same evidence record.

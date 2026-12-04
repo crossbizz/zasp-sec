@@ -95,6 +95,20 @@ Clients with `manage_workflows` may use `propose_policy` to save a draft using a
 Eligible browser sessions can use `request_containment` with the ID of an existing pending session-isolation approval, or `trigger_verification` with the ID of an open remediated case. These tools return a scoped human review URL. The approval form rechecks its target and requires a fresh browser session. Case verification requires owner-approved signed evidence.
 
 
+### v8 preview code-to-cloud reads
+
+Production currently runs v7. These tools are part of the pending v8 release. On a v8 preview deployment, use the same `/mcp` endpoint and a product API token with `view` in the target Environment. Pass the requested ProductID as `id`.
+
+| Tool | Product read | Result |
+| --- | --- | --- |
+| `get_finding` | `GET /api/v1/findings/{id}` | Finding details and evidence visible to the caller. |
+| `get_application_lineage` | `GET /api/v1/applications/{id}` | Authorized application members and any verified build lineage between them. |
+| `check_verification_status` | `GET /api/v1/findings/{id}` | Finding ID and independently observed production verification, including its visible history. |
+
+Zasp rechecks the credential, Environment, object permission, and related evidence on every tool call. A previous successful call does not grant future access. A build link appears only while both application members are visible and the retained build proof and deployment digest are current. A merged pull request, closed ticket, or approved cloud plan leaves production verification pending until independent read-back qualifies.
+
+The signed CI assessment token only authorizes submissions. For read access, use the separate credential described in the API token guide. [Submit signed CI evidence](/guides/api-tokens-and-sdks#submit-signed-ci-evidence)
+
 ## Read a private inventory status from Studio
 
 An API deployment can bind one private inventory endpoint to one Environment and agent. Mount an owner-readable JSON secret and set `ZASP_STUDIO_INVENTORY_MCP_FILE` to its absolute path. The Helm setting is `studioInventory.bindingFile`. The binding contains `organization_id`, `workspace_id`, `environment_id`, `agent_id`, `endpoint` (a fixed HTTPS hostname with path `/mcp` on port 443), `private_ip`, `ca_pem`, the hex SHA-256 digest of the TLS leaf public key in `tls_spki_sha256`, a base64 Ed25519 `receipt_public_key`, and a `read_token` dedicated to this one record and operation. The endpoint must enforce that credential's scope. Store the signing private key at the inventory publisher.

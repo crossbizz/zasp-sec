@@ -87,6 +87,35 @@ After authorization the integration shows the organization, the repository scope
 - A repository with skills that is not recognised as an agent project has the skill attributes and no finding.
 - CODEOWNERS matching follows GitHub's documented syntax and has not been compared with GitHub's own evaluation.
 
+## Code-to-cloud preview
+
+<Note>
+V8 repository assessment, CI intake, and pull request checks are preview capabilities. The workflows below were tested with fixtures. Live installation and provider acceptance are pending.
+</Note>
+
+### Assess a selected GitHub repository
+
+Ask your operator to enable the Nango GitHub App authorization flow and repository assessment worker. Configure `github-app-oauth` in Nango and use the same approved read-only GitHub App in the Zasp connector. The installation grants Metadata, Contents and Actions read access to the repositories you select. If GitHub requires administrator approval, complete that approval before requesting an assessment. Coverage reflects the repositories Zasp confirms under your current Environment and access.
+
+1. Open **Integrations**, choose GitHub and authorize the installation in the intended Environment. Choose the repositories you want the App to read.
+2. In **Repository assessment coverage**, choose **Assess** for the repository. Enter the exact commit SHA and the path to its `package-lock.json`. A nested npm project needs its own lockfile path.
+3. Confirm the owner when you have one, or leave the repository unassigned for review. Choose **Request assessment** and use the receipt to follow progress. If the submission could not be confirmed, use **Retry retained assessment request** to reuse that request.
+4. Review the current result and any coverage reason. The panel keeps the requested revision and the last completed assessment available separately. A new assessment for the same repository offers the last known lockfile path. Enter the path explicitly when the earlier assessment lacks it.
+
+The worker checks npm dependencies against the operator-approved advisory snapshot. An enrolled worker can also check the selected commit's bounded source archive for secrets and retain redacted locations and fingerprints. Separately enrolled hosted workers can run the supported first-party Go and Dockerfile rules. Exclusions, missing inputs and unsupported files affect coverage. A complete result applies to the chosen revision and the checks listed in its receipt.
+
+### Read pull request checks and review a fix
+
+An operator can opt a repository in to advisory checks after a completed baseline. The check compares the exact base and head revisions of a pull request in that repository. Separate GitHub App capabilities read the pull request, publish the check and read branch rules. The repository panel distinguishes advisory results from required-branch configuration. Before making a check required, confirm the approved latency and cost budget, exact GitHub App, branch and rule, and verify that the rule blocks a normal merge as intended.
+
+Where a supported fix proposal has matching source evidence, review it in **Risk → Fix**. Creating a draft needs a separate, repository-scoped Fix App. Check the files selected for the draft. Use the original request to recover a lost acknowledgement. A merged pull request records a source change. Production verification stays pending until independent evidence verifies the relevant exposure.
+
+### Import a signed CI assessment
+
+CI intake can start with an enrolled producer and a declared repository or image digest. A GitHub App installation is optional for this workflow. In **API Access**, create a dedicated token with `submit_assessment_reports`. Use **CI assessment producers** to bind its Ed25519 public key, application and report subject in the intended Environment. Keep the signing key in the CI system.
+
+Send the signed assessment to `POST /api/v1/assessment-reports`. The signature binds the original report bytes to the producer, Environment, application, CI run and immutable commit or image digest. Retry with the same signed report to retrieve the original receipt. Supported evidence includes normalized SARIF findings and CycloneDX 1.5 or 1.6 inventories bound to an image digest. The receipt records the imported format and coverage. An enrolled builder can separately submit build provenance for an observed digest. Deployment verification depends on current workload evidence. [API tokens and SDKs](/guides/api-tokens-and-sdks)
+
 ## Status
 
 This connector has not been run against a real GitHub organization. It was tested against recorded API shapes.
