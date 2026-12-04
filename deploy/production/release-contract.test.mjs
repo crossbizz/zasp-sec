@@ -6,15 +6,65 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
-import { load } from "js-yaml";
+import { load, loadAll } from "js-yaml";
 
-import { inspectContainerBuilds, renderCustomerEdgeRelease, renderRelease, validateRenderedRelease } from "./release-contract.mjs";
+import { hostedReleaseInputs, inspectContainerBuilds, renderCustomerEdgeRelease, renderRelease, validateRenderedRelease } from "./release-contract.mjs";
 import { customerEdgeReleaseFixture as edgeRelease, productionReleaseFixture as release } from "./release-fixture.mjs";
 import { auditExportReleaseFixture } from "./audit-export-release-fixture.mjs";
 
 import { goTestRuntime, requireGoTestVersion } from "./go-test-runtime.mjs";
 
 const exec = promisify(execFile);
+
+test("T-R02 T-R04 T-R05 T-R06 hosted GitHub App and assessment inputs are opt-in and scoped to their consumers", async () => {
+  const { set } = hostedReleaseInputs(release);
+  const chart = new URL("../staging/product/", import.meta.url).pathname;
+  const render = async (settings = {}) => {
+    const values = [...set, ...Object.entries(settings)].flatMap(([key, value]) => ["--set-string", `${key}=${value.replaceAll("\\", "\\\\").replaceAll(",", "\\,")}`]);
+    const { stdout } = await exec("helm", ["template", "zasp", chart, "--namespace", "agentsec", "--show-only", "templates/workloads.yaml", ...values], { maxBuffer: 4 * 1024 * 1024 });
+    return loadAll(stdout).filter(Boolean);
+  };
+  const disabled = await render();
+  const disabledAPI = envOf(one(disabled, "Deployment", "agentsec-api"));
+  assert.equal(disabledAPI.ZASP_GITHUB_NANGO_APP_SLUG, undefined);
+  assert.equal(disabledAPI.ZASP_GITHUB_WEBHOOK_SECRET_FILE, undefined);
+  assert.equal(envOf(one(disabled, "Deployment", "agentsec-discovery-worker")).ZASP_GITHUB_ADVISORY_SNAPSHOT_FILE, undefined);
+
+  const digest = "a".repeat(64);
+  const resources = await render({
+    "nango.githubAppSlug": "reviewed-discovery",
+    "connectors.githubInstallationWebhookSecret": "installation-delivery-key",
+    "discovery.githubAssessment.advisorySnapshotConfigMap": "approved-advisories",
+    "discovery.githubAssessment.advisorySnapshotSHA256": digest,
+    "discovery.githubAssessment.fingerprintKeySecret": "assessment-fingerprint",
+  });
+  const api = one(resources, "Deployment", "agentsec-api");
+  const discovery = one(resources, "Deployment", "agentsec-discovery-worker");
+  const worker = discovery.spec.template.spec;
+  assert.equal(envOf(api).ZASP_GITHUB_NANGO_APP_SLUG, "reviewed-discovery");
+  assert.equal(envOf(api).ZASP_GITHUB_WEBHOOK_SECRET_FILE, "/var/run/secrets/zasp-github-webhook/webhook-secret");
+  assert.equal(envOf(discovery).ZASP_GITHUB_NANGO_APP_SLUG, undefined);
+  assert.equal(envOf(discovery).ZASP_GITHUB_WEBHOOK_SECRET_FILE, undefined);
+  assert.equal(envOf(discovery).ZASP_GITHUB_ADVISORY_SNAPSHOT_SHA256, digest);
+  assert.equal(envOf(discovery).ZASP_GITHUB_ADVISORY_SNAPSHOT_FILE, "/var/run/zasp-github-assessment/advisories.json");
+  assert.equal(envOf(discovery).ZASP_GITHUB_SECRET_SCANNER_FILE, "/app/betterleaks");
+  assert.equal(envOf(discovery).ZASP_GITHUB_SECRET_FINGERPRINT_KEY_FILE, "/var/run/secrets/zasp-github-assessment/fingerprint-key");
+  assert.deepEqual(worker.volumes.find(volume => volume.name === "github-advisory-snapshot").configMap, {
+    name: "approved-advisories", items: [{ key: "advisories.json", path: "advisories.json" }],
+  });
+  assert.deepEqual(worker.volumes.find(volume => volume.name === "github-secret-fingerprint").secret, {
+    secretName: "assessment-fingerprint", defaultMode: 288, items: [{ key: "fingerprint-key", path: "fingerprint-key" }],
+  });
+  assert.equal(worker.containers[0].volumeMounts.filter(mount => mount.name.startsWith("github-") && mount.readOnly).length, 2);
+  assert.deepEqual(api.spec.template.spec.volumes.filter(volume => volume.name.startsWith("github-")), [{
+    name: "github-installation-webhook", secret: {
+      secretName: "installation-delivery-key", defaultMode: 288, items: [{ key: "webhook-secret", path: "webhook-secret" }],
+    },
+  }]);
+  assert.equal(worker.volumes.some(volume => volume.name === "github-installation-webhook"), false);
+  await assert.rejects(render({ "discovery.githubAssessment.advisorySnapshotConfigMap": "approved-advisories" }), /requires an advisory snapshot ConfigMap and its lowercase SHA-256/);
+  await assert.rejects(render({ "nango.githubAppSlug": "reviewed-discovery", "discovery.githubAppID": "123457" }), /requires a canonical slug and the same GitHub App ID/);
+});
 
 test("release removes its owned export values after Helm success or refusal", async () => {
   for (const mode of ["success", "failure"]) {

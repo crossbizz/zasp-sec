@@ -127,6 +127,7 @@ source worker services/platform/agentsec-worker/discovery_credentials.go
 source worker services/platform/agentsec-worker/discovery_dependencies.go
 source worker services/platform/agentsec-worker/discovery_dependency_io.go
 source worker services/platform/agentsec-worker/discovery_gcp_credentials.go
+source worker services/platform/agentsec-worker/discovery_github_assessment.go
 source worker services/platform/agentsec-worker/discovery_lifecycle.go
 source worker services/platform/agentsec-worker/discovery_openbao.go
 source worker services/platform/agentsec-worker/discovery_production.go
@@ -141,6 +142,7 @@ source worker services/platform/agentsec-worker/discovery_temporal_runtime.go
 source worker services/platform/agentsec-worker/discovery_temporal_schedules.go
 source worker services/platform/agentsec-worker/discovery_temporal_start.go
 source worker services/platform/agentsec-worker/execution_runtime.go
+source worker services/platform/agentsec-worker/github_assessment_queue.go
 source worker services/platform/agentsec-worker/installed_worker_roles.go
 source worker services/platform/agentsec-worker/intent_classifier.go
 source worker services/platform/agentsec-worker/main.go
@@ -214,6 +216,8 @@ source worker services/platform/apiserver/ai_controls.go
 source worker services/platform/apiserver/analyst_chat.go
 source worker services/platform/apiserver/api_token_policy.go
 source worker services/platform/apiserver/api_token_reveal.go
+source worker services/platform/apiserver/application_inventory.go
+source worker services/platform/apiserver/assessment_report.go
 source worker services/platform/apiserver/attack_lab_execution_repository.go
 source worker services/platform/apiserver/audit_export_read.go
 source worker services/platform/apiserver/audit_list_filters.go
@@ -236,6 +240,7 @@ source worker services/platform/apiserver/calibration.go
 source worker services/platform/apiserver/calibration_export.go
 source worker services/platform/apiserver/case_verification.go
 source worker services/platform/apiserver/cli_login.go
+source worker services/platform/apiserver/code_cloud_period_export.go
 source worker services/platform/apiserver/compliance_download.go
 source worker services/platform/apiserver/compliance_exports_repository.go
 source worker services/platform/apiserver/compliance_repository.go
@@ -253,9 +258,11 @@ source worker services/platform/apiserver/discovery_public_repository.go
 source worker services/platform/apiserver/discovery_repository.go
 source worker services/platform/apiserver/discovery_temporal_capability.go
 source worker services/platform/apiserver/endpoint_fleet.go
+source worker services/platform/apiserver/finding_fix.go
 source worker services/platform/apiserver/framework_export.go
 source worker services/platform/apiserver/framework_import.go
 source worker services/platform/apiserver/framework_reporting.go
+source worker services/platform/apiserver/github_assessment.go
 source worker services/platform/apiserver/guardrail_handler.go
 source worker services/platform/apiserver/hosted_gateway.go
 source worker services/platform/apiserver/identity_administration_current.go
@@ -320,6 +327,10 @@ source worker services/platform/apiserver/workload_delegations.go
 source worker services/platform/approvalmaintenance/executor.go
 source worker services/platform/artifactstore/s3driver/driver.go
 source worker services/platform/artifactstore/store.go
+source worker services/platform/assessmentreport/build_provenance.go
+source worker services/platform/assessmentreport/cyclonedx.go
+source worker services/platform/assessmentreport/report.go
+source worker services/platform/assessmentreport/sarif.go
 source worker services/platform/auditexportconfig/policies.go
 source reconciler services/platform/authorization/approval_maintenance_projection.go
 source worker,reconciler services/platform/authorization/compliance_current_frame_linux.go
@@ -374,9 +385,15 @@ source worker services/platform/connectors/gcpdiscovery/relationship_evidence.go
 source worker services/platform/connectors/gcpdiscovery/token.go
 source worker services/platform/connectors/githubdiscovery/agent_mcp.go
 source worker services/platform/connectors/githubdiscovery/agent_project.go
+source worker services/platform/connectors/githubdiscovery/betterleaks_assessment.go
 source worker services/platform/connectors/githubdiscovery/collection.go
 source worker services/platform/connectors/githubdiscovery/collection_api.go
+source worker services/platform/connectors/githubdiscovery/installation_delivery.go
+source worker services/platform/connectors/githubdiscovery/npm_assessment.go
+source worker services/platform/connectors/githubdiscovery/npm_snapshot.go
 source worker services/platform/connectors/githubdiscovery/oauth.go
+source worker services/platform/connectors/githubdiscovery/repository_snapshot.go
+source worker services/platform/connectors/githubdiscovery/selected_assessment.go
 source worker services/platform/connectors/idpdiscovery/collection.go
 source worker services/platform/connectors/idpdiscovery/collection_api.go
 source worker services/platform/connectors/idpdiscovery/okta.go
@@ -387,6 +404,7 @@ source worker services/platform/connectors/internal/providercollection/resume.go
 source worker services/platform/connectors/kubernetesdiscovery/adapter.go
 source worker services/platform/connectors/kubernetesdiscovery/collection.go
 source worker services/platform/connectors/kubernetesdiscovery/collection_api.go
+source worker services/platform/connectors/kubernetesdiscovery/deployment_readback.go
 source worker services/platform/connectors/kubernetesdiscovery/egress_observations.go
 source worker services/platform/connectors/kubernetesdiscovery/mcp_links.go
 source worker services/platform/connectors/kubernetesdiscovery/mcp_server.go
@@ -402,6 +420,7 @@ source worker services/platform/connectors/nango/aws.go
 source worker services/platform/connectors/nango/client.go
 source worker services/platform/connectors/nango/connection_client.go
 source worker services/platform/connectors/nango/file_secret.go
+source worker services/platform/connectors/nango/github_discovery.go
 source worker services/platform/connectors/saasdiscovery/collection.go
 source worker services/platform/connectors/saasdiscovery/collector.go
 source worker services/platform/connectors/saasdiscovery/definition.go
@@ -423,6 +442,7 @@ source worker services/platform/connectors/salesforcediscovery/collection.go
 source worker services/platform/connectors/salesforcediscovery/collection_api.go
 source worker services/platform/delegation/issuer/authority.go
 source worker services/platform/delegation/token.go
+source worker services/platform/deploymentverification/rollout.go
 source worker services/platform/domain/evidence.go
 source worker,reconciler services/platform/domain/ids.go
 source worker services/platform/domain/product_error.go
@@ -430,6 +450,8 @@ source worker,reconciler services/platform/domain/scope.go
 source worker services/platform/endpointprotocol/endpoint.go
 source worker services/platform/endpointprotocol/pretool.go
 source worker services/platform/evidencepack/evidencepack.go
+source worker services/platform/fixplan/npm.go
+source worker services/platform/fixplan/plan.go
 source worker services/platform/graphstore/action_evidence.go
 source worker services/platform/graphstore/neo4jstore/action_evidence_schema.go
 source worker services/platform/graphstore/neo4jstore/adapter.go

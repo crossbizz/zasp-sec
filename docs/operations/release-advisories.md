@@ -73,6 +73,10 @@ The public workflow verifies the site-worker image and records a GitHub artifact
 
 Before the first three-image rollout, the site administrator must enroll the reviewed private workflow commit and its matching installer and admission policy on the VPS. Check that the site accepts a request for the approved image repositories and rejects changes outside the enrolled release. Publishing the images alone leaves the installed release in place. [Private site enrollment](https://github.com/crossbizz/zasp-deploy/blob/main/site/provision/README.md)
 
+The deployment runner reads the rollout as `system:serviceaccount:zasp:zasp-core-cd`. The enrolled site installer uses `system:serviceaccount:zasp:zasp-eval-helm` and checks the candidate-bound PostgreSQL checkpoint before applying the image pins. The new API digest supplies the `schema` init container, which uses the configured `zasp_operator` connection to upgrade an intact catalog recognized by that binary and checks readiness before API startup. A catalog-changing release needs a populated predecessor rehearsal and a verified recovery checkpoint. Record the predecessor and candidate catalog seals with the rollout evidence. [Deployed V7 chart source](https://github.com/crossbizz/zasp-sec/blob/90b1c97daf0ac5cfc156108229e41ca6640cca7a/deploy/kubernetes/zasp/templates/statefulset.yaml#L393) · [Baseline upgrade and verification](baseline-schema-install.md#upgrading-an-existing-baseline) · [Private installer and recovery checkpoint](https://github.com/crossbizz/zasp-deploy#site-installer-for-the-existing-zasp-release)
+
+If a rollout fails after Helm starts, the site operator inspects the actual workload revision and database seal before choosing recovery. Helm image rollback alone leaves any committed database upgrade in place. Revalidate that the previous image can start against the observed catalog, or recover the verified checkpoint through the site's authorized recovery procedure. [Private deployment recovery guidance](https://github.com/crossbizz/zasp-deploy#site-installer-for-the-existing-zasp-release)
+
 ### Start or retry a deployment
 
 In `crossbizz/zasp-sec`, open **Actions → Deploy tested main to production → Run workflow**. Choose **main**, then click **Run workflow**. The public workflow takes no inputs. It uses the latest commit, waits for that commit's push checks, and supplies the inputs for the private deployment. [Open the public workflow](https://github.com/crossbizz/zasp-sec/actions/workflows/production-cd.yml)
@@ -106,6 +110,13 @@ Open the private run linked by the public `handoff` job. Its `upgrade` job check
 sudo k3s kubectl -n zasp rollout status statefulset/zasp
 sudo k3s kubectl -n zasp get pod zasp-0 \
   -o jsonpath='{range .spec.initContainers[*]}{.name}{"\t"}{.image}{"\n"}{end}{range .spec.containers[*]}{.name}{"\t"}{.image}{"\n"}{end}'
+```
+
+For a catalog change, the site operator can capture the successful schema-init receipt from the running Pod. Capture the preceding receipt before the rollout replaces that Pod, then capture the new one after the Ready check. Retain those two catalog digests alongside the backup checkpoint and the dispatched API digest.
+
+```sh
+sudo k3s kubectl -n zasp logs zasp-0 -c schema |
+  jq -R 'fromjson? | objects | select(.ready == true and (.artifact | type) == "string") | {ready, artifact}'
 ```
 
 ### Connect the two repositories

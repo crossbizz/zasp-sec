@@ -187,12 +187,15 @@ connectors:
   githubClientSecretReference: ""
   githubAppID: ""
   githubPrivateKeyReference: ""
+  githubInstallationWebhookSecret: "" # Optional Secret key webhook-secret.
   oktaClientID: ""
   oktaClientSecretReference: ""
 nango:
   # Set to use an independently installed, TLS-protected Nango service.
   externalNamespace: ""
   clientCAKey: ""
+  # Enable the Nango-backed GitHub App installation flow for this app slug.
+  githubAppSlug: ""
   replicas: 2
   storageSecretName: ""
   databaseEgressCIDRs: []
@@ -267,6 +270,10 @@ discovery:
   awsCollectorVersion: ""
   kubernetesCollectorVersion: ""
   githubCollectorVersion: ""
+  githubAssessment:
+    advisorySnapshotConfigMap: "" # ConfigMap key advisories.json.
+    advisorySnapshotSHA256: ""    # Lowercase SHA-256 of the exact file bytes.
+    fingerprintKeySecret: ""      # Optional Secret key fingerprint-key (32 raw bytes).
   oktaCollectorVersion: ""
   # Optional providers, disabled by default. An empty version leaves the
   # provider out of the discovery worker's registry and out of the integration
