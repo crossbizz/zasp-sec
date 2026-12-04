@@ -247,6 +247,9 @@ func (repository *PostgresRepository) Authenticate(ctx context.Context, credenti
 	}
 	payload, err := repository.database.QueryJSON(ctx, statement, credential.Value)
 	if err != nil {
+		if credential.Kind == CredentialBrowserSession && errors.Is(err, ErrRepositoryUnavailable) {
+			return RequestIdentity{}, ErrRepositoryUnavailable
+		}
 		return RequestIdentity{}, ErrRepositoryAuthentication
 	}
 	identity, err := identityFromJSON(payload, credential.Kind == CredentialBrowserSession)
