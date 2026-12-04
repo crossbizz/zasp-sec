@@ -137,6 +137,67 @@ navigation:
             path: ./docs/pages/guides/api-tokens-and-sdks.mdx
             slug: api-tokens-and-sdks
 
+      - section: Zasp Firewall
+        slug: firewall
+        contents:
+          - page: Getting started with Zasp Firewall
+            path: ./docs/pages/firewall/overview.mdx
+            slug: overview
+          - page: Protect your app in 60 seconds
+            path: ./docs/pages/firewall/quickstart.mdx
+            slug: quickstart
+          - page: How Zasp Firewall works
+            path: ./docs/pages/firewall/how-it-works.mdx
+            slug: how-it-works
+          - section: Installing Zasp Firewall
+            slug: installing
+            collapsed: true
+            contents:
+              - page: Python
+                path: ./docs/pages/firewall/installing/python.mdx
+                slug: python
+              - page: Node.js
+                path: ./docs/pages/firewall/installing/nodejs.mdx
+                slug: nodejs
+              - page: Next.js and Prisma
+                path: ./docs/pages/firewall/installing/nextjs-and-prisma.mdx
+                slug: nextjs-and-prisma
+              - page: Java and C ABI
+                path: ./docs/pages/firewall/installing/java-and-c.mdx
+                slug: java-and-c
+              - page: Optional ONNX classifier
+                path: ./docs/pages/firewall/installing/onnx-classifier.mdx
+                slug: onnx-classifier
+          - section: Protection features
+            slug: features
+            collapsed: true
+            contents:
+              - page: Stopping agentic and MCP attacks
+                path: ./docs/pages/firewall/features/agentic-and-mcp.mdx
+                slug: agentic-and-mcp
+              - page: AI and LLM guardrails
+                path: ./docs/pages/firewall/features/ai-and-llm-guardrails.mdx
+                slug: ai-and-llm-guardrails
+              - page: Classic application protection
+                path: ./docs/pages/firewall/features/classic-protection.mdx
+                slug: classic-protection
+              - page: Access control, rate limiting, and tenant IDOR
+                path: ./docs/pages/firewall/features/access-control-and-idor.mdx
+                slug: access-control-and-idor
+          - section: Configuration and operations
+            slug: operations
+            collapsed: true
+            contents:
+              - page: Configuration and policy file
+                path: ./docs/pages/firewall/operations/configuration.mdx
+                slug: configuration
+              - page: CLI, diagnostics, and public API
+                path: ./docs/pages/firewall/operations/cli-and-api.mdx
+                slug: cli-and-api
+              - page: Zasp console, exporters, and APM
+                path: ./docs/pages/firewall/operations/console-and-exporters.mdx
+                slug: console-and-exporters
+
   - tab: api
     layout:
       - section: Overview

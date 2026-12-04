@@ -1,0 +1,87 @@
+---
+title: Classic application protection
+description: Input-correlated protection against SQL injection, shell injection, path traversal, SSRF, NoSQL injection, and prototype pollution with zero false positives.
+---
+
+Classic runtime rules in Zasp Firewall activate only when a value captured from the current HTTP request (query string, path parameters, headers, cookies, or body) reaches a protected sink and changes its parsed semantics. Static application code never triggers a block.
+
+All six classic rules default to `block` mode.
+
+## SQL injection (`sql_injection`)
+
+- **Dialects**: `postgres`, `mysql`, `sqlite`, `generic`
+- **Hooked drivers**: `sqlite3`, `psycopg2`, `psycopg`, `asyncpg`, `PyMySQL`, `pg`, `mysql2`, `better-sqlite3`, `@prisma/client` (raw queries and driver adapters)
+
+`zasp-core` runs a dialect-aware SQL lexer over the query string and inspects the exact token boundaries touched by captured request inputs. It blocks when user input:
+
+1. Breaks out of a string literal or quoted identifier.
+2. Introduces an unclosed quote, unclosed comment, stacked statement terminator (`;`), or SQL comment (`--`, `/*`, or `#` in MySQL).
+3. Injects multi-token SQL structure (boolean operators like `OR 1=1`, `UNION`, extra clauses, functions, or subqueries) outside a single literal or identifier.
+
+**Allowed by design**:
+
+- Parameterized queries (`WHERE name = $1` or `?`) with bound parameters.
+- Single scalar values and identifiers.
+- Legitimate values containing apostrophes when properly escaped (`'O''Reilly'`) or parameterized.
+
+## Shell injection (`shell_injection`)
+
+- **Hooked sinks**: Python `subprocess` and `os` (`system`, `popen`, `exec*`, `spawn*`); Node.js `child_process` (`exec`, `execSync`, `execFile`, `execFileSync`, `spawn`, `spawnSync`, `fork`)
+
+Zasp Firewall distinguishes shell strings from argument vectors (`argv`):
+
+- **Shell mode** (`shell=True`, `os.system`, `child_process.exec`): Tokenizes the command across `sh`, `bash`, `cmd`, and `powershell` syntax. Blocks when user input breaks quoting, adds pipes, operators (`&&`, `||`, `;`), redirections, newlines, subshells, command substitutions (`$()`, backticks), splits across tokens, or injects an unquoted CLI option flag before `--`.
+- **Argv mode** (`shell=False`, `execFile`, `spawn`): Never blocks shell metacharacters like `;` or `|` inside positional data arguments because no shell evaluates them. Blocks only when user input controls the executable (`argv[0]`), injects an option flag before `--`, or feeds an injectable string to a shell interpreter (`sh -c`, `cmd /c`, `powershell -Command`).
+
+## Path traversal (`path_traversal`)
+
+- **Dialects**: `posix`, `windows`
+- **Hooked sinks**: Python `builtins.open`, `io.open`, `os.open`, `pathlib.Path`; Node.js `fs` and `fs/promises`
+
+Detects directory escape even after encoding tricks or normalization:
+
+- Multi-layer URL encoding (such as double-encoded `%252e%252e%252f`)
+- Overlong UTF-8 sequences and fullwidth Unicode slash and dot homoglyphs
+- Null-byte truncation (`\0`)
+- Windows backslashes, drive letters, and UNC or device prefixes (`\\?\`, `\\server\share`)
+- Tomcat semicolon path parameters (`..;`)
+- Paths already normalized by `path.join` or `path.resolve` before reaching `fs`
+
+## Server-side request forgery (`ssrf`)
+
+- **Hooked sinks**: Python `socket.getaddrinfo`, TCP `socket.connect`, `urllib`/`http.client` redirects; Node.js `dns`, `net`, and global `fetch`
+
+Blocks user-correlated outbound connections when:
+
+1. The URL uses a dangerous non-HTTP(S) scheme (`file://`, `gopher://`, `dict://`, `ftp://`, `ldap://`, and similar schemes).
+2. The target host or resolved IP address falls inside loopback (`127.0.0.0/8`, `::1`), RFC1918 private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), carrier-grade NAT (`100.64.0.0/10`), link-local or cloud metadata (`169.254.0.0/16`, `169.254.169.254`, `fd00:ec2::254`, `metadata.google.internal`), IPv4-mapped IPv6 addresses, or multicast/reserved ranges.
+
+<Note>
+SSRF validation runs before DNS resolution, after DNS resolution at TCP connect time, and across HTTP redirects. This stops DNS rebinding and 302 redirect bypasses that slip past URL-only checks.
+</Note>
+
+## NoSQL injection (`nosql_injection`)
+
+- **Hooked drivers**: Python `pymongo`, `motor`; Node.js `mongodb`
+
+Blocks when captured user input injects MongoDB operator keys (`$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$regex`, `$or`, `$where`, `$expr`, `$function`, `$accumulator`, `$lookup`, `$merge`, `$out`, `$set`, and related operators) into a query filter, update document, or aggregation pipeline, or injects JavaScript syntax inside `$where` or `$function`.
+
+Static operators written by your application and plain scalar strings containing `$` (such as `"$100 price"`) pass through cleanly.
+
+## Prototype pollution (`prototype_pollution`)
+
+- **Hooked sinks**: Node.js ingress JSON bodies (including raw-body inspection before `JSON.parse`), query strings, and URL-encoded forms
+
+Inspects object and parameter keys for JavaScript prototype mutation paths: `__proto__`, `constructor.prototype`, `Object.prototype`, bracket and dot `prototype[...]` notation, plus URL-encoded and Unicode-escaped variants. Plain prose or scalar values mentioning words like `"prototype"` or `"constructor"` are allowed.
+
+## Route-scoped exceptions
+
+If a specific internal route needs `monitor` or `off` mode for one rule while keeping strict blocking everywhere else, add an `[[exceptions]]` entry in `zasp-firewall.toml`:
+
+```toml title="zasp-firewall.toml"
+[[exceptions]]
+route = "/internal/reports"
+method = "POST"
+rule = "sql_injection"
+mode = "monitor"
+```

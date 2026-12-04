@@ -1,0 +1,79 @@
+---
+title: Getting started with Zasp Firewall
+description: In-app runtime and AI firewall that blocks injection, SSRF, data leaks, prompt injection, and unauthorized MCP tool calls inside your application process.
+---
+
+Zasp Firewall runs inside your Python or Node.js application process and stops application and AI attacks before a dangerous call executes. There is no reverse proxy to route through, no sidecar container to deploy, and no external network call required to start blocking.
+
+One shared Rust detection core (`zasp-core`) powers every language agent. Python uses native PyO3 bindings, Node.js loads the same core compiled to WebAssembly, and C and Java 22+ connect through `libzasp_ffi`. Because every runtime evaluates the exact same Rust engine, a rule produces identical verdicts across your entire stack.
+
+## Why in-app protection beats perimeter WAFs
+
+Perimeter WAFs and API gateways only see raw HTTP bytes before your app parses JSON, decodes parameters, queries a database, or invokes a local stdio MCP tool. They guess from regex signatures, miss attacks inside structured payloads, and break legitimate traffic like a customer named `O'Reilly`.
+
+Zasp Firewall sits inside the runtime at the actual execution sinks: SQL drivers, shell calls, filesystem reads, outbound sockets, LLM SDKs, and MCP clients and servers. It correlates captured request inputs directly with sink arguments and inspects parsed structure instead of raw text.
+
+| Capability | Perimeter WAF / Proxy | Zasp Firewall (in-app) |
+| --- | --- | --- |
+| Deployment footprint | Extra proxy hop, TLS termination, or sidecar | One package (`pip` or `npm`), zero runtime dependencies |
+| False positive control | Pattern matching on raw HTTP strings | Input-correlated SQL, shell, path, NoSQL, and AST checks |
+| Local MCP and AI agents | Blind to stdio MCP servers and in-process tool loops | Intercepts stdio/HTTP/SSE MCP calls, `tools/list`, LangChain, and LLM SDKs |
+| Streaming LLM traffic | Buffers or misses split secrets across SSE chunks | Cross-chunk Rust `StreamScanner` redacts split PII and secrets |
+| Fail-open safety | Proxy outage drops application traffic | Per-check deadline, per-hook circuit breakers, fails open on internal errors |
+| Privacy boundary | Request payloads leave your process | Metadata-only events (SHA-256 hashes and byte counts); raw payloads stay local |
+
+## Built for agentic and AI workloads
+
+AI applications expose attack surfaces that classic web firewalls cannot see: untrusted tool results steering model behavior, poisoned MCP tool descriptions slipping instructions into the context window, overly permissive agent tools running shell commands, and prompts leaking customer PII or private keys to third-party model providers.
+
+Zasp Firewall closes these paths directly in-process:
+
+- **Indirect prompt injection blocking**: Automatically escalates `injection.*` rules to `block` on untrusted `tool_result` and RAG content across OpenAI, Anthropic, AWS Bedrock, Google GenAI, Mistral, and LangChain before the payload reaches the LLM.
+- **Poisoned MCP tool filtering**: Inspects `tools/list` responses and strips tools whose descriptions or JSON Schema fields hide prompt-injection or exfiltration instructions before the model ever sees them.
+- **Role and risk-based MCP governance**: Enforces server registry status, 7 tool risk classes, and per-role `allow_tools` / `deny_tools` rules on `tools/call`. Blocked calls return a standard MCP tool error (`isError=True`) so the agent loop recovers gracefully instead of crashing.
+- **Streaming PII and secret redaction**: Scans outbound prompts and inbound SSE streams across chunk boundaries, replacing matched SSNs, Luhn-validated credit cards, emails, phone numbers, and API keys with `[REDACTED:<rule id>]` and blocking private keys and AWS access keys before network egress.
+- **Offline ONNX prompt-injection classifier**: Optional `zasp-firewall[ml]` and `@zasp/firewall-ml` packages add SHA-256-pinned offline ML scoring for paraphrased attacks in under 0.4 ms P99 with a 20 ms fail-open deadline.
+- **Zero-leak AI inventory**: Discovers LLM models, observed HTTP routes, and MCP servers and tools without recording CLI flags, environment secrets, prompts, or tool arguments.
+
+## Measured production overhead
+
+Every check runs natively in Rust (`#![forbid(unsafe_code)]`, zero I/O, zero threads in `zasp-core`). Measurements from the repository verification suite on `main`:
+
+| Workload | Measured result |
+| --- | --- |
+| No-input fast path | ~4 ns |
+| 4 KB classic sink check (P99) | ~24-33 us |
+| 32 KB LLM guardrail scan (P99) | ~270-280 us |
+| Added HTTP request latency (P99) | ~0.11-0.17 ms |
+| Throughput impact | ~1.0-2.3% |
+| Resident memory overhead | ~7-16 MB |
+| Optional ONNX classifier (P99 / RSS) | under 0.4 ms / ~50 MB (worker thread isolated) |
+
+## Broad stack coverage
+
+- **Python 3.10-3.13**: FastAPI, Flask, Django; `sqlite3`, `psycopg2`, `psycopg`, `asyncpg`, `PyMySQL`, `pymongo`, `motor`; `subprocess`, `os`, `open`/`pathlib`, `socket`/DNS; OpenAI, Anthropic, AWS Bedrock (`botocore`), Google GenAI, Mistral, LangChain, MCP (`mcp`).
+- **Node.js 18-24**: Express, Fastify, Next.js 14-16 (App Router and Pages Router via `@zasp/firewall/next`); `pg`, `mysql2`, `better-sqlite3`, `mongodb`, `@prisma/client`; `child_process`, `fs`, `dns`/`net`/`fetch`; OpenAI, Anthropic, AWS Bedrock, Google GenAI, Mistral, LangChain, MCP (`@modelcontextprotocol/sdk`).
+- **Native bindings and APM**: C ABI (`libzasp_ffi`) and Java 22+ Foreign Function & Memory (FFM); verified coexistence with OpenTelemetry and Sentry in either load order.
+
+## Start here
+
+<CardGroup cols={2}>
+  <Card title="Protect your app in 60 seconds" icon="rocket" href="/firewall/quickstart">
+    Install Python or Node.js, trigger your first blocked SQL injection, and verify active hooks with `zasp-firewall doctor`.
+  </Card>
+  <Card title="How Zasp Firewall works" icon="microchip" href="/firewall/how-it-works">
+    Explore the Rust detection core, input correlation, fail-open circuit breakers, privacy guarantees, and benchmarks.
+  </Card>
+  <Card title="Stop agentic and MCP attacks" icon="shield" href="/firewall/features/agentic-and-mcp">
+    Filter poisoned MCP tool lists, enforce per-role tool permissions, and stop indirect prompt injection in tool results.
+  </Card>
+  <Card title="AI and LLM guardrails" icon="lock" href="/firewall/features/ai-and-llm-guardrails">
+    Redact PII and secrets across streaming SSE chunks and protect OpenAI, Anthropic, Bedrock, Gemini, and Mistral calls.
+  </Card>
+  <Card title="Install by framework and runtime" icon="code" href="/firewall/installing/python">
+    Setup guides for Python, Node.js, Next.js and Prisma, Java and C ABI, and the optional ONNX classifier.
+  </Card>
+  <Card title="Configuration and policy file" icon="sliders" href="/firewall/operations/configuration">
+    Configure environment variables, live-reloading `zasp-firewall.toml` policies, JSONL audit logs, and optional Zasp Console reporting.
+  </Card>
+</CardGroup>

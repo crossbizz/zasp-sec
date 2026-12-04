@@ -1,0 +1,134 @@
+---
+title: Access control, rate limiting, and tenant IDOR
+description: Block abusive IPs, users, and scanners at ingress, enforce per-route rate limits, correlate attack waves, and verify multi-tenant SQL queries with AST checks.
+---
+
+Beyond sink-level injection and AI guardrails, Zasp Firewall enforces ingress access controls, deterministic rate limits, attack-wave correlation, and SQL AST tenant isolation in the same Rust core.
+
+## Ingress access controls (`ingress.*`)
+
+Ingress checks execute inside framework middleware before your route handler runs and take a zero-cost fast path when unconfigured.
+
+| Rule ID | Trigger | Response |
+| --- | --- | --- |
+| `ingress.blocked_ip` | Client IP matches a strict IPv4 or IPv6 CIDR in `blocked_ips` | `403 Forbidden` |
+| `ingress.blocked_bot` | User-Agent matches `blocked_bots` (case-insensitive substring) or 16 built-in scanner signatures when `block_known_scanners = true` | `403 Forbidden` |
+| `ingress.blocked_user` | Authenticated user ID passed to `set_user` / `setUser` matches `blocked_users` | `403 Forbidden` |
+
+### Safe proxy header handling
+
+`X-Forwarded-For` is ignored by default so clients cannot spoof their source IP. Only when `trust_forwarded_headers = true` **and** the immediate socket peer IP matches a CIDR in `trusted_proxies` does Zasp Firewall read the forwarded client IP.
+
+### Built-in scanner signatures
+
+Setting `block_known_scanners = true` matches 16 common automated vulnerability scanners: `sqlmap`, `nikto`, `acunetix`, `masscan`, `nessus`, `nmap`, `zgrab`, `gobuster`, `dirbuster`, `wfuzz`, `ffuf`, `nuclei`, `wpscan`, `burpsuite`, `havij`, and `openvas`.
+
+```toml title="zasp-firewall.toml"
+[ingress]
+blocked_users = ["usr_suspended"]
+blocked_ips = ["203.0.113.0/24", "2001:db8::/32"]
+blocked_bots = ["bad-scraper"]
+block_known_scanners = true
+trusted_proxies = ["10.0.0.0/8"]
+trust_forwarded_headers = true
+mode = "block" # "block" | "monitor" | "off"
+```
+
+## Per-route rate limiting (`ingress.rate_limit`)
+
+Define deterministic fixed-window rate limits per route and HTTP method, keyed by client IP (`"ip"`), authenticated user (`"user"`), or either (`"ip_or_user"`):
+
+```toml title="zasp-firewall.toml"
+[[rate_limits]]
+route = "/login"        # exact path, "/prefix/*", or "*"
+method = "POST"         # optional HTTP method or "*"
+key = "ip"              # "ip" | "user" | "ip_or_user"
+max_requests = 10       # integer >= 1
+window_secs = 60        # integer in 1..=86400
+mode = "block"          # "block" | "monitor" | "off"
+
+[[rate_limits]]
+route = "/api/ai/*"
+key = "user"
+max_requests = 60
+window_secs = 60
+mode = "block"
+```
+
+- **Bounded memory**: Rate-limit counters enforce a hard 10,000-bucket ceiling with oldest-bucket eviction so IP rotation or credential stuffing cannot grow memory unboundedly.
+- **Standard 429 response**: Blocked requests return HTTP `429 Too Many Requests` with a `Retry-After` header and JSON body:
+
+```json
+{"error": "rate_limited", "request_id": "req_0195a3c4..."}
+```
+
+## Attack-wave correlation (`ingress.attack_wave`)
+
+Zasp Firewall tracks detections per source inside a sliding window (default: `5` detections within `60` seconds, followed by a `300`-second cooldown).
+
+- **Safe `monitor` default**: Ships in `monitor` mode so legitimate users behind a shared corporate NAT IP are never locked out unexpectedly. Emits one correlated `ingress.attack_wave` event per wave instead of flooding logs.
+- **Opt-in blocking**: Switch to `mode = "block"` in `[attack_wave]` to temporarily block repeat attackers for `cooldown_secs`.
+
+```toml title="zasp-firewall.toml"
+[attack_wave]
+enabled = true
+mode = "monitor"      # switch to "block" to auto-block repeat attackers
+threshold = 5
+window_secs = 60
+cooldown_secs = 300
+```
+
+## Multi-tenant SQL IDOR protection (`tenant_idor`)
+
+Broken tenant isolation (reading or updating another customer's rows because a developer forgot `WHERE tenant_id = $1`) is one of the highest-impact SaaS vulnerabilities and is invisible to network WAFs.
+
+Zasp Firewall catches missing or mismatched tenant filters directly at the SQL layer using a Rust SQL AST parser (`sqlparser`):
+
+<Steps>
+  <Step title="Declare protected tables in zasp-firewall.toml">
+    List multi-tenant tables and their tenant column name (defaults to `tenant_id`). Start in `monitor` mode to audit existing queries before enforcing `block`:
+
+    ```toml title="zasp-firewall.toml"
+    [tenant_idor]
+    mode = "monitor" # roll out in "monitor", then switch to "block"
+    protected_tables = [
+      "orders",
+      { table = "invoices", tenant_column = "org_id" },
+      { table = "payments", tenant_column = "tenant_id", schema = "billing" },
+    ]
+    ```
+  </Step>
+
+  <Step title="Bind the active tenant in your auth middleware">
+    Call `set_tenant()` (Python) or `setTenant()` (Node.js) once per authenticated request:
+
+    <CodeBlocks>
+    ```python title="Python"
+    import zasp_firewall
+
+    @app.get("/orders")
+    def list_orders(req):
+        zasp_firewall.set_user(req.user.id, role=req.user.role)
+        zasp_firewall.set_tenant(req.user.tenant_id)
+        # Every SELECT, UPDATE, and DELETE on "orders" is verified against req.user.tenant_id
+        ...
+    ```
+
+    ```js title="Node.js"
+    import { setUser, setTenant } from "@zasp/firewall";
+
+    app.get("/orders", (req, res) => {
+      setUser(req.user.id, req.user.role);
+      setTenant(req.user.tenantId);
+      // Every SELECT, UPDATE, and DELETE on "orders" is verified against req.user.tenantId
+    });
+    ```
+    </CodeBlocks>
+  </Step>
+</Steps>
+
+### How AST verification works
+
+- **Fast skip path**: Queries that do not reference a configured protected table skip AST parsing via a fast substring check.
+- **Full predicate verification**: For `SELECT`, `UPDATE`, and `DELETE` queries touching a protected table, `zasp-core` verifies that the `WHERE` predicate constrains the configured tenant column to the active tenant value across literals, positional parameters (`$1`, `?`), and named parameters.
+- **Fail-open on unparseable SQL**: Vendor-specific or unparseable SQL never breaks your app. It fails open (allowed) and increments the internal `unparseable_sql_count` metric.

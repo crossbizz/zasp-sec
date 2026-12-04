@@ -1,0 +1,160 @@
+---
+title: CLI, diagnostics, and public API
+description: Reference for zasp-firewall doctor, zasp-firewall run, the 6-item public programming API, custom block responses, and structured log formats.
+---
+
+Zasp Firewall keeps its surface intentionally small: 6 core API items (plus `shutdown()` for graceful background flush) and 2 CLI commands.
+
+## Public API
+
+| Python (`zasp_firewall`) | Node.js (`@zasp/firewall`) | Purpose |
+| --- | --- | --- |
+| `protect()` | `protect()` (or `--import @zasp/firewall/register`) | Install hooks, start policy watcher and optional reporter. Safe to call repeatedly. |
+| `set_user(user_id, role=None)` | `setUser(id, role?)` | Bind authenticated user and role to the current request context; immediately enforces `ingress.blocked_user` and user-keyed rate limits. |
+| `set_agent(agent_id)` | `setAgent(id)` | Bind an AI agent ID to the current request context (also auto-read from the `X-Zasp-Agent-Id` HTTP header). |
+| `set_tenant(tenant_id)` | `setTenant(id)` | Bind the tenant ID to the current request context for SQL AST `tenant_idor` verification. |
+| `on_block(handler)` | `onBlock(handler)` | Customize HTTP status, JSON body, or headers returned on block. Pass `None` / `undefined` to restore defaults. |
+| `FirewallBlockedError` | `FirewallBlockedError` | Exception raised at a blocked sink and converted by middleware into HTTP `403` or `429`. |
+| `shutdown(timeout_ms=500.0)` | `await shutdown(timeoutMs = 500)` | Stop background watchers and flush pending event batches within `timeout_ms`. |
+
+### Attaching request identity
+
+Call `set_user`, `set_tenant`, and `set_agent` inside authentication middleware or route handlers:
+
+<CodeBlocks>
+```python title="Python"
+import zasp_firewall
+
+@app.get("/orders")
+def list_orders(user_id: str, tenant_id: str):
+    zasp_firewall.set_user(user_id, role="viewer")
+    zasp_firewall.set_tenant(tenant_id)
+    zasp_firewall.set_agent("support-bot")
+    ...
+```
+
+```js title="Node.js"
+import { setUser, setTenant, setAgent } from "@zasp/firewall";
+
+app.get("/orders", (req, res) => {
+  setUser(req.user.id, req.user.role);
+  setTenant(req.user.tenantId);
+  setAgent("support-bot");
+  // ...
+});
+```
+</CodeBlocks>
+
+### Customizing blocked responses (`on_block` / `onBlock`)
+
+The callback receives request metadata (`request_id`, `route`, `method` in Python; `requestId`, `route`, `method` in Node.js). Rule IDs are excluded intentionally so HTTP responses never reveal detection internals to attackers.
+
+<CodeBlocks>
+```python title="Python"
+import zasp_firewall
+
+zasp_firewall.on_block(
+    lambda info: {
+        "status": 403,
+        "body": {
+            "error": "access_denied",
+            "reference": info["request_id"],
+        },
+        "headers": {"X-Request-Id": info["request_id"]},
+    }
+)
+```
+
+```js title="Node.js"
+import { onBlock } from "@zasp/firewall";
+
+onBlock(({ requestId }) => ({
+  status: 403,
+  body: { error: "access_denied", reference: requestId },
+  headers: { "X-Request-Id": requestId },
+}));
+```
+</CodeBlocks>
+
+If your callback raises an exception, Zasp Firewall falls back safely to its default `403` or `429` JSON response.
+
+### Catching `FirewallBlockedError` outside web middleware
+
+In scripts, workers, or CLIs without HTTP middleware, inspect these attributes directly:
+
+- **Python**: `err.rule_id`, `err.request_id`, `err.status_code` (`403` or `429`), `err.retry_after` (`int | None`)
+- **Node.js**: `err.ruleId`, `err.requestId`, `err.statusCode` (`403` or `429`), `err.retryAfter` (`number | undefined`)
+
+## Default HTTP responses and log formats
+
+### Blocked HTTP responses
+
+Blocked attacks return HTTP `403 Forbidden`:
+
+```json
+{"error": "request_blocked", "request_id": "req_0195a3c4..."}
+```
+
+Rate-limited requests return HTTP `429 Too Many Requests` with a `Retry-After` header:
+
+```json
+{"error": "rate_limited", "request_id": "req_0195a3c4..."}
+```
+
+### Startup and detection logs
+
+Startup emits one summary line naming the version, mode, active hooks, and reporting destination (hostname only, never tokens):
+
+```text
+zasp-firewall 0.1.0 active · mode=block · hooks: sqlite3, subprocess, os, file_open, socket, dns, fastapi · zasp: not configured (findings in this log)
+```
+
+Each detection logs the action (`BLOCKED`, `MONITORED`, or `REDACTED`), rule ID, route, correlated input source, application callsite (`file:line`), request ID, and optional agent ID. Raw SQL queries, prompts, request bodies, and `ZASP_TOKEN` values never appear in logs:
+
+```text
+zasp-firewall BLOCKED sql_injection · GET /users · input query.name · app.py:21 · req_4f8c9a12b3d0
+```
+
+## CLI reference
+
+### `zasp-firewall doctor`
+
+Checks runtime versions, hooked and unsupported package versions, local TOML policy validation, Next.js bundler externalization (Node.js), and optional Zasp Console connectivity. Exits `0` when healthy and `1` when action is required.
+
+<CodeBlocks>
+```bash title="Python"
+zasp-firewall doctor [--policy /path/to/zasp-firewall.toml] [--cwd /path/to/app]
+```
+
+```bash title="Node.js"
+npx zasp-firewall doctor [--policy /path/to/zasp-firewall.toml] [--cwd /path/to/app]
+```
+</CodeBlocks>
+
+Common diagnostics and fixes:
+
+| Doctor output | Resolution |
+| --- | --- |
+| `unsupported: <pkg>@<ver> (supported <range>)` | Upgrade or pin `<pkg>` within the supported version range. |
+| `policy: missing (<path>)` | Create the policy file at `<path>` or unset `ZASP_FIREWALL_POLICY_FILE`. |
+| `policy: invalid (<file>: <detail>)` | Fix the TOML syntax error or unknown section/key reported in `<detail>`. |
+| `next.js: bundler bypass detected (...)` | Wrap `next.config.mjs` with `withZaspFirewall()` from `@zasp/firewall/next` and rebuild. |
+| `zasp: misconfigured (ZASP_TOKEN set without ZASP_URL)` | Set both `ZASP_URL` and `ZASP_TOKEN`, or unset both for standalone mode. |
+| `zasp: <host> · authentication failed (HTTP 401)` | Verify `ZASP_TOKEN` against your Zasp environment. |
+| `zasp: <host> · unreachable (...)` | Check outbound network egress and `ZASP_URL` reachability from this host. |
+
+### `zasp-firewall run` (Python)
+
+Runs any Python command with `zasp_firewall.protect()` automatically injected via `sitecustomize.py` (`PYTHONPATH` prepend and `ZASP_FIREWALL_AUTO_PROTECT=1`) so you do not need to edit application files:
+
+```bash
+zasp-firewall run -- uvicorn app:app --host 0.0.0.0 --port 8000
+zasp-firewall run -- gunicorn -w 4 app:app
+zasp-firewall run -- python manage.py runserver
+```
+
+For Node.js, use Node's built-in preload flag:
+
+```bash
+node --import @zasp/firewall/register app.mjs
+```
