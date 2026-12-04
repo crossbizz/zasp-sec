@@ -187,7 +187,7 @@ if [[ "$upgrade_only" == true ]]; then exit 0; fi
 # CLI and endpoint clients. The release fixture runs only in this throwaway DB.
 export ZASP_BASELINE_RELEASE_TEST_DSN="postgres://postgres@/v2_fresh?host=$socket_dir&sslmode=disable"
 go test -C "$repo_dir/services/platform" -count=1 -timeout=20m -v -run \
-  '^Test((Addon|AgentPurpose|AgentActionAnalysis|TicketCohort|AgentSuggestions|CLILogin|EndpointFleet|ManagedBrowserProfile|ImportedTicketProof|EndpointPolicy|EndpointPretool|Pretool|ClaudeEnterpriseHook|Framework|Intent|PolicyReplay|Pilot|PrivateAddon|Workload|ProductionFindingVerification|G03ApplicationInventory).*OnInstalledBaselinePostgres|AssessmentReportTR07TR08TE04InstalledPostgres|T_F11T_F16InstalledFindingFixRequests|TE03CodeCloudPeriodEvidenceSnapshot)$' ./apiserver
+  '^Test((Addon|AgentPurpose|AgentActionAnalysis|TicketCohort|AgentSuggestions|CLILogin|EndpointFleet|ManagedBrowserProfile|ImportedTicketProof|EndpointPolicy|EndpointPretool|Pretool|ClaudeEnterpriseHook|Framework|Intent|PolicyReplay|Pilot|PrivateAddon|Workload|ProductionFindingVerification|G03ApplicationInventory).*OnInstalledBaselinePostgres|AssessmentReportTR07TR08TE04InstalledPostgres|T_F11T_F16InstalledFindingFixRequests|TE03CodeCloudPeriodEvidenceSnapshot|V8TF06TF07FindingDispositionOnInstalledBaseline)$' ./apiserver
 go test -C "$repo_dir/services/platform" -count=1 -timeout=10m -v \
   -run '^TestComplianceExportOnInstalledBaselinePostgres$' ./agentsec-worker
 
