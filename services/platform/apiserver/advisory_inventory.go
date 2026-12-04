@@ -3,15 +3,13 @@ package apiserver
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/deploymentverification"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
 
 const advisoryInventorySQL = `SELECT zasp_authorization80.advisory_inventory($1,$2,$3,$4,NULLIF($5,''),$6)`
-
-var advisoryInventoryContainer = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
 type advisoryInventoryQuery struct {
 	Advisory, After string
@@ -63,7 +61,7 @@ func (page advisoryInventoryPage) valid(q advisoryInventoryQuery) bool {
 			if row.Impact == "affected" {
 				expectedImpact = "affected"
 			}
-			if !validProductID(e.FindingID) || !validProductID(e.OccurrenceID) || !advisoryInventoryContainer.MatchString(e.ContainerName) ||
+			if !validProductID(e.FindingID) || !validProductID(e.OccurrenceID) || !deploymentverification.ValidContainerName(e.ContainerName) ||
 				e.Impact != expectedImpact || !assessmentDigest.MatchString(e.Digest) || e.DeploymentObservedAt.IsZero() || e.AssessmentObservedAt.IsZero() ||
 				!e.FreshUntil.After(e.DeploymentObservedAt) || !e.FreshUntil.After(e.AssessmentObservedAt) {
 				return false

@@ -21,6 +21,11 @@ var (
 	componentVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+:-]{0,127}$`)
 )
 
+// ValidContainerName reports whether a container name can bind deployment evidence.
+func ValidContainerName(value string) bool {
+	return containerNamePattern.MatchString(value)
+}
+
 type ChangeProgress string
 
 const (
@@ -161,7 +166,7 @@ type Rollout struct {
 func NewRollout(target Target) (*Rollout, error) {
 	if target.Scope.Validate() != nil || target.FindingID.IsZero() || target.OccurrenceID.IsZero() ||
 		target.WorkloadID.IsZero() || target.DeploymentReaderID.IsZero() || target.AssessmentReaderID.IsZero() ||
-		!componentVersionPattern.MatchString(target.DeploymentUID) || !componentVersionPattern.MatchString(target.ServiceUID) || !containerNamePattern.MatchString(target.ContainerName) ||
+		!componentVersionPattern.MatchString(target.DeploymentUID) || !componentVersionPattern.MatchString(target.ServiceUID) || !ValidContainerName(target.ContainerName) ||
 		!digestPattern.MatchString(target.AffectedDigest) || !digestPattern.MatchString(target.ReplacementDigest) || target.AffectedDigest == target.ReplacementDigest ||
 		!componentNamePattern.MatchString(target.Ecosystem) || !componentNamePattern.MatchString(target.Package) || !componentNamePattern.MatchString(target.Advisory) ||
 		!componentVersionPattern.MatchString(target.AffectedVersion) || !componentVersionPattern.MatchString(target.ReplacementVersion) || target.AffectedVersion == target.ReplacementVersion ||
