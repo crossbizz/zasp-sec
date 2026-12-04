@@ -2,28 +2,35 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile, readdir } from "node:fs/promises";
 import { load } from "js-yaml";
-import { renderRelease } from "../production/release-contract.mjs";
+import { hostedReleaseInputs, renderRelease } from "../production/release-contract.mjs";
 import { productionReleaseFixture } from "../production/release-fixture.mjs";
+
+test("staging chart defaults to the Supabase baseline", async () => {
+  const values = load(await readFile(new URL("./product/values.yaml", import.meta.url), "utf8"));
+  assert.equal(values.database.provider, "supabase");
+  assert.equal(values.schema.install, "baseline");
+  assert.equal(values.schema.expectedVersion, 61);
+});
 
 test("legacy migration release has explicit phases and rejects unconfigured forward schemas", async () => {
   const files = await readdir(new URL("../../services/platform/migrations/sql/", import.meta.url));
   const latest = Math.max(...files.filter(name => /^\d+_.*\.up\.sql$/.test(name)).map(name => Number(name.split("_")[0])));
-  const values = load(await readFile(new URL("./product/values.yaml", import.meta.url), "utf8"));
   // Source-only and separately profiled migrations do not extend the legacy
   // chart's rollout contract. Pin the known source inventory, then prove every
-  // schema beyond60 is refused without its required named profile.
-  // Default49 remains deliberate: compatible pods precede the50 hook.
+  // schema beyond 60 is refused without its required named profile.
   assert.equal(latest, 81, "new migration sources need an explicit rollout review");
   for (let schemaVersion = 61; schemaVersion <= latest; schemaVersion++) {
     await assert.rejects(renderRelease(productionReleaseFixture, {
       schemaVersion, sessionSearchPhase: "precision-intake", discoveryScheduleReplayPhase: "active",
     }), /release rejected/);
   }
-  assert.equal(values.schema.expectedVersion, 49);
-  assert.equal(values.runtime.sessionSearchPhase, "compatibility");
+  const { schemaVersion, sessionSearchPhase } = hostedReleaseInputs(productionReleaseFixture);
+  // Compatible pods precede the schema 50 hook.
+  assert.equal(schemaVersion, 49);
+  assert.equal(sessionSearchPhase, "compatibility");
   for (const options of [
     { schemaVersion: 48, sessionSearchPhase: "compatibility" },
-    { schemaVersion: values.schema.expectedVersion, sessionSearchPhase: values.runtime.sessionSearchPhase },
+    { schemaVersion, sessionSearchPhase },
     { schemaVersion: 50, sessionSearchPhase: "backfill" },
     { schemaVersion: 50, sessionSearchPhase: "query" },
     { schemaVersion: 51, sessionSearchPhase: "precision-consumers" },
