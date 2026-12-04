@@ -191,3 +191,77 @@ REVOKE ALL ON FUNCTION zasp_code_cloud.configure_build_attestation(text,text,tex
  zasp_authorization80.build_attestation_submit(text,text,text,text,text,text,text,bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION zasp_authorization80.build_attestation_binding(text,text,text,text,text,text,bigint),
  zasp_authorization80.build_attestation_submit(text,text,text,text,text,text,text,bytea) TO zasp_discovery_api;
+
+-- Read only current exact links, with both endpoints within the application's
+-- returned membership evidence. The digest describes the proved artifact;
+-- this does not create an image inventory member or imply complete rollout.
+CREATE INDEX IF NOT EXISTS build_attestation_application_producers ON zasp_code_cloud.assessment_producers
+ (organization_id,workspace_id,environment_id,application_id,producer_id) WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS build_attestation_recent_receipts ON zasp_code_cloud.build_attestation_receipts
+ (organization_id,workspace_id,environment_id,producer_id,repository_id,image_digest,recorded_at DESC,receipt DESC);
+
+CREATE OR REPLACE FUNCTION zasp_code_cloud.application_build_lineage(o text,w text,e text,app text,
+ repositories text[],workloads text[],members_complete boolean) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $lineage$
+DECLARE value jsonb;
+BEGIN
+ PERFORM zasp_authorization80.require_read(o,w,e,ARRAY['getApplication'],'view');
+ IF NOT coalesce(public.zasp_valid_product_id(app) AND
+     zasp_authorization80.context()#>>'{path_parameters,id}'=app AND
+     cardinality(repositories)+cardinality(workloads)<=200 AND members_complete IS NOT NULL,false) THEN
+  RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='application lineage selector rejected';
+ END IF;
+ WITH qualified AS (
+  SELECT a.repository_id,a.revision,p.subject->>'image_digest' AS image_digest,t.workload_id,origin.receipt,origin.recorded_at
+  FROM zasp_code_cloud.assessment_producers p
+  JOIN public.zasp_product_api_tokens c ON (c.organization_id,c.workspace_id,c.environment_id,c.id)=(o,w,e,p.credential_id)
+  JOIN zasp_code_cloud.build_attestation_trust b
+   ON (b.organization_id,b.workspace_id,b.environment_id,b.producer_id,b.producer_version)=(o,w,e,p.producer_id,p.version)
+  JOIN zasp_code_cloud.github_assessments a ON (a.organization_id,a.workspace_id,a.environment_id,a.id)=(o,w,e,b.assessment_id)
+  JOIN zasp_code_cloud.rollout_targets t
+   ON (t.organization_id,t.workspace_id,t.environment_id,t.finding_id,t.occurrence_id)=(o,w,e,b.finding_id,b.occurrence_id)
+  JOIN zasp_code_cloud.finding_occurrences f
+   ON (f.organization_id,f.workspace_id,f.environment_id,f.finding_id,f.occurrence_id,f.subject_id)=(o,w,e,t.finding_id,t.occurrence_id,t.workload_id)
+  JOIN zasp_code_cloud.rollout_observations live
+   ON (live.organization_id,live.workspace_id,live.environment_id,live.finding_id,live.occurrence_id,live.kind,live.evidence_id)=
+    (o,w,e,t.finding_id,t.occurrence_id,'deployment',t.checkpoint#>>'{deployment,evidence_id}')
+  JOIN LATERAL (
+   SELECT r.receipt,r.recorded_at
+   FROM zasp_code_cloud.build_attestation_receipts r
+   JOIN zasp_code_cloud.rollout_observations original
+    ON (original.organization_id,original.workspace_id,original.environment_id,original.finding_id,
+        original.occurrence_id,original.kind,original.evidence_id)=
+     (o,w,e,t.finding_id,t.occurrence_id,'deployment',r.deployment_evidence_id)
+   WHERE (r.organization_id,r.workspace_id,r.environment_id,r.producer_id,r.repository_id,r.image_digest,r.assessment_id)=
+    (o,w,e,p.producer_id,a.repository_id,p.subject->>'image_digest',a.id)
+    AND r.public_key=b.public_key AND original.reader_id=t.target->>'deployment_reader_id'
+    -- The receipt signed this exact enrollment version. Matching issuer or
+    -- key alone would also admit receipts from a prior enrolled target.
+    AND (substr(r.signing_message,length('zasp-build-provenance.v1'||chr(10))+1)::jsonb->>'trust_version')=b.version::text
+   ORDER BY r.recorded_at DESC,r.receipt DESC LIMIT 1
+  ) origin ON true
+  WHERE (p.organization_id,p.workspace_id,p.environment_id,p.application_id)=(o,w,e,app)
+   AND p.revoked_at IS NULL AND p.expires_at>statement_timestamp()
+   AND c.revoked_at IS NULL AND c.expires_at>statement_timestamp() AND c.permissions='["submit_assessment_reports"]'::jsonb
+   AND b.revoked_at IS NULL AND b.expires_at>statement_timestamp()
+   AND a.status='complete' AND a.repository_id=ANY(repositories) AND zasp_code_cloud.github_scan_valid(a)
+   AND t.workload_id=ANY(workloads) AND f.surface='runtime' AND f.subject_kind IN('runtime','asset')
+   AND zasp_authorization80.allowed(o,w,e,'tool',a.repository_id) AND zasp_authorization80.allowed(o,w,e,f.subject_kind,t.workload_id)
+   AND t.deployment_fresh_until>statement_timestamp() AND live.observed_at<=statement_timestamp()
+   AND live.reader_id=t.target->>'deployment_reader_id' AND live.payload=t.checkpoint->'deployment' AND live.payload->>'complete'='true'
+   AND EXISTS(SELECT FROM jsonb_array_elements(live.payload->'instances') x
+    WHERE x->>'eligible'='true' AND x->>'digest'=p.subject->>'image_digest')
+ ), distinct_links AS MATERIALIZED (
+  SELECT DISTINCT ON(repository_id,revision,image_digest,workload_id) *
+  FROM qualified ORDER BY repository_id,revision,image_digest,workload_id,recorded_at DESC,receipt DESC LIMIT 201
+ ), page AS (
+  SELECT * FROM distinct_links ORDER BY repository_id,revision,image_digest,workload_id LIMIT 200
+ )
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(jsonb_build_object(
+   'repository_id',repository_id,'commit',revision,'image_digest',image_digest,'workload_id',workload_id,'receipt',receipt
+  ) ORDER BY repository_id,revision,image_digest,workload_id) FROM page),'[]'::jsonb),
+  'complete',members_complete AND (SELECT count(*) FROM distinct_links)<=200) INTO value;
+ RETURN value;
+END $lineage$;
+ALTER FUNCTION zasp_code_cloud.application_build_lineage(text,text,text,text,text[],text[],boolean) OWNER TO zasp_discovery_authority;
+REVOKE ALL ON FUNCTION zasp_code_cloud.application_build_lineage(text,text,text,text,text[],text[],boolean) FROM PUBLIC;

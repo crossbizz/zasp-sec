@@ -64,7 +64,11 @@ BEGIN
         'members', coalesce((SELECT jsonb_agg(jsonb_build_object(
           'id', subject_id, 'kind', subject_kind, 'name', display_name, 'evidence_id', evidence_id,
           'observed_at', to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-          ORDER BY subject_id) FROM detail_members), '[]'::jsonb))
+          ORDER BY subject_id) FROM detail_members), '[]'::jsonb),
+        'build_lineage', zasp_code_cloud.application_build_lineage(o,w,e,app,
+          ARRAY(SELECT subject_id FROM detail_members WHERE subject_kind IN('repository','tool')),
+          ARRAY(SELECT subject_id FROM detail_members WHERE subject_kind IN('workload','asset')),
+          asset_count <= 200))
       FROM page
     ) END
   ) INTO result;

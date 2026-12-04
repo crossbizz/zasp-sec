@@ -5967,8 +5967,22 @@ export type components = {
             readonly updated_at: string;
             readonly version: number;
         };
+        /** @description Current signed build origin and independently observed digest, between members visible in this application response. */
+        readonly CodeCloudApplicationBuildLineage: {
+            /** @description All caller-visible members and verified builds fit in this response. */
+            readonly complete: boolean;
+            readonly items: readonly components["schemas"]["CodeCloudApplicationBuildLink"][];
+        };
+        readonly CodeCloudApplicationBuildLink: {
+            readonly commit: string;
+            readonly image_digest: components["schemas"]["AssessmentReportDigest"];
+            readonly receipt: components["schemas"]["AssessmentReportDigest"];
+            readonly repository_id: components["schemas"]["ProductID"];
+            readonly workload_id: components["schemas"]["ProductID"];
+        };
         readonly CodeCloudApplicationDetail: {
             readonly application: components["schemas"]["CodeCloudApplication"];
+            readonly build_lineage?: components["schemas"]["CodeCloudApplicationBuildLineage"];
             /** @description Every caller-visible member fits in this response. */
             readonly complete: boolean;
             readonly members: readonly components["schemas"]["CodeCloudApplicationMember"][];
@@ -10481,6 +10495,8 @@ export type CliExchangeResult = components['schemas']['CLIExchangeResult'];
 export type CliStartInput = components['schemas']['CLIStartInput'];
 export type CliStartResult = components['schemas']['CLIStartResult'];
 export type CodeCloudApplication = components['schemas']['CodeCloudApplication'];
+export type CodeCloudApplicationBuildLineage = components['schemas']['CodeCloudApplicationBuildLineage'];
+export type CodeCloudApplicationBuildLink = components['schemas']['CodeCloudApplicationBuildLink'];
 export type CodeCloudApplicationDetail = components['schemas']['CodeCloudApplicationDetail'];
 export type CodeCloudApplicationMember = components['schemas']['CodeCloudApplicationMember'];
 export type CodeCloudApplicationPage = components['schemas']['CodeCloudApplicationPage'];
@@ -12985,7 +13001,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
-            /** @description The scoped application and its bounded, authorized membership evidence. */
+            /** @description The scoped application, bounded membership evidence and verified build lineage between authorized members. */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;

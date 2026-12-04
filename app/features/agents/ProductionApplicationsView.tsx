@@ -56,6 +56,7 @@ export function ProductionApplicationsView({ scope, selectedID, canReadFindings,
               {canReadFindings && <Button type="button" onClick={() => onNavigate(findingApplicationLink(selectedID, scope))}>Open application findings</Button>}
             </section>
             <ApplicationMembers key={selectedID} detail={detail.data} onNavigate={onNavigate} />
+            <ApplicationBuildLineage detail={detail.data} />
           </Drawer>}
     </> : list.status === "loading" || list.status === "idle" ? <p role="status">Loading authorized applications…</p>
       : list.status === "forbidden" ? <p role="alert">Applications are unavailable in this scope.</p>
@@ -100,5 +101,22 @@ function ApplicationMembers({ detail, onNavigate }: { detail: CodeCloudApplicati
       setSelectedAssetID(undefined);
       assetTrigger.current?.focus();
     }} />}
+  </section>;
+}
+
+function ApplicationBuildLineage({ detail }: { detail: CodeCloudApplicationDetail }) {
+  const lineage = detail.build_lineage;
+  if (!lineage || (lineage.items.length === 0 && lineage.complete)) return null;
+  const names = new Map(detail.members.map(member => [member.id, member.name]));
+
+  return <section aria-label="Verified build lineage">
+    <h3>Verified build lineage</h3>
+    <ul>{lineage.items.map(link => <li key={link.receipt}>
+      <p>{names.get(link.repository_id)} → {names.get(link.workload_id)}</p>
+      <p>Commit <code>{link.commit}</code></p>
+      <p>Image digest <code>{link.image_digest}</code></p>
+      <p>Build receipt <code>{link.receipt}</code></p>
+    </li>)}</ul>
+    {!lineage.complete && <p>Additional authorized evidence may be outside this response.</p>}
   </section>;
 }

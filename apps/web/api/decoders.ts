@@ -505,12 +505,13 @@ export function decodeApplicationPage(value: unknown): CodeCloudApplicationPage 
 }
 
 export function decodeApplicationDetail(value: unknown, expectedID: string): CodeCloudApplicationDetail {
-  const detail = exactRecord(value, ["application", "members", "complete"]);
+  const detail = exactRecord(value, ["application", "members", "complete"], ["build_lineage"]);
   const application = decodeApplicationSummary(detail.application);
   const members = array(detail.members, 200);
   if (application.id !== expectedID || members.length > application.asset_count ||
     detail.complete !== (members.length === application.asset_count)) fail();
   let previous = "";
+  const memberKinds = new Map<string, unknown>();
   for (const member of members) {
     const item = exactRecord(member, ["id", "kind", "name", "evidence_id", "observed_at"]);
     productID(item.id); productID(item.evidence_id); dateTime(item.observed_at);
@@ -518,6 +519,25 @@ export function decodeApplicationDetail(value: unknown, expectedID: string): Cod
     enumValue(item.kind, ["repository", "workload", "image", "agent", "asset", "tool"]);
     if ((item.id as string) <= previous) fail();
     previous = item.id as string;
+    memberKinds.set(previous, item.kind);
+  }
+  if (detail.build_lineage !== undefined) {
+    const lineage = exactRecord(detail.build_lineage, ["items", "complete"]);
+    const links = array(lineage.items, 200);
+    if (typeof lineage.complete !== "boolean" || (lineage.complete && !detail.complete) ||
+      (!lineage.complete && detail.complete && links.length < 200)) fail();
+    let priorLink = "";
+    for (const link of links) {
+      const item = exactRecord(link, ["repository_id", "commit", "image_digest", "workload_id", "receipt"]);
+      productID(item.repository_id); productID(item.workload_id);
+      checksum(item.image_digest); checksum(item.receipt);
+      if (typeof item.commit !== "string" || !gitCommit.test(item.commit)) fail();
+      enumValue(memberKinds.get(item.repository_id), ["repository", "tool"]);
+      enumValue(memberKinds.get(item.workload_id), ["workload", "asset"]);
+      const key = item.repository_id + item.commit + item.image_digest + item.workload_id;
+      if (key <= priorLink) fail();
+      priorLink = key;
+    }
   }
   return value as CodeCloudApplicationDetail;
 }

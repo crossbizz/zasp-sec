@@ -27,10 +27,24 @@ type applicationInventoryMember struct {
 	ObservedAt time.Time `json:"observed_at"`
 }
 
+type applicationBuildLink struct {
+	RepositoryID string `json:"repository_id"`
+	Commit       string `json:"commit"`
+	ImageDigest  string `json:"image_digest"`
+	WorkloadID   string `json:"workload_id"`
+	Receipt      string `json:"receipt"`
+}
+
+type applicationBuildLineage struct {
+	Items    []applicationBuildLink `json:"items"`
+	Complete bool                   `json:"complete"`
+}
+
 type applicationInventoryDetail struct {
-	Application applicationInventorySummary  `json:"application"`
-	Members     []applicationInventoryMember `json:"members"`
-	Complete    bool                         `json:"complete"`
+	Application  applicationInventorySummary  `json:"application"`
+	Members      []applicationInventoryMember `json:"members"`
+	Complete     bool                         `json:"complete"`
+	BuildLineage *applicationBuildLineage     `json:"build_lineage,omitempty"`
 }
 
 type applicationInventoryPage struct {
@@ -93,16 +107,16 @@ func validApplicationInventoryPage(page applicationInventoryPage, id, after stri
 			detail.Complete != (detail.Application.AssetCount == len(detail.Members)) {
 			return false
 		}
-		seen := make(map[string]bool, len(detail.Members))
+		memberKinds := make(map[string]string, len(detail.Members))
 		for _, member := range detail.Members {
 			key := member.ID
-			if seen[key] || !validProductID(member.ID) || !validProductID(member.EvidenceID) || member.ObservedAt.IsZero() ||
+			if memberKinds[key] != "" || !validProductID(member.ID) || !validProductID(member.EvidenceID) || member.ObservedAt.IsZero() ||
 				!printableInventoryString(member.Name, 1, 256, false) || !stringIn(member.Kind, "repository", "workload", "image", "agent", "asset", "tool") {
 				return false
 			}
-			seen[key] = true
+			memberKinds[key] = member.Kind
 		}
-		return true
+		return validApplicationBuildLineage(detail, memberKinds)
 	}
 	if page.Items == nil || page.Detail != nil || len(page.Items) > limit {
 		return false
@@ -115,6 +129,29 @@ func validApplicationInventoryPage(page applicationInventoryPage, id, after stri
 		prior = row.ID
 	}
 	return page.NextID == nil || len(page.Items) == limit && *page.NextID == prior
+}
+
+func validApplicationBuildLineage(detail *applicationInventoryDetail, memberKinds map[string]string) bool {
+	lineage := detail.BuildLineage
+	if lineage == nil {
+		return true
+	}
+	if lineage.Items == nil || len(lineage.Items) > 200 || (lineage.Complete && !detail.Complete) ||
+		(!lineage.Complete && detail.Complete && len(lineage.Items) < 200) {
+		return false
+	}
+	previous := ""
+	for _, link := range lineage.Items {
+		key := link.RepositoryID + link.Commit + link.ImageDigest + link.WorkloadID
+		if key <= previous || !stringIn(memberKinds[link.RepositoryID], "repository", "tool") ||
+			!stringIn(memberKinds[link.WorkloadID], "workload", "asset") || len(link.Commit) != 40 ||
+			!assessmentRevision.MatchString(link.Commit) || !assessmentDigest.MatchString(link.ImageDigest) ||
+			!assessmentDigest.MatchString(link.Receipt) {
+			return false
+		}
+		previous = key
+	}
+	return true
 }
 
 func (handler *inventoryHTTPHandler) applications(writer http.ResponseWriter, request *http.Request, identity RequestIdentity, routed RoutedOperation) {

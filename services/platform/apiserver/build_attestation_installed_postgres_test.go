@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/assessmentreport"
+	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
 	"github.com/zasp-ai/zasp-sec/services/platform/deploymentverification"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
@@ -185,6 +187,56 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,'package-lock.json',$9,123456,101,1,'complete',no
 	if have := b.text(`SELECT count(*)::text FROM zasp_code_cloud.application_assets WHERE organization_id=$1 AND application_id=$2`, b.o, applicationID); have != "0" {
 		t.Fatalf("proof fabricated application membership: %s", have)
 	}
+	appHandler, err := newInventoryHTTPHandler(&PostgresInventoryRepository{database: b.product}, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readLineage := func(app string, want []applicationBuildLink) {
+		t.Helper()
+		response := b.serve(appHandler, admin, "getApplication", http.MethodGet, "/api/v1/applications/"+app, map[string]string{"id": app}, "", nil)
+		var detail applicationInventoryDetail
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &detail) != nil ||
+			detail.BuildLineage == nil || !detail.BuildLineage.Complete || len(detail.BuildLineage.Items) != len(want) {
+			t.Fatalf("application lineage expected %d items: %d %s", len(want), response.Code, response.Body)
+		}
+		for i, link := range want {
+			if detail.BuildLineage.Items[i] != link {
+				t.Fatalf("lineage row = %+v, want %+v", detail.BuildLineage.Items[i], link)
+			}
+		}
+	}
+	appMembership := func(app, kind, asset string) {
+		t.Helper()
+		b.seed(func() {
+			b.exec(`INSERT INTO zasp_code_cloud.application_assets(organization_id,workspace_id,environment_id,application_id,subject_kind,subject_id,evidence_id,observed_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,now())`, b.o, b.w, b.e, app, kind, asset, b.id())
+		})
+	}
+	appMembership(applicationID, "tool", repoID)
+	readLineage(applicationID, nil)
+	appMembership(applicationID, "runtime", workload)
+	expectedLink := applicationBuildLink{RepositoryID: repoID, Commit: revision, ImageDigest: digest, WorkloadID: workload, Receipt: receipt.Receipt}
+	readLineage(applicationID, []applicationBuildLink{expectedLink})
+	otherApp := b.id()
+	b.seed(func() {
+		b.exec(`INSERT INTO zasp_code_cloud.applications(organization_id,workspace_id,environment_id,application_id,name)
+VALUES($1,$2,$3,$4,$5)`, b.o, b.w, b.e, otherApp, enrollment.ApplicationName)
+	})
+	appMembership(otherApp, "tool", repoID)
+	appMembership(otherApp, "runtime", workload)
+	readLineage(otherApp, nil)
+	scopeCheck := b.authorizer.Checker
+	var hiddenMember string
+	b.authorizer.Checker = authorizationDecisionFunc(func(ctx context.Context, request authorization.CheckRequest) (authorization.Decision, error) {
+		if hiddenMember != "" && request.ResourceID == hiddenMember {
+			return authorization.Decision{Allowed: false, ModelID: b.authorizer.ModelID}, nil
+		}
+		return scopeCheck.Check(ctx, request)
+	})
+	for _, hiddenMember = range []string{repoID, workload} {
+		readLineage(applicationID, nil)
+	}
+	hiddenMember = ""
 	if state := b.text(`SELECT status->>'disposition' FROM zasp_code_cloud.rollout_targets WHERE organization_id=$1 AND finding_id=$2`,
 		b.o, target.FindingID.String()); state != "open" {
 		t.Fatalf("build origin changed the runtime disposition: %s", state)
@@ -216,16 +268,19 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,'package-lock.json',$9,123456,101,1,'complete',no
 		t.Fatalf("changed run reused receipt: %d %s", conflict.Code, conflict.Body)
 	}
 	setDeployment(4, now.Add(-time.Minute), true, previous)
+	readLineage(applicationID, nil)
 	if rollback := submit(producer, claim, buildSigner); rollback.Code != http.StatusForbidden {
 		t.Fatalf("rollback left previous digest authorized: %d %s", rollback.Code, rollback.Body)
 	}
 	setDeployment(5, now, true, digest)
+	readLineage(applicationID, []applicationBuildLink{expectedLink})
 	if restored := submit(producer, claim, buildSigner); restored.Code != http.StatusOK || !bytes.Equal(restored.Body.Bytes(), first.Body.Bytes()) {
 		t.Fatalf("restored digest lost original retained receipt: %d %s", restored.Code, restored.Body)
 	}
 	rotatedKey, rotatedSigner := newKey()
 	settings["public_key"] = hex.EncodeToString(rotatedKey)
 	configure(1, settings)
+	readLineage(applicationID, nil)
 	if prior := submit(producer, claim, buildSigner); prior.Code != http.StatusForbidden {
 		t.Fatalf("rotation reauthorized the original version: %d %s", prior.Code, prior.Body)
 	}
@@ -249,6 +304,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,'package-lock.json',$9,123456,101,1,'complete',no
 		t.Fatalf("SBOM coverage was conflated with build origin: %d %s", sbomResponse.Code, sbomResponse.Body)
 	}
 	configure(2, map[string]bool{"revoke": true})
+	readLineage(applicationID, nil)
 	if revoked := submit(producer, rotated, rotatedSigner); revoked.Code != http.StatusForbidden {
 		t.Fatalf("revoked trust kept build intake: %d %s", revoked.Code, revoked.Body)
 	}

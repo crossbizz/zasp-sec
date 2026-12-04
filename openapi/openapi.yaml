@@ -3394,7 +3394,7 @@ paths:
         - ProductAPIToken: []
       responses:
         '200':
-          description: The scoped application and its bounded, authorized membership evidence.
+          description: The scoped application, bounded membership evidence and verified build lineage between authorized members.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CodeCloudApplicationDetail' }
@@ -11494,6 +11494,25 @@ components:
         application: { $ref: '#/components/schemas/CodeCloudApplication' }
         members: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/CodeCloudApplicationMember' } }
         complete: { type: boolean, description: Every caller-visible member fits in this response. }
+        build_lineage: { $ref: '#/components/schemas/CodeCloudApplicationBuildLineage' }
+    CodeCloudApplicationBuildLineage:
+      type: object
+      additionalProperties: false
+      description: Current signed build origin and independently observed digest, between members visible in this application response.
+      required: [items, complete]
+      properties:
+        items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/CodeCloudApplicationBuildLink' } }
+        complete: { type: boolean, description: All caller-visible members and verified builds fit in this response. }
+    CodeCloudApplicationBuildLink:
+      type: object
+      additionalProperties: false
+      required: [repository_id, commit, image_digest, workload_id, receipt]
+      properties:
+        repository_id: { $ref: '#/components/schemas/ProductID' }
+        commit: { type: string, pattern: '^[0-9a-f]{40}$' }
+        image_digest: { $ref: '#/components/schemas/AssessmentReportDigest' }
+        workload_id: { $ref: '#/components/schemas/ProductID' }
+        receipt: { $ref: '#/components/schemas/AssessmentReportDigest' }
     CodeCloudApplicationPage:
       type: object
       additionalProperties: false

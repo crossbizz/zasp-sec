@@ -112,6 +112,36 @@ describe("production application inventory", () => {
       [request.method, new URL(request.url).pathname])).toEqual(Array.from({ length: 3 }, () => ["GET", `/api/v1/assets/${image.id}`]));
   });
 
+  it("T-G12 renders signed lineage between visible members and refuses a link to an absent workload", async () => {
+    const workload = { ...member, id: id(13), kind: "workload", name: "Support production workload" };
+    const linkedApp = { ...application, asset_count: 2 };
+    const unresolved = { ...otherApplication, asset_count: 1 };
+    const proof = { repository_id: member.id, workload_id: workload.id,
+      commit: "a".repeat(40), image_digest: `sha256:${"b".repeat(64)}`, receipt: `sha256:${"c".repeat(64)}` };
+    const fetch = vi.fn(async (request: Request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === `/api/v1/applications/${linkedApp.id}`) return json({
+        application: linkedApp, members: [member, workload], complete: true, build_lineage: { items: [proof], complete: true },
+      });
+      if (pathname === `/api/v1/applications/${unresolved.id}`) return json({
+        application: unresolved, members: [member], complete: true, build_lineage: { items: [proof], complete: true },
+      });
+      throw new Error(`Unexpected path ${pathname}`);
+    });
+    const client = createAPIClient({ fetch, generateCorrelationID: () => id(30) });
+    const view = (selectedID: string) => <APIProvider client={client}>
+      <ProductionApplicationsView scope={scope} selectedID={selectedID} canReadFindings onNavigate={vi.fn()} />
+    </APIProvider>;
+    const rendered = render(view(linkedApp.id));
+    const lineage = await screen.findByRole("region", { name: "Verified build lineage" });
+    expect(within(lineage).getByText(`${member.name} → ${workload.name}`)).toBeVisible();
+    expect(within(lineage).getByText(proof.image_digest)).toBeVisible();
+    expect(within(lineage).getByText(proof.receipt)).toBeVisible();
+    rendered.rerender(view(unresolved.id));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The application is unavailable");
+    expect(screen.queryByText(proof.receipt)).toBeNull();
+  });
+
   it("shows an authorized CI-only application without inventing an inventory asset", async () => {
     const { view, fetch } = fixture();
     render(view(otherApplication.id));
