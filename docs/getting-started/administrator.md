@@ -516,7 +516,7 @@ All of the commands in this section were run in the authoring environment for th
 
 ### Enroll a CI assessment producer
 
-In the target Environment, give each CI producer a dedicated intake token and enroll its Ed25519 public key for the approved repository or exact image digest. Keep the private key and original signed report in CI. Record the producer grant and intake receipt with the Environment and immutable subject. To stop new submissions, revoke the grant or the dedicated token. [Enroll and submit signed CI evidence](/guides/api-tokens-and-sdks#submit-signed-ci-evidence)
+In the target Environment, give each CI producer a dedicated intake token and enroll its Ed25519 public key for the approved repository or exact image digest. Keep the private key and original signed report in CI. Record the producer grant and intake receipt with the Environment and immutable subject. To stop new submissions, revoke the grant or the dedicated token. [Enroll and submit signed CI evidence](../../fern/docs/pages/guides/api-tokens-and-sdks.mdx#submit-signed-ci-evidence)
 
 ### Start, stop, status
 
@@ -658,10 +658,10 @@ The evaluation chart supports `securityAgent.planner` and the bundled SaaS conne
 
 Use the authorized scope for each qualification. Collect a provider receipt for the approved installation or account.
 
-1. Confirm organization administration and the read-only discovery grant for the approved GitHub repositories. Authorize PR reads, Checks publication, and the optional draft writer separately. A pending Nango connection can resume after organization approval. [GitHub setup and authorization recovery](/integrations/github)
-2. Verify the exact ECR image digest against the independent EKS reader's cluster, namespace, and running workload evidence. Review the replacement image assessment and the complete eligible workload set, including endpoints that can still serve. While an old digest remains eligible, verification stays pending. A stale or incomplete read leaves current coverage unknown. A confirmed return of the affected digest reopens a verified occurrence. [Rollout verification](/code-to-cloud#verify-the-running-workload)
+1. Confirm organization administration and the read-only discovery grant for the approved GitHub repositories. Authorize PR reads, Checks publication, and the optional draft writer separately. A pending Nango connection can resume after organization approval. [GitHub setup and authorization recovery](../../fern/docs/pages/integrations/github.mdx)
+2. Verify the exact ECR image digest against the independent EKS reader's cluster, namespace, and running workload evidence. Review the replacement image assessment and the complete eligible workload set, including endpoints that can still serve. While an old digest remains eligible, verification stays pending. A stale or incomplete read leaves current coverage unknown. A confirmed return of the affected digest reopens a verified occurrence. [Rollout verification](../../fern/docs/pages/getting-started/code-to-cloud.mdx#verify-the-running-workload)
 3. For a Container Fix draft, confirm the reviewed source binding to the repository commit, Dockerfile path and line, file hash, and current base image digest. A missing, stale, or revoked binding leaves a manual handoff and blocks new draft writes. Production verification uses separate evidence for the built image and rollout. [Container Fix source evidence](https://github.com/crossbizz/zasp-sec/blob/7254e7fe60572857565d4bbd718dc7657ca88153/docs/v8/container-fix-source.md)
-4. For period reporting, capture the snapshot in the selected Environment and retain its ID with the reporting period. A downstream delivery requires its own approved destination and receipt. Review any access or coverage gap before sharing the evidence. [Compliance period evidence](/concepts/compliance#code-to-cloud-period-evidence)
+4. For period reporting, capture the snapshot in the selected Environment and retain its ID with the reporting period. A downstream delivery requires its own approved destination and receipt. Review any access or coverage gap before sharing the evidence. [Compliance period evidence](../../fern/docs/pages/concepts/compliance.mdx#code-to-cloud-period-evidence)
 
 Record ticket and PR receipts independently from provider read-back used to verify the affected scope.
 
