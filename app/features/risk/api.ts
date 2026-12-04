@@ -1,4 +1,5 @@
 import type { APIClient } from "../../../apps/web/api/client";
+import { createAdvisoryInventoryReader, type AdvisoryInventoryReader } from "../../../apps/web/api/advisory-inventory";
 import { APITransportError, requireAPIData } from "../../../apps/web/api/client";
 import { decodeAttackPath, decodeAttackPathPage, decodeBreakOptionPage, decodeFinding, decodeFindingPage, decodeFindingQueuePage, decodeInventoryDetail, decodeInventoryPage } from "../../../apps/web/api/decoders";
 import type { FindingQueueFilters, FindingQueuePage } from "../../../apps/web/api/finding-queue";
@@ -18,6 +19,7 @@ export type RiskMutationResult = VersionedRisk<Finding> & Readonly<{ auditID: st
 
 export type ProductionRiskAPI = Readonly<{
   readRelationships?: RelationshipReader;
+  readAdvisoryInventory?: AdvisoryInventoryReader;
   listFindings(signal?: AbortSignal): Promise<readonly Finding[]>;
   listFindingQueue?(filters: FindingQueueFilters, cursor?: string, signal?: AbortSignal, limit?: number): Promise<FindingQueuePage>;
   getFinding(id: string, signal?: AbortSignal): Promise<VersionedRisk<Finding>>;
@@ -40,6 +42,7 @@ export type PathNode = Readonly<{ name: string; kind: "agent" | "tool" | "identi
 export function createProductionRiskAPI(client: APIClient, credentialKind: CredentialKind = "browser"): ProductionRiskAPI {
   return {
     readRelationships: createRelationshipReader(client),
+    readAdvisoryInventory: createAdvisoryInventoryReader(client),
     async listFindings(signal) {
       const loaded = await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/findings", { params: { query: { cursor, limit: 100 } }, signal }), decodeFindingPage), { maximumItems: 10_000, maximumPages: 100 });
       return loaded.items;

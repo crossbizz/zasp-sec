@@ -213,6 +213,9 @@ screens:
       - id: view_findings
         operation_id: listFindings
         availability: available
+      - id: view_advisory_workload_impact
+        operation_id: listAdvisoryImpact
+        availability: available
       - id: view_finding
         operation_id: getFinding
         availability: available

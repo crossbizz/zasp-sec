@@ -3767,6 +3767,23 @@ paths:
         '200': { description: Authorized Asset., content: { application/json: { schema: { $ref: '#/components/schemas/InventoryDetail' } } } }
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/advisory-impact:
+    get:
+      operationId: listAdvisoryImpact
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+        - ProductAPIToken: []
+      summary: List advisory impact across authorized Kubernetes workloads
+      description: A confirmed match establishes workload impact. A no-match is scoped to its assessed container and digest. Workload impact remains unknown without sufficient evidence.
+      parameters:
+        - { name: advisory, in: query, required: true, schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' } }
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200': { description: Authorized workload coverage for one advisory., content: { application/json: { schema: { $ref: '#/components/schemas/AdvisoryInventoryPage' } } } }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/findings:
     get:
       operationId: listFindings
@@ -12762,6 +12779,37 @@ components:
         framework: { type: string, enum: [owasp_agentic_top10_2026, owasp_llm_top10_2025, mitre_atlas, nist_ai_rmf_1_0, iso_iec_42001_2023, eu_ai_act] }
         control: { type: string, minLength: 1, maxLength: 32 }
         title: { type: string, minLength: 1, maxLength: 128 }
+    AdvisoryInventoryEvidence:
+      type: object
+      additionalProperties: false
+      required: [finding_id, occurrence_id, container_name, digest, impact, deployment_observed_at, assessment_observed_at, fresh_until]
+      properties:
+        finding_id: { $ref: '#/components/schemas/ProductID' }
+        occurrence_id: { $ref: '#/components/schemas/ProductID' }
+        container_name: { type: string, pattern: '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$' }
+        digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        impact: { type: string, enum: [affected, assessed_without_match] }
+        deployment_observed_at: { type: string, format: date-time }
+        assessment_observed_at: { type: string, format: date-time }
+        fresh_until: { type: string, format: date-time }
+    AdvisoryInventoryRow:
+      type: object
+      additionalProperties: false
+      required: [workload_id, workload_name, workload_kind, impact]
+      properties:
+        workload_id: { $ref: '#/components/schemas/ProductID' }
+        workload_name: { type: string, minLength: 1, maxLength: 256 }
+        workload_kind: { type: string, enum: [asset, runtime] }
+        impact: { type: string, enum: [affected, unknown] }
+        evidence: { $ref: '#/components/schemas/AdvisoryInventoryEvidence' }
+    AdvisoryInventoryPage:
+      type: object
+      additionalProperties: false
+      required: [advisory, items, page_info]
+      properties:
+        advisory: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' }
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/AdvisoryInventoryRow' } }
+        page_info: { $ref: '#/components/schemas/PageInfo' }
     FindingPage:
       type: object
       additionalProperties: false

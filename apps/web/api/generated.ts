@@ -588,6 +588,26 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/advisory-impact": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * List advisory impact across authorized Kubernetes workloads
+         * @description A confirmed match establishes workload impact. A no-match is scoped to its assessed container and digest. Workload impact remains unknown without sufficient evidence.
+         */
+        readonly get: operations["listAdvisoryImpact"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/agents": {
         readonly parameters: {
             readonly query?: never;
@@ -4812,6 +4832,34 @@ export type components = {
         readonly AddonVersionPage: {
             readonly items: readonly components["schemas"]["AddonVersionDetail"][];
             readonly next_cursor: components["schemas"]["ProductID"] | null;
+        };
+        readonly AdvisoryInventoryEvidence: {
+            /** Format: date-time */
+            readonly assessment_observed_at: string;
+            readonly container_name: string;
+            /** Format: date-time */
+            readonly deployment_observed_at: string;
+            readonly digest: string;
+            readonly finding_id: components["schemas"]["ProductID"];
+            /** Format: date-time */
+            readonly fresh_until: string;
+            /** @enum {string} */
+            readonly impact: "affected" | "assessed_without_match";
+            readonly occurrence_id: components["schemas"]["ProductID"];
+        };
+        readonly AdvisoryInventoryPage: {
+            readonly advisory: string;
+            readonly items: readonly components["schemas"]["AdvisoryInventoryRow"][];
+            readonly page_info: components["schemas"]["PageInfo"];
+        };
+        readonly AdvisoryInventoryRow: {
+            readonly evidence?: components["schemas"]["AdvisoryInventoryEvidence"];
+            /** @enum {string} */
+            readonly impact: "affected" | "unknown";
+            readonly workload_id: components["schemas"]["ProductID"];
+            /** @enum {string} */
+            readonly workload_kind: "asset" | "runtime";
+            readonly workload_name: string;
         };
         readonly AgentAccess: {
             readonly agent_id: components["schemas"]["ProductID"];
@@ -10196,6 +10244,9 @@ export type AddonScanReceipt = components['schemas']['AddonScanReceipt'];
 export type AddonScanSubmission = components['schemas']['AddonScanSubmission'];
 export type AddonVersionDetail = components['schemas']['AddonVersionDetail'];
 export type AddonVersionPage = components['schemas']['AddonVersionPage'];
+export type AdvisoryInventoryEvidence = components['schemas']['AdvisoryInventoryEvidence'];
+export type AdvisoryInventoryPage = components['schemas']['AdvisoryInventoryPage'];
+export type AdvisoryInventoryRow = components['schemas']['AdvisoryInventoryRow'];
 export type AgentAccess = components['schemas']['AgentAccess'];
 export type AgentActionAnalysis = components['schemas']['AgentActionAnalysis'];
 export type AgentEvidencePack = components['schemas']['AgentEvidencePack'];
@@ -12008,6 +12059,34 @@ export interface operations {
             };
             readonly 401: components["responses"]["ProductErrorResponse"];
             readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly listAdvisoryImpact: {
+        readonly parameters: {
+            readonly query: {
+                readonly advisory: string;
+                /** @description Opaque cursor returned by the preceding page. */
+                readonly cursor?: components["parameters"]["PageCursor"];
+                /** @description Maximum number of records to return. */
+                readonly limit?: components["parameters"]["PageLimit"];
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Authorized workload coverage for one advisory. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["AdvisoryInventoryPage"];
+                };
+            };
+            readonly 401: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };

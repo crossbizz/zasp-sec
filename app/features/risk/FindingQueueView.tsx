@@ -6,6 +6,8 @@ import { useAPIQuery } from "../../api/query";
 import { Time, formatTime } from "../../components/time";
 import { Badge, Button, Card, Field, MetricGrid, Modal, SearchBox, Select } from "../../components/ui";
 import { CaptureGettingStarted } from "../onboarding/CaptureGettingStarted";
+import type { AdvisoryInventoryReader } from "../../../apps/web/api/advisory-inventory";
+import { AdvisoryInventory } from "./AdvisoryInventory";
 import {
   findingBuckets, findingPriorities, findingQueues, findingSurfaces, findingTypes,
   type FindingBucket, type FindingOccurrence, type FindingQueueFilters, type FindingQueuePage, type GroupedFinding,
@@ -59,8 +61,9 @@ function filterScope(filters: FindingQueueFilters) {
   return JSON.stringify([filters.q, filters.advisory, filters.team, filters.application, filters.type, filters.surface, filters.priority]);
 }
 
-export function FindingQueueView({ list, describeFinding, onOpen, onNavigate, authority, restore, drawerOpen, initialFilters }: {
+export function FindingQueueView({ list, readAdvisoryInventory, describeFinding, onOpen, onNavigate, authority, restore, drawerOpen, initialFilters }: {
   list: ListFindingQueue;
+  readAdvisoryInventory?: AdvisoryInventoryReader;
   describeFinding: DisplayFinding;
   onOpen(id: string, occurrenceID?: string, position?: FindingQueuePosition): void;
   onNavigate(path: string): void;
@@ -163,6 +166,7 @@ export function FindingQueueView({ list, describeFinding, onOpen, onNavigate, au
         <FilterChip label="Recently discovered" active={filters.recent} remove={() => change("recent", undefined)} />
         <FilterChip label="Recently verified" active={filters.verified_recent} remove={() => change("verified_recent", undefined)} />
       </div>}
+      {filters.advisory && readAdvisoryInventory && <AdvisoryInventory key={filters.advisory} advisory={filters.advisory} list={readAdvisoryInventory} openFinding={openFinding} />}
       <div className="finding-queue__toolbar finding-queue__table-toolbar">
         <div role="group" aria-label="Table unit" className="button-row">
           <Button type="button" aria-pressed={unit === "group"} onClick={() => setUnit("group")}>Grouped</Button>

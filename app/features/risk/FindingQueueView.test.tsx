@@ -67,6 +67,16 @@ function fixture(scopeRows: readonly GroupedFinding[] = groups, onNavigate = vi.
     if (!authorized()) return json({
       code: "authorization_rejected", message: "Authorization rejected", correlation_id: id(201), retryable: false,
     }, { status: 403 });
+    if (url.pathname === "/api/v1/advisory-impact") {
+      expect(query.get("advisory")).toBe("ZADV-026");
+      const evidence = { finding_id: groups[0].id, occurrence_id: groups[0].occurrences![1].id, container_name: "api",
+        digest: `sha256:${"a".repeat(64)}`, deployment_observed_at: recent, assessment_observed_at: recent, fresh_until: new Date(Date.now() + 60_000).toISOString() };
+      return json({ advisory: "ZADV-026", items: [
+        { workload_id: id(450), workload_kind: "runtime", workload_name: "Support Assistant", impact: "affected", evidence: { ...evidence, impact: "affected" } },
+        { workload_id: id(451), workload_kind: "asset", workload_name: "Billing Worker", impact: "unknown", evidence: { ...evidence, impact: "assessed_without_match" } },
+        { workload_id: id(452), workload_kind: "runtime", workload_name: "batch-export", impact: "unknown" },
+      ], page_info: { has_more: false, next_cursor: null } });
+    }
     if (url.pathname.startsWith("/api/v1/findings/")) {
       const result = scopeRows.find(finding => url.pathname === `/api/v1/findings/${finding.id}`);
       return result ? json(result, { headers: { ETag: '"1"' } }) : json({
@@ -270,5 +280,12 @@ describe("production findings queue", () => {
     const url = new URL(fetch.mock.calls.filter(([request]) => new URL(request.url).pathname === "/api/v1/findings").at(-1)![0].url);
     expect(url.searchParams.get("advisory")).toBe("ZADV-026");
     expect(url.searchParams.get("view")).toBe("all");
+    fireEvent.click(screen.getByRole("button", { name: "Check workload impact" }));
+    const workloads = await screen.findByRole("table", { name: "Workload impact for ZADV-026" });
+    expect(within(workloads).getByRole("row", { name: /Support Assistant Affected/ })).toBeVisible();
+    expect(within(workloads).getByRole("row", { name: /Billing Worker Unknown No match in assessed container/ })).toBeVisible();
+    const unassessed = within(workloads).getByRole("row", { name: /batch-export Unknown/ });
+    expect(unassessed).toBeVisible();
+    expect(within(unassessed).queryByRole("button", { name: "Open finding" })).toBeNull();
   });
 });
