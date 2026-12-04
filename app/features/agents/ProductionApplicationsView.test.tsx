@@ -51,6 +51,67 @@ describe("production application inventory", () => {
     expect(navigate).toHaveBeenCalledWith(findingApplicationLink(application.id, scope));
   });
 
+  it("T-G03-a opens one shared image identity through current asset authorization in both applications", async () => {
+    const user = userEvent.setup();
+    const image = { ...member, id: id(21), kind: "image", name: "support-api:12" };
+    const appOne = { ...application, asset_count: 2 };
+    const appTwo = { ...otherApplication, name: "Billing Worker", asset_count: 2 };
+    const secondRepository = { ...member, id: id(22), name: "northstar/billing-api" };
+    const freshUntil = "2026-12-03T00:00:00Z";
+    const summary = {
+      id: image.id, name: image.name, kind: "asset", owner: "Image Maintainers", team: "Build Platform", tags: [], evidence_id: image.evidence_id,
+      confidence_basis_points: 9500, first_seen: at, last_seen: at, observed_at: at, fresh_until: freshUntil, freshness_state: "fresh",
+      version: 1, provider: "aws", source_kind: "aws_ecr_image", discovery: { method: "provider_api", platform: "aws_ecr", signals: [] },
+      management_state: "not_applicable", last_activity_at: null, activity_state: "not_applicable",
+    };
+    const asset = {
+      summary,
+      sources: [{ integration_id: id(24), provider: "aws", source: "aws", source_identifier: `sha256:${"b".repeat(64)}`,
+        snapshot_id: id(25), generation: 1, evidence_id: image.evidence_id, confidence_basis_points: 9500, observed_at: at,
+        fresh_until: freshUntil, projection_version: 1, winning: true }],
+      evidence: [{ id: image.evidence_id, checksum: `sha256:${"a".repeat(64)}`, media_type: "application/json", schema_version: "raw_v1",
+        parser_version: "parser_v1", tool_version: "tool_v1", collected_at: at, size_bytes: 128 }],
+    };
+    let assetRead = 0;
+    const fetch = vi.fn(async (request: Request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === `/api/v1/applications/${appOne.id}`) return json({ application: appOne, members: [member, image], complete: true });
+      if (pathname === `/api/v1/applications/${appTwo.id}`) return json({ application: appTwo, members: [image, secondRepository], complete: true });
+      if (pathname === `/api/v1/assets/${image.id}`) {
+        assetRead += 1;
+        if (assetRead === 1) return json(asset);
+        if (assetRead === 2) return json({ code: "authorization_rejected", message: "Forbidden", retryable: false, correlation_id: id(30) }, 403);
+        return json({ ...asset, summary: { ...summary, id: id(23), owner: "Unrelated asset owner" } });
+      }
+      throw new Error(`Unexpected path ${pathname}`);
+    });
+    const client = createAPIClient({ fetch, generateCorrelationID: () => id(30) });
+    const view = (selectedID: string) => <APIProvider client={client}>
+      <ProductionApplicationsView scope={scope} selectedID={selectedID} canReadFindings onNavigate={vi.fn()} />
+    </APIProvider>;
+    const rendered = render(view(appOne.id));
+    let drawer = await screen.findByRole("dialog", { name: appOne.name });
+    expect(within(drawer).getByRole("button", { name: member.name })).toBeVisible();
+    const imageButton = within(drawer).getByRole("button", { name: image.name });
+    await user.click(imageButton);
+    expect(await within(drawer).findByText(summary.owner)).toBeVisible();
+    expect(within(drawer).getByText(image.id)).toBeVisible();
+    await user.click(within(drawer).getByRole("button", { name: "Close asset details" }));
+    expect(imageButton).toHaveFocus();
+
+    rendered.rerender(view(appTwo.id));
+    drawer = await screen.findByRole("dialog", { name: appTwo.name });
+    expect(within(drawer).getByRole("button", { name: secondRepository.name })).toBeVisible();
+    await user.click(within(drawer).getByRole("button", { name: image.name }));
+    expect(await within(drawer).findByRole("alert")).toHaveTextContent("Asset details could not be refreshed");
+    expect(within(drawer).queryByText(summary.owner)).toBeNull();
+    await user.click(within(drawer).getByRole("button", { name: "Retry" }));
+    expect(await within(drawer).findByRole("alert")).toHaveTextContent("Asset details could not be refreshed");
+    expect(within(drawer).queryByText("Unrelated asset owner")).toBeNull();
+    expect(fetch.mock.calls.filter(([request]) => new URL(request.url).pathname.startsWith("/api/v1/assets/")).map(([request]) =>
+      [request.method, new URL(request.url).pathname])).toEqual(Array.from({ length: 3 }, () => ["GET", `/api/v1/assets/${image.id}`]));
+  });
+
   it("shows an authorized CI-only application without inventing an inventory asset", async () => {
     const { view, fetch } = fixture();
     render(view(otherApplication.id));
