@@ -94,8 +94,11 @@ func TestTG14FindingMCPUsesCurrentProductRead(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(finding))
 	})
-	other := handlerResponse("unused")
-	composition, err := NewComposition(Dependencies{Session: other, Identity: other, Inventory: other, Risk: risk, Workflow: other, Connector: other})
+	composition, err := NewComposition(Dependencies{
+		Session: handlerResponse("session"), Identity: handlerResponse("identity"),
+		Inventory: handlerResponse("inventory"), Risk: risk,
+		Workflow: handlerResponse("workflow"), Connector: handlerResponse("connector"),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
