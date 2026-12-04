@@ -118,7 +118,8 @@ ALTER TABLE zasp_code_cloud.fix_review_events OWNER TO zasp_discovery_authority;
 REVOKE ALL ON TABLE zasp_code_cloud.fix_review_events FROM PUBLIC;
 ALTER TABLE zasp_code_cloud.fix_review_events ADD COLUMN IF NOT EXISTS amendment jsonb;
 ALTER TABLE zasp_code_cloud.fix_review_events ADD COLUMN IF NOT EXISTS reviewed_plan_version bigint;
-CREATE OR REPLACE TRIGGER immutable_fix_review_events BEFORE UPDATE OR DELETE OR TRUNCATE ON zasp_code_cloud.fix_review_events
+-- Review events cannot be rewritten. The scoped source-retention purge may remove them.
+CREATE OR REPLACE TRIGGER immutable_fix_review_events BEFORE UPDATE OR TRUNCATE ON zasp_code_cloud.fix_review_events
  FOR EACH STATEMENT EXECUTE FUNCTION zasp_temporal67.immutable();
 
 DO $fix_ownership$
