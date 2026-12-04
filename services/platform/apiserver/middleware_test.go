@@ -47,6 +47,58 @@ func TestProductMiddlewareAuthenticatesCookieAndOwnsRequestIdentity(t *testing.T
 	}
 }
 
+func TestProductMiddlewareDistinguishesSessionLookupFailureFromExpiredSession(t *testing.T) {
+	databaseUnavailable := errors.Join(ErrRepositoryUnavailable, context.DeadlineExceeded)
+	for _, deployment := range []struct {
+		mode         string
+		organization domain.ProductID
+	}{
+		{mode: "saas"},
+		{mode: "single_tenant", organization: fixtureRequestIdentity(t).Scope.OrganizationID()},
+	} {
+		t.Run(deployment.mode, func(t *testing.T) {
+			for _, test := range []struct {
+				name       string
+				credential CredentialKind
+				dbErr      error
+				status     int
+				code       string
+				retry      bool
+			}{
+				{name: "browser database unavailable", credential: CredentialBrowserSession, dbErr: databaseUnavailable, status: http.StatusServiceUnavailable, code: "provider_unavailable", retry: true},
+				{name: "session missing", credential: CredentialBrowserSession, dbErr: ErrRepositoryNotFound, status: http.StatusUnauthorized, code: "authentication_required"},
+				{name: "PAT database unavailable", credential: CredentialBearerToken, dbErr: databaseUnavailable, status: http.StatusUnauthorized, code: "authentication_required"},
+			} {
+				t.Run(test.name, func(t *testing.T) {
+					repository := &PostgresRepository{database: &inventoryJSONDatabase{err: test.dbErr}, currentAuthorization: true}
+					authenticate, err := deploymentAuthenticator(repository.Authenticate, deployment.mode, deployment.organization)
+					if err != nil {
+						t.Fatal(err)
+					}
+					handler := newTestMiddleware(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+						t.Error("failed lookup reached a protected handler")
+					}), authenticate)
+					request := httptest.NewRequest(http.MethodGet, "https://app.zasp.test/api/v1/session/bootstrap", nil)
+					if test.credential == CredentialBrowserSession {
+						request.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: "session-fixture"})
+					} else {
+						request.Header.Set("Authorization", "Bearer token-fixture")
+					}
+					response := httptest.NewRecorder()
+					handler.ServeHTTP(response, request)
+					var body struct {
+						Code      string `json:"code"`
+						Retryable bool   `json:"retryable"`
+					}
+					if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || response.Code != test.status || body.Code != test.code || body.Retryable != test.retry {
+						t.Fatalf("got HTTP %d %+v, want %d %s (retryable=%t)", response.Code, body, test.status, test.code, test.retry)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestProductMiddlewareSeparatesAuthenticationAndBrowserMutationRejection(t *testing.T) {
 	identity := fixtureRequestIdentity(t)
 	next, err := NewRouter([]Operation{{Method: http.MethodPost, Pattern: "/api/v1/session/sign-out", Security: []CredentialKind{CredentialBrowserSession}, RequireCSRF: true, Handler: http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNoContent) })}})

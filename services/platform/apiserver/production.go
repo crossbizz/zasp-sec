@@ -338,6 +338,9 @@ func deploymentAuthenticator(authenticate Authenticator, mode string, organizati
 	}
 	return func(ctx context.Context, credential Credential) (RequestIdentity, error) {
 		identity, err := authenticate(ctx, credential)
+		if credential.Kind == CredentialBrowserSession && errors.Is(err, ErrRepositoryUnavailable) {
+			return RequestIdentity{}, ErrRepositoryUnavailable
+		}
 		if err != nil || mode == "single_tenant" && identity.Scope.OrganizationID() != organization {
 			return RequestIdentity{}, ErrRepositoryAuthentication
 		}

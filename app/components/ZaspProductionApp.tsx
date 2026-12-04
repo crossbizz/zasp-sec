@@ -276,24 +276,45 @@ function ProductionAppContent() {
     window.addEventListener("popstate", onPopState);
     return () => { mounted = false; window.removeEventListener("popstate", onPopState); };
   }, [routes, session]);
-  // A scope switch can advance the authorization revision. Retry the active
-  // scope reconciliation only while its authorization projection is pending.
+  // Automatic recovery always rereads the session, including after a scope switch.
   const reconcileScope = session.scopeSwitch.status === "error" && session.scopeSwitch.error?.code === "scope_reconciliation_failed";
-  const authorizationPending = session.status === "error" && session.authorizationStatus === "pending" &&
+  const retryReason = session.status === "error" ? session.retryReason : undefined;
+  const retryEligible = retryReason !== undefined &&
     (session.scopeSwitch.status === "idle" || reconcileScope);
-  const retrySession = reconcileScope ? session.scopeSwitch.retry : session.retry;
-  const pendingRetries = useRef(0);
-  const [pendingAttempt, setPendingAttempt] = useState(0);
+  const retrySession = session.retry;
+  const [sessionRetryAttempts, setSessionRetryAttempts] = useState(0);
+  const retryAutomatically = retryEligible && sessionRetryAttempts < 8;
   useEffect(() => {
-    if (!authorizationPending) { if (session.status === "authenticated") pendingRetries.current = 0; return; }
-    if (pendingRetries.current >= 8) return;
-    const timer = window.setTimeout(() => { pendingRetries.current++; setPendingAttempt((current) => current + 1); void retrySession(); }, 2000);
+    if (session.status !== "authenticated" && session.status !== "unauthenticated") return;
+    let active = true;
+    queueMicrotask(() => { if (active) setSessionRetryAttempts(0); });
+    return () => { active = false; };
+  }, [session.status]);
+  useEffect(() => {
+    if (!retryAutomatically) return;
+    const timer = window.setTimeout(() => {
+      setSessionRetryAttempts((attempts) => attempts + 1);
+      void retrySession();
+    }, 2_000);
     return () => window.clearTimeout(timer);
-  }, [authorizationPending, retrySession, session.status, pendingAttempt]);
-  if (session.status === "loading") return <AuthPage><h1>Loading Zasp</h1><p role="status">Loading authenticated session…</p></AuthPage>;
+  }, [retryAutomatically, retrySession, sessionRetryAttempts]);
+  if (session.status === "loading") return <AuthPage><h1>Loading Zasp</h1><p role="status">{sessionRetryAttempts ? "Retrying the authenticated session…" : "Loading authenticated session…"}</p></AuthPage>;
   if (session.status === "unauthenticated") return <AuthPage><h1>Sign in to Zasp</h1><Button onClick={() => session.signIn(location)}>Sign in</Button><p><DeploymentSignInLink /></p></AuthPage>;
   if (session.status === "forbidden") return <AuthPage><h1>Scope unavailable</h1><p role="alert">Authorization rejected</p></AuthPage>;
-  if (session.status === "error") return <AuthPage><h1>{session.authorizationStatus === "pending" ? "Authorization pending" : "Session unavailable"}</h1>{session.authorizationStatus === "pending" && <p role="status">Current access is being applied. This usually takes a few seconds; the page retries on its own. You can also retry now.</p>}{session.scopeSwitch.status === "error" ? <><p role="alert">{session.scopeSwitch.error?.message ?? "Scope reconciliation failed"}</p><Button onClick={() => void session.scopeSwitch.retry()}>Retry scope reconciliation</Button></> : <Button onClick={() => void session.retry()}>Retry</Button>}</AuthPage>;
+  if (session.status === "error") {
+    const pending = retryReason === "pending";
+    return <AuthPage>
+      <h1>{pending ? "Authorization pending" : "Session unavailable"}</h1>
+      {retryEligible && <p role="status">
+        {retryAutomatically
+          ? pending ? "Zasp is applying your access. It will retry automatically." : "Your session is taking longer to load. Zasp will retry automatically."
+          : "Automatic retries have stopped. You can try again."}
+      </p>}
+      {session.scopeSwitch.status === "error"
+        ? <><p role="alert">{session.scopeSwitch.error?.message ?? "Scope reconciliation failed"}</p><Button onClick={() => void session.scopeSwitch.retry()}>Retry scope reconciliation</Button></>
+        : <Button onClick={() => void retrySession()}>Retry</Button>}
+    </AuthPage>;
+  }
   if (session.status !== "authenticated") return null;
   if (routes.length === 0) return <AuthPage><h1>No product capabilities</h1><p>Your account has no enabled product routes in this scope.</p><ProductionScopeSelector /><ProductionSignOutControl /></AuthPage>;
   const routeGroups = routes.reduce<{ label: string; routes: (typeof routes)[number][] }[]>((groups, route) => { const last = groups[groups.length - 1]; if (last && last.label === route.group) last.routes.push(route); else groups.push({ label: route.group, routes: [route] }); return groups; }, []);
