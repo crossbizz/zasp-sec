@@ -64,14 +64,14 @@ The operator creates a GitHub App once and configures it in the deployment. Ever
 
 ## Configure
 
-In the product, choose GitHub in the connector catalog.
+Ask your operator to create the GitHub integration through `POST /api/v1/integrations`.
 
 | Field | Value |
 | --- | --- |
 | Integration name | A name you will recognise |
 | Authorization mode | `github_app`. It is the only value the field accepts. |
 
-Save, open the integration and authorize: you continue on GitHub and install the App.
+Start authorization, then continue on GitHub and choose the organization and repository access for the App installation. Run a sync once authorization completes. [User guide](/user-guide#github)
 
 After authorization the integration shows the organization, the repository scope and the read-only permissions of the installation.
 
