@@ -2423,6 +2423,29 @@ paths:
         '413': { $ref: '#/components/responses/ProductErrorResponse' }
         '503': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/build-attestations:
+    post:
+      operationId: submitBuildAttestation
+      summary: Submit signed build provenance for one independently observed image digest
+      description: >-
+        An explicitly enrolled other-CI builder signs the retained repository commit and currently
+        observed artifact digest. The dedicated assessment token must remain current. The receipt
+        proves the origin of that artifact. SBOM coverage and deployment verification are independent.
+      security:
+        - ProductAPIToken: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/BuildAttestationInput' } } }
+      responses:
+        '200':
+          description: Original recorded build provenance receipt.
+          content: { application/json: { schema: { $ref: '#/components/schemas/BuildAttestationReceipt' } } }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/assessment-producer-grants/{id}:
     put:
       operationId: putAssessmentProducerGrant
@@ -9612,6 +9635,43 @@ components:
         coverage: { type: string, enum: [complete, partial] }
         finding_count: { type: integer, minimum: 0, maximum: 10000 }
         component_count: { type: integer, minimum: 0, maximum: 10000 }
+    BuildAttestationInput:
+      type: object
+      additionalProperties: false
+      required: [claim, signature]
+      properties:
+        claim:
+          type: object
+          additionalProperties: false
+          required: [producer_id, application_id, trust_version, organization_id, workspace_id, environment_id, kind, issuer, builder, workflow, repository_id, commit, image_digest, run_id, observed_at]
+          description: Canonical build provenance statement signed with the independently enrolled key.
+          properties:
+            producer_id: { $ref: '#/components/schemas/ProductID' }
+            application_id: { $ref: '#/components/schemas/ProductID' }
+            trust_version: { type: integer, minimum: 1, maximum: 2147483647 }
+            organization_id: { $ref: '#/components/schemas/ProductID' }
+            workspace_id: { $ref: '#/components/schemas/ProductID' }
+            environment_id: { $ref: '#/components/schemas/ProductID' }
+            kind: { type: string, const: build_provenance }
+            issuer: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,511}$' }
+            builder: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,511}$' }
+            workflow: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,511}$' }
+            repository_id: { $ref: '#/components/schemas/ProductID' }
+            commit: { type: string, pattern: '^[0-9a-f]{40}$' }
+            image_digest: { $ref: '#/components/schemas/AssessmentReportDigest' }
+            run_id: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:/+-]{0,127}$' }
+            observed_at: { type: string, format: date-time }
+        signature: { type: string, format: byte, minLength: 88, maxLength: 88, description: Base64-encoded Ed25519 signature. }
+    BuildAttestationReceipt:
+      type: object
+      additionalProperties: false
+      required: [kind, receipt, repository_id, commit, image_digest]
+      properties:
+        kind: { type: string, const: build_provenance }
+        receipt: { $ref: '#/components/schemas/AssessmentReportDigest' }
+        repository_id: { $ref: '#/components/schemas/ProductID' }
+        commit: { type: string, pattern: '^[0-9a-f]{40}$' }
+        image_digest: { $ref: '#/components/schemas/AssessmentReportDigest' }
     AssessmentProducerGrantInput:
       type: object
       additionalProperties: false

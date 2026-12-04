@@ -766,7 +766,7 @@ describe("production workflow concurrency contract", () => {
         if (operation?.operationId) operations.set(operation.operationId, { path, method, operation });
       }
     }
-    assert.equal(operations.size, 305);
+    assert.equal(operations.size, 306);
     for (const operation of ["listComplianceEditions", "importComplianceEdition", "listComplianceCoverage", "listComplianceCoverageEvidence"]) assert.ok(operations.has(operation));
     for (const operationId of ["getSingleTestCleanupRecovery", "requestSingleTestCleanupRecovery"]) {
       assert.ok(operations.has(operationId), operationId);
@@ -1120,6 +1120,20 @@ describe("production workflow concurrency contract", () => {
       { $ref: "#/components/schemas/FindingUpdateInput" },
       { $ref: "#/components/schemas/FindingAcceptanceInput" },
     ]);
+  });
+
+  it("T-G12 publishes a separately authorized build provenance receipt", () => {
+    const operation = document.paths["/api/v1/build-attestations"].post;
+    assert.equal(operation.operationId, "submitBuildAttestation");
+    assert.deepEqual(operation.security, [{ ProductAPIToken: [] }]);
+    assert.equal(operation.requestBody.content["application/json"].schema.$ref, "#/components/schemas/BuildAttestationInput");
+    assert.equal(operation.responses["200"].content["application/json"].schema.$ref, "#/components/schemas/BuildAttestationReceipt");
+    assert.equal(operation.responses["409"].$ref, "#/components/responses/ProductErrorResponse");
+    const claim = document.components.schemas.BuildAttestationInput.properties.claim;
+    assert.equal(claim.additionalProperties, false);
+    assert.ok(claim.required.includes("trust_version"));
+    assert.equal(claim.properties.kind.const, "build_provenance");
+    assert.deepEqual(document.components.schemas.BuildAttestationReceipt.required, ["kind", "receipt", "repository_id", "commit", "image_digest"]);
   });
 
   it("T-G08 binds a container assessment separately from workload impact", () => {

@@ -974,6 +974,14 @@ paths:
       x-fern-sdk-method-name: submit
       x-fern-audiences:
         - api-token
+  /api/v1/build-attestations:
+    post:
+      tags:
+        - Assessment reports
+      x-fern-sdk-group-name: assessmentReports
+      x-fern-sdk-method-name: submitBuildAttestation
+      x-fern-audiences:
+        - api-token
   /api/v1/assessment-producer-grants/{id}:
     put:
       tags:

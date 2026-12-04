@@ -17,3 +17,4 @@ feature_v8_evidence_projection.sql
 feature_v8_github_checks.sql
 feature_v8_reliability.sql
 feature_v8_retention.sql
+feature_v8_build_attestations.sql

@@ -246,6 +246,7 @@ var coreOperations = withBrowserExpectedScope([]coreOperation{
 	{OperationDefinition{"GET", "/api/v1/addon-versions/{id}/ci-origin", "getAddonCIOrigin", "view", []string{"BrowserSession"}}, workflowDependency},
 	{OperationDefinition{"POST", "/api/v1/addon-scans", "submitAddonScan", "submit_addon_scans", []string{"ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"POST", "/api/v1/assessment-reports", "submitAssessmentReport", "submit_assessment_reports", []string{"ProductAPIToken"}}, workflowDependency},
+	{OperationDefinition{"POST", "/api/v1/build-attestations", "submitBuildAttestation", "submit_assessment_reports", []string{"ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"POST", "/api/v1/code-cloud/evidence-exports", "createCodeCloudPeriodExport", "view_compliance", []string{"BrowserSession"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/code-cloud/evidence-exports/{id}", "getCodeCloudPeriodExport", "view_compliance", []string{"BrowserSession"}}, workflowDependency},
 	{OperationDefinition{"PUT", "/api/v1/assessment-producer-grants/{id}", "putAssessmentProducerGrant", "manage_api_tokens", []string{"BrowserSession"}}, workflowDependency},

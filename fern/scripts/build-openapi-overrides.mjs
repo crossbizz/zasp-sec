@@ -283,6 +283,7 @@ const OPERATIONS = {
   mutateFindingOccurrence: ["findings", "mutateOccurrence"],
   reviewFindingOccurrence: ["findings", "reviewOccurrence"],
   submitAssessmentReport: ["assessmentReports", "submit"],
+  submitBuildAttestation: ["assessmentReports", "submitBuildAttestation"],
   putAssessmentProducerGrant: ["assessmentReports", "putProducerGrant"],
   listAttackPaths: ["attackPaths", "list"],
   getAttackPath: ["attackPaths", "get"],

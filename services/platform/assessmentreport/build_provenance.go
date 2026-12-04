@@ -24,6 +24,9 @@ type BuildTrust struct {
 }
 
 type BuildProvenance struct {
+	ProducerID     string    `json:"producer_id,omitempty"`
+	ApplicationID  string    `json:"application_id,omitempty"`
+	TrustVersion   int64     `json:"trust_version,omitempty"`
 	OrganizationID string    `json:"organization_id"`
 	WorkspaceID    string    `json:"workspace_id"`
 	EnvironmentID  string    `json:"environment_id"`

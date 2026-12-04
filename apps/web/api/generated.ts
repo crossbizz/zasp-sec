@@ -1328,6 +1328,26 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/build-attestations": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Submit signed build provenance for one independently observed image digest
+         * @description An explicitly enrolled other-CI builder signs the retained repository commit and currently observed artifact digest. The dedicated assessment token must remain current. The receipt proves the origin of that artifact. SBOM coverage and deployment verification are independent.
+         */
+        readonly post: operations["submitBuildAttestation"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/calibration/exports": {
         readonly parameters: {
             readonly query?: never;
@@ -5705,6 +5725,41 @@ export type components = {
             readonly origins: readonly components["schemas"]["BrowserObservedOrigin"][];
             /** @description Base64 uncompressed P-256 public point in 65-byte SEC1 format. */
             readonly public_key: string;
+        };
+        readonly BuildAttestationInput: {
+            /** @description Canonical build provenance statement signed with the independently enrolled key. */
+            readonly claim: {
+                readonly application_id: components["schemas"]["ProductID"];
+                readonly builder: string;
+                readonly commit: string;
+                readonly environment_id: components["schemas"]["ProductID"];
+                readonly image_digest: components["schemas"]["AssessmentReportDigest"];
+                readonly issuer: string;
+                /** @constant */
+                readonly kind: "build_provenance";
+                /** Format: date-time */
+                readonly observed_at: string;
+                readonly organization_id: components["schemas"]["ProductID"];
+                readonly producer_id: components["schemas"]["ProductID"];
+                readonly repository_id: components["schemas"]["ProductID"];
+                readonly run_id: string;
+                readonly trust_version: number;
+                readonly workflow: string;
+                readonly workspace_id: components["schemas"]["ProductID"];
+            };
+            /**
+             * Format: byte
+             * @description Base64-encoded Ed25519 signature.
+             */
+            readonly signature: string;
+        };
+        readonly BuildAttestationReceipt: {
+            readonly commit: string;
+            readonly image_digest: components["schemas"]["AssessmentReportDigest"];
+            /** @constant */
+            readonly kind: "build_provenance";
+            readonly receipt: components["schemas"]["AssessmentReportDigest"];
+            readonly repository_id: components["schemas"]["ProductID"];
         };
         /** @enum {string} */
         readonly BuiltInCoverageFramework: "owasp_agentic_top10" | "owasp_llm_top10" | "mitre_atlas" | "mitre_attack_enterprise" | "mitre_attack_mobile" | "mitre_attack_ics" | "nist_ai_rmf_1_0" | "eu_ai_act" | "hipaa_security_rule";
@@ -10339,6 +10394,8 @@ export type BrowserOriginDay = components['schemas']['BrowserOriginDay'];
 export type BrowserOriginReport = components['schemas']['BrowserOriginReport'];
 export type BrowserProfile = components['schemas']['BrowserProfile'];
 export type BrowserProfileRegistration = components['schemas']['BrowserProfileRegistration'];
+export type BuildAttestationInput = components['schemas']['BuildAttestationInput'];
+export type BuildAttestationReceipt = components['schemas']['BuildAttestationReceipt'];
 export type BuiltInCoverageFramework = components['schemas']['BuiltInCoverageFramework'];
 export type BuiltInRole = components['schemas']['BuiltInRole'];
 export type BuiltInRoleName = components['schemas']['BuiltInRoleName'];
@@ -13444,6 +13501,36 @@ export interface operations {
             readonly 401: components["responses"]["ProductErrorResponse"];
             readonly 403: components["responses"]["ProductErrorResponse"];
             readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly submitBuildAttestation: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["BuildAttestationInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Original recorded build provenance receipt. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BuildAttestationReceipt"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
             readonly 409: components["responses"]["ProductErrorResponse"];
             readonly 503: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];

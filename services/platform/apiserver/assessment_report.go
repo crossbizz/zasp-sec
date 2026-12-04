@@ -84,6 +84,8 @@ func serveAssessmentReports(db JSONDatabase, w http.ResponseWriter, r *http.Requ
 	switch route.OperationID {
 	case "submitAssessmentReport":
 		submitAssessmentReport(db, w, r, identity, time.Now().UTC())
+	case "submitBuildAttestation":
+		submitBuildAttestation(db, w, r, identity, time.Now().UTC())
 	case "putAssessmentProducerGrant":
 		putAssessmentProducerGrant(db, w, r, identity, route.PathParameters["id"], time.Now().UTC())
 	default:
@@ -280,6 +282,8 @@ func init() {
 	narrow := func(g RequestAuthorization, _ []any) bool {
 		return env(g) && g.Identity.CredentialKind == CredentialBearerToken && exactAssessmentPAT(g.Credential)
 	}
+	productStatementRules[buildAttestationBindingSQL] = productStatementRule{operations: []string{"submitBuildAttestation"}, arguments: 7, scope: 1, actor: 4, check: narrow}
+	productStatementRules[buildAttestationSubmitSQL] = productStatementRule{operations: []string{"submitBuildAttestation"}, arguments: 8, scope: 1, actor: 4, check: narrow}
 	productStatementRules[assessmentReportBindingSQL] = productStatementRule{operations: []string{"submitAssessmentReport"}, arguments: 7, scope: 1, actor: 4, check: narrow}
 	productStatementRules[assessmentReportSubmitSQL] = productStatementRule{operations: []string{"submitAssessmentReport"}, arguments: 6, scope: 1, actor: 4, check: narrow}
 	productStatementRules[assessmentProducerPutSQL] = productStatementRule{

@@ -285,6 +285,9 @@ screens:
       - id: submit_assessment_report
         operation_id: submitAssessmentReport
         availability: api_available
+      - id: submit_build_attestation
+        operation_id: submitBuildAttestation
+        availability: api_available
       - id: update_integration
         operation_id: updateIntegration
         availability: available

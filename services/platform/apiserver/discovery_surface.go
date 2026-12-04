@@ -129,7 +129,7 @@ func (surface *discoveryWorkflowSurface) ServeHTTP(writer http.ResponseWriter, r
 			return
 		}
 		surface.addons.ServeHTTP(writer, request, routed)
-	case "submitAssessmentReport", "putAssessmentProducerGrant":
+	case "submitAssessmentReport", "submitBuildAttestation", "putAssessmentProducerGrant":
 		if surface.evidenceDB == nil {
 			writeProductionError(writer, request, ErrRepositoryNotFound)
 			return

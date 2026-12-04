@@ -1,0 +1,193 @@
+-- An explicitly enrolled other-CI builder can attest the origin of one
+-- independently observed artifact. Keep that receipt distinct from SBOM
+-- coverage, production verification and application membership.
+CREATE TABLE IF NOT EXISTS zasp_code_cloud.build_attestation_trust (
+ organization_id text NOT NULL, workspace_id text NOT NULL, environment_id text NOT NULL,
+ producer_id text NOT NULL, version bigint NOT NULL CHECK(version>0), producer_version bigint NOT NULL CHECK(producer_version>0),
+ assessment_id text NOT NULL, finding_id text NOT NULL, occurrence_id text NOT NULL,
+ issuer text NOT NULL, builder text NOT NULL, workflow text NOT NULL, public_key text NOT NULL CHECK(public_key~'^[0-9a-f]{64}$'),
+ expires_at timestamptz NOT NULL, revoked_at timestamptz,
+ PRIMARY KEY(organization_id,workspace_id,environment_id,producer_id),
+ FOREIGN KEY(organization_id,workspace_id,environment_id,producer_id) REFERENCES zasp_code_cloud.assessment_producers ON DELETE CASCADE,
+ FOREIGN KEY(organization_id,workspace_id,environment_id,assessment_id) REFERENCES zasp_code_cloud.github_assessments ON DELETE CASCADE,
+ FOREIGN KEY(organization_id,workspace_id,environment_id,finding_id,occurrence_id) REFERENCES zasp_code_cloud.rollout_targets ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS zasp_code_cloud.build_attestation_receipts (
+ organization_id text NOT NULL, workspace_id text NOT NULL, environment_id text NOT NULL,
+ producer_id text NOT NULL, repository_id text NOT NULL, image_digest text NOT NULL CHECK(image_digest~'^sha256:[0-9a-f]{64}$'),
+ run_id text NOT NULL, receipt text NOT NULL CHECK(receipt~'^sha256:[0-9a-f]{64}$'),
+ signing_message text NOT NULL CHECK(octet_length(signing_message)<=4096), signature bytea NOT NULL CHECK(octet_length(signature)=64),
+ public_key text NOT NULL CHECK(public_key~'^[0-9a-f]{64}$'),
+ assessment_id text NOT NULL, deployment_evidence_id text NOT NULL, recorded_at timestamptz NOT NULL DEFAULT transaction_timestamp(),
+ PRIMARY KEY(organization_id,workspace_id,environment_id,producer_id,repository_id,image_digest,run_id),
+ FOREIGN KEY(organization_id,workspace_id,environment_id,producer_id) REFERENCES zasp_code_cloud.assessment_producers ON DELETE CASCADE,
+ FOREIGN KEY(organization_id,workspace_id,environment_id,assessment_id) REFERENCES zasp_code_cloud.github_assessments ON DELETE CASCADE
+);
+
+DO $attestation_tables$
+DECLARE name text;
+BEGIN
+ FOREACH name IN ARRAY ARRAY['build_attestation_trust','build_attestation_receipts'] LOOP
+  EXECUTE format('ALTER TABLE zasp_code_cloud.%I OWNER TO zasp_discovery_authority',name);
+  EXECUTE format('ALTER TABLE zasp_code_cloud.%I ENABLE ROW LEVEL SECURITY',name);
+  EXECUTE format('ALTER TABLE zasp_code_cloud.%I FORCE ROW LEVEL SECURITY',name);
+  EXECUTE format('REVOKE ALL ON zasp_code_cloud.%I FROM PUBLIC',name);
+  IF NOT EXISTS(SELECT FROM pg_policies WHERE schemaname='zasp_code_cloud' AND tablename=name AND policyname='authority') THEN
+   EXECUTE format('CREATE POLICY authority ON zasp_code_cloud.%I TO zasp_discovery_authority USING(true) WITH CHECK(true)',name);
+  END IF;
+ END LOOP;
+END $attestation_tables$;
+
+-- Uses the same owned-database operator boundary as deployment read-back.
+-- A producer can never enable its own signing authority.
+CREATE OR REPLACE FUNCTION zasp_code_cloud.configure_build_attestation(o text,w text,e text,pid text,expected bigint,settings jsonb) RETURNS bigint
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $configure$
+DECLARE producer zasp_code_cloud.assessment_producers%ROWTYPE; current_version bigint; expiry timestamptz;
+BEGIN
+ PERFORM zasp_code_cloud.require_rollout_writer();
+ IF NOT coalesce(public.zasp_valid_product_id(pid) AND expected BETWEEN 0 AND 2147483646
+   AND jsonb_typeof(settings)='object' AND octet_length(settings::text)<=4096,false) THEN
+  RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='build attestation enrollment rejected';
+ END IF;
+ SELECT p.* INTO producer FROM zasp_code_cloud.assessment_producers p
+ WHERE (p.organization_id,p.workspace_id,p.environment_id,p.producer_id)=(o,w,e,pid) FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='build attestation producer unavailable'; END IF;
+ SELECT t.version INTO current_version FROM zasp_code_cloud.build_attestation_trust t
+ WHERE (t.organization_id,t.workspace_id,t.environment_id,t.producer_id)=(o,w,e,pid) FOR UPDATE;
+ IF coalesce(current_version,0)<>expected THEN RETURN NULL; END IF;
+ IF settings='{"revoke":true}'::jsonb THEN
+  UPDATE zasp_code_cloud.build_attestation_trust t SET revoked_at=clock_timestamp(),version=expected+1
+  WHERE (t.organization_id,t.workspace_id,t.environment_id,t.producer_id)=(o,w,e,pid) AND t.revoked_at IS NULL;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN expected+1;
+ END IF;
+ expiry:=(settings->>'expires_at')::timestamptz;
+ IF NOT coalesce(settings ?& ARRAY['assessment_id','finding_id','occurrence_id','issuer','builder','workflow','public_key','expires_at']
+   AND settings-ARRAY['assessment_id','finding_id','occurrence_id','issuer','builder','workflow','public_key','expires_at']='{}'::jsonb
+   AND public.zasp_valid_product_id(settings->>'assessment_id') AND public.zasp_valid_product_id(settings->>'finding_id')
+   AND public.zasp_valid_product_id(settings->>'occurrence_id')
+   AND length(settings->>'issuer') BETWEEN 1 AND 512 AND settings->>'issuer'~'^[A-Za-z0-9][A-Za-z0-9_.:/@+-]*$'
+   AND length(settings->>'builder') BETWEEN 1 AND 512 AND settings->>'builder'~'^[A-Za-z0-9][A-Za-z0-9_.:/@+-]*$'
+   AND length(settings->>'workflow') BETWEEN 1 AND 512 AND settings->>'workflow'~'^[A-Za-z0-9][A-Za-z0-9_.:/@+-]*$'
+   AND settings->>'public_key'~'^[0-9a-f]{64}$' AND settings->>'public_key' NOT IN(producer.public_key,repeat('0',64))
+   AND isfinite(expiry) AND expiry>clock_timestamp() AND expiry<=producer.expires_at
+   AND producer.revoked_at IS NULL AND producer.subject ? 'image_digest',false) THEN
+  RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='build attestation enrollment rejected';
+ END IF;
+ IF NOT EXISTS(SELECT FROM zasp_code_cloud.github_assessments a
+   WHERE (a.organization_id,a.workspace_id,a.environment_id,a.id,a.status)=(o,w,e,settings->>'assessment_id','complete'))
+ OR NOT EXISTS(SELECT FROM zasp_code_cloud.rollout_targets t
+   WHERE (t.organization_id,t.workspace_id,t.environment_id,t.finding_id,t.occurrence_id)=
+    (o,w,e,settings->>'finding_id',settings->>'occurrence_id')
+    AND (producer.subject->>'image_digest') IN(t.target->>'affected_digest',t.target->>'replacement_digest')) THEN
+  RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='build attestation evidence unavailable';
+ END IF;
+ INSERT INTO zasp_code_cloud.build_attestation_trust VALUES(o,w,e,pid,expected+1,producer.version,
+  settings->>'assessment_id',settings->>'finding_id',settings->>'occurrence_id',
+  settings->>'issuer',settings->>'builder',settings->>'workflow',settings->>'public_key',expiry,NULL)
+ ON CONFLICT ON CONSTRAINT build_attestation_trust_pkey DO UPDATE SET
+  version=excluded.version,producer_version=excluded.producer_version,assessment_id=excluded.assessment_id,
+  finding_id=excluded.finding_id,occurrence_id=excluded.occurrence_id,issuer=excluded.issuer,builder=excluded.builder,
+  workflow=excluded.workflow,public_key=excluded.public_key,expires_at=excluded.expires_at,revoked_at=NULL;
+ RETURN expected+1;
+END $configure$;
+
+CREATE OR REPLACE FUNCTION zasp_code_cloud.build_attestation_context(o text,w text,e text,actor text,pid text,app text,expected bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $binding$
+DECLARE proof jsonb:=zasp_authorization80.context(); binding jsonb;
+BEGIN
+ PERFORM zasp_authorization80.require_read(o,w,e,ARRAY['submitBuildAttestation'],'submit_assessment_reports',false,actor);
+ IF NOT coalesce(proof->>'credential_kind'='2' AND proof->'pat_ceiling'='["submit_assessment_reports"]'::jsonb
+  AND public.zasp_valid_product_id(proof->>'credential_id') AND zasp_authorization80.allowed(o,w,e,'environment',e),false) THEN
+  RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='build attestation authority rejected';
+ END IF;
+ SELECT jsonb_build_object('repository_id',a.repository_id,'commit',a.revision,'image_digest',p.subject->>'image_digest',
+   'deployment_evidence_id',d.evidence_id,'assessment_id',a.id,'issuer',b.issuer,'builder',b.builder,'workflow',b.workflow,
+   'public_key',b.public_key,'expires_at',b.expires_at)
+ INTO binding
+ FROM zasp_code_cloud.assessment_producers p
+ JOIN public.zasp_product_api_tokens c
+  ON (c.organization_id,c.workspace_id,c.environment_id,c.id)=(o,w,e,p.credential_id)
+ JOIN zasp_code_cloud.build_attestation_trust b
+  ON (b.organization_id,b.workspace_id,b.environment_id,b.producer_id,b.producer_version)=(o,w,e,pid,p.version)
+ JOIN zasp_code_cloud.github_assessments a
+  ON (a.organization_id,a.workspace_id,a.environment_id,a.id)=(o,w,e,b.assessment_id)
+ JOIN zasp_code_cloud.rollout_targets t
+  ON (t.organization_id,t.workspace_id,t.environment_id,t.finding_id,t.occurrence_id)=(o,w,e,b.finding_id,b.occurrence_id)
+ JOIN zasp_code_cloud.rollout_observations d
+  ON (d.organization_id,d.workspace_id,d.environment_id,d.finding_id,d.occurrence_id,d.kind,d.evidence_id)=
+   (o,w,e,t.finding_id,t.occurrence_id,'deployment',t.checkpoint#>>'{deployment,evidence_id}')
+ JOIN zasp_code_cloud.finding_occurrences f
+  ON (f.organization_id,f.workspace_id,f.environment_id,f.finding_id,f.occurrence_id,f.subject_id)=(o,w,e,t.finding_id,t.occurrence_id,t.workload_id)
+ WHERE (p.organization_id,p.workspace_id,p.environment_id,p.producer_id,p.application_id,p.credential_id)=(o,w,e,pid,app,proof->>'credential_id')
+  AND p.expires_at>clock_timestamp() AND p.revoked_at IS NULL AND p.subject ? 'image_digest'
+  AND c.permissions='["submit_assessment_reports"]'::jsonb AND c.expires_at>clock_timestamp() AND c.revoked_at IS NULL
+  AND b.version=expected AND b.expires_at>clock_timestamp() AND b.revoked_at IS NULL
+  AND a.status='complete' AND zasp_code_cloud.github_scan_valid(a)
+  AND f.surface='runtime' AND f.subject_kind IN('runtime','asset') AND zasp_code_cloud.subject_exists(o,w,e,f.subject_kind,f.subject_id)
+  AND t.deployment_fresh_until>clock_timestamp() AND d.observed_at<=clock_timestamp() AND d.payload=t.checkpoint->'deployment'
+  AND d.payload->>'complete'='true' AND d.reader_id=t.target->>'deployment_reader_id'
+  AND EXISTS(SELECT FROM jsonb_array_elements(d.payload->'instances') x
+   WHERE x->>'eligible'='true' AND x->>'digest'=p.subject->>'image_digest')
+ FOR SHARE OF p,c,b,a,t;
+ RETURN binding;
+END $binding$;
+
+CREATE OR REPLACE FUNCTION zasp_authorization80.build_attestation_binding(o text,w text,e text,actor text,pid text,app text,expected bigint)
+RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $lookup$
+ SELECT coalesce(zasp_code_cloud.build_attestation_context(o,w,e,actor,pid,app,expected)-'assessment_id','null'::jsonb)
+$lookup$;
+
+CREATE OR REPLACE FUNCTION zasp_authorization80.build_attestation_submit(o text,w text,e text,actor text,observation text,receipt_value text,message text,signature_value bytea)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $submit$
+DECLARE prefix text:='zasp-build-provenance.v1'||chr(10); claim jsonb; binding jsonb;
+ prior zasp_code_cloud.build_attestation_receipts%ROWTYPE; pid text; app text; trust_version bigint; repository text; digest text; run text;
+BEGIN
+ IF NOT coalesce(octet_length(message)<=4096 AND left(message,length(prefix))=prefix
+  AND octet_length(signature_value)=64 AND receipt_value='sha256:'||encode(public.digest(convert_to(message,'UTF8'),'sha256'),'hex'),false) THEN
+  RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='build attestation receipt rejected';
+ END IF;
+ claim:=substr(message,length(prefix)+1)::jsonb;
+ pid:=claim->>'producer_id'; app:=claim->>'application_id'; trust_version:=(claim->>'trust_version')::bigint;
+ repository:=claim->>'repository_id'; digest:=claim->>'image_digest'; run:=claim->>'run_id';
+ IF NOT coalesce(jsonb_typeof(claim)='object' AND claim ?& ARRAY[
+   'organization_id','workspace_id','environment_id','producer_id','application_id','trust_version','kind','issuer','builder','workflow',
+   'repository_id','commit','image_digest','run_id','observed_at']
+  AND claim-ARRAY['organization_id','workspace_id','environment_id','producer_id','application_id','trust_version','kind','issuer','builder',
+   'workflow','repository_id','commit','image_digest','run_id','observed_at']='{}'::jsonb
+  AND (claim->>'organization_id',claim->>'workspace_id',claim->>'environment_id',claim->>'kind')=(o,w,e,'build_provenance')
+  AND public.zasp_valid_product_id(pid) AND public.zasp_valid_product_id(app) AND trust_version>0
+  AND run~'^[A-Za-z0-9][A-Za-z0-9_.:/+-]{0,127}$'
+  AND isfinite((claim->>'observed_at')::timestamptz) AND (claim->>'observed_at')::timestamptz<=clock_timestamp(),false) THEN
+  RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='build attestation claim rejected';
+ END IF;
+ binding:=zasp_code_cloud.build_attestation_context(o,w,e,actor,pid,app,trust_version);
+ IF NOT coalesce((binding->>'repository_id',binding->>'commit',binding->>'image_digest',binding->>'deployment_evidence_id',
+    binding->>'issuer',binding->>'builder',binding->>'workflow')=
+  (repository,claim->>'commit',digest,observation,claim->>'issuer',claim->>'builder',claim->>'workflow'),false) THEN
+  RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='build attestation evidence changed';
+ END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws(chr(31),'zasp-build-attestation',o,w,e,pid,repository,digest,run),0));
+ SELECT r.* INTO prior FROM zasp_code_cloud.build_attestation_receipts r
+ WHERE (r.organization_id,r.workspace_id,r.environment_id,r.producer_id,r.repository_id,r.image_digest,r.run_id)=(o,w,e,pid,repository,digest,run);
+ IF FOUND THEN
+  IF (prior.signing_message,prior.signature) IS DISTINCT FROM (message,signature_value) THEN RETURN '"conflict"'::jsonb; END IF;
+ ELSE
+  INSERT INTO zasp_code_cloud.build_attestation_receipts(organization_id,workspace_id,environment_id,producer_id,repository_id,image_digest,
+   run_id,receipt,signing_message,signature,public_key,assessment_id,deployment_evidence_id)
+  VALUES(o,w,e,pid,repository,digest,run,receipt_value,message,signature_value,binding->>'public_key',binding->>'assessment_id',observation);
+ END IF;
+ RETURN jsonb_build_object('kind','build_provenance','receipt',receipt_value,'repository_id',repository,'commit',claim->>'commit','image_digest',digest);
+END $submit$;
+
+ALTER FUNCTION zasp_code_cloud.configure_build_attestation(text,text,text,text,bigint,jsonb) OWNER TO zasp_discovery_authority;
+ALTER FUNCTION zasp_code_cloud.build_attestation_context(text,text,text,text,text,text,bigint) OWNER TO zasp_discovery_authority;
+ALTER FUNCTION zasp_authorization80.build_attestation_binding(text,text,text,text,text,text,bigint) OWNER TO zasp_discovery_authority;
+ALTER FUNCTION zasp_authorization80.build_attestation_submit(text,text,text,text,text,text,text,bytea) OWNER TO zasp_discovery_authority;
+REVOKE ALL ON FUNCTION zasp_code_cloud.configure_build_attestation(text,text,text,text,bigint,jsonb),
+ zasp_code_cloud.build_attestation_context(text,text,text,text,text,text,bigint),
+ zasp_authorization80.build_attestation_binding(text,text,text,text,text,text,bigint),
+ zasp_authorization80.build_attestation_submit(text,text,text,text,text,text,text,bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION zasp_authorization80.build_attestation_binding(text,text,text,text,text,text,bigint),
+ zasp_authorization80.build_attestation_submit(text,text,text,text,text,text,text,bytea) TO zasp_discovery_api;

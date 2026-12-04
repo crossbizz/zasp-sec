@@ -196,6 +196,7 @@
   {"ID":"getAddonCIOrigin","Method":"GET","Path":"/api/v1/addon-versions/{id}/ci-origin","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession"],"FreshAuth":false},
   {"ID":"submitAddonScan","Method":"POST","Path":"/api/v1/addon-scans","Permission":"submit_addon_scans","Relation":"view","Surface":"core","Security":["ProductAPIToken"],"FreshAuth":false},
   {"ID":"submitAssessmentReport","Method":"POST","Path":"/api/v1/assessment-reports","Permission":"submit_assessment_reports","Relation":"view","Surface":"core","Security":["ProductAPIToken"],"FreshAuth":false},
+  {"ID":"submitBuildAttestation","Method":"POST","Path":"/api/v1/build-attestations","Permission":"submit_assessment_reports","Relation":"view","Surface":"core","Security":["ProductAPIToken"],"FreshAuth":false},
   {"ID":"createCodeCloudPeriodExport","Method":"POST","Path":"/api/v1/code-cloud/evidence-exports","Permission":"view_compliance","Relation":"view_compliance","Surface":"core","Security":["BrowserSession"],"FreshAuth":true},
   {"ID":"getCodeCloudPeriodExport","Method":"GET","Path":"/api/v1/code-cloud/evidence-exports/{id}","Permission":"view_compliance","Relation":"view_compliance","Surface":"core","Security":["BrowserSession"],"FreshAuth":false},
   {"ID":"putAssessmentProducerGrant","Method":"PUT","Path":"/api/v1/assessment-producer-grants/{id}","Permission":"manage_api_tokens","Relation":"manage_api_tokens","Surface":"core","Security":["BrowserSession"],"FreshAuth":true},
