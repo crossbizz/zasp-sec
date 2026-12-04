@@ -622,12 +622,12 @@ export function decodeGitHubRepositoryCoverage(value: unknown): GitHubCoverage {
     for (const key of ["default_branch", "owner", "owner_suggestion"]) if (item[key] !== undefined) printableString(item[key], 1, 256);
     for (const key of ["revision", "last_complete_revision"]) if (item[key] !== undefined && (typeof item[key] !== "string" || !gitCommit.test(item[key]))) fail();
     if (item.lockfile_path !== undefined) {
-      printableString(item.lockfile_path, 1, 512);
+      boundedString(item.lockfile_path, 1, 512);
       const path = item.lockfile_path;
       const parts = path.split("/");
       if (!item.assessment_id || !item.revision || item.coverage === "unassessed" || item.coverage === "stale" ||
-          path.trim() !== path || path.includes("\\") || parts.at(-1) !== "package-lock.json" ||
-          parts.some(part => !part || part === "." || part === "..")) fail();
+          new TextEncoder().encode(path).length > 512 || /^\p{White_Space}|\p{Cc}/u.test(path) || path.includes("\\") ||
+          parts.at(-1) !== "package-lock.json" || parts.some(part => !part || part === "." || part === "..")) fail();
     }
   }
   return value as GitHubCoverage;

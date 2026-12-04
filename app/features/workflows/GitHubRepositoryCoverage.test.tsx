@@ -112,7 +112,7 @@ describe("GitHub assessment coverage", () => {
 
   it("T-R09 retains the exact nested lockfile on reassessment and requests an explicit path for older coverage", async () => {
     const user = userEvent.setup();
-    const lockfile = "services/export/package-lock.json";
+    const lockfile = "\uFEFFservices/export/package-lock.json";
     const withPath = { ...repositories[1], assessment_id: id(32), lockfile_path: lockfile };
     const older = { ...repositories[0], assessment_id: id(31) };
     const attempts: { repository: string; path: string; revision: string; key: string | null }[] = [];

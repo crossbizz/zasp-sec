@@ -33,11 +33,13 @@ func (input GitHubRepositoryAssessmentRequest) valid() bool {
 	if !*input.Enabled {
 		return input.Revision == nil && input.LockfilePath == nil && input.Owner == nil
 	}
-	if input.Revision == nil || input.LockfilePath == nil || !githubAssessmentRevision.MatchString(*input.Revision) || !validSecurityAgentText(*input.LockfilePath, 512) || strings.Contains(*input.LockfilePath, "\\") {
-		return false
-	}
-	lockfile := *input.LockfilePath
-	return (input.Owner == nil || validSecurityAgentText(*input.Owner, 128)) && !strings.HasPrefix(lockfile, "/") && path.Clean(lockfile) == lockfile && lockfile != "../package-lock.json" && !strings.HasPrefix(lockfile, "../") && path.Base(lockfile) == "package-lock.json"
+	return input.Revision != nil && input.LockfilePath != nil && githubAssessmentRevision.MatchString(*input.Revision) &&
+		validGitHubAssessmentLockfile(*input.LockfilePath) && (input.Owner == nil || validSecurityAgentText(*input.Owner, 128))
+}
+
+func validGitHubAssessmentLockfile(lockfile string) bool {
+	return validSecurityAgentText(lockfile, 512) && !strings.Contains(lockfile, "\\") && !strings.HasPrefix(lockfile, "/") &&
+		path.Clean(lockfile) == lockfile && !strings.HasPrefix(lockfile, "../") && path.Base(lockfile) == "package-lock.json"
 }
 
 func (resolver *PostgresAuthorizationResolver) githubRepositoryTargets(ctx context.Context, identity RequestIdentity, route RoutedOperation) (AuthorizationTargets, error) {
@@ -76,7 +78,7 @@ func (repository *DiscoveryRepository) ListGitHubRepositories(ctx context.Contex
 		return nil, discoveryProviderError(err)
 	}
 	var source struct {
-		Items      []json.RawMessage `json:"items"`
+		Items      []map[string]json.RawMessage `json:"items"`
 		Onboarding *struct {
 			From        time.Time                             `json:"from"`
 			Until       time.Time                             `json:"until"`
@@ -86,6 +88,18 @@ func (repository *DiscoveryRepository) ListGitHubRepositories(ctx context.Contex
 	}
 	if decodeStrictDiscovery(payload, &source) != nil || source.Items == nil || len(source.Items) > 1000 {
 		return nil, ErrRepositoryUnavailable
+	}
+	for _, item := range source.Items {
+		if item == nil {
+			return nil, ErrRepositoryUnavailable
+		}
+		// Retain the exact stored path only when the same selector is still valid for a new request.
+		if stored, exists := item["lockfile_path"]; exists {
+			var lockfile string
+			if json.Unmarshal(stored, &lockfile) != nil || !validGitHubAssessmentLockfile(lockfile) {
+				delete(item, "lockfile_path")
+			}
+		}
 	}
 	result := map[string]any{"items": source.Items}
 	if cohort := source.Onboarding; cohort != nil && cohort.Attempts != nil && cohort.Assessments != nil {

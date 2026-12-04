@@ -17,10 +17,10 @@ func TestE01GitHubCoverageOnInstalledBaselinePostgres(t *testing.T) {
 	integration, connection, credential := b.id(), b.id(), b.id()
 	completeRevision, interruptedRevision := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	interrupted := b.id()
-	const completedPath = "services/export/package-lock.json"
+	const completedPath = "\uFEFFservices/export/package-lock.json"
 	const interruptedPath = "services/billing/package-lock.json"
 	const deniedPath = "team-private/service/package-lock.json"
-	const historicalInvalidPath = "obsolete/../package-lock.json"
+	const historicalInvalidPath = "\u00A0obsolete/package-lock.json"
 	var repoIDs [6]string
 	b.seed(func() {
 		b.exec(`INSERT INTO zasp_integrations(organization_id,workspace_id,environment_id,id,kind,connector_version,display_name,configuration,state)
