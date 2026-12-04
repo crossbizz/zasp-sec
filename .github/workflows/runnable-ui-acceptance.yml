@@ -334,7 +334,6 @@ jobs:
         run: |
           go test -C services/platform -race -count=1 -timeout=15m -run "$(node scripts/platform-go-test-packages.mjs --apiserver-features)" ./apiserver
       - name: Verify pinned repository secret assessment fixtures
-        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash scripts/test-betterleaks-assessment.sh
 
