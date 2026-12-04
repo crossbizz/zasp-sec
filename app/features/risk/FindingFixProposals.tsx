@@ -194,9 +194,9 @@ function ProposalReview({ proposal, finding, attempts, writable, api, reload }: 
         ...edit.before.map((line) => `- ${line}`),
         ...edit.after.map((line) => `+ ${line}`),
       ].join("\n")}</pre>)}
-      {draft && <p>Zasp looks for a compatible draft in GitHub. If none is found, submission may open a new draft.</p>}
+      {draft && <p>Zasp checks that the recorded draft still matches the proposal before adding the selected changes.</p>}
       {writable && <Button disabled={disabled} onClick={() => void submit(false)}>
-        {draft ? "Submit additional changes" : proposal.source ? "Request draft pull request" : "Request owner review"}
+        {draft ? "Add selected changes to draft" : proposal.source ? "Request draft pull request" : "Request owner review"}
       </Button>}
       {!writable && <>
         <Button onClick={() => void copyInstructions()}>Copy instructions</Button>

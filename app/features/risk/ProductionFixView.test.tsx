@@ -265,8 +265,8 @@ describe("production Fix review", () => {
     const additionPreview = screen.getByRole("region", { name: "Selected fix preview" });
     expect(additionPreview).toHaveTextContent("src/profile.ts:76 - log(profile, email) + log(profile)");
     expect(additionPreview).not.toHaveTextContent("src/contact.ts");
-    expect(additionPreview).toHaveTextContent("If none is found, submission may open a new draft.");
-    await user.click(within(additionPreview).getByRole("button", { name: "Submit additional changes" }));
+    expect(additionPreview).toHaveTextContent("Zasp checks that the recorded draft still matches the proposal before adding the selected changes.");
+    await user.click(within(additionPreview).getByRole("button", { name: "Add selected changes to draft" }));
 
     expect(await screen.findByText("All eligible locations are included in the recorded draft.", { exact: false })).toBeVisible();
     const completedHistory = screen.getByRole("region", { name: "Fix attempt history" });
@@ -296,7 +296,7 @@ describe("production Fix review", () => {
     await user.click(await screen.findByRole("checkbox", { name: second.location }));
     await user.click(screen.getByRole("button", { name: "Review exact diff" }));
     expect(screen.queryByRole("link", { name: "Recorded draft pull request" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Submit additional changes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add selected changes to draft" })).toBeNull();
     expect(fixAPI.submit).not.toHaveBeenCalled();
   });
 
@@ -313,7 +313,7 @@ describe("production Fix review", () => {
       expect(outstanding).toBeDisabled();
       await user.click(outstanding);
       expect(screen.getByRole("button", { name: "Review additional changes" })).toBeDisabled();
-      expect(screen.queryByRole("button", { name: "Submit additional changes" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add selected changes to draft" })).toBeNull();
       expect(fixAPI.submit).not.toHaveBeenCalled();
     },
   );
