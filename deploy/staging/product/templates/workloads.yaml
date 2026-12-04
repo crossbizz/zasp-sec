@@ -3,7 +3,7 @@
 {{- $bao := .Values.openbaoClients | default dict -}}
 {{- $connectorBao := eq $bao.connectorSecretsProvider "openbao" -}}
 {{- $githubNangoSlug := .Values.nango.githubAppSlug -}}
-{{- $githubAssessment := .Values.discovery.githubAssessment -}}
+{{- $githubAssessment := .Values.discovery.githubAssessment | default dict -}}
 {{- if and $githubNangoSlug (or (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,37}[a-z0-9])?$" $githubNangoSlug)) (ne (toString .Values.connectors.githubAppID) (toString .Values.discovery.githubAppID))) -}}
 {{- fail "nango.githubAppSlug requires a canonical slug and the same GitHub App ID for the API and discovery worker" -}}
 {{- end -}}
