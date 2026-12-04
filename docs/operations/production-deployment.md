@@ -271,6 +271,8 @@ Set the Environment's Generic Webhook destination to the bridge's HTTPS `/zasp/f
 
 From Findings, create a ticket and open the retained issue link. Restore a revoked Linear grant with the same organization, team and project and restart the process with the new token. Use the original ticket request when recovering an interrupted delivery. The bridge locates the issue by the canonical delivery UUID and preserves a provider-side reassignment. Confirm that closing the issue records a verification request while independent production evidence is pending.
 
+Set the optional `reconciliation_directory` to an absolute, private directory on durable storage to recover from missed issue updates. The bridge retains each verified ticket delivery before returning its acknowledgement. On startup and once a minute, it checks up to four due deliveries for current closure in the same Linear workspace, team and project. Only a currently authorized Zasp callback completes reconciliation. Already acknowledged closures remain in the private journal. Existing tickets can enter the journal only when their original signed delivery reaches the bridge.
+
 #### Send a scoped period export to a SIEM
 
 In **Compliance**, capture a Code-to-cloud period snapshot and select **Download evidence JSON**. Use the authorized export for the selected Environment. Build `./cmd/zasp-siem-publish` from the `services/platform` module on the operator-managed Linux delivery host. Run `zasp-siem-publish -config /etc/zasp/siem-publisher.json -snapshot /path/to/export.json` after the SIEM owner authorizes the fixed HTTPS endpoint and signing key. Treat the downloaded export as private evidence.

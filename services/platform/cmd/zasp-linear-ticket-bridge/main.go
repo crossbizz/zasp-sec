@@ -32,6 +32,7 @@ type settings struct {
 	LinearAccessTokenFile    string `json:"linear_access_token_file"`
 	LinearWebhookSecretFile  string `json:"linear_webhook_secret_file"`
 	ProductWebhookSecretFile string `json:"product_webhook_secret_file"`
+	ReconciliationDirectory  string `json:"reconciliation_directory,omitempty"`
 }
 
 func main() {
@@ -57,6 +58,13 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if config.ReconciliationDirectory != "" {
+		reconciler, ok := handler.(lineartracker.Reconciler)
+		if !ok {
+			log.Fatal("bridge reconciliation unavailable")
+		}
+		go runReconciliation(ctx, reconciler)
+	}
 	stopped := make(chan error, 1)
 	go func() { stopped <- server.ListenAndServe() }()
 	select {
@@ -69,6 +77,24 @@ func main() {
 		defer cancel()
 		if server.Shutdown(shutdown) != nil {
 			log.Fatal("bridge shutdown failed")
+		}
+	}
+}
+
+func runReconciliation(ctx context.Context, reconciler lineartracker.Reconciler) {
+	next := time.NewTicker(time.Minute)
+	defer next.Stop()
+	for ctx.Err() == nil {
+		bounded, cancel := context.WithTimeout(ctx, 45*time.Second)
+		err := reconciler.Reconcile(bounded)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			log.Print("Linear ticket reconciliation could not complete")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-next.C:
 		}
 	}
 }
@@ -118,7 +144,7 @@ func load(path string) (lineartracker.Config, error) {
 		Scope: scope, ProductOrigin: values.ProductOrigin, LinearWorkspace: values.LinearWorkspace,
 		LinearOrganizationID: values.LinearOrganizationID, LinearTeamID: values.LinearTeamID, LinearProjectID: values.LinearProjectID,
 		LinearAssigneeID: values.LinearAssigneeID, LinearAccessToken: string(bytes.TrimRight(token, "\r\n")),
-		LinearWebhookSecret: providerSecret, ProductWebhookSecret: productSecret,
+		LinearWebhookSecret: providerSecret, ProductWebhookSecret: productSecret, ReconciliationDirectory: values.ReconciliationDirectory,
 	}, nil
 }
 

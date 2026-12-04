@@ -36,23 +36,25 @@ var (
 )
 
 type Config struct {
-	Scope                domain.Scope
-	ProductOrigin        string
-	LinearWorkspace      string
-	LinearOrganizationID string
-	LinearTeamID         string
-	LinearProjectID      string
-	LinearAssigneeID     string
-	LinearAccessToken    string
-	LinearWebhookSecret  []byte
-	ProductWebhookSecret []byte
+	Scope                   domain.Scope
+	ProductOrigin           string
+	LinearWorkspace         string
+	LinearOrganizationID    string
+	LinearTeamID            string
+	LinearProjectID         string
+	LinearAssigneeID        string
+	LinearAccessToken       string
+	LinearWebhookSecret     []byte
+	ProductWebhookSecret    []byte
+	ReconciliationDirectory string
 }
 
 type bridge struct {
-	config Config
-	linear linearClient
-	http   *http.Client
-	now    func() time.Time
+	config  Config
+	linear  linearClient
+	http    *http.Client
+	now     func() time.Time
+	journal *issueJournal
 }
 
 func New(config Config) (http.Handler, error) {
@@ -84,7 +86,11 @@ func newBridge(config Config, transport http.RoundTripper, now func() time.Time)
 	}}
 	config.LinearWebhookSecret = bytes.Clone(config.LinearWebhookSecret)
 	config.ProductWebhookSecret = bytes.Clone(config.ProductWebhookSecret)
-	return &bridge{config: config, linear: linearClient{http: client, token: config.LinearAccessToken, organizationID: config.LinearOrganizationID}, http: client, now: now}, nil
+	journal, err := openIssueJournal(config)
+	if err != nil {
+		return nil, ErrConfig
+	}
+	return &bridge{config: config, linear: linearClient{http: client, token: config.LinearAccessToken, organizationID: config.LinearOrganizationID}, http: client, now: now, journal: journal}, nil
 }
 
 func (bridge *bridge) ServeHTTP(w http.ResponseWriter, request *http.Request) {
@@ -206,6 +212,10 @@ func (bridge *bridge) deliver(w http.ResponseWriter, request *http.Request, body
 	link := bridge.ticketLink(ticket, key)
 	if link == "" || ticket.Description != description {
 		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if bridge.journal != nil && bridge.journal.track(input.ID, input.Finding.ID, link, bridge.now()) != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
