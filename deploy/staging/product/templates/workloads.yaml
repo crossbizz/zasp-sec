@@ -3,7 +3,11 @@
 {{- $bao := .Values.openbaoClients | default dict -}}
 {{- $connectorBao := eq $bao.connectorSecretsProvider "openbao" -}}
 {{- $githubNangoSlug := .Values.nango.githubAppSlug -}}
+{{- $githubWebhookSecret := .Values.connectors.githubInstallationWebhookSecret -}}
 {{- $githubAssessment := .Values.discovery.githubAssessment | default dict -}}
+{{- if and $githubWebhookSecret (not $githubNangoSlug) -}}
+{{- fail "connectors.githubInstallationWebhookSecret requires nango.githubAppSlug" -}}
+{{- end -}}
 {{- if and $githubNangoSlug (or (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,37}[a-z0-9])?$" $githubNangoSlug)) (ne (toString .Values.connectors.githubAppID) (toString .Values.discovery.githubAppID))) -}}
 {{- fail "nango.githubAppSlug requires a canonical slug and the same GitHub App ID for the API and discovery worker" -}}
 {{- end -}}
@@ -180,7 +184,7 @@ spec:
             {{- with $githubNangoSlug }}
             - { name: ZASP_GITHUB_NANGO_APP_SLUG, value: {{ . | quote }} }
             {{- end }}
-            {{- if $root.Values.connectors.githubInstallationWebhookSecret }}
+            {{- if $githubWebhookSecret }}
             - { name: ZASP_GITHUB_WEBHOOK_SECRET_FILE, value: /var/run/secrets/zasp-github-webhook/webhook-secret }
             {{- end }}
             - { name: ZASP_OKTA_CLIENT_ID, value: {{ required "connectors.oktaClientID is required" $root.Values.connectors.oktaClientID | quote }} }
@@ -246,7 +250,7 @@ spec:
             - { name: runtime-secrets, mountPath: /var/run/secrets/zasp, readOnly: true }
             - { name: connector-web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
             - { name: nango-service-key, mountPath: /var/run/secrets/zasp-nango, readOnly: true }
-            {{- if $root.Values.connectors.githubInstallationWebhookSecret }}
+            {{- if $githubWebhookSecret }}
             - { name: github-installation-webhook, mountPath: /var/run/secrets/zasp-github-webhook, readOnly: true }
             {{- end }}
           {{- end }}
@@ -293,7 +297,7 @@ spec:
               {{- if and $.Values.nango.externalNamespace $.Values.nango.clientCAKey }}
               - { key: {{ $.Values.nango.clientCAKey | quote }}, path: ca/ca.crt, mode: 288 }
               {{- end }}
-        {{- with $root.Values.connectors.githubInstallationWebhookSecret }}
+        {{- with $githubWebhookSecret }}
         - name: github-installation-webhook
           secret:
             secretName: {{ . | quote }}

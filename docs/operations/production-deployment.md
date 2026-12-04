@@ -258,7 +258,7 @@ After the first private Nango rollout, use a namespace-scoped port-forward to it
 
 In the hosted chart, set `nango.githubAppSlug` to the approved read-only GitHub App slug. Configure `github-app-oauth` as the integration key and provider in Nango's `prod` environment. Use the same App ID for `connectors.githubAppID` and `discovery.githubAppID` and provision their existing credential references through the connector secret store. Register the GitHub App setup and authorization callback at the product's `/api/v1/integrations/oauth/callback`. Grant Metadata, Contents and Actions read access to the selected repositories. [GitHub discovery integration](../../fern/docs/pages/integrations/github.mdx)
 
-For installation delivery, set `connectors.githubInstallationWebhookSecret` to the Secret containing `webhook-secret`. Configure the GitHub App to send installation events to `/api/v1/webhooks/github-installation` using that signing secret. The Secret is mounted only in the API.
+After setting the GitHub App slug, set `connectors.githubInstallationWebhookSecret` to the Secret containing `webhook-secret`. Configure the GitHub App to send installation events to `/api/v1/webhooks/github-installation` using that signing secret. The Secret is mounted only in the API.
 
 Create a ConfigMap in the hosted discovery worker's namespace with key `advisories.json` and the approved npm advisory snapshot. Set `discovery.githubAssessment.advisorySnapshotConfigMap` to its name and `discovery.githubAssessment.advisorySnapshotSHA256` to the 64-character lowercase SHA-256 of the exact bytes. The worker verifies the snapshot before assessing the selected `package-lock.json`.
 

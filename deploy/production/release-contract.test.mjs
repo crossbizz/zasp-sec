@@ -64,6 +64,7 @@ test("T-R02 T-R04 T-R05 T-R06 hosted GitHub App and assessment inputs are opt-in
   assert.equal(worker.volumes.some(volume => volume.name === "github-installation-webhook"), false);
   await assert.rejects(render({ "discovery.githubAssessment.advisorySnapshotConfigMap": "approved-advisories" }), /requires an advisory snapshot ConfigMap and its lowercase SHA-256/);
   await assert.rejects(render({ "nango.githubAppSlug": "reviewed-discovery", "discovery.githubAppID": "123457" }), /requires a canonical slug and the same GitHub App ID/);
+  await assert.rejects(render({ "connectors.githubInstallationWebhookSecret": "installation-delivery-key" }), /requires nango\.githubAppSlug/);
 });
 
 test("release removes its owned export values after Helm success or refusal", async () => {
