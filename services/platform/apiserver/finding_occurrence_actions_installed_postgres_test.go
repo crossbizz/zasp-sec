@@ -183,6 +183,23 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'Hidden reason',$8,now()+interval '1 hour','pending'
 		t.Fatalf("expiry left the occurrence hidden: %#v", expired)
 	}
 	assertApprovals("expired", reviewer.identity.PrincipalID.String())
+
+	secondRequest := act(requester, routed.Version, "request-exception-fixture-2", findingOccurrenceAction{
+		Action: "request_exception", Reason: "New request after effective expiry", ExpiresAt: &requestExpires,
+	})
+	if secondRequest.Code != http.StatusOK || json.Unmarshal(secondRequest.Body.Bytes(), &result) != nil ||
+		result.ExceptionRequest == nil || result.ExceptionRequest.State != "pending" {
+		t.Fatalf("request after expiry did not reopen review: %d %s", secondRequest.Code, secondRequest.Body)
+	}
+	declined := act(reviewer, result.Version, "decline-exception-fixture-2", findingOccurrenceAction{
+		Action: "decline_exception", Reason: "Compensating evidence is insufficient", RequestID: result.ExceptionRequest.ID,
+	})
+	if declined.Code != http.StatusOK || json.Unmarshal(declined.Body.Bytes(), &result) != nil ||
+		result.Disposition != "active" || result.ExceptionRequest == nil || result.ExceptionRequest.State != "declined" ||
+		result.ExceptionRequest.ReviewReason != "Compensating evidence is insufficient" {
+		t.Fatalf("decline did not preserve active work and retain the reason: %d %s", declined.Code, declined.Body)
+	}
+	assertApprovals("declined", reviewer.identity.PrincipalID.String())
 	if count := b.text(`SELECT count(*)::text FROM zasp_code_cloud.occurrence_action_receipts WHERE finding_id=$1 AND operation='restore'`, finding); count != "1" {
 		t.Fatalf("restore replay changed receipt count: %s", count)
 	}
