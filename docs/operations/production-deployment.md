@@ -337,6 +337,14 @@ After the partner approves the measured check latency and cost, register the req
 
 To pause checks for one repository, call `zasp_code_cloud.github_set_check_binding` with its scope and `enabled_value=false`. Existing check runs remain on their original commits. Update rules in GitHub separately when disabling a required context.
 
+#### Compare triage quality with reviewers
+
+Capture All and Zasp refined in the same authorized workspace and environment, with the same filters and recency setting. Select the top ten groups from each view, or use the same smaller queue size when fewer are available. Sample groups omitted by refinement, including any shadow suppression candidates under review. Retain the original evidence references from the authorized finding response. [Triage acceptance test](../v8/zasp_implementation_plan.md)
+
+Prepare a private snapshot JSON file with `scope` containing `organization_id`, `workspace_id` and `environment_id`. Record `observed_at` and `rule_version`, ordered `baseline` and `refined` arrays of finding IDs, and `groups` with `id` and `evidence_ids`. Add an `omitted` array with `id` and `bucket` for each sampled group. The supported reasons are `awaiting_context`, `fully_suppressed` and `shadow_suppression`. Keep the captured file with the original evidence under the same access controls.
+
+Ask a security lead and an application owner to label each sampled group independently. Create a reviews file with the `snapshot_digest` in `sha256:<hex>` form and the `reviews` array. Each row contains `id` and the available `security_lead` and `app_owner` labels. Each label has `actionable` and `elapsed_seconds`. Run `node scripts/release-security/compare-v8-triage-review.mjs --snapshot <snapshot-file> --reviews <reviews-file>` and retain the report with the snapshot. The report records the reviewed counts, disagreement, investigation time, actionable precision and missed actionable groups. Use the partner results to decide whether a proposed suppression can leave shadow mode.
+
 ### Publish a private Slack finding digest
 
 The `zasp-slack-digest` operator command reads an existing code-to-cloud period snapshot through the product API. Enroll one authorized Zasp principal and its verified Slack user in the route. Use a private, unshared Slack channel containing only that user and the digest bot. The bot needs private channel read access and permission to post. The command checks the live workspace, channel and membership and reads the snapshot and each linked finding with that principal's current browser session. Use a separate route and snapshot for each principal. This mode supports up to 12 finding groups in a digest.
