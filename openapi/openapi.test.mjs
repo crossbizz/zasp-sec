@@ -766,7 +766,7 @@ describe("production workflow concurrency contract", () => {
         if (operation?.operationId) operations.set(operation.operationId, { path, method, operation });
       }
     }
-    assert.equal(operations.size, 304);
+    assert.equal(operations.size, 305);
     for (const operation of ["listComplianceEditions", "importComplianceEdition", "listComplianceCoverage", "listComplianceCoverageEvidence"]) assert.ok(operations.has(operation));
     for (const operationId of ["getSingleTestCleanupRecovery", "requestSingleTestCleanupRecovery"]) {
       assert.ok(operations.has(operationId), operationId);
@@ -1120,6 +1120,18 @@ describe("production workflow concurrency contract", () => {
       { $ref: "#/components/schemas/FindingUpdateInput" },
       { $ref: "#/components/schemas/FindingAcceptanceInput" },
     ]);
+  });
+
+  it("T-G08 binds a container assessment separately from workload impact", () => {
+    const path = document.paths["/api/v1/advisory-impact"].get;
+    assert.equal(path.operationId, "listAdvisoryImpact");
+    assert.deepEqual(path.security, [{ BrowserSession: [], BrowserExpectedScope: [] }, { ProductAPIToken: [] }]);
+    assert.equal(path.parameters.find(parameter => parameter.name === "advisory").required, true);
+    const schemas = document.components.schemas;
+    assert.deepEqual(schemas.AdvisoryInventoryRow.properties.impact.enum, ["affected", "unknown"]);
+    assert.deepEqual(schemas.AdvisoryInventoryEvidence.properties.impact.enum, ["affected", "assessed_without_match"]);
+    assert.ok(schemas.AdvisoryInventoryEvidence.required.includes("digest"));
+    assert.ok(schemas.AdvisoryInventoryEvidence.required.includes("container_name"));
   });
 
   it("T-F03 publishes independent scoped finding filters and an optional reconciled summary", () => {
