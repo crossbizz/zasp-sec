@@ -238,6 +238,10 @@ Retry a lost response with its retained key; do not create a new operation.
 Changing integration configuration invalidates the displayed test evidence.
 Migration rollback refuses to drop delivery history once any test is recorded.
 
+When a provider closes a finding ticket, send `POST /api/v1/webhooks/finding-ticket` with an `application/json` body of at most 4,096 bytes. Set `version` to `1`, `event` to `finding.ticket.closed`, and `closed_at` to the RFC 3339 closure timestamp. Include the original Zasp `delivery_id` and the exact provider `ticket_id` returned when the ticket was created.
+
+Sign the exact request bytes with the current ticket route's webhook secret. Send `X-Zasp-Signature` in the `sha256=<hex HMAC-SHA256>` format and `X-Zasp-Payload-Digest` in the `sha256:<lowercase hexadecimal SHA-256>` format. Set `X-Zasp-Delivery-ID` to the same `delivery_id` as the signed body. An accepted event and its exact replay return HTTP 204. An unauthorized or mismatched event returns HTTP 401. Retry the same signed bytes after a temporary HTTP 503. A closure records the provider's delivery state. The finding still needs independent production verification.
+
 ### Configure Red Team
 
 Red Team has three distinct service accounts, PostgreSQL principals, and DSN objects: outbox, Promptfoo worker, and target adapter. Its `agentsec-red-team-tests` queue and DLQ use the isolated Red Team KMS key. Normalized immutable evidence uses the versioned Red Team evidence bucket and the same isolated key. Do not reuse discovery, runtime, API, or migration identities.
