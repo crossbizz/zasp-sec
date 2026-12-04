@@ -110,7 +110,7 @@ Use the direct endpoint for the complete AWS deployment. The operator DSN is `po
 
 Verify: `psql "$OPERATOR_DSN" -Atc "select current_user, datcollate from pg_database where datname = current_database()"` prints `zasp_operator|C`.
 
-For an existing installation, use its operator DSN and keep its provider selected until you have moved its data. The chart's schema job upgrades an intact supported baseline in place or verifies an already-current installation. Confirm the resulting artifact reports `"current":true` in step 8. [Supported schema upgrades](baseline-schema-install.md#upgrading-an-existing-baseline) · [Moving an existing Neon installation](baseline-schema-install.md#moving-an-existing-neon-installation-to-supabase)
+For an empty Neon deployment, prepare Supabase as a fresh database and switch all product DSNs in one rollout. If the existing database has data to retain, restore it into the destination before switching DSNs. The chart's schema job upgrades an intact supported baseline in place or verifies an already-current installation. Confirm the resulting artifact reports `"current":true` in step 8. [Neon cutover procedures](baseline-schema-install.md#moving-an-existing-neon-installation-to-supabase) · [Supported schema upgrades](baseline-schema-install.md#upgrading-an-existing-baseline)
 
 ### 2. Create the AWS resources
 

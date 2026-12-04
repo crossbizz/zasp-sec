@@ -124,6 +124,12 @@ If the upgrade refuses an unknown artifact or reports drift, keep the database a
 
 ## Moving an existing Neon installation to Supabase
 
+### Empty deployment
+
+If the Neon deployment has no data to retain and no active users, use the fresh-install procedure. Prepare Supabase, run `ensure-baseline`, then set the service role passwords, bootstrap the first Organization, and register the deployment verifiers in the order described above. Select Supabase and switch the operator, API, worker, and authorization DSNs together in the rollout that starts the workloads. Check that `verify-baseline` reports `"current":true` and that the workloads are ready. [Baseline installation](#install) · [AWS installation sequence](production-aws-runbook.md#8-first-helm-install-the-schema)
+
+### Deployment with data to retain
+
 Rehearse a logical backup and restore into an isolated Supabase project before scheduling the cutover. Provision the dedicated database and the product roles and preserve the source's object ownership, grants, schema seal, sequences, and tenant data. Use PostgreSQL clients compatible with both server versions. Retain the source backup and the existing credential and signing material. [Backup, restore and rollback](backup-restore-rollback.md) · [Supabase PostgreSQL migration guide](https://supabase.com/kb/guides/migrate-from-postgres)
 
 For the cutover, quiesce every product writer, take the final backup, and restore it into the verified Supabase target. Run `verify-baseline` with the destination operator DSN. Check counts and sample records, then test representative reads and writes with the actual service roles. Switch all product DSNs, including the migration, API, workers, and authorization components, together before resuming writers. An empty destination passed to `ensure-baseline` receives a new schema and requires a separate restore to carry over existing rows.
