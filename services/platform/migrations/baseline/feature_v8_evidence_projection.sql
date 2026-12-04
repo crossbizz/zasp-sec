@@ -118,9 +118,11 @@ GRANT EXECUTE ON FUNCTION zasp_authorization80_worker.code_cloud_projection_clai
 CREATE OR REPLACE FUNCTION zasp_code_cloud.graph_relationships(o text,w text,e text,root_id text,direction text)
 RETURNS TABLE(id text,from_id text,to_id text,kind text,provider text,integration_id text,record_id text,
  authority_scope text,evidence_kind text,operation text,state text,observed_at timestamptz,checked_at timestamptz,coverage text,history jsonb)
-LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $relation$
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,public AS $relation$
+BEGIN
+ RETURN QUERY
  SELECT public.zasp_discovery_canonical_id(o,w,e,'code_cloud_projection_edge',c.occurrence_id),c.finding_id,c.subject_id,
-  'observed_on','code_cloud',NULL,q.evidence_id,c.subject_id,'observed',c.surface,'present',q.observed_at,coalesce(q.completed_at,q.recorded_at),
+  'observed_on'::text,'code_cloud'::text,NULL::text,q.evidence_id,c.subject_id,'observed'::text,c.surface,'present'::text,q.observed_at,coalesce(q.completed_at,q.recorded_at),
   CASE WHEN q.completed_at IS NULL THEN 'projection_pending' ELSE 'observed' END,
   jsonb_build_array(jsonb_build_object('state','present','change','observed','coverage','observed','observed_at',q.observed_at,
     'source',c.surface,'record_id',q.evidence_id,'authority_scope',c.subject_id,'evidence_kind','observed'))
@@ -128,7 +130,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $relation$
   USING(organization_id,workspace_id,environment_id,finding_id,occurrence_id)
  WHERE (c.organization_id,c.workspace_id,c.environment_id,q.target)=(o,w,e,'graph')
   AND (($5 IN('outgoing','both') AND c.finding_id=root_id) OR ($5 IN('incoming','both') AND c.subject_id=root_id))
-  AND zasp_code_cloud.occurrence_visible(o,w,e,c.occurrence_id)
+  AND zasp_code_cloud.occurrence_visible(o,w,e,c.occurrence_id);
+ RETURN QUERY SELECT * FROM zasp_code_cloud.build_graph_relationships(o,w,e,root_id,direction);
+END
 $relation$;
 ALTER FUNCTION zasp_code_cloud.graph_relationships(text,text,text,text,text) OWNER TO zasp_discovery_authority;
 REVOKE ALL ON FUNCTION zasp_code_cloud.graph_relationships(text,text,text,text,text) FROM PUBLIC;

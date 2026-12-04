@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +65,7 @@ func TestTG12BuildAttestationOnInstalledBaselinePostgres(t *testing.T) {
 	previous, digest := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
 	revision := strings.Repeat("c", 40)
 	producerID, applicationID, repoID, workload := b.id(), b.id(), b.id(), b.id()
-	integration, gitCredential, gitAssessment := b.id(), b.id(), b.id()
+	integration, gitCredential, gitAssessment, workloadIntegration := b.id(), b.id(), b.id(), b.id()
 	b.seed(func() {
 		b.exec(`INSERT INTO zasp_integrations(organization_id,workspace_id,environment_id,id,kind,connector_version,display_name,configuration,state)
 VALUES($1,$2,$3,$4,'github','collector-v1','GitHub','{"authorization_mode":"github_app"}','active')`, b.o, b.w, b.e, integration)
@@ -72,11 +73,13 @@ VALUES($1,$2,$3,$4,'github','collector-v1','GitHub','{"authorization_mode":"gith
 VALUES($1,$2,$3,$4,$5,'github','ref:github/installation/123456','verified',now())`, b.o, b.w, b.e, integration, b.id())
 		b.exec(`INSERT INTO zasp_connector_credentials(organization_id,workspace_id,environment_id,integration_id,id,provider,credential_class,credential_reference,version,metadata)
 VALUES($1,$2,$3,$4,$5,'github','github_installation_reference','ref:github/installation/123456',1,'{"source":"nango","installation_id":"123456","account_id":"101"}')`, b.o, b.w, b.e, integration, gitCredential)
-		b.exec(`INSERT INTO zasp_inventory_entities(organization_id,workspace_id,environment_id,id,kind,display_name,state,first_seen_at,last_seen_at,product_kind,winning_provider) VALUES
-($1,$2,$3,$4,'tool','acme/build-example','active',now(),now(),'tool','github'),
-($1,$2,$3,$5,'runtime','Production application','active',now(),now(),'runtime','kubernetes')`, b.o, b.w, b.e, repoID, workload)
+		b.exec(`INSERT INTO zasp_inventory_entities(organization_id,workspace_id,environment_id,id,kind,display_name,state,first_seen_at,last_seen_at,product_kind,winning_provider,winning_integration_id,winning_source) VALUES
+($1,$2,$3,$4,'tool','acme/build-example','active',now(),now(),'tool','github',$6,'github'),
+($1,$2,$3,$5,'runtime','Production application','active',now(),now(),'runtime','kubernetes',$7,'kubernetes')`, b.o, b.w, b.e, repoID, workload, integration, workloadIntegration)
 		b.exec(`INSERT INTO zasp_inventory_source_observations(organization_id,workspace_id,environment_id,integration_id,entity_id,source,source_native_id,snapshot_id,source_state,attributes,first_seen_at,last_seen_at,provider,source_kind,stable_fields)
 VALUES($1,$2,$3,$4,$5,'github','github:repository:1',$6,'present','{"default_branch":"main"}',now(),now(),'github','github_repository','{"installation_id":"123456","owner":"acme","repository":"build-example"}')`, b.o, b.w, b.e, integration, repoID, b.id())
+		b.exec(`INSERT INTO zasp_inventory_source_observations(organization_id,workspace_id,environment_id,integration_id,entity_id,source,source_native_id,snapshot_id,source_state,first_seen_at,last_seen_at,provider,source_kind)
+VALUES($1,$2,$3,$4,$5,'kubernetes','kubernetes:deployment:production',$6,'present',now(),now(),'kubernetes','kubernetes_workload')`, b.o, b.w, b.e, workloadIntegration, workload, b.id())
 		b.exec(`INSERT INTO zasp_code_cloud.github_selections(organization_id,workspace_id,environment_id,integration_id,repository_id,enabled,selected_by)
 VALUES($1,$2,$3,$4,$5,true,$6)`, b.o, b.w, b.e, integration, repoID, admin.identity.PrincipalID.String())
 		b.exec(`INSERT INTO zasp_code_cloud.github_assessments(organization_id,workspace_id,environment_id,integration_id,repository_id,id,actor,revision,lockfile_path,credential_id,installation_id,owner_id,provider_repository_id,status,finished_at,receipt)
@@ -205,6 +208,72 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,'package-lock.json',$9,123456,101,1,'complete',no
 			}
 		}
 	}
+	graphHandler, err := newRiskHTTPHandler(repo, make([]byte, 32), time.Now, FindingTicketCreatorFunc(func(context.Context, FindingTicketCommand) (FindingTicket, error) {
+		return FindingTicket{}, ErrRepositoryUnavailable
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readGraph := func(root, direction string) ([]relationshipGraphEdge, int64) {
+		t.Helper()
+		var edges []relationshipGraphEdge
+		var total int64
+		const graphPath = "/api/v1/relationship-graph?"
+		query := url.Values{"root_id": {root}, "direction": {direction}, "state": {"present"}, "limit": {"1"}}
+		for range 10 {
+			response := b.serve(graphHandler, admin, "getRelationshipGraph", http.MethodGet, graphPath+query.Encode(), nil, "", nil)
+			var page struct {
+				Items []relationshipGraphEdge `json:"items"`
+				Total int64                   `json:"total_count"`
+				Info  struct {
+					Cursor  *string `json:"next_cursor"`
+					HasMore bool    `json:"has_more"`
+				} `json:"page_info"`
+			}
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil ||
+				len(page.Items) > 1 || page.Info.HasMore != (page.Info.Cursor != nil) || (query.Has("cursor") && page.Total != total) {
+				payload, nativeErr := b.fenced("zasp_svc_api", admin, RoutedOperation{OperationID: "getRelationshipGraph"}, relationshipGraphSQL,
+					b.o, b.w, b.e, root, direction, "present", "", 1)
+				t.Fatalf("scoped graph page: %d %s (native %s, %v)", response.Code, response.Body, payload, nativeErr)
+			}
+			total = page.Total
+			if len(edges) > 0 && len(page.Items) > 0 && edges[len(edges)-1].ID >= page.Items[0].ID {
+				t.Fatal("graph cursor duplicated or reordered an edge")
+			}
+			edges = append(edges, page.Items...)
+			if page.Info.Cursor == nil {
+				if total != int64(len(edges)) {
+					t.Fatalf("graph count includes unseen edges: %d for %d items", total, len(edges))
+				}
+				return edges, total
+			}
+			query.Set("cursor", *page.Info.Cursor)
+		}
+		t.Fatal("graph pagination did not complete")
+		return nil, 0
+	}
+	_, repoBaseCount := readGraph(repoID, "outgoing")
+	_, workloadBaseCount := readGraph(workload, "incoming")
+	var edgeID string
+	assertGraph := func(root, direction string, wantCount int64, wantReceipt string) {
+		t.Helper()
+		edges, total := readGraph(root, direction)
+		seen := false
+		for _, edge := range edges {
+			if edge.Type != "verified_build_lineage" {
+				continue
+			}
+			if seen || wantReceipt == "" || edge.FromID != repoID || edge.ToID != workload || edge.RecordID != wantReceipt ||
+				edge.EvidenceKind != "build_provenance" || edge.Coverage != "verified" || len(edge.History) != 1 || edge.History[0].RecordID != wantReceipt ||
+				(edgeID != "" && edge.ID != edgeID) {
+				t.Fatalf("unexpected verified build edge: %+v", edge)
+			}
+			seen, edgeID = true, edge.ID
+		}
+		if seen != (wantReceipt != "") || total != wantCount {
+			t.Fatalf("expected verified build edge %t and count %d from %s; have %t and %d", wantReceipt != "", wantCount, root, seen, total)
+		}
+	}
 	appMembership := func(app, kind, asset string) {
 		t.Helper()
 		b.seed(func() {
@@ -214,9 +283,14 @@ VALUES($1,$2,$3,$4,$5,$6,$7,now())`, b.o, b.w, b.e, app, kind, asset, b.id())
 	}
 	appMembership(applicationID, "tool", repoID)
 	readLineage(applicationID, nil)
+	assertGraph(repoID, "outgoing", repoBaseCount, "")
 	appMembership(applicationID, "runtime", workload)
 	expectedLink := applicationBuildLink{RepositoryID: repoID, Commit: revision, ImageDigest: digest, WorkloadID: workload, Receipt: receipt.Receipt}
 	readLineage(applicationID, []applicationBuildLink{expectedLink})
+	assertGraph(repoID, "outgoing", repoBaseCount+1, receipt.Receipt)
+	assertGraph(workload, "incoming", workloadBaseCount+1, receipt.Receipt)
+	assertGraph(repoID, "incoming", 0, "")
+	assertGraph(workload, "outgoing", 0, "")
 	otherApp := b.id()
 	b.seed(func() {
 		b.exec(`INSERT INTO zasp_code_cloud.applications(organization_id,workspace_id,environment_id,application_id,name)
@@ -225,6 +299,7 @@ VALUES($1,$2,$3,$4,$5)`, b.o, b.w, b.e, otherApp, enrollment.ApplicationName)
 	appMembership(otherApp, "tool", repoID)
 	appMembership(otherApp, "runtime", workload)
 	readLineage(otherApp, nil)
+	assertGraph(repoID, "outgoing", repoBaseCount+1, receipt.Receipt)
 	scopeCheck := b.authorizer.Checker
 	var hiddenMember string
 	b.authorizer.Checker = authorizationDecisionFunc(func(ctx context.Context, request authorization.CheckRequest) (authorization.Decision, error) {
@@ -235,6 +310,11 @@ VALUES($1,$2,$3,$4,$5)`, b.o, b.w, b.e, otherApp, enrollment.ApplicationName)
 	})
 	for _, hiddenMember = range []string{repoID, workload} {
 		readLineage(applicationID, nil)
+		if hiddenMember == repoID {
+			assertGraph(workload, "incoming", workloadBaseCount, "")
+		} else {
+			assertGraph(repoID, "outgoing", repoBaseCount, "")
+		}
 	}
 	hiddenMember = ""
 	if state := b.text(`SELECT status->>'disposition' FROM zasp_code_cloud.rollout_targets WHERE organization_id=$1 AND finding_id=$2`,
@@ -269,11 +349,23 @@ VALUES($1,$2,$3,$4,$5)`, b.o, b.w, b.e, otherApp, enrollment.ApplicationName)
 	}
 	setDeployment(4, now.Add(-time.Minute), true, previous)
 	readLineage(applicationID, nil)
+	assertGraph(repoID, "outgoing", repoBaseCount, "")
 	if rollback := submit(producer, claim, buildSigner); rollback.Code != http.StatusForbidden {
 		t.Fatalf("rollback left previous digest authorized: %d %s", rollback.Code, rollback.Body)
 	}
 	setDeployment(5, now, true, digest)
 	readLineage(applicationID, []applicationBuildLink{expectedLink})
+	assertGraph(workload, "incoming", workloadBaseCount+1, receipt.Receipt)
+	setExpires := func(expires time.Time) {
+		t.Helper()
+		b.exec(`UPDATE zasp_code_cloud.rollout_targets SET deployment_fresh_until=$6
+WHERE (organization_id,workspace_id,environment_id,finding_id,occurrence_id)=($1,$2,$3,$4,$5)`,
+			b.o, b.w, b.e, target.FindingID.String(), target.OccurrenceID.String(), expires)
+	}
+	setExpires(now.Add(-time.Second))
+	readLineage(applicationID, nil)
+	assertGraph(repoID, "outgoing", repoBaseCount, "")
+	setExpires(now.Add(target.Freshness))
 	if restored := submit(producer, claim, buildSigner); restored.Code != http.StatusOK || !bytes.Equal(restored.Body.Bytes(), first.Body.Bytes()) {
 		t.Fatalf("restored digest lost original retained receipt: %d %s", restored.Code, restored.Body)
 	}
@@ -281,6 +373,7 @@ VALUES($1,$2,$3,$4,$5)`, b.o, b.w, b.e, otherApp, enrollment.ApplicationName)
 	settings["public_key"] = hex.EncodeToString(rotatedKey)
 	configure(1, settings)
 	readLineage(applicationID, nil)
+	assertGraph(repoID, "outgoing", repoBaseCount, "")
 	if prior := submit(producer, claim, buildSigner); prior.Code != http.StatusForbidden {
 		t.Fatalf("rotation reauthorized the original version: %d %s", prior.Code, prior.Body)
 	}
@@ -305,6 +398,7 @@ VALUES($1,$2,$3,$4,$5)`, b.o, b.w, b.e, otherApp, enrollment.ApplicationName)
 	}
 	configure(2, map[string]bool{"revoke": true})
 	readLineage(applicationID, nil)
+	assertGraph(workload, "incoming", workloadBaseCount, "")
 	if revoked := submit(producer, rotated, rotatedSigner); revoked.Code != http.StatusForbidden {
 		t.Fatalf("revoked trust kept build intake: %d %s", revoked.Code, revoked.Body)
 	}
