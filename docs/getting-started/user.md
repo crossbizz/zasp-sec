@@ -308,11 +308,15 @@ Authorize the AWS connection and run a sync. The integration detail identifies t
 What you grant: an installation of the Zasp GitHub App on your organization,
 with the read permissions `actions`, `contents` and `metadata`.
 
-Configure the GitHub integration through the API with `authorization_mode` set to `github_app`. Start authorization, then choose the organization and repositories on GitHub. Run a sync when authorization completes.
+Under **Sources**, select **Integrations**. Open the configured GitHub integration and choose **Authorize GitHub**. Select the organization and repositories in GitHub. If the installation requires an organization administrator, have that administrator confirm the requested repository selection in GitHub. Return to the same integration to finish authorization and select **Sync inventory now**.
+
+To configure the integration through the API, set `authorization_mode` to `github_app`.
 
 What success looks like: the card **GitHub provider scope** shows
 **Organization scope**, **Repository scope** (**All repositories** or
 **Selected repositories**) and **Read-only permissions**.
+
+Under **Inventory**, select **Repositories** to see the repository's canonical record, owner and observation freshness. The repository list reports discovery coverage. For an assessment, retain its separate record of the assessed revision, checks and outcome.
 
 What is read from a repository: agent manifests and frameworks, MCP
 configuration files, and the paths of skills and instruction files. Contents of
@@ -670,8 +674,11 @@ registered behind the hosted gateway.
 
 ### Findings
 
-Open **Findings**. The table has **Finding**, **Severity**, **Status** and
-**Updated**. Open a finding to read:
+Under **Risk**, select **Findings**. **Zasp refined** shows the findings prioritized by the available evidence. Open **Why refined?** to reconcile its group count with groups awaiting context, suppressed groups and verified groups. Select **All findings** to inspect a group awaiting context and open its refinement evidence to see which observation or owner action it needs.
+
+Use **Recently discovered** to filter by first discovery. This control works with either finding view. Remove its chip to clear just the date filter. Switch between **Grouped** and **Occurrences** to review the same queue at the group or observed-location level. An assessment with partial or stale coverage needs review before you infer that it found nothing.
+
+Open a finding to read:
 
 | Section | What it tells you |
 | --- | --- |
@@ -690,8 +697,22 @@ What you can do with a finding, if your role may change findings:
 - **Create ticket**. It sends a signed ticket request to the Environment's
   Generic Webhook integration, so that integration must exist.
 
-A finding closes by itself when a later sync no longer sees the condition. You
-do not close it by hand.
+For a provider-discovered finding, a later complete sync can verify removal of the original condition. Findings that depend on production deployment evidence also need fresh read-back from the affected workload.
+
+### Review a code-to-cloud fix
+
+Open an assigned finding and check its ID, owner, affected scope and evidence dates. Choose **Preview fix instructions** and **Copy fix instructions** to hand the scoped record to the owner. Use **Create ticket** where the environment has a signed ticket webhook and your role permits the action. If a request is interrupted, retry the original request to preserve its receipt.
+
+Under **Risk**, select **Fix**. Open the same finding and review the proposed change for its category.
+
+| Category | Review |
+| --- | --- |
+| **Dependencies** | Confirm the advisory, affected version and compatible upgrade. Review the manifest and lockfile together. |
+| **Code** | Select the locations on the current revision that belong in the handoff. Check the handoff preview for the exact selected files. |
+| **Containers** | Confirm the Dockerfile and existing digest. Compare the replacement digest and the findings fixed, remaining or introduced. |
+| **Cloud** | Confirm the account, resource and proposed scope with its owner. Record the intended state and rollback plan for independent review. |
+
+Check **Fix history** when available. A merged PR, closed ticket or approved cloud change tracks progress on the change. Production verification requires fresh evidence of removal within the affected scope. For an image rollout, compare every eligible running or still-serving workload with the replacement digest and its assessment. If two of three eligible instances switch, verification remains pending. For a cloud change, check the exact original condition with the independent provider reader. Save the current provider receipt and reopen the investigation if a rollback returns the exposure.
 
 ### Frameworks
 

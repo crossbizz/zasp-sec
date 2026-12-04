@@ -6683,13 +6683,21 @@ async function assertTypedInventoryBrowserState(cdp, publicOrigin) {
   detail = await waitForBrowserText(cdp, /Canonical record/);
   assert.match(detail, /Support agent/);
   assert.match(await browserCurrentURL(cdp), /inventory=pid_21000001-0000-4000-8000-000000000001/);
-  await navigateBrowser(cdp, `${publicOrigin}/inventory/tools`);
+  await navigateBrowser(cdp, `${publicOrigin}/inventory/repositories`);
   await waitForBrowserText(cdp, /Automation repository/);
+  await clickBrowserAria(cdp, "Open Automation repository");
+  await waitForBrowserText(cdp, /Canonical record/);
+  const repositoryID = new URL(await browserCurrentURL(cdp)).searchParams.get("inventory");
+  assert.match(repositoryID ?? "", /^pid_[0-9a-f-]{36}$/);
+  await navigateBrowser(cdp, `${publicOrigin}/inventory/tools?inventory=${repositoryID}`);
+  detail = await waitForBrowserText(cdp, /Canonical record/);
+  assert.match(detail, /Automation repository/);
+  assert.ok(detail.includes(repositoryID), "legacy repository link did not preserve its canonical identity");
   await navigateBrowser(cdp, `${publicOrigin}/identities`);
   await waitForBrowserText(cdp, /Security operators/);
   await navigateBrowser(cdp, `${publicOrigin}/inventory/runtimes`);
   await waitForBrowserText(cdp, /Production runtime/);
-  console.log("combined E2E: typed inventory browser deep-link reload proven across agents, tools, identities, and runtimes");
+  console.log("combined E2E: typed inventory browser deep-link reload proven across agents, repositories, legacy tools, identities, and runtimes");
 }
 
 async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {

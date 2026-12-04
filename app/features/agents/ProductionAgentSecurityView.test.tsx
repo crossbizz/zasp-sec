@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { APIClient } from "../../../apps/web/api/client";
 import { APIProvider } from "../../api/APIProvider";
+import { repositoryInventoryPath } from "../../domain/activity-links";
 import { createProductionAgentSecurityAPI, inventoryDetailIDFromSearch, ProductionAgentSecurityView, type ProductionAgentSecurityAPI } from "./ProductionAgentSecurityView";
 
 const ids = {
@@ -18,7 +19,77 @@ function summary(id: string, name: string) {
   return { id, name, kind: "agent" as const, owner: "", team: "", tags: [], evidence_id: ids.evidence, confidence_basis_points: 9500, first_seen: "2026-08-19T00:00:00Z", last_seen: "2026-08-19T01:00:00Z", observed_at: "2026-08-19T01:00:00Z", fresh_until: "2026-08-19T01:15:00Z", freshness_state: "fresh" as const, provider: "kubernetes" as const, source_kind: "kubernetes_agent", discovery: { method: "declared" as const, platform: "kubernetes_agent", signals: [] }, management_state: "managed" as const, last_activity_at: null, activity_state: "unknown" as const, version: 1 };
 }
 
+function githubTool(id: string, name: string, sourceKind: "github_repository" | "github_mcp_tool") {
+  const value = { ...summary(id, name), kind: "tool" as const, provider: "github" as const, source_kind: sourceKind,
+    discovery: { method: "provider_api" as const, platform: sourceKind, signals: [] }, management_state: "not_applicable" as const, activity_state: "not_applicable" as const };
+  return {
+    summary: value,
+    sources: [{ integration_id: ids.second, provider: "github", source: "github", source_identifier: `sha256:${"b".repeat(64)}`, snapshot_id: ids.second, generation: 1, evidence_id: ids.evidence, confidence_basis_points: 9500, observed_at: value.observed_at, fresh_until: value.fresh_until, projection_version: 1, winning: true }],
+    evidence: [{ id: ids.evidence, checksum: `sha256:${"a".repeat(64)}`, media_type: "application/json", schema_version: "raw_v1", parser_version: "parser_v1", tool_version: "tool_v1", collected_at: value.observed_at, size_bytes: 128 }],
+  };
+}
+
 describe("production typed inventory API", () => {
+  it("T-G01-a displays one authorized repository identity on the repository route and the legacy Tools link", async () => {
+    const repo = githubTool(ids.first, "acme/support-api", "github_repository");
+    const mcp = githubTool(ids.second, "Support MCP tool", "github_mcp_tool");
+    const get = vi.fn(async (path: string) => ({
+      data: path === "/api/v1/tools" ? { items: [repo.summary, mcp.summary], page_info: { has_more: false, next_cursor: null } } : repo,
+      response: new Response(null, { status: 200 }),
+    }));
+    const api = createProductionAgentSecurityAPI({ GET: get } as unknown as APIClient);
+    const navigate = vi.fn();
+    const view = (path: string) => <APIProvider><ProductionAgentSecurityView path={path} api={api} onNavigate={navigate} /></APIProvider>;
+    const user = userEvent.setup();
+
+    try {
+      window.history.replaceState({}, "", `/inventory/tools?inventory=${ids.first}`);
+      const { rerender } = render(view("/inventory/tools"));
+      expect(await screen.findByRole("dialog", { name: repo.summary.name })).toHaveTextContent(ids.first);
+      await user.click(screen.getByRole("button", { name: "Close" }));
+      expect(await screen.findByRole("button", { name: "Open Support MCP tool" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: `Open ${repo.summary.name}` })).not.toBeInTheDocument();
+
+      window.history.replaceState({}, "", repositoryInventoryPath);
+      rerender(view(repositoryInventoryPath));
+      expect(await screen.findByRole("heading", { name: "Repositories" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Open Support MCP tool" })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: `Open ${repo.summary.name}` }));
+      expect(await screen.findByRole("dialog", { name: repo.summary.name })).toHaveTextContent(ids.first);
+      expect(window.location.pathname + window.location.search).toBe(`${repositoryInventoryPath}?inventory=${ids.first}`);
+      expect(get.mock.calls.filter(([path]) => path === "/api/v1/tools/{id}")).toHaveLength(2);
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
+  it("T-G01-b renders a provider replay without duplicate rows and excludes a denied direct detail", async () => {
+    const original = githubTool(ids.first, "acme/old-name", "github_repository").summary;
+    const renamed = { ...original, name: "acme/new-name", version: 2 };
+    const getTool = vi.fn(async () => { throw new Error("Repository access revoked"); });
+    const base = createProductionAgentSecurityAPI();
+    const navigate = vi.fn();
+    const view = (values: readonly typeof original[]) => <APIProvider><ProductionAgentSecurityView path={repositoryInventoryPath}
+      api={{ ...base, listTools: async () => values, getTool }} onNavigate={navigate} /></APIProvider>;
+
+    try {
+      window.history.replaceState({}, "", repositoryInventoryPath);
+      const { rerender } = render(view([original]));
+      expect(await screen.findAllByRole("button", { name: `Open ${original.name}` })).toHaveLength(1);
+      rerender(view([renamed]));
+      expect(await screen.findAllByRole("button", { name: `Open ${renamed.name}` })).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: `Open ${original.name}` })).not.toBeInTheDocument();
+
+      window.history.replaceState({}, "", `${repositoryInventoryPath}?inventory=${ids.first}`);
+      rerender(view([]));
+      expect(await screen.findByText("Inventory detail unavailable")).toBeVisible();
+      expect(getTool).toHaveBeenCalledWith(ids.first, expect.any(AbortSignal));
+      expect(screen.queryByText(renamed.name)).not.toBeInTheDocument();
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
   it.each([
     ["/discovery/assets", "Discover your first agent"],
     ["/identities", "Discover identities"],

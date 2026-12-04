@@ -5,6 +5,7 @@ import { validateSecurityAgentExportSelections } from "./security-agent-export-d
 import { decodeOrderedSecurityAgentRunDetail, hasOrderedSecurityAgent } from "./ordered-security-agent";
 export { decodeOrderedSecurityAgentApproval, decodeSecurityAgentCancellation, decodeSecurityAgentManualRunInput } from "./ordered-security-agent";
 import { decodeSecurityAgentTriggerRules } from "./security-agent-trigger-rules";
+import { findingBuckets, findingPriorities, findingSurfaces, findingTypes, isGroupedFinding, type FindingQueuePage } from "./finding-queue";
 
 const PRODUCT_ID = /^pid_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
@@ -309,7 +310,8 @@ export function decodeHomeSummary(value: unknown): HomeSummary {
 
 export function decodeFinding(value: unknown): Finding {
   const required = ["id", "source", "title", "severity", "status", "evidence_ids", "risk_factors", "version", "created_at", "updated_at"];
-  const record = exactRecord(value, required, ["rule", "agent_id", "path_id", "compliance_context", "acceptance_reason", "frameworks", "current_ticket_id", "pending_ticket_key"]);
+  const record = exactRecord(value, required, ["rule", "agent_id", "path_id", "compliance_context", "acceptance_reason", "frameworks", "current_ticket_id", "pending_ticket_key",
+    "finding_type", "priority", "owner", "application", "location", "first_seen", "sla_due", "verified_at", "refinement", "occurrences"]);
   if (record.current_ticket_id !== undefined && (typeof record.current_ticket_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$(?![\s\S])/.test(record.current_ticket_id) || record.pending_ticket_key !== undefined)) fail();
   if (record.pending_ticket_key !== undefined && (typeof record.pending_ticket_key !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$(?![\s\S])/.test(record.pending_ticket_key))) fail();
   productID(record.id); enumValue(record.source, ["posture", "prowler"]); boundedString(record.title, 1, 256);
@@ -324,11 +326,72 @@ export function decodeFinding(value: unknown): Finding {
   positiveInteger(record.version); dateTime(record.created_at); dateTime(record.updated_at);
   if (Date.parse(record.updated_at as string) < Date.parse(record.created_at as string)) fail();
   if ((record.status === "accepted") !== (typeof record.acceptance_reason === "string")) fail();
+  decodeFindingContext(record);
   return value as Finding;
 }
 
+function decodeFindingContext(record: Record<string, unknown>): void {
+  if (record.finding_type !== undefined) enumValue(record.finding_type, Object.keys(findingTypes));
+  if (record.priority !== undefined) enumValue(record.priority, Object.keys(findingPriorities));
+  for (const key of ["owner", "application", "location"]) if (record[key] !== undefined) printableString(record[key], 1, key === "location" ? 1024 : 256);
+  for (const key of ["first_seen", "sla_due", "verified_at"]) if (record[key] !== undefined) dateTime(record[key]);
+  if (record.refinement !== undefined) {
+    const decision = exactRecord(record.refinement, ["bucket", "reason", "rule_version", "confidence", "coverage"]);
+    enumValue(decision.bucket, Object.keys(findingBuckets));
+    for (const key of ["reason", "rule_version", "confidence", "coverage"]) printableString(decision[key], 1, key === "reason" ? 1024 : 128);
+  }
+  if (record.occurrences === undefined) return;
+  const ids = new Set<unknown>();
+  for (const value of array(record.occurrences, 1000)) {
+    const item = exactRecord(value, ["id", "surface", "location", "first_seen", "last_seen", "severity", "disposition", "evidence_ids"],
+      ["revision", "rule_version", "expires_at", "verified_at"]);
+    productID(item.id);
+    if (ids.has(item.id)) fail();
+    ids.add(item.id);
+    enumValue(item.surface, Object.keys(findingSurfaces));
+    enumValue(item.severity, Object.keys(findingPriorities));
+    enumValue(item.disposition, ["active", "auto_ignored", "accepted_exception", "verified"]);
+    printableString(item.location, 1, 1024);
+    dateTime(item.first_seen); dateTime(item.last_seen);
+    if (Date.parse(item.last_seen) < Date.parse(item.first_seen)) fail();
+    productIDArrayBounded(item.evidence_ids, 0, 64);
+    for (const key of ["revision", "rule_version"]) if (item[key] !== undefined) printableString(item[key], 1, 128);
+    for (const key of ["expires_at", "verified_at"]) if (item[key] !== undefined) dateTime(item[key]);
+  }
+}
+
 export function decodeFindingPage(value: unknown): FindingPage {
-  const record = exactRecord(value, ["items", "page_info"]); for (const item of array(record.items, 100)) decodeFinding(item); decodePageInfo(record.page_info); return value as FindingPage;
+  const record = exactRecord(value, ["items", "page_info"], ["summary"]);
+  if (record.summary !== undefined) return decodeFindingQueuePage(value);
+  for (const item of array(record.items, 100)) decodeFinding(item);
+  decodePageInfo(record.page_info);
+  return value as FindingPage;
+}
+
+export function decodeFindingQueuePage(value: unknown): FindingQueuePage {
+  const page = exactRecord(value, ["items", "page_info", "summary"]);
+  decodePageInfo(page.page_info);
+  const ids = new Set<string>();
+  let occurrenceCount = 0;
+  for (const value of array(page.items, 100)) {
+    const finding = decodeFinding(value);
+    if (!isGroupedFinding(finding) || ids.has(finding.id)) fail();
+    ids.add(finding.id);
+    occurrenceCount += finding.occurrences?.length ?? 0;
+  }
+  const counts = ["total_groups", "prioritized_groups", "awaiting_context_groups", "fully_suppressed_groups", "verified_groups",
+    "open_groups", "auto_ignored_groups", "new_groups", "recently_verified_groups", "filtered_groups", "filtered_occurrences"];
+  const summary = exactRecord(page.summary, [...counts, "window_start", "window_end", "timezone"]);
+  for (const key of counts) if (!Number.isSafeInteger(summary[key]) || (summary[key] as number) < 0) fail();
+  dateTime(summary.window_start); dateTime(summary.window_end);
+  printableString(summary.timezone, 1, 64);
+  const typed = summary as FindingQueuePage["summary"];
+  if (Date.parse(typed.window_start) >= Date.parse(typed.window_end) ||
+    typed.total_groups !== typed.prioritized_groups + typed.awaiting_context_groups + typed.fully_suppressed_groups + typed.verified_groups ||
+    typed.open_groups > typed.total_groups || typed.auto_ignored_groups > typed.total_groups || typed.new_groups > typed.total_groups ||
+    typed.recently_verified_groups > typed.verified_groups || typed.filtered_groups > typed.total_groups ||
+    typed.filtered_groups < ids.size || typed.filtered_occurrences < occurrenceCount) fail();
+  return value as FindingQueuePage;
 }
 
 export function decodeGlobalSearchPage(value: unknown): SearchResultPage {

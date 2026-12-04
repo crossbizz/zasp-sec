@@ -390,7 +390,15 @@ describe("production scoped activity navigation", () => {
       methods.push(request.method);
       if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["red-team.read", "findings.read"] });
       if (["/api/v1/workflow-mutation-receipts", "/api/v1/test-runs", "/api/v1/attack-lab/runs"].includes(path)) return json({ items: [] });
-      if (path === "/api/v1/findings" || path === "/api/v1/agents") return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      if (path === "/api/v1/agents") return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      if (path === "/api/v1/findings") return json({
+        items: [], page_info: { has_more: false, next_cursor: null },
+        summary: {
+          total_groups: 0, prioritized_groups: 0, awaiting_context_groups: 0, fully_suppressed_groups: 0, verified_groups: 0,
+          open_groups: 0, auto_ignored_groups: 0, new_groups: 0, recently_verified_groups: 0, filtered_groups: 0, filtered_occurrences: 0,
+          timezone: "UTC", window_start: "2026-09-10T00:00:00Z", window_end: "2026-09-17T00:00:00Z",
+        },
+      });
       throw new Error(`Unexpected request ${path}`);
     });
     render(<ZaspProductionApp />);
@@ -400,6 +408,60 @@ describe("production scoped activity navigation", () => {
     expect(window.location.pathname).toBe("/violations");
     expect(new Set(methods)).toEqual(new Set(["GET"]));
   });
+
+  it("T-F05 restores the finding queue and focused row after returning from Fix", async () => {
+    window.history.replaceState({}, "", "/violations");
+    const user = userEvent.setup();
+    const grouped = {
+      ...finding, agent_id: undefined, path_id: undefined, first_seen: finding.created_at, owner: "Support Platform",
+      finding_type: "dependencies", priority: "high", location: "support-api/package-lock.json",
+      refinement: { bucket: "prioritized", reason: "Matching production evidence", rule_version: "code-cloud-v1", confidence: "high", coverage: "production" },
+      occurrences: [{ id: otherPrincipal, surface: "repository", location: "support-api/package-lock.json",
+        first_seen: finding.created_at, last_seen: finding.updated_at, severity: "high", disposition: "active", evidence_ids: [principal] }],
+    };
+    const requests: Request[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      requests.push(request);
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["findings.read"] });
+      if (path === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
+      if (path === "/api/v1/agents") return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      if (path === "/api/v1/findings") return json({
+        items: [grouped], page_info: { has_more: false, next_cursor: null },
+        summary: {
+          total_groups: 1, prioritized_groups: 1, awaiting_context_groups: 0, fully_suppressed_groups: 0, verified_groups: 0,
+          open_groups: 1, auto_ignored_groups: 0, new_groups: 1, recently_verified_groups: 0, filtered_groups: 1, filtered_occurrences: 1,
+          timezone: "UTC", window_start: "2026-09-10T00:00:00Z", window_end: "2026-09-17T00:00:00Z",
+        },
+      });
+      if (path === `/api/v1/findings/${findingID}`) return new Response(JSON.stringify(grouped), {
+        headers: { "Content-Type": "application/json", ETag: '"1"' },
+      });
+      throw new Error(`Unexpected finding queue request ${path}`);
+    });
+    render(<ZaspProductionApp />);
+    await screen.findByText("1 group · 1 occurrence");
+    await user.click(screen.getByRole("button", { name: "Recently discovered", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Occurrences", exact: true }));
+    const row = "Open Linked live finding at support-api/package-lock.json";
+    const main = screen.getByRole("main");
+    main.scrollTop = 240;
+    await user.click(await screen.findByRole("button", { name: row }));
+    expect(await screen.findByRole("dialog", { name: finding.title })).toHaveTextContent("Matching production evidence");
+    expect(window.location.search).toBe(`?entity_id=${findingID}&${scopeQuery}`);
+    await user.click(screen.getByRole("button", { name: "Open in Fix" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Fix" })).toBeVisible();
+    expect(window.location.pathname).toBe("/risk/fix");
+    await act(async () => window.history.back());
+    expect(await screen.findByRole("dialog", { name: finding.title })).toHaveTextContent("Support Platform");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByRole("button", { name: row })).toHaveFocus());
+    expect(main.scrollTop).toBe(240);
+    expect(screen.getByRole("button", { name: "Remove Recently discovered filter" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Occurrences", exact: true })).toHaveAttribute("aria-pressed", "true");
+    expect(requests.filter(request => new URL(request.url).pathname.startsWith("/api/v1/findings"))
+      .every(request => request.headers.get("X-Zasp-Expected-Scope") === `${organization}/${workspace}/${environment}`)).toBe(true);
+  }, 15_000);
 
   it("loads exact records through the real client and preserves scope when following a finding's path", async () => {
     window.history.replaceState({}, "", `/violations?entity_id=${findingID}&${scopeQuery}`);

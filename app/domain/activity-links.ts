@@ -8,6 +8,7 @@ export const addSourceLocation = "/connectors#add-source";
 export const deviceFleetLocation = "/integrations/sensors?tab=devices";
 export const enrollSensorLocation = "/integrations/sensors?enroll=1";
 export const calibrationExportLocation = `${calibrationLocation}#calibration-exports`;
+export const repositoryInventoryPath = "/inventory/repositories";
 
 export type ActivityScope = Readonly<{ organizationID: string; workspaceID: string; environmentID: string }>;
 export type ActivityKind = "finding" | "attack_path" | "session" | "audit" | "run" | "test_run" | "attack_lab_run" | "purpose" | "approval" | "policy_draft";
@@ -32,7 +33,7 @@ const keys = ["entity_id", "organization_id", "workspace_id", "environment_id"] 
 const identitySectionLocations = new Set(
   ["members", "roles", "provider", "groups"].map(section => `/administration/identity-access#identity-${section}`),
 );
-const inventoryRoutes = new Set(["/discovery/assets", "/inventory/tools", "/identities", "/inventory/runtimes"]);
+const inventoryRoutes = new Set(["/discovery/assets", "/inventory/tools", repositoryInventoryPath, "/identities", "/inventory/runtimes"]);
 function validScope(scope: ActivityScope): boolean {
   return [scope.organizationID, scope.workspaceID, scope.environmentID].every(value => productID.test(value));
 }

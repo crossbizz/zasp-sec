@@ -23,6 +23,8 @@ import { IdentityAPIProvider } from "../features/identity/IdentityAPIProvider";
 import { IdentityAccessView } from "../features/identity/IdentityAccessView";
 import { ScopeOnboardingView } from "../features/identity/ScopeOnboardingView";
 import { ProductionRiskView } from "../features/risk/ProductionRiskView";
+import { ProductionFixView } from "../features/risk/ProductionFixView";
+import { fixPath, parseFixLocation } from "../features/risk/fix-links";
 import { ProductionAttackLabView } from "../features/redteam/ProductionAttackLabView";
 import { ProductionRedTeamView } from "../features/redteam/ProductionRedTeamView";
 import { RecoveryOperationsView } from "../features/recovery/RecoveryOperationsView";
@@ -35,7 +37,7 @@ import { ProductionIntegrationsView, ProductionPoliciesView } from "../features/
 import { ProductionWorkflowMutationProvider, useWorkflowMutationScopeLock } from "../features/workflows/useRetainedWorkflowMutation";
 import { Button, LoadingState } from "./ui";
 import { ProductionGlobalSearch } from "./ProductionGlobalSearch";
-import { deviceFleetLocation, enrollSensorLocation, parseActivityLink } from "../domain/activity-links";
+import { deviceFleetLocation, enrollSensorLocation, parseActivityLink, repositoryInventoryPath } from "../domain/activity-links";
 import { parseCatalogLink } from "../domain/coverage-links";
 import { parseComplianceLink } from "../domain/compliance-links";
 
@@ -45,10 +47,12 @@ import { parseComplianceLink } from "../domain/compliance-links";
 const productionRoutes = [
   { path: "/", label: "Overview", capability: "inventory.read", group: "" },
   { path: "/discovery/assets", label: "Agents", capability: "inventory.read", group: "Inventory" },
+  { path: repositoryInventoryPath, label: "Repositories", capability: "inventory.read", group: "Inventory" },
   { path: "/inventory/tools", label: "Tools & MCP", capability: "inventory.read", group: "Inventory" },
   { path: "/identities", label: "Identities", capability: "inventory.read", group: "Inventory" },
   { path: "/inventory/runtimes", label: "Runtimes", capability: "inventory.read", group: "Inventory" },
   { path: "/violations", label: "Findings", capability: "findings.read", group: "Risk" },
+  { path: fixPath, label: "Fix", capability: "findings.read", group: "Risk" },
   { path: "/exposure/attack-paths", label: "Attack Paths", capability: "attack-paths.read", group: "Risk" },
   { path: "/compliance/evidence", label: "Compliance", capability: "compliance.read", group: "Risk" },
   { path: "/red-team/results", label: "Red Team", capability: "red-team.read", group: "Test" },
@@ -110,6 +114,14 @@ function ProductionRouteSurface({ path, location, navigate }: { path: string; lo
   if (session.status !== "authenticated") return null;
   if (path === "/compliance/evidence") return <ProductionComplianceSurface session={session} location={location} navigate={navigate} />;
   if (path === "/connectors" && isSaaSCallback(location)) return <ProductionIntegrationsView canWrite={false} location={location} />;
+  if (path === fixPath) {
+    const link = parseFixLocation(location, session);
+    if (link.state === "scope_mismatch") return <div className="page" role="alert">This Fix link belongs to a different organization, workspace or environment.</div>;
+    if (link.state === "invalid") return <div className="page" role="alert">This Fix link is invalid. Open the finding from the authorized list.</div>;
+    if (queryScopeKey === null) return <LoadingState label="Revalidating Fix access…" />;
+    const selectedID = link.state === "selected" ? link.target.id : undefined;
+    return <ProductionFixView key={`${session.principal.id}/${queryScopeKey}/${queryGeneration}`} selectedID={selectedID} scope={session} canRemediate={session.hasCapability("findings.write") && session.hasCapability("security-agents.write")} canReadRuns={session.hasCapability("security-agents.read")} onNavigate={navigate} />;
+  }
   const activity = parseActivityLink(location, { ...session, principalID: session.principal.id });
   if (activity.state === "scope_mismatch") return <div className="page" role="alert">This activity link belongs to a different organization, workspace or environment. Select the authorized scope explicitly before opening it.</div>;
   if (activity.state === "invalid") return <div className="page" role="alert">This activity link is invalid. Open the record from an authorized product page.</div>;
