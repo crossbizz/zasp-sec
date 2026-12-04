@@ -35,7 +35,7 @@ export function FindingFixProposals({ work, finding, api, mayWrite, reload }: {
     {work.items.length > 1 && <Select label="Fix proposal" value={active?.id} onChange={(event) => setSelectedID(event.target.value)}>
       {work.items.map((item) => <option key={item.id} value={item.id}>{item.reason}</option>)}
     </Select>}
-    {active && <ProposalReview key={`${active.id}/${active.version}`} proposal={active} finding={finding} writable={mayWrite && work.writable_proposal_ids.includes(active.id)} api={api} reload={reload} />}
+    {active && <ProposalReview key={`${active.id}/${active.version}`} proposal={active} finding={finding} attempts={work.attempts} writable={mayWrite && work.writable_proposal_ids.includes(active.id)} api={api} reload={reload} />}
     {work.attempts.length > 0 && <section aria-label="Fix attempt history">
       <h3>Fix history</h3>
       {work.attempts.map((attempt) => <AttemptReview key={`${attempt.id}/${attempt.version}`} attempt={attempt} locations={attempt.selection.occurrence_ids.map((id) => finding.occurrences?.find((occurrence) => occurrence.id === id)?.location ?? id)} api={api} mayWrite={mayWrite} reload={reload} />)}
@@ -43,9 +43,22 @@ export function FindingFixProposals({ work, finding, api, mayWrite, reload }: {
   </section>;
 }
 
-function ProposalReview({ proposal, finding, writable, api, reload }: {
+function recordedCodeDraft(proposal: FindingFixProposal, attempts: FindingFixWork["attempts"]) {
+  if (proposal.category !== "code" || !proposal.source) return;
+  const revision = proposal.source.source.revision;
+  const recorded = attempts.filter((attempt) => attempt.finding_id === proposal.finding_id && attempt.proposal_id === proposal.id &&
+    (attempt.state === "draft_opened" || attempt.state === "queued"));
+  const url = recorded[0]?.external_receipt;
+  if (!url || !draftReceipt.test(url) || recorded.some((attempt) =>
+    attempt.state !== "draft_opened" || attempt.external_receipt !== url || attempt.revision !== revision ||
+    attempt.proposal_version !== proposal.version || attempt.selection.candidate_id)) return;
+  return { url, occurrenceIDs: new Set(recorded.flatMap((attempt) => attempt.selection.occurrence_ids)) };
+}
+
+function ProposalReview({ proposal, finding, attempts, writable, api, reload }: {
   proposal: FindingFixProposal;
   finding: Finding;
+  attempts: FindingFixWork["attempts"];
   writable: boolean;
   api: FindingFixAPI;
   reload(): Promise<void>;
@@ -62,7 +75,11 @@ function ProposalReview({ proposal, finding, writable, api, reload }: {
   const eligible = new Map((finding.occurrences ?? [])
     .filter((item) => item.disposition === "active" && item.revision === revision)
     .map((item) => [item.id, item]));
-  const selected = targets.filter((target) => eligible.has(target.occurrence_id) &&
+  const recordedDraft = writable ? recordedCodeDraft(proposal, attempts) : undefined;
+  const draft = recordedDraft && [...recordedDraft.occurrenceIDs].every((id) => eligible.has(id) && targets.some((target) => target.occurrence_id === id))
+    ? recordedDraft : undefined;
+  const selectable = targets.filter((target) => eligible.has(target.occurrence_id) && !draft?.occurrenceIDs.has(target.occurrence_id));
+  const selected = selectable.filter((target) =>
     (proposal.category !== "code" || selectedIDs.includes(target.occurrence_id)));
   const candidate = proposal.container?.candidates.find((choice) => choice.id === candidateID);
   const workloads = proposal.container ? finding.occurrences?.filter((item) => item.surface === "runtime") ?? [] : [];
@@ -136,19 +153,26 @@ function ProposalReview({ proposal, finding, writable, api, reload }: {
       </>}
       {proposal.source && <div><dt>Validation</dt><dd>{proposal.source.validation}</dd></div>}
     </dl>
-    {proposal.category === "code" && <fieldset disabled={disabled}>
-      <legend>Eligible locations</legend>
-      {targets.map((target) => <label key={target.occurrence_id}>
-        <input type="checkbox" checked={selectedIDs.includes(target.occurrence_id)} disabled={!eligible.has(target.occurrence_id)}
-          onChange={(event) => {
-            const checked = event.target.checked;
-            setSelectedIDs((ids) => checked ? [...ids, target.occurrence_id] : ids.filter((id) => id !== target.occurrence_id));
-            setShowPreview(false);
-            setCopyState("");
-          }} />
-        {eligible.get(target.occurrence_id)?.location ?? target.edits.map((edit) => `${edit.path}:${edit.start_line}`).join(", ")}
-      </label>)}
-    </fieldset>}
+    {proposal.category === "code" && <>
+      {draft && <p><a href={draft.url}>Recorded draft pull request</a>. {selectable.length > 0 ? "Select additional locations for review." : "All eligible locations are included in the recorded draft."}</p>}
+      <fieldset disabled={disabled}>
+        <legend>{draft ? "Remaining eligible locations" : "Eligible locations"}</legend>
+        {targets.map((target) => {
+          const location = eligible.get(target.occurrence_id)?.location ?? target.edits.map((edit) => `${edit.path}:${edit.start_line}`).join(", ");
+          if (draft?.occurrenceIDs.has(target.occurrence_id)) return <p key={target.occurrence_id}>{location} · Included in the recorded draft</p>;
+          return <label key={target.occurrence_id}>
+            <input type="checkbox" checked={selectedIDs.includes(target.occurrence_id)} disabled={!eligible.has(target.occurrence_id)}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setSelectedIDs((ids) => checked ? [...ids, target.occurrence_id] : ids.filter((id) => id !== target.occurrence_id));
+                setShowPreview(false);
+                setCopyState("");
+              }} />
+            {location}
+          </label>;
+        })}
+      </fieldset>
+    </>}
     {proposal.container && <Select label="Replacement image" disabled={disabled} value={candidateID} onChange={(event) => {
       setCandidate(event.target.value);
       setShowPreview(false);
@@ -159,7 +183,9 @@ function ProposalReview({ proposal, finding, writable, api, reload }: {
     {candidate && <p>{candidate.fixed} fixed · {candidate.remaining} remaining · {candidate.introduced} introduced. {candidate.compatibility} <code>{candidate.replacement_digest}</code></p>}
     {proposal.container && !ready && <p>Reload the finding and confirm the Dockerfile revision and build evidence for the current occurrence before reviewing this change.</p>}
     {proposal.container && ready && !writable && <p>Draft submission is unavailable. Ask the repository owner to confirm the Dockerfile and draft permissions for this revision, or share the selected change.</p>}
-    <Button disabled={!ready || disabled} onClick={() => setShowPreview(true)}>{proposal.source ? "Review exact diff" : "Review planned scope"}</Button>
+    <Button disabled={!ready || disabled} onClick={() => setShowPreview(true)}>
+      {draft ? "Review additional changes" : proposal.source ? "Review exact diff" : "Review planned scope"}
+    </Button>
     {showPreview && ready && <section aria-label="Selected fix preview" className="fix-review__handoff">
       <h4>Selected fix preview</h4>
       <p>{selected.length} {selected.length === 1 ? "location" : "locations"} selected</p>
@@ -168,7 +194,10 @@ function ProposalReview({ proposal, finding, writable, api, reload }: {
         ...edit.before.map((line) => `- ${line}`),
         ...edit.after.map((line) => `+ ${line}`),
       ].join("\n")}</pre>)}
-      {writable && <Button disabled={disabled} onClick={() => void submit(false)}>{proposal.source ? "Request draft pull request" : "Request owner review"}</Button>}
+      {draft && <p>Zasp looks for a compatible draft in GitHub. If none is found, submission may open a new draft.</p>}
+      {writable && <Button disabled={disabled} onClick={() => void submit(false)}>
+        {draft ? "Submit additional changes" : proposal.source ? "Request draft pull request" : "Request owner review"}
+      </Button>}
       {!writable && <>
         <Button onClick={() => void copyInstructions()}>Copy instructions</Button>
         {copyState && <p role="status">{copyState}</p>}

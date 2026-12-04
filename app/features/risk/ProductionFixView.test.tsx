@@ -30,6 +30,28 @@ function fixture(finding: Finding, { canRemediate = false, remediationAPI, liste
   return { onNavigate, api, user: userEvent.setup() };
 }
 
+function codeDraftFixture() {
+  const revision = "1".repeat(40);
+  const digest = `sha256:${"a".repeat(64)}`;
+  const finding: Finding = { ...base, finding_type: "code", occurrences: [{ ...first, revision }, { ...second, revision }] };
+  const proposal: FindingFixProposal = {
+    id: id(12), finding_id: finding.id, category: "code", version: 2, confidence: "high", reason: "Remove a personal detail from diagnostics",
+    source: {
+      source: { repository_id: id(13), revision }, validation: "Rerun diagnostics checks",
+      targets: [
+        { occurrence_id: first.id, edits: [{ path: "src/contact.ts", start_line: 42, before_digest: digest, before: ["log(contact, email)"], after: ["log(contact)"] }] },
+        { occurrence_id: second.id, edits: [{ path: "src/profile.ts", start_line: 76, before_digest: digest, before: ["log(profile, email)"], after: ["log(profile)"] }] },
+      ],
+    },
+  };
+  const receipt: FindingFixAttempt = {
+    id: id(14), finding_id: finding.id, proposal_id: proposal.id, actor_id: id(15), proposal_version: 2, version: 2, state: "draft_opened",
+    revision, selection: { occurrence_ids: [first.id] }, external_receipt: "https://github.com/fixture/selected/pull/42", verification: "pending", available_actions: [], created_at: now, updated_at: now,
+  };
+  const work: FindingFixWork = { items: [proposal], attempts: [], writable_proposal_ids: [proposal.id] };
+  return { finding, proposal, revision, receipt, work };
+}
+
 describe("production Fix review", () => {
   it("T-F10 scopes links, category counts and entry into the same finding", async () => {
     const finding = { ...base, finding_type: "dependencies", title: "Update package" } as const;
@@ -209,28 +231,14 @@ describe("production Fix review", () => {
     expect(fixAPI.submit).not.toHaveBeenCalled();
   });
 
-  it("T-F11, T-F14 submits just the previewed path and retains the idempotency key for retry", async () => {
-    const revision = "1".repeat(40);
-    const digest = `sha256:${"a".repeat(64)}`;
-    const finding: Finding = { ...base, finding_type: "code", occurrences: [{ ...first, revision }, { ...second, revision }] };
-    const proposal: FindingFixProposal = {
-      id: id(12), finding_id: finding.id, category: "code", version: 2, confidence: "high", reason: "Remove a personal detail from diagnostics",
-      source: {
-        source: { repository_id: id(13), revision }, validation: "Rerun diagnostics checks",
-        targets: [
-          { occurrence_id: first.id, edits: [{ path: "src/contact.ts", start_line: 42, before_digest: digest, before: ["log(contact, email)"], after: ["log(contact)"] }] },
-          { occurrence_id: second.id, edits: [{ path: "src/profile.ts", start_line: 76, before_digest: digest, before: ["log(profile, email)"], after: ["log(profile)"] }] },
-        ],
-      },
-    };
-    const receipt: FindingFixAttempt = {
-      id: id(14), finding_id: finding.id, proposal_id: proposal.id, actor_id: id(15), proposal_version: 2, version: 2, state: "draft_opened",
-      revision, selection: { occurrence_ids: [first.id] }, external_receipt: "https://github.com/fixture/selected/pull/42", verification: "pending", available_actions: [], created_at: now, updated_at: now,
-    };
-    const work: FindingFixWork = { items: [proposal], attempts: [], writable_proposal_ids: [proposal.id] };
+  it("T-F11, T-F14 retries the first reviewed file and explicitly adds the second to the recorded draft", async () => {
+    const { finding, proposal, revision, receipt, work } = codeDraftFixture();
+    const addition: FindingFixAttempt = { ...receipt, id: id(16), selection: { occurrence_ids: [second.id] } };
     const fixAPI = {
-      read: vi.fn<FindingFixAPI["read"]>().mockResolvedValueOnce(work).mockResolvedValue({ ...work, attempts: [receipt] }),
-      submit: vi.fn<FindingFixAPI["submit"]>().mockRejectedValueOnce(new APITransportError("timeout", "Response lost")).mockResolvedValue(receipt),
+      read: vi.fn<FindingFixAPI["read"]>().mockResolvedValueOnce(work).mockResolvedValueOnce({ ...work, attempts: [receipt] })
+        .mockResolvedValue({ ...work, attempts: [addition, receipt] }),
+      submit: vi.fn<FindingFixAPI["submit"]>().mockRejectedValueOnce(new APITransportError("timeout", "Response lost"))
+        .mockResolvedValueOnce(receipt).mockResolvedValue(addition),
       review: vi.fn<FindingFixAPI["review"]>(),
     };
     const { user } = fixture(finding, { fixAPI, canWrite: true });
@@ -248,7 +256,67 @@ describe("production Fix review", () => {
     expect(within(history).getByRole("link", { name: "Open draft pull request" })).toHaveAttribute("href", receipt.external_receipt);
     expect(fixAPI.submit.mock.calls[0]).toEqual([finding.id, proposal.version, { proposal_id: proposal.id, revision, occurrence_ids: [first.id] }, { idempotencyKey: expect.any(String) }]);
     expect(fixAPI.submit.mock.calls[1]).toEqual(fixAPI.submit.mock.calls[0]);
+
+    expect(screen.getByRole("link", { name: "Recorded draft pull request" })).toHaveAttribute("href", receipt.external_receipt);
+    const remaining = screen.getByRole("group", { name: "Remaining eligible locations" });
+    expect(remaining).toHaveTextContent(`${first.location} · Included in the recorded draft`);
+    await user.click(within(remaining).getByRole("checkbox", { name: second.location }));
+    await user.click(screen.getByRole("button", { name: "Review additional changes" }));
+    const additionPreview = screen.getByRole("region", { name: "Selected fix preview" });
+    expect(additionPreview).toHaveTextContent("src/profile.ts:76 - log(profile, email) + log(profile)");
+    expect(additionPreview).not.toHaveTextContent("src/contact.ts");
+    expect(additionPreview).toHaveTextContent("If none is found, submission may open a new draft.");
+    await user.click(within(additionPreview).getByRole("button", { name: "Submit additional changes" }));
+
+    expect(await screen.findByText("All eligible locations are included in the recorded draft.", { exact: false })).toBeVisible();
+    const completedHistory = screen.getByRole("region", { name: "Fix attempt history" });
+    expect(completedHistory).toHaveTextContent(first.location);
+    expect(completedHistory).toHaveTextContent(second.location);
+    expect(within(completedHistory).getAllByText("Production verification pending", { exact: false })).toHaveLength(2);
+    for (const link of within(completedHistory).getAllByRole("link", { name: "Open draft pull request" })) {
+      expect(link).toHaveAttribute("href", receipt.external_receipt);
+    }
+    expect(fixAPI.submit.mock.calls[2]).toEqual([finding.id, proposal.version, { proposal_id: proposal.id, revision, occurrence_ids: [second.id] }, { idempotencyKey: expect.any(String) }]);
+    expect(fixAPI.submit.mock.calls[2][3]).not.toEqual(fixAPI.submit.mock.calls[0][3]);
   });
+
+  it.each([
+    { external_receipt: "https://github.com/fixture/selected/pull/43" },
+    { revision: "2".repeat(40) },
+    { proposal_version: 1 },
+    { state: "queued" as const, external_receipt: null },
+  ])("T-F14 withholds the addition affordance when draft history differs by %o", async (change) => {
+    const { finding, receipt, work } = codeDraftFixture();
+    const differing: FindingFixAttempt = { ...receipt, id: id(16), selection: { occurrence_ids: [second.id] }, ...change };
+    const fixAPI = {
+      read: vi.fn<FindingFixAPI["read"]>().mockResolvedValue({ ...work, attempts: [receipt, differing] }),
+      submit: vi.fn<FindingFixAPI["submit"]>(), review: vi.fn<FindingFixAPI["review"]>(),
+    };
+    const { user } = fixture(finding, { fixAPI, canWrite: true });
+    await user.click(await screen.findByRole("checkbox", { name: second.location }));
+    await user.click(screen.getByRole("button", { name: "Review exact diff" }));
+    expect(screen.queryByRole("link", { name: "Recorded draft pull request" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Submit additional changes" })).toBeNull();
+    expect(fixAPI.submit).not.toHaveBeenCalled();
+  });
+
+  it.each([{ disposition: "accepted_exception" as const }, { revision: "2".repeat(40) }])(
+    "T-F14 excludes an outstanding location after its eligibility changes to %o", async (change) => {
+      const { finding, receipt, work, revision } = codeDraftFixture();
+      const changed: Finding = { ...finding, occurrences: [{ ...first, revision }, { ...second, revision, ...change }] };
+      const fixAPI = {
+        read: vi.fn<FindingFixAPI["read"]>().mockResolvedValue({ ...work, attempts: [receipt] }),
+        submit: vi.fn<FindingFixAPI["submit"]>(), review: vi.fn<FindingFixAPI["review"]>(),
+      };
+      const { user } = fixture(changed, { fixAPI, canWrite: true });
+      const outstanding = await screen.findByRole("checkbox", { name: second.location });
+      expect(outstanding).toBeDisabled();
+      await user.click(outstanding);
+      expect(screen.getByRole("button", { name: "Review additional changes" })).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "Submit additional changes" })).toBeNull();
+      expect(fixAPI.submit).not.toHaveBeenCalled();
+    },
+  );
 
   it("T-F15 reviews the exact selected digest and requires fresh source and write eligibility", async () => {
     const revision = "1".repeat(40);
