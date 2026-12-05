@@ -766,7 +766,7 @@ describe("production workflow concurrency contract", () => {
         if (operation?.operationId) operations.set(operation.operationId, { path, method, operation });
       }
     }
-    assert.equal(operations.size, 291);
+    assert.equal(operations.size, 307);
     for (const operation of ["listComplianceEditions", "importComplianceEdition", "listComplianceCoverage", "listComplianceCoverageEvidence"]) assert.ok(operations.has(operation));
     for (const operationId of ["getSingleTestCleanupRecovery", "requestSingleTestCleanupRecovery"]) {
       assert.ok(operations.has(operationId), operationId);
@@ -1088,12 +1088,12 @@ describe("production workflow concurrency contract", () => {
   });
 
   it("binds risk reads and mutations to strict pagination, security, and recovery contracts", () => {
-    for (const path of ["/api/v1/findings", "/api/v1/attack-paths"]) {
-      assert.deepEqual(document.paths[path].get.parameters, [
+    const pagination = [
         { $ref: "#/components/parameters/PageCursor" },
         { $ref: "#/components/parameters/PageLimit" },
-      ]);
-    }
+    ];
+    assert.deepEqual(document.paths["/api/v1/attack-paths"].get.parameters, pagination);
+    assert.deepEqual(document.paths["/api/v1/findings"].get.parameters.slice(0, 2), pagination);
     for (const name of ["FindingPage", "AttackPathPage"]) {
       const page = document.components.schemas[name];
       assert.deepEqual(page.required, ["items", "page_info"]);
@@ -1122,6 +1122,74 @@ describe("production workflow concurrency contract", () => {
     ]);
   });
 
+  it("T-G12 publishes a separately authorized build provenance receipt", () => {
+    const operation = document.paths["/api/v1/build-attestations"].post;
+    assert.equal(operation.operationId, "submitBuildAttestation");
+    assert.deepEqual(operation.security, [{ ProductAPIToken: [] }]);
+    assert.equal(operation.requestBody.content["application/json"].schema.$ref, "#/components/schemas/BuildAttestationInput");
+    assert.equal(operation.responses["200"].content["application/json"].schema.$ref, "#/components/schemas/BuildAttestationReceipt");
+    assert.equal(operation.responses["409"].$ref, "#/components/responses/ProductErrorResponse");
+    const claim = document.components.schemas.BuildAttestationInput.properties.claim;
+    assert.equal(claim.additionalProperties, false);
+    assert.ok(claim.required.includes("trust_version"));
+    assert.equal(claim.properties.kind.const, "build_provenance");
+    assert.deepEqual(document.components.schemas.BuildAttestationReceipt.required, ["kind", "receipt", "repository_id", "commit", "image_digest"]);
+  });
+
+  it("T-G08 binds a container assessment separately from workload impact", () => {
+    const path = document.paths["/api/v1/advisory-impact"].get;
+    assert.equal(path.operationId, "listAdvisoryImpact");
+    assert.deepEqual(path.security, [{ BrowserSession: [], BrowserExpectedScope: [] }, { ProductAPIToken: [] }]);
+    assert.equal(path.parameters.find(parameter => parameter.name === "advisory").required, true);
+    const schemas = document.components.schemas;
+    assert.deepEqual(schemas.AdvisoryInventoryRow.properties.impact.enum, ["affected", "unknown"]);
+    assert.deepEqual(schemas.AdvisoryInventoryEvidence.properties.impact.enum, ["affected", "assessed_without_match"]);
+    assert.ok(schemas.AdvisoryInventoryEvidence.required.includes("digest"));
+    assert.ok(schemas.AdvisoryInventoryEvidence.required.includes("container_name"));
+  });
+
+  it("T-G08-b publishes exact browser review separately from advisory evidence", () => {
+    const path = document.paths["/api/v1/advisory-impact/{workloadId}/source-links/{repositoryId}/review"];
+    assert.deepEqual(path.parameters.map(parameter => parameter.name), ["workloadId", "repositoryId"]);
+    assert.ok(path.parameters.every(parameter => parameter.in === "path" && parameter.required));
+    assert.equal(path.post.operationId, "reviewAdvisorySourceLink");
+    assert.deepEqual(path.post.security, [{ BrowserSession: [], BrowserExpectedScope: [] }]);
+    assert.deepEqual(path.post.parameters.map(parameter => parameter.$ref.split("/").at(-1)), ["CSRFToken", "IdempotencyKey", "ResourceVersion"]);
+    const schemas = document.components.schemas;
+    assert.deepEqual(schemas.AdvisorySourceLinkReviewInput.required, ["basis_digest", "reason"]);
+    assert.equal(schemas.AdvisorySourceLinkSuggestion.properties.kind.const, "suggestion");
+    assert.equal(schemas.AdvisorySourceLinkReceipt.properties.kind.const, "human_source_association");
+    assert.deepEqual(schemas.AdvisorySourceLinkReceipt.required.slice(-4), ["receipt_id", "reason", "reviewer_id", "reviewed_at"]);
+    assert.ok(!schemas.AdvisorySourceLinkReceipt.properties.impact);
+    assert.deepEqual(path.post.responses["200"].content["application/json"].schema, { $ref: "#/components/schemas/AdvisorySourceLinkReceipt" });
+    assert.deepEqual(schemas.AdvisoryInventoryRow.properties.source_link, { $ref: "#/components/schemas/AdvisorySourceLink" });
+  });
+
+  it("T-F07 opts into the scoped exception projection on the existing findings reader", () => {
+    const path = document.paths["/api/v1/findings"].get;
+    const filter = path.parameters.find(parameter => parameter.name === "risk_exceptions");
+    assert.equal(path.operationId, "listFindings");
+    assert.deepEqual(filter.schema, { type: "boolean", const: true });
+    assert.notEqual(filter.required, true);
+    assert.equal(filter.in, "query");
+  });
+
+  it("T-F03 publishes independent scoped finding filters and an optional reconciled summary", () => {
+    const operation = document.paths["/api/v1/findings"].get;
+    const query = operation.parameters.slice(2).filter(parameter => parameter.name !== "risk_exceptions");
+    assert.deepEqual(query.map(({ name }) => name), ["view", "queue", "recent", "verified_recent", "advisory", "q", "team", "application", "type", "surface", "priority"]);
+    assert.ok(query.every(parameter => parameter.in === "query" && parameter.required !== true));
+    assert.deepEqual(query[0].schema.enum, ["all", "refined"]);
+    assert.equal(query[2].schema.type, "boolean");
+    assert.equal(query[3].schema.type, "boolean");
+    assert.deepEqual(document.components.schemas.FindingPage.properties.summary, { $ref: "#/components/schemas/FindingQueueSummary" });
+    const summary = document.components.schemas.FindingQueueSummary;
+    assert.equal(summary.additionalProperties, false);
+    assert.deepEqual(summary.required, Object.keys(summary.properties));
+    assert.equal(summary.properties.filtered_occurrences.minimum, 0);
+    assert.equal(summary.properties.window_end.format, "date-time");
+  });
+
   it("bounds Security Agent definition pagination with the shared opaque cursor contract", () => {
     const operation = document.paths["/api/v1/security-agents"].get;
     assert.deepEqual(operation.parameters, [
@@ -1148,10 +1216,19 @@ describe("production workflow concurrency contract", () => {
 
   it("publishes typed discovery inventory pages, details, evidence, and freshness", () => {
     for (const path of ["/api/v1/agents", "/api/v1/tools", "/api/v1/identities", "/api/v1/runtimes", "/api/v1/agents/{id}/capabilities", "/api/v1/agents/{id}/relationships", "/api/v1/agents/{id}/sessions"]) {
-      assert.deepEqual(document.paths[path].get.parameters, [
+      const parameters = document.paths[path].get.parameters;
+      assert.deepEqual(parameters.slice(0, 2), [
         { $ref: "#/components/parameters/PageCursor" },
         { $ref: "#/components/parameters/PageLimit" },
       ]);
+      if (path === "/api/v1/tools") {
+        assert.equal(parameters.length, 3);
+        assert.equal(parameters[2].name, "class");
+        assert.equal(parameters[2].in, "query");
+        assert.deepEqual(parameters[2].schema, { type: "string", enum: ["repository"] });
+      } else {
+        assert.equal(parameters.length, 2);
+      }
     }
     for (const name of ["InventoryPage", "CapabilityPage", "RelationshipPage", "AgentSessionPage"]) {
       const page = document.components.schemas[name];

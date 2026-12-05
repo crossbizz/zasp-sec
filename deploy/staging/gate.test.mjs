@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { readFile, readdir } from "node:fs/promises";
-import { load } from "js-yaml";
+import { load, loadAll } from "js-yaml";
 import { hostedReleaseInputs, renderRelease } from "../production/release-contract.mjs";
 import { productionReleaseFixture } from "../production/release-fixture.mjs";
 
@@ -10,6 +11,76 @@ test("staging chart defaults to the Supabase baseline", async () => {
   assert.equal(values.database.provider, "supabase");
   assert.equal(values.schema.install, "baseline");
   assert.equal(values.schema.expectedVersion, 61);
+});
+
+test("T-R07 T-R08 hosted assessment uploads use the API envelope limit on one exact ingress path", async () => {
+  const resources = await renderRelease(productionReleaseFixture);
+  const ingress = name => resources.find(resource => resource.kind === "Ingress" && resource.metadata.name === name);
+  const product = ingress("zasp-product");
+  const reports = ingress("zasp-assessment-reports");
+  assert.ok(product);
+  assert.ok(reports);
+
+  const [reportSource, handlerSource] = await Promise.all([
+    readFile(new URL("../../services/platform/assessmentreport/report.go", import.meta.url), "utf8"),
+    readFile(new URL("../../services/platform/apiserver/assessment_report.go", import.meta.url), "utf8"),
+  ]);
+  assert.match(reportSource, /\bMaxReportBytes\s*=\s*4 << 20\b/);
+  assert.match(handlerSource, /EncodedLen\(assessmentreport\.MaxReportBytes\) \+ 8192\b/);
+  const reportLimit = 4 * Math.ceil((4 * 1024 * 1024) / 3) + 8192;
+  const sizeAnnotation = "nginx.ingress.kubernetes.io/proxy-body-size";
+  assert.equal(product.metadata.annotations[sizeAnnotation], "16k");
+  assert.deepEqual(reports.metadata.annotations, { ...product.metadata.annotations, [sizeAnnotation]: String(reportLimit) });
+  assert.equal(reports.spec.ingressClassName, product.spec.ingressClassName);
+  assert.deepEqual(reports.spec.tls, product.spec.tls);
+  assert.deepEqual(reports.spec.rules, [{
+    host: product.spec.rules[0].host,
+    http: { paths: [{ path: "/api/v1/assessment-reports", pathType: "Exact", backend: { service: { name: "agentsec-api", port: { number: 8080 } } } }] },
+  }]);
+  assert.ok(product.spec.rules[0].http.paths.some(path => path.path === "/api/v1" && path.pathType === "Prefix"));
+});
+
+test("T-R03 hosted GitHub installation ingress matches the signed receiver and stays disabled without its secret", async () => {
+  const { set } = hostedReleaseInputs(productionReleaseFixture);
+  const chart = new URL("./product/", import.meta.url).pathname;
+  const stringArgs = entries => entries.flatMap(([key, value]) => ["--set-string", `${key}=${value.replaceAll("\\", "\\\\").replaceAll(",", "\\,")}`]);
+  const render = (settings = {}, flags = []) => loadAll(execFileSync("helm", ["template", "zasp", chart, "--namespace", "agentsec",
+    "--show-only", "templates/ingress.yaml", ...stringArgs([...set, ...Object.entries(settings)]), ...flags], { encoding: "utf8", maxBuffer: 4 << 20, stdio: ["ignore", "pipe", "pipe"] })).filter(Boolean);
+  const installIngress = "zasp-github-installation";
+  const slug = { "nango.githubAppSlug": "reviewed-discovery" };
+  const secret = { "connectors.githubInstallationWebhookSecret": "installation-key-fixture" };
+  assert.ok(!render().some(resource => resource.metadata.name === installIngress));
+  assert.ok(!render(slug).some(resource => resource.metadata.name === installIngress));
+  assert.throws(() => render(secret), /githubInstallationWebhookSecret requires nango\.githubAppSlug/);
+  const installationOnly = render({ ...slug, ...secret });
+  assert.ok(installationOnly.some(resource => resource.metadata.name === installIngress));
+  assert.ok(!installationOnly.some(resource => resource.metadata.name === "zasp-github-pull-request"));
+
+  const resources = render({ ...slug, ...secret,
+    "discovery.githubAssessment.advisorySnapshotConfigMap": "approved-advisories",
+    "discovery.githubAssessment.advisorySnapshotSHA256": "a".repeat(64),
+    "connectors.githubChecks.readAppID": "234567",
+    "connectors.githubChecks.writeAppID": "345678",
+    "connectors.githubChecks.readKeyReference": "ref:github/checks/read-key-fixture",
+    "connectors.githubChecks.writeKeyReference": "ref:github/checks/write-key-fixture",
+    "connectors.githubChecks.webhookSecret": "pr-key-fixture",
+  }, ["--set", "connectors.githubChecks.enabled=true"]);
+  const installation = resources.find(resource => resource.metadata.name === installIngress);
+  const pull = resources.find(resource => resource.metadata.name === "zasp-github-pull-request");
+  const product = resources.find(resource => resource.metadata.name === "zasp-product");
+  assert.ok(installation && pull && product);
+  const maximum = await readFile(new URL("../../services/platform/connectors/githubdiscovery/installation_delivery.go", import.meta.url), "utf8");
+  assert.match(maximum, /MaximumInstallationDeliveryBytes = 1 << 20/);
+  const sizeAnnotation = "nginx.ingress.kubernetes.io/proxy-body-size";
+  assert.equal(product.metadata.annotations[sizeAnnotation], "16k");
+  assert.equal(pull.metadata.annotations[sizeAnnotation], "256k");
+  assert.deepEqual(installation.metadata.annotations, { ...pull.metadata.annotations, [sizeAnnotation]: String(1 << 20) });
+  assert.deepEqual(installation.spec.tls, product.spec.tls);
+  assert.equal(installation.spec.ingressClassName, product.spec.ingressClassName);
+  assert.deepEqual(installation.spec.rules, [{
+    host: product.spec.rules[0].host,
+    http: { paths: [{ path: "/api/v1/webhooks/github-installation", pathType: "Exact", backend: { service: { name: "agentsec-api", port: { number: 8080 } } } }] },
+  }]);
 });
 
 test("legacy migration release has explicit phases and rejects unconfigured forward schemas", async () => {

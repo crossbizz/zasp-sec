@@ -208,6 +208,9 @@ func postLoginBootstrap(ctx context.Context, payload json.RawMessage, i RequestI
 	if installation.complianceExports && g.environmentCompliance {
 		caps = append(caps, "compliance.exports")
 	}
+	if installation.codeCloudPeriodExport && g.environmentCompliance {
+		caps = append(caps, "compliance.code-cloud-period")
+	}
 	if installation.coreRelease {
 		caps = coreReleaseCapabilities(caps)
 	}

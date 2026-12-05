@@ -13,6 +13,43 @@ export const bootstrap = { principal: { id: id(4), organization_id: id(1), organ
 const names = ['Support agent', 'Repository reviewer', 'Invoice processing assistant', 'Platform knowledge agent', 'Customer success assistant', 'Operations runbook agent', 'Research assistant', 'Release coordinator', 'Workspace agent with an intentionally long name to inspect truncation and full accessible values', 'Incident triage assistant', 'Developer documentation agent', 'Cloud inventory assistant'];
 export const inventory = (kind = 'agent') => names.map((name, index) => ({ id: id((kind === 'tool' ? 1000 : 100) + index), name: kind === 'agent' ? name : `${['Support', 'Platform', 'Cloud', 'Operations'][index % 4]} ${kind} ${index + 1}`, kind, owner: ['security@example.test', 'platform@example.test', ''][index % 3], team: 'Platform', tags: [], evidence_id: id(200), confidence_basis_points: 9500, first_seen: at, last_seen: at, observed_at: at, fresh_until: '2099-01-01T00:00:00Z', freshness_state: 'fresh', version: 1, provider: ['aws','github','gcp','kubernetes'][index % 4], source_kind: kind === 'agent' ? ['bedrock_agent','github_agent_project','vertex_agent','kubernetes_agent'][index % 4] : 'kubernetes_resource', discovery: { method: kind === 'agent' && index % 3 === 0 ? 'declared' : 'provider_api', platform: ['bedrock_agent','github_repository','vertex_ai_agent_engine','kubernetes_workload'][index % 4], signals: [] }, management_state: kind === 'agent' ? index % 3 === 2 ? 'unmanaged' : 'managed' : 'not_applicable', last_activity_at: null, activity_state: kind === 'agent' ? 'unknown' : 'not_applicable' }));
 const finding = { id: id(300), source: 'posture', rule: 'unapproved_tool', title: 'Public tool access', severity: 'high', status: 'open', agent_id: id(100), path_id: id(310), evidence_ids: [id(200)], risk_factors: [{ name: 'Public input', evidence_id: id(200) }], version: 1, created_at: at, updated_at: at };
+const findings = [
+  finding,
+  { ...finding, id: id(301), source: 'code_cloud', rule: 'supported_dependency_upgrade', title: 'Upgrade the production request library', severity: 'critical' },
+  { ...finding, id: id(302), title: 'Model invocation needs ownership review', severity: 'medium' },
+];
+const findingWindow = { window_start: '2026-11-10T00:00:00Z', window_end: '2026-11-17T00:00:00Z', timezone: 'UTC' };
+const findingGroups = findings.map((record, index) => {
+  const firstSeen = index === 0 ? '2026-11-09T00:00:00Z' : at;
+  const dependency = index === 1;
+  const location = dependency ? 'support-api/package-lock.json' : 'Support agent';
+  return {
+    ...record, created_at: firstSeen, first_seen: firstSeen, finding_type: dependency ? 'dependencies' : 'ai_tools',
+    priority: record.severity, owner: 'Support Platform', application: 'Support Assistant',
+    refinement: {
+      bucket: index === 2 ? 'awaiting_context' : 'prioritized',
+      reason: index === 2 ? 'Collect a current owner and source observation.' : 'Evidence identifies a current production asset.',
+      rule_version: 'code-cloud-v1', confidence: index === 2 ? 'unknown' : 'high', coverage: index === 2 ? 'unknown' : 'production',
+    },
+    occurrences: [{
+      id: id(320 + index), surface: dependency ? 'repository' : 'agent', location, first_seen: firstSeen, last_seen: at,
+      severity: record.severity, disposition: 'active', evidence_ids: record.evidence_ids, ...(dependency ? { revision: 'b'.repeat(40) } : {}),
+    }],
+  };
+});
+const riskExceptionFinding = {
+  ...findingGroups[1],
+  occurrences: [{
+    ...findingGroups[1].occurrences[0],
+    exception_request: {
+      id: id(350),
+      state: 'pending',
+      requester_id: id(5),
+      reason: 'Allow time to validate the dependency upgrade in staging.',
+      expires_at: '2027-01-15T12:00:00Z',
+    },
+  }],
+};
 const attackPath = { id: id(310), entry_id: id(100), sink_id: id(101), node_ids: [id(100), id(101)], state: 'verified', evidence_ids: [id(200)], blocked_edge: -1, version: 1, created_at: at, updated_at: at };
 const reviewDevice = {
   id: id(701), cohort: 'Support-pilot', state: 'active', version: 1, credential_generation: 1,
@@ -80,6 +117,35 @@ function reviewFrameworkCoverage(url) {
     next_after: end < filtered.length ? String(end) : null, summary, items: filtered.slice(offset, end) };
 }
 
+function reviewFindingQueue(query) {
+  const prioritized = group => group.refinement.bucket === 'prioritized';
+  const discovered = group => group.first_seen >= findingWindow.window_start && group.first_seen < findingWindow.window_end;
+  const scoped = findingGroups.filter(group =>
+    (!query.has('team') || query.get('team') === group.owner) &&
+    (!query.has('application') || query.get('application') === group.application) &&
+    (!query.has('type') || query.get('type') === group.finding_type) &&
+    (!query.has('surface') || query.get('surface') === group.occurrences[0].surface) &&
+    (!query.has('priority') || query.get('priority') === group.priority) &&
+    (!query.has('q') || [group.id, group.title, group.application, group.occurrences[0].location].some(value =>
+      value.toLowerCase().includes(query.get('q').toLowerCase()))));
+  const queue = query.get('queue');
+  const items = scoped.filter(group =>
+    (query.get('view') === 'all' || prioritized(group)) &&
+    (query.get('recent') !== 'true' || discovered(group)) &&
+    query.get('verified_recent') !== 'true' &&
+    (!queue || queue === 'open' || queue === group.refinement.bucket));
+  const prioritizedGroups = scoped.filter(prioritized).length;
+  return {
+    ...pageOf(items),
+    summary: {
+      total_groups: scoped.length, prioritized_groups: prioritizedGroups, awaiting_context_groups: scoped.length - prioritizedGroups,
+      fully_suppressed_groups: 0, verified_groups: 0, open_groups: scoped.length, auto_ignored_groups: 0,
+      new_groups: scoped.filter(discovered).length, recently_verified_groups: 0,
+      filtered_groups: items.length, filtered_occurrences: items.length, ...findingWindow,
+    },
+  };
+}
+
 export function fixture(url, fallback) {
   const path = url.pathname.replace('/api/v1/', '');
   if (['admin/scim-connections','admin/sso-connections','mcp-servers','security-agents','compliance/evidence'].includes(path)) return pageOf([]);
@@ -99,6 +165,8 @@ export function fixture(url, fallback) {
     }))};
   }
   if (path === 'session/bootstrap') return bootstrap;
+  if (path === 'applications') return pageOf([{ id: id(330), name: 'Support Assistant', owner: 'Support Platform', version: 1, updated_at: at, asset_count: 1 }]);
+  if (/^integrations\/pid_[0-9a-f-]+\/repositories$/.test(path)) return { items: [] };
   if (path === 'workflow-mutation-receipts') return { items: [] };
   if (path === 'home/summary') return { agent_count: 12, high_risk_paths: 3, verified_changes: 24, blocked_changes: 7, pending_approvals: 2, oldest_approval_age_seconds: 120, needs_human_runs: 1, failed_runs: 0, inconclusive_runs: 1, recent_contained: 3, recent_remediated: 5, healthy: true, attention_required: false };
   if (path === 'agents/workforce') return { items: [], next_cursor: null };
@@ -113,8 +181,13 @@ export function fixture(url, fallback) {
   if (path === `agents/${id(100)}/sessions`) return pageOf([{id:id(211),agent_id:id(100),started_at:at}]);
   if (path === `agents/${id(100)}/purpose`) return { agent_id: id(100), revision: 2, allowed_tool_ids: [inventory('tool')[0].id], updated_at: at };
   if (path === `agents/${id(100)}/suggestions`) return { agent_id: id(100), purpose_revision: 2, items: [], more: false, last_scan: null };
-  if (path === 'findings') return pageOf([finding, { ...finding, id: id(301), title: 'Agent role permits broad resource access', severity: 'critical' }, { ...finding, id: id(302), title: 'Model invocation needs ownership review', severity: 'medium' }]);
-  if (path === `findings/${id(300)}`) return finding;
+  if (path === 'findings') {
+    if (url.searchParams.get('risk_exceptions') === 'true') return pageOf([riskExceptionFinding]);
+    return url.searchParams.has('view') ? reviewFindingQueue(url.searchParams) : pageOf(findings);
+  }
+  if (path === `findings/${riskExceptionFinding.id}`) return riskExceptionFinding;
+  const findingGroup = findingGroups.find(group => path === `findings/${group.id}`);
+  if (findingGroup) return findingGroup;
   if (path === 'attack-paths') return pageOf([attackPath]);
   if (path === `attack-paths/${id(310)}`) return attackPath;
   if (path === 'policies') return pageOf([policy]);

@@ -240,6 +240,9 @@ navigation:
               - section: Assets
                 referenced-packages: [assets]
                 contents: []
+              - section: Applications
+                referenced-packages: [applications]
+                contents: []
               - section: Search
                 referenced-packages: [search]
                 contents: []
@@ -258,6 +261,9 @@ navigation:
             contents:
               - section: Findings
                 referenced-packages: [findings]
+                contents: []
+              - section: Assessment reports
+                referenced-packages: [assessmentReports]
                 contents: []
               - section: Attack paths
                 referenced-packages: [attackPaths]

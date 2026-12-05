@@ -138,64 +138,75 @@ type workerRuntimeConfig struct {
 	SaaSCollectorVersion string
 	// GCPCollectorVersion is ZASP_DISCOVERY_GCP_COLLECTOR_VERSION: it serves
 	// Google Cloud. Unset, the provider is not offered.
-	GCPCollectorVersion          string
-	NangoBaseURL                 string
-	NangoServiceSecretReference  string
-	NangoEnvironment             string
-	KubernetesEgressCIDRs        []string
-	GitHubAppID                  string
-	GitHubPrivateKeyReference    string
-	OktaClientID                 string
-	OktaClientSecretReference    string
-	ProviderTimeout              time.Duration
-	DiscoveryReadinessTimeout    time.Duration
-	OpenSearchAuthMode           opensearchaccess.Mode
-	OpenSearchURL                string
-	OpenSearchIndex              string
-	RuntimeSessionIndex          string
-	Neo4jURI                     string
-	Neo4jCredential              string
-	Neo4jExpectedPrincipal       string
-	Neo4jExpectedRole            string
-	ProjectionRoleARN            string
-	ProjectionTokenFile          string
-	ProjectionSecretPrefix       string
-	OutboxRoleARN                string
-	OutboxTokenFile              string
-	RedTeamRoleARN               string
-	RedTeamTokenFile             string
-	RedTeamTargetEndpoint        string
-	RedTeamTargetTokenFile       string
-	RedTeamTargetCAFile          string
-	RedTeamRunnerTimeout         time.Duration
-	RedTeamRunnerImage           string
-	AttackLabRoleARN             string
-	AttackLabTokenFile           string
-	AttackLabNamespace           string
-	AttackLabRunnerService       string
-	AttackLabRunnerTestRoleARN   string
-	AttackLabRunnerImage         string
-	AttackLabSecurityGroup       string
-	AttackLabKubernetesURL       string
-	AttackLabKubernetesToken     string
-	AttackLabKubernetesCA        string
-	AttackLabProxyEndpoint       string
-	AttackLabProxyCAFile         string
-	AttackLabSigningKeyFile      string
-	AttackLabOperationTimeout    time.Duration
-	GatewaySigningKeyID          string
-	GatewaySigningPrivateFile    string
-	GatewayPolicyKeysFile        string
-	SecurityAgentPlannerEndpoint string
-	SecurityAgentPlannerModel    string
-	SecurityAgentPlannerToken    string
-	SecurityAgentPlannerTimeout  time.Duration
-	SecurityAgentPlannerTokens   int
-	SecurityAgentPlannerPolicy   string
-	TestReconcilerRoleARN        string
-	TestReconcilerTokenFile      string
-	AttackLabReconcilerRoleARN   string
-	AttackLabReconcilerTokenFile string
+	GCPCollectorVersion            string
+	NangoBaseURL                   string
+	NangoServiceSecretReference    string
+	NangoEnvironment               string
+	KubernetesEgressCIDRs          []string
+	GitHubAppID                    string
+	GitHubPrivateKeyReference      string
+	GitHubFixAppID                 string
+	GitHubChecksReadAppID          string
+	GitHubChecksReadKeyReference   string
+	GitHubChecksWriteAppID         string
+	GitHubChecksWriteKeyReference  string
+	GitHubAdvisorySnapshotFile     string
+	GitHubAdvisorySnapshotSHA256   string
+	GitHubSecretScannerFile        string
+	GitHubSecretFingerprintKeyFile string
+	GitHubOpenGrepScannerFile      string
+	GitHubTrivyScannerFile         string
+	OktaClientID                   string
+	OktaClientSecretReference      string
+	ProviderTimeout                time.Duration
+	DiscoveryReadinessTimeout      time.Duration
+	OpenSearchAuthMode             opensearchaccess.Mode
+	OpenSearchURL                  string
+	OpenSearchIndex                string
+	RuntimeSessionIndex            string
+	Neo4jURI                       string
+	Neo4jCredential                string
+	Neo4jExpectedPrincipal         string
+	Neo4jExpectedRole              string
+	ProjectionRoleARN              string
+	ProjectionTokenFile            string
+	ProjectionSecretPrefix         string
+	OutboxRoleARN                  string
+	OutboxTokenFile                string
+	RedTeamRoleARN                 string
+	RedTeamTokenFile               string
+	RedTeamTargetEndpoint          string
+	RedTeamTargetTokenFile         string
+	RedTeamTargetCAFile            string
+	RedTeamRunnerTimeout           time.Duration
+	RedTeamRunnerImage             string
+	AttackLabRoleARN               string
+	AttackLabTokenFile             string
+	AttackLabNamespace             string
+	AttackLabRunnerService         string
+	AttackLabRunnerTestRoleARN     string
+	AttackLabRunnerImage           string
+	AttackLabSecurityGroup         string
+	AttackLabKubernetesURL         string
+	AttackLabKubernetesToken       string
+	AttackLabKubernetesCA          string
+	AttackLabProxyEndpoint         string
+	AttackLabProxyCAFile           string
+	AttackLabSigningKeyFile        string
+	AttackLabOperationTimeout      time.Duration
+	GatewaySigningKeyID            string
+	GatewaySigningPrivateFile      string
+	GatewayPolicyKeysFile          string
+	SecurityAgentPlannerEndpoint   string
+	SecurityAgentPlannerModel      string
+	SecurityAgentPlannerToken      string
+	SecurityAgentPlannerTimeout    time.Duration
+	SecurityAgentPlannerTokens     int
+	SecurityAgentPlannerPolicy     string
+	TestReconcilerRoleARN          string
+	TestReconcilerTokenFile        string
+	AttackLabReconcilerRoleARN     string
+	AttackLabReconcilerTokenFile   string
 
 	// GatewayDecisionRetentionDays is how long the scheduler keeps the
 	// hosted gateway's decision records (ZASP_GATEWAY_DECISION_RETENTION_DAYS,
@@ -296,6 +307,11 @@ func loadWorkerRuntimeConfig(getenv func(string) string) (workerRuntimeConfig, e
 		GCPCollectorVersion:  getenv("ZASP_DISCOVERY_GCP_COLLECTOR_VERSION"),
 		SaaSCollectorVersion: getenv("ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION"), NangoBaseURL: getenv("ZASP_NANGO_BASE_URL"), NangoServiceSecretReference: getenv("ZASP_NANGO_SERVICE_SECRET_REFERENCE"), NangoEnvironment: getenv("ZASP_NANGO_ENVIRONMENT"),
 		KubernetesEgressCIDRs: parseWorkerCIDRs(getenv("ZASP_KUBERNETES_EGRESS_CIDRS")), GitHubAppID: getenv("ZASP_GITHUB_APP_ID"), GitHubPrivateKeyReference: getenv("ZASP_GITHUB_PRIVATE_KEY_REFERENCE"),
+		GitHubFixAppID: getenv("ZASP_GITHUB_FIX_APP_ID"), GitHubChecksReadAppID: getenv("ZASP_GITHUB_CHECKS_READ_APP_ID"), GitHubChecksReadKeyReference: getenv("ZASP_GITHUB_CHECKS_READ_KEY_REFERENCE"),
+		GitHubChecksWriteAppID: getenv("ZASP_GITHUB_CHECKS_WRITE_APP_ID"), GitHubChecksWriteKeyReference: getenv("ZASP_GITHUB_CHECKS_WRITE_KEY_REFERENCE"),
+		GitHubAdvisorySnapshotFile: getenv("ZASP_GITHUB_ADVISORY_SNAPSHOT_FILE"), GitHubAdvisorySnapshotSHA256: getenv("ZASP_GITHUB_ADVISORY_SNAPSHOT_SHA256"),
+		GitHubSecretScannerFile: getenv("ZASP_GITHUB_SECRET_SCANNER_FILE"), GitHubSecretFingerprintKeyFile: getenv("ZASP_GITHUB_SECRET_FINGERPRINT_KEY_FILE"),
+		GitHubOpenGrepScannerFile: getenv("ZASP_GITHUB_OPENGREP_SCANNER_FILE"), GitHubTrivyScannerFile: getenv("ZASP_GITHUB_TRIVY_SCANNER_FILE"),
 		OktaClientID: getenv("ZASP_OKTA_CLIENT_ID"), OktaClientSecretReference: getenv("ZASP_OKTA_CLIENT_SECRET_REFERENCE"), ProviderTimeout: providerTimeout, DiscoveryReadinessTimeout: discoveryReadinessTimeout,
 		OpenSearchAuthMode: opensearchaccess.Mode(getenv("ZASP_OPENSEARCH_AUTH_MODE")), OpenSearchURL: getenv("ZASP_OPENSEARCH_ENDPOINT"), OpenSearchIndex: getenv("ZASP_OPENSEARCH_INDEX"), Neo4jURI: getenv("ZASP_NEO4J_URI"), Neo4jCredential: getenv("ZASP_NEO4J_CREDENTIAL_REFERENCE"),
 		Neo4jExpectedPrincipal: getenv("ZASP_NEO4J_EXPECTED_PRINCIPAL"), Neo4jExpectedRole: getenv("ZASP_NEO4J_EXPECTED_ROLE"),
@@ -360,6 +376,9 @@ func validWorkerRuntimeConfig(config workerRuntimeConfig) bool {
 		return false
 	}
 	if !validWorkerRuntimeDatabaseProfile(config) {
+		return false
+	}
+	if !validGitHubChecksWorkerConfig(config) {
 		return false
 	}
 	if config.RuntimeServices.Validate() != nil {

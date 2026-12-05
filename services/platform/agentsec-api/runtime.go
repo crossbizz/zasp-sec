@@ -105,6 +105,14 @@ type RuntimeConfig struct {
 	GitHubSecretReference          string
 	GitHubAppID                    string
 	GitHubPrivateKeyReference      string
+	GitHubFixAppID                 string
+	GitHubFixPrivateKeyReference   string
+	GitHubFixMarkerKeyReference    string
+	GitHubFixMode                  string
+	GitHubNangoAppSlug             string
+	GitHubWebhookSecretFile        string
+	GitHubChecksReadAppID          string
+	GitHubChecksWebhookSecretFile  string
 	OktaClientID                   string
 	OktaSecretReference            string
 	MicrosoftCollectorVersion      string
@@ -223,7 +231,15 @@ func loadRuntimeConfig(getenv func(string) string) (RuntimeConfig, error) {
 		RuntimeSessionIndex:     getenv("ZASP_RUNTIME_SESSION_INDEX"),
 		AWSCustomerRolePrefixes: parseAWSCustomerRolePrefixes(getenv("ZASP_AWS_CUSTOMER_ROLE_PREFIXES")), AWSCustomerRoleARNs: parseAWSCustomerRoleARNs(getenv("ZASP_AWS_CUSTOMER_ROLE_ARNS")), KubernetesEgressCIDRs: parseTrustedProxyCIDRs(getenv("ZASP_KUBERNETES_EGRESS_CIDRS")), FindingTicketEgressCIDRs: parseTrustedProxyCIDRs(getenv("ZASP_FINDING_TICKET_EGRESS_CIDRS")),
 		GitHubClientID: getenv("ZASP_GITHUB_CLIENT_ID"), GitHubSecretReference: getenv("ZASP_GITHUB_CLIENT_SECRET_REFERENCE"), GitHubAppID: getenv("ZASP_GITHUB_APP_ID"), GitHubPrivateKeyReference: getenv("ZASP_GITHUB_PRIVATE_KEY_REFERENCE"), OktaClientID: getenv("ZASP_OKTA_CLIENT_ID"), OktaSecretReference: getenv("ZASP_OKTA_CLIENT_SECRET_REFERENCE"),
-		MicrosoftCollectorVersion: getenv("ZASP_DISCOVERY_MICROSOFT_COLLECTOR_VERSION"), SalesforceCollectorVersion: getenv("ZASP_DISCOVERY_SALESFORCE_COLLECTOR_VERSION"),
+		GitHubNangoAppSlug:            getenv("ZASP_GITHUB_NANGO_APP_SLUG"),
+		GitHubWebhookSecretFile:       getenv("ZASP_GITHUB_WEBHOOK_SECRET_FILE"),
+		GitHubChecksReadAppID:         getenv("ZASP_GITHUB_CHECKS_READ_APP_ID"),
+		GitHubChecksWebhookSecretFile: getenv("ZASP_GITHUB_CHECKS_WEBHOOK_SECRET_FILE"),
+		GitHubFixAppID:                getenv("ZASP_GITHUB_FIX_APP_ID"),
+		GitHubFixPrivateKeyReference:  getenv("ZASP_GITHUB_FIX_PRIVATE_KEY_REFERENCE"),
+		GitHubFixMarkerKeyReference:   getenv("ZASP_GITHUB_FIX_MARKER_KEY_REFERENCE"),
+		GitHubFixMode:                 getenv("ZASP_GITHUB_FIX_MODE"),
+		MicrosoftCollectorVersion:     getenv("ZASP_DISCOVERY_MICROSOFT_COLLECTOR_VERSION"), SalesforceCollectorVersion: getenv("ZASP_DISCOVERY_SALESFORCE_COLLECTOR_VERSION"),
 		SaaSCollectorVersion: getenv("ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION"), GCPCollectorVersion: getenv("ZASP_DISCOVERY_GCP_COLLECTOR_VERSION"),
 		PostHogHost: getenv("ZASP_POSTHOG_HOST"), PostHogProjectKey: getenv("ZASP_POSTHOG_PROJECT_KEY"),
 		NangoBaseURL: getenv("ZASP_NANGO_BASE_URL"), NangoServiceSecretReference: getenv("ZASP_NANGO_SERVICE_SECRET_REFERENCE"), NangoEnvironment: getenv("ZASP_NANGO_ENVIRONMENT"),
@@ -290,6 +306,9 @@ func validRuntimeConfig(config RuntimeConfig) bool {
 		return false
 	}
 	if !connectorRegionPattern.MatchString(config.ConnectorAWSRegion) || !connectorRolePattern.MatchString(config.ConnectorRoleARN) || config.ConnectorTokenFile != runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") || !validConnectorSecretAuthority(config) || !connectorPrefixPattern.MatchString(config.ConnectorSecretPrefix) || !strings.HasSuffix(config.ConnectorSecretPrefix, "/oauth") || !validPolicyHistoryAuthority(config.PolicyHistoryEndpoint, config.PolicyHistoryIndex, config.ConnectorAWSRegion, config.Environment, config.OpenSearchAuthMode) || !validAWSCustomerRoleAuthority(config.AWSCustomerRolePrefixes, config.AWSCustomerRoleARNs) || !githubClientPattern.MatchString(config.GitHubClientID) || !connectorReferencePattern.MatchString(config.GitHubSecretReference) || !githubAppIDPattern.MatchString(config.GitHubAppID) || !connectorReferencePattern.MatchString(config.GitHubPrivateKeyReference) || !oktaClientPattern.MatchString(config.OktaClientID) || !connectorReferencePattern.MatchString(config.OktaSecretReference) {
+		return false
+	}
+	if !validGitHubFixConfig(config) {
 		return false
 	}
 	for _, value := range config.KubernetesEgressCIDRs {

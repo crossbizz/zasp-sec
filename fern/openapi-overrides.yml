@@ -39,12 +39,16 @@ tags:
     description: Runtimes agents run in.
   - name: Assets
     description: One inventory asset by identifier.
+  - name: Applications
+    description: Applications in the Environment and their authorized inventory memberships.
   - name: Search
     description: Global search over the authorized inventory.
   - name: Overview
     description: The summary shown on the Overview page.
   - name: Findings
     description: Exposure findings, status changes, risk acceptance and tickets.
+  - name: Assessment reports
+    description: Signed CI assessment submissions and Environment-scoped producer grants.
   - name: Attack paths
     description: Evidence-backed attack paths and their break options.
   - name: Red team tests
@@ -805,6 +809,21 @@ paths:
       x-fern-sdk-method-name: getSetupStatus
       x-fern-audiences:
         - api-token
+  /api/v1/integrations/{id}/repositories:
+    get:
+      tags:
+        - Integrations
+      x-fern-sdk-group-name: integrations
+      x-fern-sdk-method-name: listGitHubRepositories
+      x-fern-audiences:
+        - api-token
+  /api/v1/integrations/{id}/repositories/{repositoryId}/assessments:
+    post:
+      tags:
+        - Integrations
+      x-fern-sdk-group-name: integrations
+      x-fern-sdk-method-name: requestGitHubRepositoryAssessment
+      description: 'Authentication: a browser session only. An API token is refused.'
   /api/v1/runtime/workload-bindings/{id}/containments/{runId}:
     get:
       tags:
@@ -947,6 +966,32 @@ paths:
       x-fern-sdk-method-name: submitAddonScan
       x-fern-audiences:
         - api-token
+  /api/v1/assessment-reports:
+    post:
+      tags:
+        - Assessment reports
+      x-fern-sdk-group-name: assessmentReports
+      x-fern-sdk-method-name: submit
+      x-fern-audiences:
+        - api-token
+  /api/v1/build-attestations:
+    post:
+      tags:
+        - Assessment reports
+      x-fern-sdk-group-name: assessmentReports
+      x-fern-sdk-method-name: submitBuildAttestation
+      x-fern-audiences:
+        - api-token
+  /api/v1/assessment-producer-grants/{id}:
+    put:
+      tags:
+        - Assessment reports
+      x-fern-sdk-group-name: assessmentReports
+      x-fern-sdk-method-name: putProducerGrant
+      description: |-
+        An administrator binds a signing key and report subject to a dedicated credential in the active Environment.
+
+        Authentication: a browser session only. An API token is refused.
   /api/v1/addon-versions:
     get:
       tags:
@@ -1203,6 +1248,26 @@ paths:
 
 
         Authentication: a browser session only. An API token is refused.
+  /api/v1/applications:
+    get:
+      tags:
+        - Applications
+      x-fern-sdk-group-name: applications
+      x-fern-sdk-method-name: list
+      x-fern-audiences:
+        - api-token
+      x-fern-pagination:
+        cursor: $request.cursor
+        next_cursor: $response.page_info.next_cursor
+        results: $response.items
+  /api/v1/applications/{id}:
+    get:
+      tags:
+        - Applications
+      x-fern-sdk-group-name: applications
+      x-fern-sdk-method-name: get
+      x-fern-audiences:
+        - api-token
   /api/v1/agents:
     get:
       tags:
@@ -1442,6 +1507,28 @@ paths:
       x-fern-sdk-method-name: get
       x-fern-audiences:
         - api-token
+  /api/v1/advisory-impact:
+    get:
+      tags:
+        - Findings
+      x-fern-sdk-group-name: findings
+      x-fern-sdk-method-name: listAdvisoryImpact
+      x-fern-audiences:
+        - api-token
+      x-fern-pagination:
+        cursor: $request.cursor
+        next_cursor: $response.page_info.next_cursor
+        results: $response.items
+  /api/v1/advisory-impact/{workloadId}/source-links/{repositoryId}/review:
+    post:
+      tags:
+        - Findings
+      x-fern-sdk-group-name: findings
+      x-fern-sdk-method-name: reviewAdvisorySourceLink
+      description: |-
+        Both objects require access in the current scope. The receipt records human routing context independently of package exposure and build provenance.
+
+        Authentication: a browser session only. An API token is refused.
   /api/v1/findings:
     get:
       tags:
@@ -1469,6 +1556,28 @@ paths:
       x-fern-sdk-method-name: update
       x-fern-audiences:
         - api-token
+  /api/v1/findings/{id}/fix:
+    get:
+      tags:
+        - Findings
+      x-fern-sdk-group-name: findings
+      x-fern-sdk-method-name: getFix
+      x-fern-audiences:
+        - api-token
+    post:
+      tags:
+        - Findings
+      x-fern-sdk-group-name: findings
+      x-fern-sdk-method-name: submitFix
+      x-fern-audiences:
+        - api-token
+    patch:
+      tags:
+        - Findings
+      x-fern-sdk-group-name: findings
+      x-fern-sdk-method-name: reviewFix
+      x-fern-audiences:
+        - api-token
   /api/v1/findings/{id}/accept-risk:
     post:
       tags:
@@ -1477,6 +1586,20 @@ paths:
       x-fern-sdk-method-name: acceptRisk
       x-fern-audiences:
         - api-token
+  /api/v1/findings/{id}/occurrences/{occurrenceId}/disposition:
+    post:
+      tags:
+        - Findings
+      x-fern-sdk-group-name: findings
+      x-fern-sdk-method-name: mutateOccurrence
+      description: 'Authentication: a browser session only. An API token is refused.'
+  /api/v1/findings/{id}/occurrences/{occurrenceId}/disposition/review:
+    post:
+      tags:
+        - Findings
+      x-fern-sdk-group-name: findings
+      x-fern-sdk-method-name: reviewOccurrence
+      description: 'Authentication: a browser session only. An API token is refused.'
   /api/v1/findings/{id}/ticket:
     post:
       tags:
@@ -1986,6 +2109,25 @@ paths:
         - Compliance
       x-fern-sdk-group-name: compliance
       x-fern-sdk-method-name: getEvidence
+      description: 'Authentication: a browser session only. An API token is refused.'
+  /api/v1/code-cloud/evidence-exports:
+    post:
+      tags:
+        - Compliance
+      x-fern-sdk-group-name: compliance
+      x-fern-sdk-method-name: createCodeCloudPeriodExport
+      description: >-
+        Captures immutable asset and occurrence rows using a half-open UTC interval. The response is retained for seven days and access is rechecked for every
+        saved row.
+
+
+        Authentication: a browser session only. An API token is refused.
+  /api/v1/code-cloud/evidence-exports/{id}:
+    get:
+      tags:
+        - Compliance
+      x-fern-sdk-group-name: compliance
+      x-fern-sdk-method-name: getCodeCloudPeriodExport
       description: 'Authentication: a browser session only. An API token is refused.'
   /api/v1/compliance/exports:
     post:

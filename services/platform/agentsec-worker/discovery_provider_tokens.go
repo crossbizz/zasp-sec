@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/githubdiscovery"
 )
 
 type productionDiscoveryGitHubTokenClient struct {
@@ -43,41 +45,16 @@ func (client *productionDiscoveryGitHubTokenClient) MintDiscoveryInstallationTok
 	if client == nil || client.http == nil || ctx == nil || ctx.Err() != nil || !discoveryGitHubAppIDPattern.MatchString(appID) || installationID < 1 || len(privateKey) < 256 || len(privateKey) > 16_384 {
 		return discoveryGitHubInstallationToken{}, errDiscoveryCredentialUnavailable
 	}
-	block, rest := pem.Decode(privateKey)
-	if block == nil || block.Type != "RSA PRIVATE KEY" || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 {
-		return discoveryGitHubInstallationToken{}, errDiscoveryCredentialUnavailable
-	}
-	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
-	clear(block.Bytes)
-	if err != nil || key.N.BitLen() < 2048 || key.N.BitLen() > 4096 || key.E != 65537 {
-		return discoveryGitHubInstallationToken{}, errDiscoveryCredentialUnavailable
-	}
 	now := client.clock()
-	if now.IsZero() || now.Location() != time.UTC {
-		return discoveryGitHubInstallationToken{}, errDiscoveryCredentialUnavailable
+	jwt, err := discoveryGitHubAppJWT(appID, privateKey, now)
+	if err != nil {
+		return discoveryGitHubInstallationToken{}, err
 	}
-	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
-	payloadBytes, _ := json.Marshal(struct {
-		IssuedAt  int64  `json:"iat"`
-		ExpiresAt int64  `json:"exp"`
-		Issuer    string `json:"iss"`
-	}{IssuedAt: now.Add(-30 * time.Second).Unix(), ExpiresAt: now.Add(5 * time.Minute).Unix(), Issuer: appID})
-	payload := base64.RawURLEncoding.EncodeToString(payloadBytes)
-	clear(payloadBytes)
-	unsigned := header + "." + payload
-	digest := sha256.Sum256([]byte(unsigned))
-	signature, signErr := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
-	if signErr != nil {
-		return discoveryGitHubInstallationToken{}, errDiscoveryCredentialUnavailable
-	}
-	jwt := unsigned + "." + base64.RawURLEncoding.EncodeToString(signature)
-	clear(signature)
 	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.github.com/app/installations/"+strconv.FormatInt(installationID, 10)+"/access_tokens", strings.NewReader(`{"permissions":{"actions":"read","contents":"read","metadata":"read"}}`))
 	request.Header.Set("Accept", "application/vnd.github+json")
 	request.Header.Set("Authorization", "Bearer "+jwt)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	jwt = ""
 	var response struct {
 		Token               string                           `json:"token"`
 		ExpiresAt           time.Time                        `json:"expires_at"`
@@ -92,6 +69,57 @@ func (client *productionDiscoveryGitHubTokenClient) MintDiscoveryInstallationTok
 	result := discoveryGitHubInstallationToken{Token: []byte(response.Token), InstallationID: installationID, ExpiresAt: response.ExpiresAt.UTC()}
 	response.Token = ""
 	return result, nil
+}
+
+func discoveryGitHubAppJWT(appID string, privateKey []byte, now time.Time) (string, error) {
+	if !discoveryGitHubAppIDPattern.MatchString(appID) || len(privateKey) < 256 || len(privateKey) > 16384 || now.IsZero() || now.Location() != time.UTC {
+		return "", errDiscoveryCredentialUnavailable
+	}
+	block, rest := pem.Decode(privateKey)
+	if block == nil || block.Type != "RSA PRIVATE KEY" || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 {
+		return "", errDiscoveryCredentialUnavailable
+	}
+	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	clear(block.Bytes)
+	if err != nil || key.N.BitLen() < 2048 || key.N.BitLen() > 4096 || key.E != 65537 {
+		return "", errDiscoveryCredentialUnavailable
+	}
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+	payloadBytes, _ := json.Marshal(struct {
+		IssuedAt  int64  `json:"iat"`
+		ExpiresAt int64  `json:"exp"`
+		Issuer    string `json:"iss"`
+	}{IssuedAt: now.Add(-30 * time.Second).Unix(), ExpiresAt: now.Add(5 * time.Minute).Unix(), Issuer: appID})
+	payload := base64.RawURLEncoding.EncodeToString(payloadBytes)
+	clear(payloadBytes)
+	unsigned := header + "." + payload
+	digest := sha256.Sum256([]byte(unsigned))
+	signature, signErr := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	if signErr != nil {
+		return "", errDiscoveryCredentialUnavailable
+	}
+	jwt := unsigned + "." + base64.RawURLEncoding.EncodeToString(signature)
+	clear(signature)
+	return jwt, nil
+}
+
+func (client *productionDiscoveryGitHubTokenClient) ReadDiscoveryInstallation(ctx context.Context, appID string, privateKey []byte, installationID int64) (githubdiscovery.VerifiedInstallation, error) {
+	var response githubdiscovery.VerifiedInstallation
+	if client == nil || ctx == nil || ctx.Err() != nil || installationID < 1 || installationID > 1<<53 {
+		return response, errDiscoveryCredentialUnavailable
+	}
+	jwt, err := discoveryGitHubAppJWT(appID, privateKey, client.clock())
+	if err != nil {
+		return response, err
+	}
+	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/app/installations/"+strconv.FormatInt(installationID, 10), nil)
+	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("Authorization", "Bearer "+jwt)
+	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if performDiscoveryProviderDocument(client.http, request, http.StatusOK, &response, 256<<10, false) != nil || response.ID != installationID || strconv.FormatInt(response.AppID, 10) != appID {
+		return githubdiscovery.VerifiedInstallation{}, errDiscoveryCredentialUnavailable
+	}
+	return response, nil
 }
 
 type discardedGitHubTokenRepositories struct {

@@ -1,0 +1,64 @@
+.finding-queue__toolbar,
+.finding-queue__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+
+.finding-queue__toolbar > .button-row {
+  margin: 0;
+}
+
+.finding-queue__filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 12px;
+}
+
+.finding-queue__filters > :first-child {
+  grid-column: span 2;
+}
+
+.finding-queue__filters .search-box {
+  min-width: 0;
+  min-height: var(--control-height);
+}
+
+.finding-queue__table-toolbar {
+  justify-content: space-between;
+}
+
+.finding-queue .data-table td:first-child {
+  min-width: 200px;
+  max-width: 320px;
+  white-space: normal;
+}
+
+.finding-queue .row-title {
+  text-align: left;
+}
+
+.finding-queue__message {
+  padding: 0 0 12px;
+}
+
+.finding-queue__breakdown {
+  padding: 0;
+  list-style: none;
+}
+
+.finding-queue__breakdown li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 420px) {
+  .finding-queue__filters > :first-child {
+    grid-column: 1 / -1;
+  }
+}

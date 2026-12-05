@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 
-import { APITransportError, requireAPIData, type APIClient } from "../../apps/web/api/client";
-import { decodeGlobalSearchPage, decodeInventoryDetail } from "../../apps/web/api/decoders";
+import { requireAPIData, type APIClient } from "../../apps/web/api/client";
+import { decodeGlobalSearchPage } from "../../apps/web/api/decoders";
 import type { SearchResult } from "../../apps/web/api/generated";
-import { useAPIQuery } from "../api/query";
 import { activityLink, type ActivityScope } from "../domain/activity-links";
-import { InventoryRelationships } from "../features/agents/InventoryRelationships";
+import { InventoryAssetDetail } from "../features/agents/InventoryAssetDetail";
 import { Button, Card, SearchBox } from "./ui";
 import "./production-global-search.css";
 
@@ -118,7 +117,7 @@ export function ProductionGlobalSearch({ client, scope, resultsHost, routes, onN
       <button type="submit" className="global-search-submit" disabled={state === "loading"} onKeyDown={submitKeyDown}>Search</button>
     </form>
     {resultsHost && (asset || state !== "idle") && createPortal(<>
-      {asset ? <AssetSearchDetail onNavigate={onNavigate} key={asset.id} asset={asset} client={client} onClose={closeAndFocus} /> :
+      {asset ? <InventoryAssetDetail className="search-results-inline" onNavigate={onNavigate} key={asset.id} asset={asset} client={client} onClose={closeAndFocus} /> :
         <Card className="search-results-inline" title={<h2>Search results</h2>} action={<Button onClick={closeAndFocus}>Dismiss results</Button>}>
           <div aria-live="polite">
             {state === "loading" && "Searching authorized scope…"}
@@ -131,26 +130,4 @@ export function ProductionGlobalSearch({ client, scope, resultsHost, routes, onN
         </Card>}
     </>, resultsHost)}
   </>;
-}
-
-function AssetSearchDetail({ asset, client, onClose, onNavigate }: { asset: SearchResult; client: APIClient; onClose(): void; onNavigate(path: string): void }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
-  const read = useCallback(async (signal?: AbortSignal) => {
-    const detail = requireAPIData(await client.GET("/api/v1/assets/{id}", { params: { path: { id: asset.id } }, signal }), decodeInventoryDetail);
-    if (detail.summary.kind !== "asset" || detail.summary.id !== asset.id) throw new APITransportError("invalid_response", "Unexpected asset");
-    return detail;
-  }, [asset.id, client]);
-  const detail = useAPIQuery(`search-asset:${asset.id}`, read);
-  return <Card className="search-results-inline" title={<h2 ref={heading} tabIndex={-1}>{asset.name}</h2>} action={<Button onClick={onClose}>Close asset details</Button>}>
-    {detail.status === "loading" && <p role="status">Loading asset details…</p>}
-    {["error", "forbidden", "stale"].includes(detail.status) && <p role="alert">Asset details could not be refreshed. <Button onClick={() => void detail.retry()}>Retry</Button></p>}
-    {detail.data && <dl className="search-asset-detail">
-      <dt>Asset ID</dt><dd><code>{detail.data.summary.id}</code></dd>
-      <dt>Owner</dt><dd>{detail.data.summary.owner || "Unassigned"}</dd>
-      <dt>Team</dt><dd>{detail.data.summary.team || "Unassigned"}</dd>
-      <dt>Source observations</dt><dd>{detail.data.sources.length}</dd>
-    </dl>}
-    {detail.status === "success" && detail.data && <InventoryRelationships key={asset.id} item={detail.data.summary} onNavigate={onNavigate} />}
-  </Card>;
 }

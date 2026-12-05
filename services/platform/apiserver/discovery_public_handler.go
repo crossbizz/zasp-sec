@@ -80,6 +80,8 @@ func (handler *discoveryPublicHTTPHandler) ServeHTTP(writer http.ResponseWriter,
 		return
 	}
 	switch routed.OperationID {
+	case "listGitHubRepositories", "requestGitHubRepositoryAssessment":
+		handler.serveGitHubAssessment(writer, request, identity, routed, integrationID)
 	case "syncIntegration":
 		handler.syncIntegration(writer, request, identity, integrationID)
 	case "putIntegrationSchedule":

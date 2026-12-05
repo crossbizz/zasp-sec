@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { helm, rendered, release, clientURL, preloadChartPostgres } from "./testing/kubernetes-nango.mjs";
 import { nangoImage } from "../production/nango-image-proof.mjs";
 
@@ -38,6 +43,24 @@ test("the kind smoke uses the verified PostgreSQL digest for both database conta
     assert.equal(byName(pod.initContainers, name).imagePullPolicy, "Never");
   }
   assert.equal(nango.image, nangoImage);
+});
+
+test("the kind smoke reports a missing tool before creating a cluster", () => {
+  const directory = mkdtempSync(join(tmpdir(), "zasp-nango-smoke-preflight-"));
+  const output = join(directory, "output");
+  try {
+    const script = fileURLToPath(new URL("./testing/kubernetes-nango-smoke.mjs", import.meta.url));
+    const result = spawnSync(process.execPath, [script], {
+      env: { PATH: directory, GITHUB_OUTPUT: output },
+      encoding: "utf8",
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /::error title=Nango Kubernetes smoke::check kind installation/);
+    assert.equal(readFileSync(output, "utf8"), "failure=check kind installation\n");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("Kubernetes installs the Nango database, migration and server, and binds the product clients to its private service", () => {

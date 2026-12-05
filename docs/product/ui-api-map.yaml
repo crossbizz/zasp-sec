@@ -162,6 +162,9 @@ screens:
       - id: create_api_token
         operation_id: createAPIToken
         availability: available
+      - id: configure_assessment_producer
+        operation_id: putAssessmentProducerGrant
+        availability: available
       - id: view_api_token_reveal_grants
         operation_id: listAPITokenRevealGrants
         availability: available
@@ -210,6 +213,12 @@ screens:
       - id: view_findings
         operation_id: listFindings
         availability: available
+      - id: view_advisory_workload_impact
+        operation_id: listAdvisoryImpact
+        availability: available
+      - id: review_advisory_source_link
+        operation_id: reviewAdvisorySourceLink
+        availability: available
       - id: view_finding
         operation_id: getFinding
         availability: available
@@ -221,6 +230,21 @@ screens:
         availability: available
       - id: create_finding_ticket
         operation_id: createFindingTicket
+        availability: available
+      - id: view_finding_fix
+        operation_id: getFindingFix
+        availability: available
+      - id: submit_finding_fix
+        operation_id: submitFindingFix
+        availability: available
+      - id: review_finding_fix
+        operation_id: reviewFindingFix
+        availability: available
+      - id: mutate_finding_occurrence
+        operation_id: mutateFindingOccurrence
+        availability: available
+      - id: review_finding_occurrence
+        operation_id: reviewFindingOccurrence
         availability: available
       - id: create_ai_explanation
         operation_id: createAIExplanation
@@ -255,6 +279,18 @@ screens:
       - id: view_integration
         operation_id: getIntegration
         availability: available
+      - id: view_github_repositories
+        operation_id: listGitHubRepositories
+        availability: available
+      - id: request_github_repository_assessment
+        operation_id: requestGitHubRepositoryAssessment
+        availability: available
+      - id: submit_assessment_report
+        operation_id: submitAssessmentReport
+        availability: api_available
+      - id: submit_build_attestation
+        operation_id: submitBuildAttestation
+        availability: api_available
       - id: update_integration
         operation_id: updateIntegration
         availability: available
@@ -398,6 +434,12 @@ screens:
         availability: available
       - id: view_agents
         operation_id: listAgents
+        availability: available
+      - id: view_application_inventory
+        operation_id: listApplications
+        availability: available
+      - id: view_application_lineage
+        operation_id: getApplication
         availability: available
       - id: view_agent
         operation_id: getAgent
@@ -785,6 +827,12 @@ screens:
         availability: available
       - id: view_compliance_evidence
         operation_id: listComplianceEvidence
+        availability: available
+      - id: capture_code_cloud_period
+        operation_id: createCodeCloudPeriodExport
+        availability: available
+      - id: download_code_cloud_period
+        operation_id: getCodeCloudPeriodExport
         availability: available
       - id: create_compliance_export
         operation_id: createComplianceExport

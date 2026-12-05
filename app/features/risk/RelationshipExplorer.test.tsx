@@ -26,6 +26,16 @@ const page = (items: readonly RelationshipGraphEdge[], total = items.length, cur
 const summary = (record: string) => Array.from(document.querySelectorAll<HTMLElement>("button[aria-expanded],summary")).find(el => el.textContent.includes(record))!;
 
 describe("investigating relationship evidence", () => {
+  it("shows pending graph projection without hiding authorized source observations", async () => {
+    const observation: RelationshipGraphEdge = {
+      ...grant, provider: "code_cloud", type: "observed_on", evidence_kind: "observed", coverage: "projection_pending", record_id: "source-evidence",
+    };
+    render(<RelationshipExplorer read={async () => page([observation])} rootID={agent} rootLabel="Research agent" />);
+    expect(await screen.findByText("Graph projection pending", { exact: true })).toBeVisible();
+    expect(summary("source-evidence")).toBeVisible();
+    expect(screen.getByText(/1 of 1 relationships loaded/)).toBeVisible();
+  });
+
   it("keeps parallel grants, loads the next page and follows an incoming branch with the keyboard", async () => {
     const branch = { ...grant, id: pid(6), from_id: identity, from: node("identity", "Reader B"), record_id: "binding/C" };
     const read = vi.fn<RelationshipReader>(async query => query.state === "removed" ? page([removed])

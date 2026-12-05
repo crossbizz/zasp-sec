@@ -210,8 +210,8 @@ export function ActionAnalysis({
       <h3>Workload action analysis</h3>
       <p>
         Zasp analyzes admitted operations for agent-bound SDK credentials. Data classification and destination come from
-        application metadata. Sequence findings describe adjacent observed admissions in one session. Unreported calls
-        and downstream effects remain unknown.
+        application metadata. Sequence findings compare adjacent admissions in one session. Destination execution and
+        effective provider grants remain unknown from workload evidence.
       </p>
       <Button disabled={busy} onClick={() => void refresh()}>
         Refresh analysis
@@ -294,7 +294,7 @@ export function ActionAnalysis({
                 <li key={f.decision_id}>
                   <strong>{f.issues.map((i) => issueLabels[i]).join(" · ")}</strong>
                   <p>
-                    {f.occurred_at} · operation {f.operation} · classification {f.classification} · destination{" "}
+                    {f.occurred_at} · operation {f.operation} · classification {f.classification} · reported destination{" "}
                     {f.destination_class ?? "unknown"}
                     {f.previous_operation ? " · previous " + f.previous_operation : ""}
                   </p>

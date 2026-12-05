@@ -62,6 +62,28 @@ describe("production risk API", () => {
     expect(requests[0]!.headers.get("X-Zasp-Expected-Scope")).toBe(scope);
   });
 
+  it("T-F10 reads larger authorized Fix pages without changing the Findings page size", async () => {
+    const requests: Request[] = [];
+    const empty = {
+      items: [], page_info: { has_more: false, next_cursor: null },
+      summary: {
+        total_groups: 0, prioritized_groups: 0, awaiting_context_groups: 0, fully_suppressed_groups: 0, verified_groups: 0,
+        open_groups: 0, auto_ignored_groups: 0, new_groups: 0, recently_verified_groups: 0, filtered_groups: 0, filtered_occurrences: 0,
+        window_start: "2026-08-18T00:00:00Z", window_end: "2026-08-25T00:00:00Z", timezone: "UTC",
+      },
+    };
+    const api = createProductionRiskAPI(createAPIClient({ getExpectedScope: () => scope, fetch: async (request) => {
+      requests.push(request);
+      return response(empty);
+    } }));
+    await api.listFindingQueue!({ view: "refined" });
+    await api.listFindingQueue!({ view: "all", queue: "open" }, "YQ", undefined, 100);
+    expect(requests.map((request) => Object.fromEntries(new URL(request.url).searchParams))).toEqual([
+      { view: "refined", limit: "25" }, { view: "all", queue: "open", cursor: "YQ", limit: "100" },
+    ]);
+    expect(requests.every((request) => request.headers.get("X-Zasp-Expected-Scope") === scope)).toBe(true);
+  });
+
   it("requires exact ETag, audit, and browser receipt headers while retaining the caller key", async () => {
     const requests: Request[] = [];
     const client = createAPIClient({ getExpectedScope: () => scope, getCSRFToken: () => "csrf", fetch: async (request) => {

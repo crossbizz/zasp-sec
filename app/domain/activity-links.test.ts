@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityLink, parseActivityLink, type ActivityKind } from "./activity-links";
+import { activityLink, findingApplicationLink, findingQueueLink, parseActivityLink, type ActivityKind } from "./activity-links";
 
 const scope = {
   organizationID: "pid_10000001-0000-4000-8000-000000000001",
@@ -9,6 +9,7 @@ const scope = {
 const id = "pid_10000004-0000-4000-8000-000000000004";
 const query = "entity_id=pid_10000004-0000-4000-8000-000000000004&organization_id=pid_10000001-0000-4000-8000-000000000001&workspace_id=pid_10000002-0000-4000-8000-000000000002&environment_id=pid_10000003-0000-4000-8000-000000000003";
 const routes: [ActivityKind, string][] = [
+  ["application", "/inventory/applications"],
   ["finding", "/violations"], ["attack_path", "/exposure/attack-paths"],
   ["session", "/investigate/sessions"], ["audit", "/administration/audit-log"],
   ["run", "/protect/security-agents"], ["approval", "/protect/approvals"], ["purpose", "/policies"],
@@ -17,6 +18,22 @@ const routes: [ActivityKind, string][] = [
 ];
 
 describe("exact scoped activity links", () => {
+  it("binds an Overview drill-down to its exact finding queue and scope", () => {
+    const link = findingQueueLink("prioritized", scope);
+    expect(parseActivityLink(link, scope)).toEqual({ state: "finding_queue", queue: "prioritized" });
+    expect(parseActivityLink(link, { ...scope, workspaceID: id })).toEqual({ state: "scope_mismatch" });
+    for (const invalid of [link + "&queue=open", link + "&entity_id=" + id, link.replace("prioritized", "other"), link.replace("queue", "%71ueue")]) {
+      expect(parseActivityLink(invalid, scope)).toEqual({ state: "invalid" });
+    }
+  });
+  it("binds an application findings drill-down and rejects a competing queue selector", () => {
+    const link = findingApplicationLink(id, scope);
+    expect(parseActivityLink(link, scope)).toEqual({ state: "finding_application", applicationID: id });
+    expect(parseActivityLink(link, { ...scope, environmentID: id })).toEqual({ state: "scope_mismatch" });
+    for (const invalid of [link + "&queue=open", link + "&entity_id=" + id, link.replace(id, "malformed")]) {
+      expect(parseActivityLink(invalid, scope)).toEqual({ state: "invalid" });
+    }
+  });
   it("delegates the exact calibration export link to Guardrails", () => {
     const calibration = "/protect/guardrails?tab=calibration";
     expect(parseActivityLink(calibration, scope)).toEqual({state: "none"});

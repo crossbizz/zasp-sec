@@ -156,6 +156,7 @@ func (resolver *projectionNeo4jAuthenticationResolver) readBasicToken(ctx contex
 type productionProjectionProjector struct {
 	projectionProjector
 	actionEvidence actionEvidenceStore
+	codeCloud      codeCloudProjectionWriter
 	ready          func(context.Context) error
 	close          func() error
 }
@@ -210,7 +211,7 @@ func newProductionSearchProjection(ctx context.Context, config workerRuntimeConf
 		authority.transport.CloseIdleConnections()
 		return productionProjectionProjector{}, errRuntimeUnavailable
 	}
-	return productionProjectionProjector{projectionProjector: projector, ready: ready, close: func() error { driver.Close(); authority.transport.CloseIdleConnections(); return nil }}, nil
+	return productionProjectionProjector{projectionProjector: projector, codeCloud: codeCloudSearchWriter(store), ready: ready, close: func() error { driver.Close(); authority.transport.CloseIdleConnections(); return nil }}, nil
 }
 
 func newProductionGraphProjection(ctx context.Context, config workerRuntimeConfig) (productionProjectionProjector, error) {
@@ -282,6 +283,7 @@ func newProductionGraphProjectionWithDevelopment(ctx context.Context, config wor
 	return productionProjectionProjector{
 		projectionProjector: projector,
 		actionEvidence:      store,
+		codeCloud:           codeCloudGraphWriter(store),
 		ready:               ready,
 		close: func() error {
 			closeCtx, cancel := context.WithTimeout(context.Background(), minDuration(config.ShutdownTimeout, config.LeaseDuration/3))

@@ -96,6 +96,10 @@ func newProductionConnectionClientWithHTTP(resolver ServiceSecretResolver, clien
 }
 
 func (client *ProductionConnectionClient) StartOAuth(ctx context.Context, request OAuthStartRequest) (OAuthAuthorization, error) {
+	return client.startOAuth(ctx, request, map[string]string{"origin": "zasp"})
+}
+
+func (client *ProductionConnectionClient) startOAuth(ctx context.Context, request OAuthStartRequest, tags map[string]string) (OAuthAuthorization, error) {
 	if client == nil || client.resolver == nil || client.client == nil || ctx == nil || ctx.Err() != nil || !validOAuthStartRequest(request) {
 		return OAuthAuthorization{}, ErrInvalid
 	}
@@ -105,7 +109,7 @@ func (client *ProductionConnectionClient) StartOAuth(ctx context.Context, reques
 		return OAuthAuthorization{}, ErrConnection
 	}
 	body, err := json.Marshal(map[string]any{
-		"end_user":             map[string]any{"id": nangoEndUserID(request.Binding), "tags": map[string]string{"origin": "zasp"}},
+		"end_user":             map[string]any{"id": nangoEndUserID(request.Binding), "tags": tags},
 		"organization":         map[string]string{"id": nangoOrganizationID(request.Binding)},
 		"allowed_integrations": []string{request.ConnectorKey},
 	})
@@ -168,24 +172,31 @@ func (client *ProductionConnectionClient) CompleteOAuth(ctx context.Context, req
 	if client == nil || client.resolver == nil || client.client == nil || ctx == nil || ctx.Err() != nil || !validOAuthCompleteRequest(request) {
 		return Connection{}, ErrInvalid
 	}
-	callbackQuery := url.Values{"code": []string{request.Code}, "state": []string{request.State}}
-	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, request.NangoBaseURL+"/oauth/callback?"+callbackQuery.Encode(), nil)
+	if err := client.finishOAuthCallback(ctx, request.NangoBaseURL, request.State, request.Code); err != nil {
+		return Connection{}, err
+	}
+	return client.RecoverOAuth(ctx, request)
+}
+
+func (client *ProductionConnectionClient) finishOAuthCallback(ctx context.Context, base, state, code string) error {
+	callbackQuery := url.Values{"code": {code}, "state": {state}}
+	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/oauth/callback?"+callbackQuery.Encode(), nil)
 	if err != nil {
-		return Connection{}, ErrConnection
+		return ErrConnection
 	}
 	response, err := client.client.Do(httpRequest)
 	if err != nil || response == nil {
-		return Connection{}, ErrConnection
+		return ErrConnection
 	}
 	mediaType, _, mediaErr := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	payload, readErr := io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
 	response.Body.Close()
 	if mediaErr != nil || mediaType != "text/html" || readErr != nil || response.StatusCode != http.StatusOK || len(payload) < 1 || len(payload) > 64<<10 {
 		clear(payload)
-		return Connection{}, ErrConnection
+		return ErrConnection
 	}
 	clear(payload)
-	return client.RecoverOAuth(ctx, request)
+	return nil
 }
 
 func (client *ProductionConnectionClient) RecoverOAuth(ctx context.Context, request OAuthCompleteRequest) (Connection, error) {

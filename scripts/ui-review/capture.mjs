@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { bootstrap, fixture, fixtureStatus } from './fixtures.mjs';
+import { bootstrap, fixture, fixtureStatus, id } from './fixtures.mjs';
 import { captureViewport } from './viewport-capture.mjs';
 import { inspectLayout, inspectDrawer, inspectSignOutFailure, visitTabs } from './shell-audit.mjs';
 import { captureWorkflows } from './workflows.mjs';
@@ -18,17 +18,24 @@ const { chromium } = await import(process.env.ZASP_PLAYWRIGHT_MODULE || 'playwri
 const browser = await chromium.launch({ executablePath: process.env.ZASP_CHROMIUM || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
 const origin = process.env.ZASP_UI_REVIEW_ORIGIN || 'http://localhost:3000';
 const source = await readFile(path.join(root, 'app/components/ZaspProductionApp.tsx'), 'utf8');
-const routes = [...source.matchAll(/\{ path: "([^"]+)", label: "([^"]+)"/g)].map(match => ({ route: match[1], title: match[2] }));
-assert.equal(routes.length, 25, 'Update review coverage if production routes change');
+const linkedPaths = { fixPath: '/risk/fix', repositoryInventoryPath: '/inventory/repositories', applicationInventoryPath: '/inventory/applications' };
+const routes = [...source.matchAll(/\{ path: (?:"([^"]+)"|([a-zA-Z]+)), label: "([^"]+)"/g)].map(([, literal, reference, title]) => {
+  const route = literal ?? linkedPaths[reference];
+  assert(route, `Register the canonical path for ${reference}`);
+  return { route, title };
+});
+assert.equal(routes.length, 28, 'Update review coverage if production routes change');
 const viewports = [{ width: 1920, height: 1080 }, { width: 1440, height: 1000 }, { width: 1024, height: 768 }, { width: 390, height: 844 }];
 const slides = [], failures = [], consoleErrors = [], assertions = [];
 const audit = [], fallbackReads = new Set();
 let mode = 'normal';
+let riskExceptionRead;
 const context = await browser.newContext();
 await context.route('**/*', async route => {
   const request = route.request(), url = new URL(request.url());
   if (url.origin !== new URL(origin).origin) return route.abort();
   if (!url.pathname.startsWith('/api/v1/')) return route.continue();
+  if (url.pathname === '/api/v1/findings' && url.searchParams.has('risk_exceptions')) riskExceptionRead = url;
   // Review never changes a real backend, even if a control is activated accidentally.
   if (request.method() === 'POST' && /^\/api\/v1\/security-agents\/chat\/threads\/[^/]+\/stream$/.test(url.pathname)) return investigationStream(route);
   if (request.method() !== 'GET') return route.fulfill({ status: 405, json: { code: 'review_read_only', message: 'Visual review does not submit mutations.' } });
@@ -42,6 +49,7 @@ let theme = 'light', viewport = viewports[0];
 
 async function open(route) {
   fallbackReads.clear();
+  riskExceptionRead = undefined;
   await context.addCookies([{ name: 'zasp.theme', value: theme, url: origin }]);
   const response = await page.goto(origin + route, { waitUntil: 'networkidle' });
   assert(response?.ok(), `Route ${route} returned HTTP ${response?.status()}`);
@@ -106,7 +114,47 @@ for (viewport of viewports) {
           assert(await menu.evaluate(e=>document.activeElement===e),'Mobile menu must return focus on every route');
         }
         if ([1440,390].includes(viewport.width)) {
-          await visitTabs(page, (name, tab) => capture(name, item.route, 'Tab', tab));
+          await visitTabs(page, async (name, tab) => {
+            if (item.route === '/protect/approvals' && name === 'Risk exceptions') {
+              const table = page.getByRole('table', { name: 'Risk exception requests', exact: true });
+              const request = table.getByRole('row', { name: /Upgrade the production request library.*Pending independent review/ });
+              await request.getByText(id(200), { exact: true }).waitFor();
+              assert.deepEqual([...(riskExceptionRead?.searchParams ?? [])].sort(), [['limit', '25'], ['risk_exceptions', 'true']]);
+              const reviewLink = await request.getByRole('link', { name: 'Review in Findings', exact: true }).getAttribute('href');
+              const expected = new URLSearchParams({
+                entity_id: id(301), organization_id: bootstrap.organization_id, workspace_id: bootstrap.workspace_id,
+                environment_id: bootstrap.environment_id, occurrence_id: id(321),
+              });
+              assert.equal(reviewLink, `/violations?${expected}`);
+              assertions.push(`${theme} ${viewport.width}px: scoped risk exception evidence and exact Findings link`);
+            }
+            await capture(name, item.route, 'Tab', tab);
+          });
+          if (item.route === '/violations') {
+            await page.getByText('2 groups · 2 occurrences', { exact: true }).waitFor();
+            const why = page.getByRole('button', { name: 'Why refined?', exact: true });
+            await why.focus();
+            await page.keyboard.press('Enter');
+            const explanation = page.getByRole('dialog', { name: 'Why refined?', exact: true });
+            await explanation.getByRole('button', { name: 'Awaiting context · 1', exact: true }).waitFor();
+            await page.keyboard.press('Tab');
+            assert(await explanation.evaluate(node => node.contains(document.activeElement)), 'Refinement explanation keeps keyboard focus inside');
+            await page.keyboard.press('Escape');
+            await explanation.waitFor({ state: 'detached' });
+            assert(await why.evaluate(node => node === document.activeElement), 'Refinement explanation returns focus to its opener');
+            await page.getByRole('button', { name: 'Recently discovered', exact: true }).click();
+            await page.getByText('1 group · 1 occurrence', { exact: true }).waitFor();
+            await page.getByRole('button', { name: 'All findings', exact: true }).click();
+            await page.getByText('2 groups · 2 occurrences', { exact: true }).waitFor();
+            await page.getByRole('button', { name: 'Remove Recently discovered filter', exact: true }).click();
+            await page.getByText('3 groups · 3 occurrences', { exact: true }).waitFor();
+            if (viewport.width === 390) {
+              const table = page.getByRole('region', { name: 'Findings table', exact: true });
+              assert(await table.evaluate(node => node.scrollWidth > node.clientWidth && document.documentElement.scrollWidth <= innerWidth),
+                'Wide findings tables scroll inside the page on mobile');
+            }
+            assertions.push(`${theme} ${viewport.width}px: refinement focus, independent discovery filters and scoped counts`);
+          }
           if (item.route === '/compliance/evidence') {
             const coverage = page.getByRole('button', {name:'Framework coverage',exact:true});
             await coverage.click();

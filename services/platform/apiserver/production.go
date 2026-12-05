@@ -19,6 +19,7 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
 	"github.com/zasp-ai/zasp-sec/services/platform/delegation/issuer"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+	"github.com/zasp-ai/zasp-sec/services/platform/fixplan"
 	"github.com/zasp-ai/zasp-sec/services/platform/hostedgateway"
 	platformidentity "github.com/zasp-ai/zasp-sec/services/platform/identity"
 	"github.com/zasp-ai/zasp-sec/services/platform/orchestration"
@@ -81,6 +82,8 @@ type CookiePolicy struct {
 	DiscoveryParserVersion  string
 	DiscoveryToolVersion    string
 	FindingTickets          FindingTicketCreator
+	FindingFixWriter        fixplan.DraftProvider
+	FindingFixReadOnly      bool
 	IntegrationWebhookTests IntegrationWebhookTester
 	AuditPublicPages        *AuditPublicPageRepository
 	WorkflowTelemetry       WorkflowTelemetry
@@ -281,7 +284,12 @@ func newProductionHandlers(repository, securityAgentRepository *PostgresReposito
 	if err != nil {
 		return Dependencies{}, nil, ErrRepositoryConfiguration
 	}
-	session := &sessionHTTPHandler{repository: repository, provider: provider, cookie: cookie, deploymentMode: cookie.DeploymentMode, organizationID: pinnedOrganization}
+	risk.fixWriter = cookie.FindingFixWriter
+	risk.fixReadOnly = cookie.FindingFixReadOnly
+	session := &sessionHTTPHandler{
+		installation: bootstrapInstallation{codeCloudPeriodExport: repository.currentAuthorization && isDiscoveryExecutionSchema(repository.schema)},
+		repository:   repository, provider: provider, cookie: cookie, deploymentMode: cookie.DeploymentMode, organizationID: pinnedOrganization,
+	}
 	version := cookie.BuildVersion
 	if version == "" {
 		version = "dev"
@@ -330,6 +338,9 @@ func deploymentAuthenticator(authenticate Authenticator, mode string, organizati
 	}
 	return func(ctx context.Context, credential Credential) (RequestIdentity, error) {
 		identity, err := authenticate(ctx, credential)
+		if credential.Kind == CredentialBrowserSession && errors.Is(err, ErrRepositoryUnavailable) {
+			return RequestIdentity{}, ErrRepositoryUnavailable
+		}
 		if err != nil || mode == "single_tenant" && identity.Scope.OrganizationID() != organization {
 			return RequestIdentity{}, ErrRepositoryAuthentication
 		}
@@ -343,9 +354,10 @@ func mustDeploymentAuthenticator(authenticate Authenticator, mode string, organi
 }
 
 type bootstrapInstallation struct {
-	coreRelease       bool
-	auditExports      bool
-	complianceExports bool
+	coreRelease           bool
+	auditExports          bool
+	complianceExports     bool
+	codeCloudPeriodExport bool
 }
 
 type sessionHTTPHandler struct {
@@ -494,6 +506,9 @@ func authorizedBootstrapForInstallation(payload json.RawMessage, identity Reques
 	}
 	if installation.complianceExports && compliancePermissions(context.Background(), identity) {
 		capabilities = append(capabilities, "compliance.exports")
+	}
+	if installation.codeCloudPeriodExport && compliancePermissions(context.Background(), identity) {
+		capabilities = append(capabilities, "compliance.code-cloud-period")
 	}
 	if installation.coreRelease {
 		capabilities = coreReleaseCapabilities(capabilities)

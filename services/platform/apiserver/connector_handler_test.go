@@ -463,6 +463,62 @@ func TestConnectorOAuthCallbackConsumesStateBeforeProviderAndRedirectsSafely(t *
 	}
 }
 
+type pendingGitHubInstallationProvider struct {
+	connectorProviderStub
+	calls int
+}
+
+func (*pendingGitHubInstallationProvider) AcceptsGitHubSetupCallback() {}
+
+func (provider *pendingGitHubInstallationProvider) CompleteAuthorization(context.Context, ConnectorAuthorizationCompletion) (ConnectorOAuthGrant, error) {
+	provider.calls++
+	return ConnectorOAuthGrant{}, ErrConnectorOutcomeNotFound
+}
+
+func TestTP03GitHubApprovalCallbackRecordsScopedMilestoneOnce(t *testing.T) {
+	identity := fixtureRequestIdentity(t)
+	identity.CredentialKind = CredentialBrowserSession
+	now := time.Now().UTC()
+	state := strings.Repeat("s", 43)
+	integration := "pid_70000001-0000-4000-8000-000000000001"
+	workflow := connectorWorkflowValue(integration, "github")
+	repository := &connectorAuthorizationStub{consumed: OAuthConsumption{
+		ID: "pid_70000002-0000-4000-8000-000000000002", IntegrationID: integration, Provider: "github",
+		PrincipalID: identity.PrincipalID.String(), PKCEVerifierReference: "ref:oauth/pkce/attempt-0001",
+		ReturnPath: "/connectors", RequestedScopes: []string{"read:org", "repo"}, ExpiresAt: now.Add(5 * time.Minute), ConsumedAt: now,
+	}}
+	digest := connectorAuthorizationIntentDigest(identity, workflow, integration, repository.consumed.ID, "github", map[string]string{}, repository.consumed.RequestedScopes)
+	repository.consumed.RequestDigest = jsonDigest(digest[:])
+	secrets := &connectorSecretStub{reference: repository.consumed.PKCEVerifierReference, material: OAuthSecretMaterial{State: state, Verifier: []byte(strings.Repeat("v", 43))}}
+	provider := &pendingGitHubInstallationProvider{}
+	handler, err := NewConnectorHTTPHandler(ConnectorHTTPConfig{
+		Repository: repository, Workflows: connectorWorkflowStub{value: workflow}, Secrets: secrets, Clock: time.Now,
+		Providers: map[string]ConnectorOAuthProviderDefinition{"github": {Provider: provider, RequestedScopes: []string{"read:org", "repo"}, CredentialClass: "github_installation_reference"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback := func() *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, "https://app.zasp.test/api/v1/integrations/oauth/callback?setup_action=request&code=provider-code-0001&state="+state, nil)
+		request.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: "browser-session-token-0001"})
+		request = request.WithContext(context.WithValue(request.Context(), identityContextKey{}, identity))
+		request = request.WithContext(context.WithValue(request.Context(), routedOperationContextKey{}, RoutedOperation{OperationID: "completeIntegrationOAuthCallback", PathParameters: map[string]string{}}))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	response := callback()
+	recorded := repository.resolved
+	if response.Code != http.StatusSeeOther || recorded.ID != repository.consumed.EffectID || recorded.Status != "unknown" ||
+		recorded.ErrorCode != "installation_approval_pending" || repository.completed.AttemptID != "" || provider.calls != 1 {
+		t.Fatalf("pending GitHub callback = %d, stored %+v, calls %d", response.Code, recorded, provider.calls)
+	}
+	repository.consumeErr = ErrRepositoryConflict
+	if response = callback(); response.Code != http.StatusConflict || provider.calls != 1 || repository.resolved.ID != recorded.ID || repository.completed.AttemptID != "" {
+		t.Fatalf("replayed GitHub callback = %d, calls %d", response.Code, provider.calls)
+	}
+}
+
 func TestConnectorCallbackRejectsChangedIntentAfterConsumingStateAndDestroysVerifier(t *testing.T) {
 	identity := fixtureRequestIdentity(t)
 	identity.CredentialKind = CredentialBrowserSession

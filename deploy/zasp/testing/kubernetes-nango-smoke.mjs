@@ -7,11 +7,17 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { KIND_PINS } from "../../local/run.mjs";
 import { rendered, release, namespace, origin, preloadChartPostgres } from "./kubernetes-nango.mjs";
 
 // Fail before allocating the private kubeconfig when local tools are missing.
 for (const [tool, args] of [["kind", ["version"]], ["kubectl", ["version", "--client"]], ["helm", ["version", "--short"]]]) {
-  execFileSync(tool, args, { stdio: "inherit", timeout: 10000 });
+  try {
+    execFileSync(tool, args, { stdio: "inherit", timeout: 10000 });
+  } catch (err) {
+    reportFailure(`check ${tool} installation`);
+    throw err;
+  }
 }
 
 const cluster = "zasp-nango-" + randomBytes(4).toString("hex");
@@ -53,6 +59,11 @@ function workload() {
 }
 
 let phase = "create kind cluster";
+
+function reportFailure(stage) {
+  console.error("::error title=Nango Kubernetes smoke::" + stage);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "failure=" + stage + "\n");
+}
 
 async function dashboardRequest(path, options = {}) {
   phase = (options.method ?? "GET") + " " + path;
@@ -110,7 +121,7 @@ assert.deepEqual((await response.json()).data, []);
 
 let tunnel;
 try {
-  execFileSync("kind", ["create", "cluster", "--name", cluster, "--kubeconfig", kubeconfig, "--wait", "120s"], { stdio: "inherit", timeout: 300_000 });
+  execFileSync("kind", ["create", "cluster", "--name", cluster, "--kubeconfig", kubeconfig, "--image", KIND_PINS.node.reference, "--wait", "120s"], { stdio: "inherit", timeout: 300_000 });
   phase = "create disposable namespace";
   kubectl(["create", "namespace", namespace]);
   phase = "render and apply chart resources";
@@ -138,8 +149,7 @@ try {
 } catch (err) {
   // Phases are assigned from static paths and HTTP status only. Credentials,
   // signup messages, and the signed-in dashboard response stay out of summaries.
-  console.error("::error title=Nango Kubernetes smoke::" + phase);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "failure=" + phase + "\n");
+  reportFailure(phase);
   // Pod status and Kubernetes events identify pull, mount and readiness errors;
   // Nango logs can contain account verification links.
   try { kubectl(["get", "pods", "-o", "wide"], { stdio: "inherit", timeout: 10000 }); } catch { /* Cluster may not have started. */ }

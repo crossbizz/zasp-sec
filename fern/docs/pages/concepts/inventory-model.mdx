@@ -58,6 +58,7 @@ Open an agent, identity, runtime, or tool and expand **Investigate relationships
 
 Under **Access and changes**, open a relationship and compare its **Provider record**, **Authority scope**, **Last confirmed observation**, and **Last checked**. Results and counts include relationships whose endpoints you can read. Two grants with the same endpoints have separate records and histories.
 
+- **Verified build lineage** links a repository to a workload using current build provenance and deployment evidence. The relationship is visible from either endpoint when you can read both. Open the application for the exact source commit, image digest, and build receipt.
 - **Configured** records a grant the provider returned. **Gateway decision** records a gateway allow or deny. To confirm successful use, look for runtime or destination evidence that identifies the caller, operation, and result on that route.
 - **Removed** records a verified change to the exact grant. Check **Verification history** for its before and after observations and the supporting discovery sync or Zasp run when shown. A grant seen again after verified removal is recorded as a recurrence.
 - **Currently unknown** means the latest check could not establish the current state. The last confirmed observation remains available. Open **Connector coverage** to see which provider scope had an incomplete or denied read.

@@ -86,6 +86,12 @@ func (r *PostgresAuthorizationResolver) ResolveAuthorization(ctx context.Context
 	if route.OperationID == "listWorkforceInventory" {
 		return r.workforceTargets(ctx, identity, route)
 	}
+	if route.OperationID == "reviewAdvisorySourceLink" {
+		return r.advisorySourceLinkTargets(ctx, identity, route)
+	}
+	if route.OperationID == "listGitHubRepositories" || route.OperationID == "requestGitHubRepositoryAssessment" {
+		return r.githubRepositoryTargets(ctx, identity, route)
+	}
 	if route.OperationID == "getAddonDeploymentApproval" || route.OperationID == "reviewAddonDeploymentApproval" {
 		agents := query["agent_id"]
 		if len(agents) != 1 || !validProductID(agents[0]) {
@@ -173,7 +179,24 @@ func resolveAuthorizationDatabase(ctx context.Context, database *PostgresJSONDat
 			return AuthorizationTargets{}, err
 		}
 	}
-	if err = database.driver.QueryRow(ctx, postgresAuthorizationResolveSQL, identity.Scope.OrganizationID().String(), workspace, identity.Scope.EnvironmentID().String(), policy.Kind, id, route.PathParameters["sourceKind"]).Scan(&payload); err != nil {
+	selector := route.PathParameters["sourceKind"]
+	var selectedOccurrence bool
+	if policy.Kind == "finding" {
+		switch route.OperationID {
+		case "listFindings", "getFinding", "getFindingFix":
+			selector = "code_cloud_read_subjects"
+		case "updateFinding", "acceptFindingRisk", "createFindingTicket", "submitFindingFix", "reviewFindingFix":
+			selector = "code_cloud_write_subjects"
+		case "mutateFindingOccurrence", "reviewFindingOccurrence":
+			occurrence := route.PathParameters["occurrenceId"]
+			if !validProductID(occurrence) {
+				return AuthorizationTargets{}, authorization.ErrInvalid
+			}
+			selector = "code_cloud_occurrence_write:" + occurrence
+			selectedOccurrence = true
+		}
+	}
+	if err = database.driver.QueryRow(ctx, postgresAuthorizationResolveSQL, identity.Scope.OrganizationID().String(), workspace, identity.Scope.EnvironmentID().String(), policy.Kind, id, selector).Scan(&payload); err != nil {
 		return AuthorizationTargets{}, classifyPostgresError(err)
 	}
 	var rows []struct {
@@ -184,6 +207,7 @@ func resolveAuthorizationDatabase(ctx context.Context, database *PostgresJSONDat
 		ID           string `json:"id"`
 		Version      int64  `json:"version"`
 		SourceID     string `json:"source_id"`
+		Auxiliary    bool   `json:"auxiliary"`
 	}
 	if json.Unmarshal(payload, &rows) != nil || rows == nil || len(rows) > 10000 {
 		return AuthorizationTargets{}, authorization.ErrUnavailable
@@ -196,10 +220,14 @@ func resolveAuthorizationDatabase(ctx context.Context, database *PostgresJSONDat
 		scope, err4 := domain.NewScope(o, w, e)
 		parentPolicy := slices.Contains([]string{"*", "workflow_receipt", "security_agent_audit", "audit_event", "audit_export", "compliance_export", "compliance_control", "compliance_evidence"}, policy.Kind)
 		kindMatches := row.Kind == policy.Kind || parentPolicy && slices.Contains([]string{"environment", "workspace", "agent", "tool", "identity", "runtime", "asset", "finding", "attack_path", "policy", "integration", "sensor", "security_agent", "security_agent_run", "security_agent_approval", "test", "test_run", "attack_lab_run", "recovery_backup", "recovery_restore", "session", "product_session", "discovery_sync", "discovery_schedule"}, row.Kind)
-		if err1 != nil || err2 != nil || err3 != nil || err4 != nil || o != identity.Scope.OrganizationID() || !kindMatches || row.Version < 0 {
+		subject := policy.Kind == "finding" && scope == identity.Scope &&
+			(selector == "code_cloud_read_subjects" || selector == "code_cloud_write_subjects" || selectedOccurrence) &&
+			slices.Contains([]string{"environment", "agent", "tool", "runtime", "asset"}, row.Kind)
+		if err1 != nil || err2 != nil || err3 != nil || err4 != nil || o != identity.Scope.OrganizationID() ||
+			(!kindMatches && !subject) || row.Version < 0 || row.Auxiliary != (subject && selector == "code_cloud_read_subjects") {
 			return AuthorizationTargets{}, authorization.ErrInvalid
 		}
-		result.Targets = append(result.Targets, AuthorizationTarget{Scope: scope, Kind: row.Kind, ID: row.ID, Version: row.Version, SourceID: row.SourceID})
+		result.Targets = append(result.Targets, AuthorizationTarget{Scope: scope, Kind: row.Kind, ID: row.ID, Version: row.Version, SourceID: row.SourceID, Auxiliary: row.Auxiliary})
 	}
 	return result, nil
 }

@@ -6,6 +6,8 @@ func discovery72StatementAllowed(g RequestAuthorization, q string, args []any) (
 	var operation string
 	var count int
 	switch q {
+	case currentGitHubAssessmentRequestSQL:
+		operation, count = "requestGitHubRepositoryAssessment", 11
 	case `SELECT zasp_temporal72.public_request_sync($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`:
 		operation, count = "syncIntegration", 16
 	case `SELECT zasp_temporal72.public_put_schedule($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`:
@@ -33,6 +35,12 @@ func discovery72StatementAllowed(g RequestAuthorization, q string, args []any) (
 			return true, false
 		}
 	}
+	if operation == "requestGitHubRepositoryAssessment" {
+		id, ok := args[5].(string)
+		if !ok || id != g.PathParameters["repositoryId"] || g.Identity.CredentialKind != CredentialBrowserSession || !authorizationNativeTargetAllowed(g, "tool", id) {
+			return true, false
+		}
+	}
 	return true, authorizationNativeTargetAllowed(g, "integration", g.PathParameters["id"])
 }
 
@@ -45,6 +53,8 @@ func discovery72ReadStatementAllowed(g RequestAuthorization, q string, args []an
 	var operation string
 	var count int
 	switch q {
+	case currentGitHubRepositoriesSQL:
+		operation, count = "listGitHubRepositories", 4
 	case `SELECT zasp_temporal72.sync_detail($1,$2,$3,$4,$5)`:
 		operation, count = "getIntegrationSync", 5
 	case `SELECT zasp_temporal72.sync_history($1,$2,$3,$4,$5,$6,$7)`:
@@ -58,7 +68,7 @@ func discovery72ReadStatementAllowed(g RequestAuthorization, q string, args []an
 	default:
 		return false, false
 	}
-	if g.OperationID != operation || g.Collection || len(args) != count || (g.Identity.CredentialKind != CredentialBrowserSession && g.Identity.CredentialKind != CredentialBearerToken) {
+	if g.OperationID != operation || g.Collection != (operation == "listGitHubRepositories") || len(args) != count || (g.Identity.CredentialKind != CredentialBrowserSession && g.Identity.CredentialKind != CredentialBearerToken) {
 		return true, false
 	}
 	for n, expected := range []string{g.Identity.Scope.OrganizationID().String(), g.Identity.Scope.WorkspaceID().String(), g.Identity.Scope.EnvironmentID().String(), g.PathParameters["id"]} {

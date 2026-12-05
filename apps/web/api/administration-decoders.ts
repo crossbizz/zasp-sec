@@ -1,7 +1,7 @@
 import type { ApiToken, ApiTokenPage, ApiTokenPolicy, ApiTokenRevealedCredential, ApiTokenRevealGrant, ApiTokenRevealGrantPage, AuditEventPage, BuiltInRolePage, ComplianceControlPage, ComplianceEvidencePage, ConnectionDeletion, ConnectionTest, DataControls, EnvironmentMutation, EnvironmentPage, ExternalFlowPage, GroupMapping, GroupMappingPage, Organization, Principal, PrincipalPage, ScimConnection, ScimConnectionCredential, ScimConnectionPage, Session, ConsoleSessionEventPage as SessionEventPage, ConsoleSessionPage as SessionPage, SsoConnection, SsoConnectionMutation, SsoConnectionPage, SystemComponentPage, SystemStatus, SystemVersion, WorkspaceMutation, WorkspacePage } from "./generated";
 
 import { decodeComplianceRecord } from "./compliance-decoders";
-import type { BuiltInRoleName, MemberAccess, MemberInvitation, MemberInvitationPage } from "./generated";
+import type { AssessmentProducerGrantReceipt, BuiltInRoleName, MemberAccess, MemberInvitation, MemberInvitationPage } from "./generated";
 
 // Public role names are input metadata, never current permission authority.
 export const BUILT_IN_ROLE_NAMES: BuiltInRoleName[] = ["organization_admin", "security_admin", "security_engineer", "developer_owner", "compliance_viewer", "read_only_viewer"];
@@ -68,6 +68,7 @@ export const decodeAPITokenRevealGrant = (value: unknown) => decoded<ApiTokenRev
 export const decodeAPITokenRevealGrantPage = (value: unknown) => page<ApiTokenRevealGrantPage>(value, (entry) => decoded(entry, ["grant_id", "token_id", "operation", "expires_at"], (record) => { id(record.grant_id); id(record.token_id); one(record.operation, ["createAPIToken", "rotateAPIToken"]); date(record.expires_at); }));
 export const decodeAPITokenRevealedCredential = (value: unknown) => decoded<ApiTokenRevealedCredential>(value, ["grant_id", "token_id", "raw_token", "expires_at"], (record) => { id(record.grant_id); id(record.token_id); if (typeof record.raw_token !== "string" || !/^zasp_pat_[A-Za-z0-9_-]{43}$/.test(record.raw_token)) bad(); date(record.expires_at); });
 export const decodeAPITokenPage = (value: unknown) => page<ApiTokenPage>(value, decodeAPIToken);
+export const decodeAssessmentProducerGrant = (value: unknown) => decoded<AssessmentProducerGrantReceipt>(value, ["producer_id", "status", "version"], (record) => { id(record.producer_id); integer(record.version, 1, 2_147_483_647); one(record.status, ["active", "revoked"]); });
 // The lifetime setting of an Environment. Version 0 is the unsaved default,
 // which has no timestamp; the two effective limits never exceed the setting.
 export const decodeAPITokenPolicy = (value: unknown) => decoded<ApiTokenPolicy>(value, ["environment_id", "max_lifetime_days", "version", "updated_at", "default_lifetime_days", "decision_token_max_lifetime_days", "token_max_lifetime_days"], (record) => {

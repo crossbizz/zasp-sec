@@ -89,6 +89,10 @@ On 2026-11-14 the four deployment registrations, run by hand this way over the W
 
 The hosted chart's schema job runs `ensure-baseline` as `zasp_operator`, followed by the four registrations of step 2. The command installs an empty database, upgrades an intact supported predecessor or rechecks the current catalog. With `schema.registerIdentityVerifiers: true` it also runs the two identity registrations. It does not set passwords or create the first Organization. [Production deployment](production-deployment.md#schema-installation) lists the values, the Secrets to create first, and what has and has not been checked.
 
+The private k3s `zasp` release runs `ensure-baseline` in its `schema` init container. The protected image rollout pins that container to the same API digest as the main API container. The site installer verifies a PostgreSQL recovery checkpoint before applying the new images. The schema init then uses the installed `zasp_operator` connection and must succeed before the API starts. [Private k3s deployment and checkpoint](release-advisories.md#continuous-deployment-to-private-k3s)
+
+The separate `zasp-core` chart runs `verify-baseline` in its API init container. For that chart, apply the supported operator upgrade before rolling out an API image with a new catalog seal. [Core chart API init](../../deploy/kubernetes/zasp-core/templates/workloads.yaml)
+
 ## Connecting to Neon where only HTTPS egress is allowed
 
 Set `DATABASE_PROVIDER=neon` and `ZASP_POSTGRES_TRANSPORT=websocket` on `agentsec-migrate`, `zasp-bootstrap`, the API and the workers to carry the PostgreSQL protocol inside a TLS WebSocket on port 443 of the DSN's host (path `/v2`). Sessions, transactions and authentication retain their PostgreSQL semantics. The server certificate is always verified against the DSN's host, and the standard `HTTPS_PROXY` setting is honoured. The DSN must name a DNS host and use `sslmode=require` or stricter. TCP is the default transport.
@@ -109,16 +113,16 @@ The production Neon project was installed this way on 2026-11-12 in 7 seconds.
 
 ## Upgrading an existing baseline
 
-Use the V6 release's operator binary and a direct connection as the database owner. Take a backup and rehearse on a restored copy before upgrading a customer deployment.
+For an operator-run V8 upgrade, use the reviewed release's binary and a direct or supported session-pooler connection as `zasp_operator`, the database owner. Take a backup and rehearse on a restored copy before upgrading a customer deployment.
 
 ```bash
-/app/agentsec-migrate upgrade-feature-v6
+/app/agentsec-migrate upgrade-feature-v8
 /app/agentsec-migrate verify-baseline
 ```
 
-Run the upgrade against the installed database before rolling out the V6 API with the production `zasp-core` chart. The API's init container runs `verify-baseline` and requires the V6 schema at startup.
+Both commands use `ZASP_POSTGRES_DSN`, or `SUPABASE_MIGRATION_DATABASE_URL` when using the Supabase provider without an explicit DSN. The V8 binary recognizes the baseline shipped by the deployed V7 source at `90b1c97d` and by the Supabase provider release at `56670add`, which carry the same seal. It also recognizes the earlier sealed releases recorded in the upgrade source. The migration obtains the catalog lock, applies the ordered changes for the predecessor, restores temporary grants, seals the catalog and checks readiness in one transaction. Existing tenant data and service credentials carry forward. An error during the schema transaction rolls it back. Repeating the command against the current release checks readiness again. The older command names invoke the same upgrade. [Baseline command and supported artifacts](../../services/platform/migrations/baseline/upgrade.go)
 
-Both commands read `ZASP_POSTGRES_DSN`. The upgrade recognizes the sealed pre-V2, framework, V2, V3/V4, V5 and V6 skill scanner artifacts recorded in the release. The V6 skill scanner baseline at commit `168624a8` gains organization-scoped framework editions on upgrade. It obtains the catalog lock, applies pending migrations, restores temporary grants, seals the catalog and checks readiness in one transaction. Existing tenant data and service credentials carry forward. A failed migration rolls back. Repeating the command against the current release checks readiness again. The older command names `upgrade-feature-v2`, `upgrade-feature-v3` and `upgrade-feature-v5` remain available.
+Keep the enrolled database provider and DSNs for an in-place schema upgrade. A separately planned move between providers requires a restore and coordinated cutover. [Moving an existing Neon installation to Supabase](#moving-an-existing-neon-installation-to-supabase)
 
 If the upgrade refuses an unknown artifact or reports drift, keep the database and its backup. Record the installed artifact with `verify-baseline` and identify the source version or catalog change before planning its migration.
 
@@ -170,7 +174,7 @@ baseline refused: stage=<stage> [reason=<reason>] [sqlstate=<code> message=<mess
 
 | Stage | Cause |
 | --- | --- |
-| `configuration` | `ZASP_POSTGRES_DSN` is not set. |
+| `configuration` | The provider selection is invalid or the operator DSN is missing. The Supabase provider can use `SUPABASE_MIGRATION_DATABASE_URL`. |
 | `database` | The database is unreachable. |
 | `preconditions` | A requirement above is not met. The reason says which. |
 | `roles` | A product role could not be created or altered. Usually a role of the same name already exists and belongs to another role. |
@@ -234,6 +238,8 @@ It needs Docker, Go and `psql`, and takes about five minutes. Without Docker, se
 Run `scripts/test-feature-v2-upgrade.sh --upgrade-only` as a non-root user with PostgreSQL 18, pgcrypto, Python 3, Go and the predecessor commits available in the checkout. Omit the flag to also run installed product tests, including member invitations, member removal and organization renaming. The full rehearsal runs the guardrails SDK with `python3` from `PATH` and requires Python 3.11 or later.
 
 The V4-to-V5 rehearsal installs the preceding release at `a647c7a2`, seeds two tenants, runs the upgrade twice and compares the full tenant snapshots and final schema with a fresh V5 installation.
+
+The V8 rehearsal installs the predecessors from `90b1c97d` and `56670add` and seeds a reviewed endpoint finding in each. It runs `ensure-baseline`, retries with `upgrade-feature-v8`, verifies the seal after each invocation and checks that the review survives. Both catalogs must match a fresh V8 candidate install. The Supabase case exercises the migrator's provider-specific DSN setting against the local PostgreSQL fixture. The rehearsal also checks the earlier relationship graph release at `afbcb82f`. [Supported predecessor rehearsal](../../scripts/test-feature-v2-upgrade.sh)
 
 The rehearsal installs the release at `2f2ad720f069180dfa473b63e435a608c57aa865` in a private cluster and restores two tenants' workspaces, environments, memberships, scoped API tokens, browser sessions, gateway policies, guardrail decisions and queued compliance exports. It compares their complete joined rows after an injected transactional failure, successful upgrade, idempotent retry and restart of the predecessor application code. The token's expected change to its last-used timestamp is excluded. It also compares the upgraded catalog with a fresh installation of the current release.
 

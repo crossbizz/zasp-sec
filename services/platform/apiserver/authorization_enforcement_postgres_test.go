@@ -198,6 +198,16 @@ func TestP7AuthorizationPostgres(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != ids[2] || page.NextID != "" {
 		t.Fatalf("authorized continuation: %+v %v", page, err)
 	}
+	// T-F09: restricted findings never contribute to v8 rows or aggregate counts.
+	queue, err := repository.ReadFindingQueue(checkedCtx, identity.Scope)
+	if err != nil || len(queue) != 2 || queue[0].ID != ids[1] || queue[1].ID != ids[2] {
+		t.Fatalf("authorized queue snapshot: %+v %v", queue, err)
+	}
+	now := time.Now().UTC()
+	_, queueSummary, _ := buildFindingQueue(queue, findingQueueFilter{View: "all"}, now, now.Truncate(24*time.Hour), "", 1)
+	if queueSummary.TotalGroups != 2 || queueSummary.FilteredGroups != 2 {
+		t.Fatalf("restricted group affected queue summary: %+v", queueSummary)
+	}
 	// The native policy key is never passed to FGA or aliased to an environment.
 	policyIDs := []string{"policy-auth80-a", "policy-auth80-b", "policy-auth80-c"}
 	policyGrants := map[string]bool{}

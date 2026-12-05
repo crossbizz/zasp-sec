@@ -95,7 +95,7 @@ Prepare the k3s host, persistent storage, workload identities and independent re
 
 ### Profile `aws`
 
-A self-managed AWS deployment requires an AWS account with administrator access, a domain, a Supabase PostgreSQL project or another configured PostgreSQL provider, a live Stytch project, and an OpenRouter key. The operator tools are Terraform 1.15.8, Helm, `kubectl`, AWS CLI v2, Docker with buildx, `psql`, `openssl`, and `jq`. The runbook covers decisions such as region, network access, graph database, and TLS. [AWS runbook](../operations/production-aws-runbook.md)
+A self-managed AWS deployment requires an AWS account with administrator access, a domain, a Supabase PostgreSQL project or another configured PostgreSQL provider, a live Stytch project, and an OpenRouter key. The operator tools are Terraform 1.15.8, Helm, `kubectl`, the AWS CLI v2, Docker with buildx, `psql`, `openssl`, and `jq`. The runbook covers region, network access, graph database, and TLS. [AWS runbook](../operations/production-aws-runbook.md)
 
 ## Quick start: local
 
@@ -516,7 +516,9 @@ All of the commands in this section were run in the authoring environment for th
 
 ### Enroll a CI assessment producer
 
-In the target Environment, give each CI producer a dedicated intake token and enroll its Ed25519 public key for the approved repository or exact image digest. Keep the private key and original signed report in CI. Record the producer grant and intake receipt with the Environment and immutable subject. To stop new submissions, revoke the grant or the dedicated token. [Enroll and submit signed CI evidence](../../fern/docs/pages/guides/api-tokens-and-sdks.mdx#submit-signed-ci-evidence)
+In the target Environment, open **API Access** and create one token per CI producer with **Submit signed CI assessments**. Store the token and signing private key in CI. In **CI assessment producers**, select the token, enter the application name and the Ed25519 public key as 64 hex characters, and enroll an approved repository or exact image digest. Record the producer, application, and any repository ID in the enrollment receipt.
+
+Keep the signed report and intake receipt with the immutable subject and Environment. To stop new submissions, revoke the grant or the dedicated token. [Enroll and submit signed CI evidence](../../fern/docs/pages/guides/api-tokens-and-sdks.mdx#submit-signed-ci-evidence)
 
 ### Start, stop, status
 
@@ -656,14 +658,16 @@ The evaluation chart supports `securityAgent.planner` and the bundled SaaS conne
 
 ### Qualify code-to-cloud coverage
 
-Use the authorized scope for each qualification. Collect a provider receipt for the approved installation or account.
+Designate the Environment, GitHub organization and test repository, AWS account, and independent readers. Collect a provider receipt for each qualification in that approved scope.
 
 1. Confirm organization administration and the read-only discovery grant for the approved GitHub repositories. Authorize PR reads, Checks publication, and the optional draft writer separately. A pending Nango connection can resume after organization approval. [GitHub setup and authorization recovery](../../fern/docs/pages/integrations/github.mdx)
 2. Verify the exact ECR image digest against the independent EKS reader's cluster, namespace, and running workload evidence. Review the replacement image assessment and the complete eligible workload set, including endpoints that can still serve. While an old digest remains eligible, verification stays pending. A stale or incomplete read leaves current coverage unknown. A confirmed return of the affected digest reopens a verified occurrence. [Rollout verification](../../fern/docs/pages/getting-started/code-to-cloud.mdx#verify-the-running-workload)
 3. For a Container Fix draft, confirm the reviewed source binding to the repository commit, Dockerfile path and line, file hash, and current base image digest. A missing, stale, or revoked binding leaves a manual handoff and blocks new draft writes. Production verification uses separate evidence for the built image and rollout. [Container Fix source evidence](https://github.com/crossbizz/zasp-sec/blob/7254e7fe60572857565d4bbd718dc7657ca88153/docs/v8/container-fix-source.md)
 4. For period reporting, capture the snapshot in the selected Environment and retain its ID with the reporting period. A downstream delivery requires its own approved destination and receipt. Review any access or coverage gap before sharing the evidence. [Compliance period evidence](../../fern/docs/pages/concepts/compliance.mdx#code-to-cloud-period-evidence)
 
-Record ticket and PR receipts independently from provider read-back used to verify the affected scope.
+For CI intake, retain the signed report envelope and intake receipt for the enrolled producer. Confirm that the engineer can open the exact finding and pass its scoped handoff to the owner. Record ticket and PR receipts independently from the provider read-back that verifies the affected scope. [Code-to-cloud workflow](../../fern/docs/pages/getting-started/code-to-cloud.mdx) · [CI producer enrollment](#enroll-a-ci-assessment-producer)
+
+Record live provider evidence and applicable approvals against the tested release revision. [Release evidence checklist](../v8/progress.md)
 
 ### PostHog product analytics
 

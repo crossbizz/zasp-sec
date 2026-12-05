@@ -22,9 +22,9 @@ export function createFindingRemediationAPI(agents: RemediationSecurityAgents): 
       }
       return result;
     },
-    async startRemediation(agent, findingID, remediation) {
-      const receipt = await agents.runSecurityAgent(agent.id, agent.version, { environment_id: agent.environmentID, trigger_kind: "finding", trigger_id: findingID, remediation }, createWorkflowMutationAttempt());
-      return { runID: receipt.value.id, state: receipt.value.state };
+    async startRemediation(agent, findingID, remediation, attempt = createWorkflowMutationAttempt()) {
+      const receipt = await agents.runSecurityAgent(agent.id, agent.version, { environment_id: agent.environmentID, trigger_kind: "finding", trigger_id: findingID, remediation }, attempt);
+      return { runID: receipt.value.id, state: receipt.value.state, ...(receipt.receiptID ? { receiptID: receipt.receiptID } : {}) };
     },
   };
 }

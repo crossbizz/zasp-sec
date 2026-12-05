@@ -3,7 +3,7 @@ title: Code-to-cloud API
 description: API operations for repository assessment, signed CI evidence, applications, findings, and period exports.
 ---
 
-These operations are documented for Zasp v8. Use them where the relevant capabilities are enabled. The OpenAPI contract includes the request and response schemas. [V8 OpenAPI contract](https://github.com/crossbizz/zasp-sec/blob/90e8f1a88ab3350a413b952e4fed28739861ebb4/openapi/openapi.yaml) · [API overview](/api/overview)
+Use these operations where the relevant code-to-cloud capabilities are enabled. The OpenAPI contract includes the request and response schemas. [OpenAPI contract](https://github.com/crossbizz/zasp-sec/blob/90e8f1a88ab3350a413b952e4fed28739861ebb4/openapi/openapi.yaml) · [API overview](/api/overview)
 
 All routes use the caller's current Environment. For browser writes, send the expected scope, CSRF token and same-origin headers. Use the `Idempotency-Key` and revision headers specified in the contract for retries and concurrent changes. A browser session or API token also needs the operation's permission and access to each affected record.
 
@@ -56,5 +56,5 @@ These operations require period export support in the deployment. [Compliance ev
 - `GET /api/v1/findings` accepts `view=all` or `view=refined` to include a triage summary. Filter with `queue`, `recent`, `verified_recent`, `advisory`, `q`, `team`, `application`, `type`, `surface` and `priority`. Discovery and verification dates use seven UTC calendar days including today. Use `risk_exceptions=true` on a separate request with optional `cursor` and `limit` to list exceptions for review.
 - Findings responses can include code-to-cloud occurrences, refinement evidence and production verification. The triage summary reports counts for the authorized scope and selected filters.
 - `GET /api/v1/tools` accepts `class=repository` to return authorized repository records.
-- `GET /api/v1/relationship-graph` can return nodes of kind `finding` and `environment`.
-- MCP discovery and calls use `/mcp`. V8 adds three read-only code-to-cloud tools. [MCP governance](/concepts/mcp-governance)
+- `GET /api/v1/relationship-graph` can return nodes of kind `finding` and `environment`. A `verified_build_lineage` edge connects a repository to a workload while matching build and deployment evidence stays current. Both endpoints must be visible before the edge contributes to results or counts.
+- MCP discovery and calls use `/mcp`. Code-to-cloud includes three read-only tools. [MCP governance](/concepts/mcp-governance)

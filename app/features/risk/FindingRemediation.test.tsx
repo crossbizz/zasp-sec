@@ -7,6 +7,7 @@ import type { Finding } from "../../../apps/web/api/generated";
 import { decodeSecurityAgentManualRunInput, validSecurityAgentRemediation } from "../../../apps/web/api/decoders";
 import { FindingRemediation, findingRemediation, type FindingRemediationAPI, type RemediationAgent } from "./FindingRemediation";
 import { createFindingRemediationAPI } from "./remediation-api";
+import { APITransportError } from "../../../apps/web/api/client";
 
 const findingID = "pid_30000005-0000-4000-8000-000000000005";
 const agent: RemediationAgent = { id: "pid_20000001-0000-4000-8000-000000000001", name: "Guardrail remediation", version: 4, environmentID: "pid_10000003-0000-4000-8000-000000000003" };
@@ -42,7 +43,7 @@ describe("finding remediation", () => {
     expect((button as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(button);
     await waitFor(() => expect(remediation.startRemediation).toHaveBeenCalledTimes(1));
-    expect(remediation.startRemediation).toHaveBeenCalledWith(agent, findingID, { action: "attach_bedrock_guardrail", parameters: { guardrail_identifier: "gr1abc", guardrail_version: "3" } });
+    expect(remediation.startRemediation).toHaveBeenCalledWith(agent, findingID, { action: "attach_bedrock_guardrail", parameters: { guardrail_identifier: "gr1abc", guardrail_version: "3" } }, { idempotencyKey: expect.any(String) });
     expect((await screen.findByRole("status")).textContent).toContain("waiting for approval");
   });
 
@@ -50,7 +51,7 @@ describe("finding remediation", () => {
     const remediation = api();
     render(<FindingRemediation finding={finding("agent_role_administrator_access")} api={remediation} disabled={false} onNavigate={() => undefined} />);
     fireEvent.click(await screen.findByRole("button", { name: /Request approval: detach administrator policy from agent role/ }));
-    await waitFor(() => expect(remediation.startRemediation).toHaveBeenCalledWith(agent, findingID, { action: "detach_role_administrator_policy", parameters: { policy_arn: "arn:aws:iam::aws:policy/AdministratorAccess" } }));
+    await waitFor(() => expect(remediation.startRemediation).toHaveBeenCalledWith(agent, findingID, { action: "detach_role_administrator_policy", parameters: { policy_arn: "arn:aws:iam::aws:policy/AdministratorAccess" } }, { idempotencyKey: expect.any(String) }));
     expect(screen.getByLabelText("Fix with a Security Agent").textContent).toContain("An identity administrator other than you must approve");
   });
 
@@ -131,7 +132,7 @@ describe("finding remediation", () => {
     expect(select).toHaveValue(agent.id);
     fireEvent.change(select, { target: { value: second.id } });
     fireEvent.click(screen.getByRole("button", { name: /Request approval/ }));
-    await waitFor(() => expect(remediation.startRemediation).toHaveBeenCalledWith(second, findingID, expect.objectContaining({ action: "detach_role_administrator_policy" })));
+    await waitFor(() => expect(remediation.startRemediation).toHaveBeenCalledWith(second, findingID, expect.objectContaining({ action: "detach_role_administrator_policy" }), { idempotencyKey: expect.any(String) }));
   });
 
   it("offers no agent choice when only one agent can run the action", async () => {
@@ -160,7 +161,7 @@ describe("finding remediation", () => {
     fireEvent.change(field, { target: { value: "  arn:aws:iam::aws:policy/AdministratorAccess  " } });
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
-    await waitFor(() => expect(remediation.startRemediation).toHaveBeenCalledWith(agent, findingID, { action: "detach_role_administrator_policy", parameters: { policy_arn: "arn:aws:iam::aws:policy/AdministratorAccess" } }));
+    await waitFor(() => expect(remediation.startRemediation).toHaveBeenCalledWith(agent, findingID, { action: "detach_role_administrator_policy", parameters: { policy_arn: "arn:aws:iam::aws:policy/AdministratorAccess" } }, { idempotencyKey: expect.any(String) }));
   });
 
   it("opens Security Agents from the started run", async () => {
@@ -170,6 +171,21 @@ describe("finding remediation", () => {
     expect((await screen.findByRole("status")).textContent).toContain("pid_50000001-0000-4000-8000-000000000001");
     fireEvent.click(screen.getByRole("button", { name: "Open Security Agents" }));
     expect(navigate).toHaveBeenCalledWith("/security-agents");
+  });
+
+  it("T-F11, T-F16 retry a lost Cloud approval response with the original intent and leave verification pending", async () => {
+    const startRemediation = vi.fn<FindingRemediationAPI["startRemediation"]>()
+      .mockRejectedValueOnce(new APITransportError("timeout", "Response lost"))
+      .mockResolvedValueOnce({ runID: "pid_50000001-0000-4000-8000-000000000001", state: "waiting_approval" });
+    const remediation = api({ startRemediation });
+    render(<FindingRemediation finding={finding("agent_role_administrator_access")} api={remediation} disabled={false} onNavigate={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Request approval/ }));
+    const retry = await screen.findByRole("button", { name: "Retry original approval request" });
+    expect(screen.getByRole("button", { name: /Request approval/ })).toBeDisabled();
+    expect(screen.getByLabelText("Policy ARN to detach")).toBeDisabled();
+    fireEvent.click(retry);
+    expect(await screen.findByRole("status")).toHaveTextContent("Production verification requires independent provider evidence.");
+    expect(startRemediation.mock.calls[1]).toEqual(startRemediation.mock.calls[0]);
   });
 
   it("does not list agents for a finding without a remediation", () => {

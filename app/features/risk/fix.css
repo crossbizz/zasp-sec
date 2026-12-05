@@ -1,0 +1,19 @@
+.fix-review {
+  overflow-wrap: anywhere;
+}
+
+.fix-review__locations {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 20px;
+}
+
+.fix-review__handoff pre {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

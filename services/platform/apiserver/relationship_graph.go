@@ -136,7 +136,7 @@ func (r *PostgresRepository) ReadRelationshipGraph(ctx context.Context, scope do
 }
 
 func validGraphEnd(end RelationshipEnd) bool {
-	return end.Name != "" && end.SourceKind != "" && end.Provider != "" && stringIn(string(end.Kind), "asset", "agent", "tool", "identity", "runtime")
+	return end.Name != "" && end.SourceKind != "" && end.Provider != "" && stringIn(string(end.Kind), "asset", "agent", "tool", "identity", "runtime", "finding", "environment")
 }
 
 func (p relationshipGraphPage) valid(q relationshipGraphQuery) bool {

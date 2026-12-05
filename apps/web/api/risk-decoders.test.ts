@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decodeAttackPathPage, decodeBreakOptionPage, decodeFinding, decodeFindingPage, decodeGlobalSearchPage, decodeWorkflowMutationReceipt } from "./decoders";
+import { decodeAttackPathPage, decodeBreakOptionPage, decodeFinding, decodeFindingPage, decodeFindingQueuePage, decodeGlobalSearchPage, decodeWorkflowMutationReceipt } from "./decoders";
 
 const finding = {
   id: "pid_20000001-0000-4000-8000-000000000001", source: "posture", title: "Public tool access", severity: "high", status: "open",
@@ -32,6 +32,21 @@ describe("strict risk decoders", () => {
     expect(() => decodeFindingPage({ items: Array.from({ length: 101 }, () => finding), page_info: { next_cursor: null, has_more: false } })).toThrow("schema mismatch");
     expect(() => decodeAttackPathPage({ items: [{ ...path, blocked_edge: 0 }], page_info: { next_cursor: null, has_more: false } })).toThrow("schema mismatch");
     expect(() => decodeBreakOptionPage({ items: [{ path_id: path.id, target_id: path.entry_id, evidence_id: finding.evidence_ids[0], kind: "remove_node", rank: 2 }] }, path)).toThrow("schema mismatch");
+  });
+
+  it("decodes a grouped findings queue and rejects inconsistent counts or duplicate observations", () => {
+    const observation = { id: "pid_20000003-0000-4000-8000-000000000003", surface: "repository", location: "support-api/package-lock.json",
+      first_seen: finding.created_at, last_seen: finding.updated_at, severity: "high", disposition: "active", evidence_ids: finding.evidence_ids };
+    const item = { ...finding, finding_type: "dependencies", priority: "high", first_seen: finding.created_at, occurrences: [observation],
+      refinement: { bucket: "prioritized", reason: "Current source evidence", rule_version: "code-cloud-v1", confidence: "high", coverage: "repository" } };
+    const summary = { total_groups: 1, prioritized_groups: 1, awaiting_context_groups: 0, fully_suppressed_groups: 0, verified_groups: 0,
+      open_groups: 1, auto_ignored_groups: 0, new_groups: 1, recently_verified_groups: 0, filtered_groups: 1, filtered_occurrences: 1,
+      timezone: "UTC", window_start: "2026-08-16T00:00:00Z", window_end: "2026-08-23T00:00:00Z" };
+    const page = { items: [item], page_info: { next_cursor: null, has_more: false }, summary };
+    expect(decodeFindingQueuePage(page)).toEqual(page);
+    expect(() => decodeFindingQueuePage({ ...page, summary: { ...summary, filtered_occurrences: 0 } })).toThrow("schema mismatch");
+    expect(() => decodeFindingQueuePage({ ...page, summary: { ...summary, awaiting_context_groups: 1 } })).toThrow("schema mismatch");
+    expect(() => decodeFindingQueuePage({ ...page, items: [{ ...item, occurrences: [observation, observation] }] })).toThrow("schema mismatch");
   });
 
   it("rejects evidence references outside their parent finding or attack path", () => {

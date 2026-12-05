@@ -28,6 +28,9 @@ type tool struct {
 
 var catalog = []tool{
 	{"list_agents", "listAgents", "List agents in the current environment. Continue with the returned cursor."},
+	{"get_finding", "getFinding", "Read a finding and the evidence visible to the current credential."},
+	{"get_application_lineage", "getApplication", "Read an application and its relationships visible to the current credential."},
+	{"check_verification_status", "getFinding", "Read a finding’s independently observed production verification and history."},
 	{"get_attack_path", "getAttackPath", "Read an authorized attack path for defensive review."},
 	{"inspect_session", "getSessionIntent", "Read observed session evidence and its current outcome."},
 	{"get_addon_drift", "getAddonDeploymentApproval", "Read the deployment review state for an add-on version."},
@@ -89,7 +92,21 @@ func addTool(s *mcp.Server, t tool, read Read) {
 		if _, err := domain.ParseProductID(in.ID); err != nil {
 			return nil, nil, errors.New("A valid product identifier is required.")
 		}
-		return result(read(ctx, t.operation, in.ID, nil))
+		status, raw := read(ctx, t.operation, in.ID, nil)
+		if t.name == "check_verification_status" && status == http.StatusOK {
+			var finding struct {
+				ID                     string            `json:"id"`
+				ProductionVerification []json.RawMessage `json:"production_verification"`
+			}
+			if json.Unmarshal(raw, &finding) != nil || finding.ID != in.ID {
+				return result(http.StatusInternalServerError, nil)
+			}
+			if finding.ProductionVerification == nil {
+				finding.ProductionVerification = []json.RawMessage{}
+			}
+			raw, _ = json.Marshal(finding)
+		}
+		return result(status, raw)
 	})
 }
 

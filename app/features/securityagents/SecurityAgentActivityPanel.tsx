@@ -5,7 +5,7 @@ import { APIProductError } from "../../../apps/web/api/client";
 import { listSecurityAgentActivityRuns, listSecurityAgentRunActivity, type SecurityAgentActivityKind } from "../../../apps/web/api/security-agent-activity";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
-import { Button, Card, LoadingState } from "../../components/ui";
+import { Badge, Button, Card, LoadingState } from "../../components/ui";
 import { activityLink, type ActivityScope } from "../../domain/activity-links";
 
 export type SecurityAgentActivityPanelProps = {
@@ -15,6 +15,7 @@ export type SecurityAgentActivityPanelProps = {
   scope: ActivityScope;
   permitted: boolean;
   disabled?: boolean;
+  showRunState?: boolean;
   onNavigate(path: string): void;
 };
 
@@ -30,7 +31,7 @@ export function SecurityAgentActivityPanel(props: SecurityAgentActivityPanelProp
   return <ActivityPage key={key} {...props} title={title} />;
 }
 
-function ActivityPage({ direction, kind, entityID, scope, disabled = false, onNavigate, title }: SecurityAgentActivityPanelProps & { title: string }) {
+function ActivityPage({ direction, kind, entityID, scope, disabled = false, showRunState = false, onNavigate, title }: SecurityAgentActivityPanelProps & { title: string }) {
   const { client } = useAPI();
   const [history, setHistory] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -53,7 +54,10 @@ function ActivityPage({ direction, kind, entityID, scope, disabled = false, onNa
       <Button disabled={disabled || loading} onClick={() => void reload()}>Reload related activity</Button>
       {loading ? <LoadingState label="Loading related activity…" /> : page ? <>
         {page.coverage === "partial" && <p role="status">Coverage is incomplete. Some legacy records do not have verified activity links.</p>}
-        {page.items.length === 0 ? <p>{page.coverage === "partial" ? "No verified links on this page." : "No related records on this page."}</p> : <ul className="security-agent-activity__list">{page.items.map(item => <li key={item.id}><Button disabled={disabled} onClick={() => onNavigate(activityLink({ kind: direction === "runs" ? "run" : kind, id: item.id }, scope))}>Open {direction === "runs" ? "run" : labels[kind]} {item.id}</Button></li>)}</ul>}
+        {page.items.length === 0 ? <p>{page.coverage === "partial" ? "No verified links on this page." : "No related records on this page."}</p> : <ul className="security-agent-activity__list">{page.items.map(item => <li key={item.id}>
+          <Button disabled={disabled} onClick={() => onNavigate(activityLink({ kind: direction === "runs" ? "run" : kind, id: item.id }, scope))}>Open {direction === "runs" ? "run" : labels[kind]} {item.id}</Button>
+          {showRunState && "state" in item && <Badge>{item.state.replaceAll("_", " ")}</Badge>}
+        </li>)}</ul>}
       </> : <div role="alert">{status === 401 || status === 403 ? "Related activity access denied." : status === 404 ? "Related activity was not found in this scope." : "Related activity is unavailable. No links are displayed."}</div>}
       <div className="security-agent-activity__pagination">
         <Button disabled={disabled || loading || history.length === 0} onClick={() => setHistory(value => value.slice(0, -1))}>Previous related page</Button>

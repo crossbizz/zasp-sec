@@ -17,15 +17,19 @@ import { AdminOperationsView } from "../features/administration/AdminOperationsV
 import { AuditExportSaveNotice } from "../features/administration/AuditExportPanel";
 import { parseAuditExportLink, type AuditExportIdentity } from "../features/administration/audit-export-resume";
 import { ProductionAgentSecurityView } from "../features/agents/ProductionAgentSecurityView";
+import { ProductionApplicationsView } from "../features/agents/ProductionApplicationsView";
 import { ProductionGuardrailsView } from "../features/guardrails/ProductionGuardrailsView";
 import { APIAccessView } from "../features/identity/APIAccessView";
 import { IdentityAPIProvider } from "../features/identity/IdentityAPIProvider";
 import { IdentityAccessView } from "../features/identity/IdentityAccessView";
 import { ScopeOnboardingView } from "../features/identity/ScopeOnboardingView";
 import { ProductionRiskView } from "../features/risk/ProductionRiskView";
+import { ProductionFixView } from "../features/risk/ProductionFixView";
+import { fixPath, parseFixLocation } from "../features/risk/fix-links";
 import { ProductionAttackLabView } from "../features/redteam/ProductionAttackLabView";
 import { ProductionRedTeamView } from "../features/redteam/ProductionRedTeamView";
 import { RecoveryOperationsView } from "../features/recovery/RecoveryOperationsView";
+import { ProductionApprovalsView } from "../features/risk/RiskExceptionApprovals";
 import { ProductionSecurityAgentsView } from "../features/securityagents/SecurityAgentsView";
 import { SecurityAgentAuditView } from "../features/securityagents/SecurityAgentAuditView";
 import { SessionsComplianceView } from "../features/sessions/SessionsComplianceView";
@@ -35,7 +39,7 @@ import { ProductionIntegrationsView, ProductionPoliciesView } from "../features/
 import { ProductionWorkflowMutationProvider, useWorkflowMutationScopeLock } from "../features/workflows/useRetainedWorkflowMutation";
 import { Button, LoadingState } from "./ui";
 import { ProductionGlobalSearch } from "./ProductionGlobalSearch";
-import { deviceFleetLocation, enrollSensorLocation, parseActivityLink } from "../domain/activity-links";
+import { applicationInventoryPath, deviceFleetLocation, enrollSensorLocation, parseActivityLink, repositoryInventoryPath } from "../domain/activity-links";
 import { parseCatalogLink } from "../domain/coverage-links";
 import { parseComplianceLink } from "../domain/compliance-links";
 
@@ -44,11 +48,14 @@ import { parseComplianceLink } from "../domain/compliance-links";
 // plumbing (sources and settings).
 const productionRoutes = [
   { path: "/", label: "Overview", capability: "inventory.read", group: "" },
+  { path: applicationInventoryPath, label: "Applications", capability: "inventory.read", group: "Inventory" },
   { path: "/discovery/assets", label: "Agents", capability: "inventory.read", group: "Inventory" },
+  { path: repositoryInventoryPath, label: "Repositories", capability: "inventory.read", group: "Inventory" },
   { path: "/inventory/tools", label: "Tools & MCP", capability: "inventory.read", group: "Inventory" },
   { path: "/identities", label: "Identities", capability: "inventory.read", group: "Inventory" },
   { path: "/inventory/runtimes", label: "Runtimes", capability: "inventory.read", group: "Inventory" },
   { path: "/violations", label: "Findings", capability: "findings.read", group: "Risk" },
+  { path: fixPath, label: "Fix", capability: "findings.read", group: "Risk" },
   { path: "/exposure/attack-paths", label: "Attack Paths", capability: "attack-paths.read", group: "Risk" },
   { path: "/compliance/evidence", label: "Compliance", capability: "compliance.read", group: "Risk" },
   { path: "/red-team/results", label: "Red Team", capability: "red-team.read", group: "Test" },
@@ -82,16 +89,17 @@ function ProductionComplianceSurface({ session, location, navigate }: {
     ["view", "view_audit", "view_compliance"].every(permission => session.permissions.includes(permission));
   const organizationReference = session.principal.organization_reference;
   const canExport = session.hasCapability("compliance.exports");
+  const canExportPeriod = session.hasCapability("compliance.code-cloud-period");
   const canImportFramework = permitted && session.principal.active && session.principal.organization_id === organizationID
     && session.principal.role === "organization_admin" && session.permissions.includes("manage_identity");
   const expiry = getSessionInvalidationGeneration(), stale = getScopeStaleGeneration();
   // Evidence requests restart when their authority changes. Keep an unrelated
   // shell render from cancelling a read that still belongs to this scope.
   const boundary = useMemo(() => ({
-    principalID, organizationID, workspaceID, environmentID, generation: queryGeneration, permitted, organizationReference, canImportFramework, canExport,
+    principalID, organizationID, workspaceID, environmentID, generation: queryGeneration, permitted, organizationReference, canImportFramework, canExport, canExportPeriod,
     fresh: isFreshAuthenticated, reauthenticate,
     isCurrent: () => expiry === getSessionInvalidationGeneration() && stale === getScopeStaleGeneration(),
-  }), [principalID, organizationID, workspaceID, environmentID, queryGeneration, permitted, organizationReference, canImportFramework, canExport, isFreshAuthenticated,
+  }), [principalID, organizationID, workspaceID, environmentID, queryGeneration, permitted, organizationReference, canImportFramework, canExport, canExportPeriod, isFreshAuthenticated,
     reauthenticate, expiry, stale, getSessionInvalidationGeneration, getScopeStaleGeneration]);
   const catalog = useMemo(() => parseCatalogLink(location, boundary), [location, boundary]);
   const compliance = useMemo(() => catalog.state === "selected" ? { state: "none" as const } : parseComplianceLink(location, boundary), [catalog, location, boundary]);
@@ -110,13 +118,25 @@ function ProductionRouteSurface({ path, location, navigate }: { path: string; lo
   if (session.status !== "authenticated") return null;
   if (path === "/compliance/evidence") return <ProductionComplianceSurface session={session} location={location} navigate={navigate} />;
   if (path === "/connectors" && isSaaSCallback(location)) return <ProductionIntegrationsView canWrite={false} location={location} />;
+  if (path === fixPath) {
+    const link = parseFixLocation(location, session);
+    if (link.state === "scope_mismatch") return <div className="page" role="alert">This Fix link belongs to a different organization, workspace or environment.</div>;
+    if (link.state === "invalid") return <div className="page" role="alert">This Fix link is invalid. Open the finding from the authorized list.</div>;
+    if (queryScopeKey === null) return <LoadingState label="Revalidating Fix access…" />;
+    const selectedID = link.state === "selected" ? link.target.id : undefined;
+    return <ProductionFixView key={`${session.principal.id}/${queryScopeKey}/${queryGeneration}`} selectedID={selectedID} scope={session} canWrite={session.hasCapability("findings.write")} canRemediate={session.hasCapability("findings.write") && session.hasCapability("security-agents.write")} canReadRuns={session.hasCapability("security-agents.read")} onNavigate={navigate} />;
+  }
   const activity = parseActivityLink(location, { ...session, principalID: session.principal.id });
   if (activity.state === "scope_mismatch") return <div className="page" role="alert">This activity link belongs to a different organization, workspace or environment. Select the authorized scope explicitly before opening it.</div>;
   if (activity.state === "invalid") return <div className="page" role="alert">This activity link is invalid. Open the record from an authorized product page.</div>;
   const selected = activity.state === "selected" ? activity.target : undefined;
   if (selected && queryScopeKey === null) return <LoadingState label="Revalidating activity access…" />;
+  if (path === applicationInventoryPath) return <ProductionApplicationsView scope={session} selectedID={selected?.kind === "application" ? selected.id : undefined} canReadFindings={session.hasCapability("findings.read")} onNavigate={navigate} />;
   if (selected?.kind === "audit") return <SecurityAgentAuditView key={`${session.principal.id}/${queryGeneration}/${selected.id}`} auditID={selected.id} scope={session} permitted={session.hasCapability("audit.read")} canReadRuns={session.hasCapability("security-agents.read")} onNavigate={navigate} />;
-  if (path === "/violations" || path === "/exposure/attack-paths") return <ProductionRiskView path={path} canWrite={session.hasCapability("findings.write")} canRemediate={session.hasCapability("security-agents.write")} canReadRuns={session.hasCapability("security-agents.read")} onNavigate={navigate} selectedID={selected?.id} activityScope={session} />;
+  if (path === "/violations" || path === "/exposure/attack-paths") return <ProductionRiskView path={path} canWrite={session.hasCapability("findings.write")} canRemediate={session.hasCapability("security-agents.write")} canReadRuns={session.hasCapability("security-agents.read")} onNavigate={navigate} selectedID={selected?.id} selectedOccurrenceID={selected?.occurrenceID} activityScope={session} initialFilters={
+    activity.state === "finding_queue" ? { view: activity.queue === "prioritized" ? "refined" : "all", queue: activity.queue }
+      : activity.state === "finding_application" ? { view: "all", application: activity.applicationID } : undefined
+  } />;
   if (path === "/red-team/results") return <ProductionRedTeamView selectedID={selected?.kind === "test_run" ? selected.id : undefined} scopeKey={`${session.principal.id}/${session.organizationID}/${session.workspaceID}/${session.environmentID}`} canWrite={session.hasCapability("red-team.write")} onNavigate={navigate} />;
   if (path === "/test/attack-lab") return <ProductionAttackLabView onNavigate={navigate} key={`${session.principal.id}/${queryGeneration}`} canWrite={session.hasCapability("red-team.write")} selectedID={selected?.kind === "attack_lab_run" ? selected.id : undefined} />;
   if (path === "/policies") return <ProductionPoliciesView key={`${queryScopeKey}/${queryGeneration}/${selected?.id ?? "all"}`} initialPolicy={selected?.kind === "policy_draft" ? selected.id : undefined} initialAgent={selected?.kind === "purpose" ? selected.id : undefined} canWrite={session.hasCapability("policies.write")} />;
@@ -127,7 +147,13 @@ function ProductionRouteSurface({ path, location, navigate }: { path: string; lo
   if (path === "/connectors") return <ProductionIntegrationsView location={location} canWrite={session.hasCapability("integrations.write")} navigate={navigate} />;
   if (path === "/integrations/sensors") return <ProductionSensorSurface startDeviceFleet={location === deviceFleetLocation} startEnrollment={location === enrollSensorLocation} canManagePolicy={session.permissions.includes("manage_workflows")} canWrite={session.hasCapability("sensors.write")} fresh={session.isFreshAuthenticated} onReauthenticate={session.reauthenticate} />;
   if (path === "/protect/security-agents") return <ProductionSecurityAgentsView environmentID={session.environmentID} selectedID={selected?.id} onNavigate={navigate} />;
-  if (path === "/protect/approvals") return <ProductionSecurityAgentsView environmentID={session.environmentID} surface="approvals" selectedID={selected?.kind === "approval" ? selected.id : undefined} onNavigate={navigate} />;
+  if (path === "/protect/approvals") {
+    if (queryScopeKey === null) return <LoadingState label="Revalidating approval access…" />;
+    return <ProductionApprovalsView key={`${session.principal.id}/${queryScopeKey}/${queryGeneration}`} scope={session}
+      selectedID={selected?.kind === "approval" ? selected.id : undefined}
+      canReadAgentApprovals={session.hasCapability("security-agents.read")} canReadExceptions={session.hasCapability("findings.read")}
+      reviewerID={session.permissions.includes("manage_workflows") ? session.principal.id : undefined} onNavigate={navigate} />;
+  }
   if (path === "/administration/identity-access") {
     if (queryScopeKey === null) return <LoadingState label="Checking identity access…" />;
     return <IdentityAdministration key={`${session.principal.id}/${queryScopeKey}/${queryGeneration}`} client={client} session={session} />;
@@ -224,7 +250,8 @@ function ProductionAppContent() {
   const path = location.split(/[?#]/, 1)[0];
   const lastAuthenticatedIdentity = useRef<AuditExportIdentity | null>(null);
   const routes = useMemo(() => session.status === "authenticated"
-    ? productionRoutes.filter(route => hasProductionCapability(session, route.capability)) : [], [session]);
+    ? productionRoutes.filter(route => hasProductionCapability(session, route.capability) ||
+      route.path === "/protect/approvals" && session.hasCapability("findings.read")) : [], [session]);
   useEffect(() => {
     const syncLocation = () => {
       const { pathname, search, hash } = window.location;

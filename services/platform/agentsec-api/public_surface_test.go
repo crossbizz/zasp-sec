@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/apiserver"
 )
 
 func TestMountPublicSurfaceRoutesOnlyTheExactStytchWebhookPath(t *testing.T) {
@@ -40,5 +42,30 @@ func TestMountPublicSurfaceRoutesOnlyTheExactStytchWebhookPath(t *testing.T) {
 	}
 	if handler, err := mountPublicSurface(product, nil); err == nil || handler != nil {
 		t.Fatalf("nil webhook handler=%v err=%v", handler, err)
+	}
+}
+
+func TestMountPublicSurfaceRoutesOnlyExactFindingTicketClosurePath(t *testing.T) {
+	product := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
+	stytch := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) })
+	closure := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	handler, err := mountPublicSurface(product, stytch, nil, closure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		path string
+		want int
+	}{
+		{apiserver.FindingTicketClosurePath, http.StatusNoContent},
+		{apiserver.FindingTicketClosurePath + "/", http.StatusUnauthorized},
+		{apiserver.GitHubInstallationWebhookPath, http.StatusUnauthorized},
+		{"/api/v1/webhooks/stytch", http.StatusAccepted},
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, test.path, nil))
+		if response.Code != test.want {
+			t.Fatalf("path=%s status=%d want=%d", test.path, response.Code, test.want)
+		}
 	}
 }

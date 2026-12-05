@@ -53,7 +53,7 @@ func TestProductMCPRechecksToolRouteAndTenantScope(t *testing.T) {
 		t.Fatalf("foreign origin %d", w.Code)
 	}
 	w := call("fixture", "", "tools/list", "{}")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "list_agents") || strings.Contains(w.Body.String(), "inspect_session") || strings.Contains(w.Body.String(), "propose_policy") || strings.Contains(w.Body.String(), "request_containment") || strings.Contains(w.Body.String(), "trigger_verification") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "list_agents") || !strings.Contains(w.Body.String(), "get_finding") || strings.Contains(w.Body.String(), "inspect_session") || strings.Contains(w.Body.String(), "propose_policy") || strings.Contains(w.Body.String(), "request_containment") || strings.Contains(w.Body.String(), "trigger_verification") {
 		t.Fatalf("tool list %d %s", w.Code, w.Body)
 	}
 	w = call("fixture", "", "tools/call", `{"name":"get_attack_path","arguments":{"id":"`+packAgent+`"}}`)
@@ -69,6 +69,93 @@ func TestProductMCPRechecksToolRouteAndTenantScope(t *testing.T) {
 		if !strings.Contains(w.Body.String(), "error") || len(seen) != 1 {
 			t.Fatalf("read-only token reached action %s: %s", action, w.Body)
 		}
+	}
+}
+
+// T-G14-a and T-G14-b exercise the product reads on every MCP invocation.
+func TestTG14MCPUsesCurrentProductReads(t *testing.T) {
+	identity := fixtureRequestIdentity(t)
+	id := packAgent
+	readAllowed := true
+	calls := 0
+	verification := `[{"occurrence_id":"` + id + `","status":"partial_rollout","history":[{"status":"stale"}]}]`
+	finding := `{"id":"` + id + `","title":"Review scoped dependency","status":"open","production_verification":` + verification + `}`
+	application := `{"id":"` + id + `","name":"Scoped application","members":[{"id":"` + id + `"}]}`
+	dependency := func(operation, response string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			i, ok := IdentityFromRequest(r)
+			op, routed := RoutedOperationFromRequest(r)
+			if !ok || !routed || op.OperationID != operation || op.PathParameters["id"] != id ||
+				i.Scope != identity.Scope || i.PrincipalID != identity.PrincipalID {
+				t.Fatalf("%s request lost the normal product operation or scope", operation)
+			}
+			if !readAllowed {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_, _ = w.Write([]byte(response))
+		})
+	}
+	composition, err := NewComposition(Dependencies{
+		Session: handlerResponse("session"), Identity: handlerResponse("identity"),
+		Inventory: dependency("getApplication", application), Risk: dependency("getFinding", finding),
+		Workflow: handlerResponse("workflow"), Connector: handlerResponse("connector"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := NewProductMiddleware(ProductSecurity{PublicOrigin: "https://app.zasp.test", MaximumBodyBytes: 16384,
+		GenerateCorrelationID: func() string { return testCorrelationID },
+		Authenticate: func(_ context.Context, c Credential) (RequestIdentity, error) {
+			if c.Value != "fixture" {
+				return RequestIdentity{}, ErrAuthenticationRequired
+			}
+			return identity, nil
+		},
+	}, composition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, "https://app.zasp.test"+path, strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer fixture")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		return response
+	}
+	for _, tc := range []struct{ tool, path, product, expected string }{
+		{"get_finding", "/api/v1/findings/", finding, finding},
+		{"get_application_lineage", "/api/v1/applications/", application, application},
+		{"check_verification_status", "/api/v1/findings/", finding, `{"id":"` + id + `","production_verification":` + verification + `}`},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			readAllowed = true
+			before := calls
+			body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tc.tool + `","arguments":{"id":"` + id + `"}}}`
+			direct := send("GET", tc.path+id, "")
+			response := send("POST", "/mcp", body)
+			var reply struct {
+				Result struct {
+					Content []struct{ Text string }
+					IsError bool
+				}
+			}
+			if direct.Code != http.StatusOK || direct.Body.String() != tc.product || response.Code != http.StatusOK ||
+				json.Unmarshal(response.Body.Bytes(), &reply) != nil || reply.Result.IsError ||
+				len(reply.Result.Content) != 1 || reply.Result.Content[0].Text != tc.expected {
+				t.Fatalf("product and MCP differed: API %d %s, MCP %d %s", direct.Code, direct.Body, response.Code, response.Body)
+			}
+			readAllowed = false
+			response = send("POST", "/mcp", body)
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &reply) != nil ||
+				!reply.Result.IsError || strings.Contains(response.Body.String(), id) || calls != before+3 {
+				t.Fatalf("denied read returned previous evidence: %d %s (%d reads)", response.Code, response.Body, calls-before)
+			}
+		})
 	}
 }
 

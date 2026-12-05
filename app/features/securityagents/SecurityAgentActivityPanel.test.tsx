@@ -21,11 +21,12 @@ describe("Security Agent activity panel", () => {
     expect(screen.getByText(/Coverage is incomplete/)).toBeVisible();
     expect(new URL(requests[0].url).pathname).toBe(`/api/v1/security-agent-runs/${id}/activity/finding`);
   });
-  it("reads reverse runs without scanning the general run list", async () => {
+  it("T-F13 reads reverse runs and their state without scanning the general run list", async () => {
     const onNavigate = vi.fn(); const requests: Request[] = [];
     const client = createAPIClient({ fetch: async request => { requests.push(request); return response([{ id: other, agent_id: id, state: "queued", evidence_ids: [id], definition_version: 1, version: 1 }]); } });
-    render(<APIProvider client={client}><SecurityAgentActivityPanel direction="runs" kind="session" entityID={id} scope={scope} permitted onNavigate={onNavigate} /></APIProvider>);
+    render(<APIProvider client={client}><SecurityAgentActivityPanel direction="runs" kind="session" entityID={id} scope={scope} permitted onNavigate={onNavigate} showRunState /></APIProvider>);
     await userEvent.click(await screen.findByRole("button", { name: `Open run ${other}` }));
+    expect(screen.getByText("queued", { exact: true })).toBeVisible();
     expect(onNavigate.mock.calls[0][0]).toContain(`/protect/security-agents?entity_id=${other}`);
     expect(requests).toHaveLength(1); expect(new URL(requests[0].url).pathname).toBe(`/api/v1/security-agent-activity/session/${id}/runs`);
   });

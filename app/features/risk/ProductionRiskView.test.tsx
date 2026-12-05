@@ -191,7 +191,7 @@ describe("production risk views", () => {
     await userEvent.type(within(section).getByLabelText("Guardrail identifier or ARN"), "gr1abc");
     await userEvent.type(within(section).getByLabelText("Guardrail version"), "3");
     await userEvent.click(within(section).getByRole("button", { name: /Request approval: attach bedrock guardrail/ }));
-    await waitFor(() => expect(startRemediation).toHaveBeenCalledWith(agent, check.id, { action: "attach_bedrock_guardrail", parameters: { guardrail_identifier: "gr1abc", guardrail_version: "3" } }));
+    await waitFor(() => expect(startRemediation).toHaveBeenCalledWith(agent, check.id, { action: "attach_bedrock_guardrail", parameters: { guardrail_identifier: "gr1abc", guardrail_version: "3" } }, { idempotencyKey: expect.any(String) }));
     expect(await within(section).findByRole("status")).toHaveTextContent("waiting for approval");
     view.unmount();
 

@@ -1,0 +1,4 @@
+.inventory-asset-detail dd { min-width: 0; overflow-wrap: anywhere; }
+.inventory-asset-detail { margin: 0; }
+.inventory-asset-detail dt { color: var(--muted); font-size: .875rem; font-weight: 500; }
+.inventory-asset-detail dd { margin: 0 0 1rem; }

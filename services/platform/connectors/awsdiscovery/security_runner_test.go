@@ -273,12 +273,30 @@ func TestExecSecurityProcessBoundsOutputAndKillsCancelledProcessGroup(t *testing
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)
-	for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
+	for !securityFixtureProcessStopped(pid) && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("child process %d survived cancellation: %v", pid, err)
+	if !securityFixtureProcessStopped(pid) {
+		t.Fatalf("child process %d survived cancellation", pid)
 	}
+}
+
+func securityFixtureProcessStopped(pid int) bool {
+	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		return true
+	}
+	// Linux keeps an exited child in the process table until its new
+	// parent reaps it. An unreaped zombie has already stopped running.
+	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	}
+	for _, line := range strings.Split(string(status), "\n") {
+		if state, found := strings.CutPrefix(line, "State:"); found {
+			return strings.HasPrefix(strings.TrimSpace(state), "Z ")
+		}
+	}
+	return false
 }
 
 func securityProcessExitCode(err error) int {

@@ -113,9 +113,10 @@ function isEmpty(value: unknown): boolean {
 
 function isForbidden(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
-  const response = (error as { response?: { status?: unknown } }).response;
-  const product = (error as { error?: { code?: unknown } }).error;
-  return response?.status === 403 || product?.code === "authorization_rejected";
+  const failure = error as { status?: unknown; response?: { status?: unknown }; error?: { code?: unknown }; product?: { code?: unknown } };
+  const status = failure.response?.status ?? failure.status;
+  const product = failure.error ?? failure.product;
+  return status === 403 || product?.code === "authorization_rejected";
 }
 
 function isProtectedFailure(error: unknown): boolean {

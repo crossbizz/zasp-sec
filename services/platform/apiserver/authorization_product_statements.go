@@ -101,7 +101,9 @@ var productStatementRules = map[string]productStatementRule{
 	postgresSaaSSignInConsumeSQL:     {operations: []string{"completeIntegrationOAuthCallback"}, arguments: 6, scope: 1, actor: 4, browserOnly: true},
 	postgresSaaSSignInFinishSQL:      {operations: []string{"completeIntegrationOAuthCallback"}, arguments: 7, scope: 1, actor: 4, browserOnly: true},
 
-	currentFindingMutateSQL: {operations: []string{"updateFinding", "acceptFindingRisk"}, arguments: 13, scope: 3, actor: 6, object: 2, kind: "finding", check: productFindingMutationAllowed},
+	advisorySourceLinkReviewSQL: {operations: []string{"reviewAdvisorySourceLink"}, arguments: 10, scope: 1, actor: 4, object: 5, parameter: "workloadId", browserOnly: true, check: advisorySourceLinkStatementAllowed},
+	findingExceptionPageSQL:     {operations: []string{"listFindings"}, arguments: 5, scope: 1, collection: true},
+	currentFindingMutateSQL:     {operations: []string{"updateFinding", "acceptFindingRisk"}, arguments: 13, scope: 3, actor: 6, object: 2, kind: "finding", check: productFindingMutationAllowed},
 }
 
 // productStatementAllowed admits the statements above. It reports handled for
@@ -231,6 +233,14 @@ func productWorkflowIntentAllowed(g RequestAuthorization, raw json.RawMessage, v
 func productIntegrationPathAllowed(g RequestAuthorization, _ []any) bool {
 	id := g.PathParameters["id"]
 	return id != "" && authorizationNativeTargetAllowed(g, "integration", id)
+}
+
+func advisorySourceLinkStatementAllowed(g RequestAuthorization, args []any) bool {
+	workload, workloadOK := args[4].(string)
+	repository, repositoryOK := args[5].(string)
+	return workloadOK && repositoryOK && validProductID(workload) && validProductID(repository) &&
+		repository == g.PathParameters["repositoryId"] && authorizationNativeTargetAllowed(g, "tool", repository) &&
+		(authorizationNativeTargetAllowed(g, "runtime", workload) || authorizationNativeTargetAllowed(g, "asset", workload))
 }
 
 // The inventory kind is the one the operation reads, and the entity of the

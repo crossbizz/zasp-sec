@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
-import { load } from "js-yaml";
+import { load, loadAll } from "js-yaml";
 
 import { hostedReleaseInputs, inspectContainerBuilds, renderCustomerEdgeRelease, renderRelease, validateRenderedRelease } from "./release-contract.mjs";
 import { canonicalRuntimeFixture, customerEdgeReleaseFixture as edgeRelease, productionReleaseFixture as release } from "./release-fixture.mjs";
@@ -15,6 +15,107 @@ import { auditExportReleaseFixture } from "./audit-export-release-fixture.mjs";
 import { goTestRuntime, requireGoTestVersion } from "./go-test-runtime.mjs";
 
 const exec = promisify(execFile);
+
+test("T-R02 T-R04 T-R05 T-R06 hosted GitHub App and assessment inputs are opt-in and scoped to their consumers", async () => {
+  const { set } = hostedReleaseInputs(release);
+  const chart = new URL("../staging/product/", import.meta.url).pathname;
+  const render = async (settings = {}) => {
+    const values = [...set, ...Object.entries(settings)].flatMap(([key, value]) => ["--set-string", `${key}=${value.replaceAll("\\", "\\\\").replaceAll(",", "\\,")}`]);
+    const { stdout } = await exec("helm", ["template", "zasp", chart, "--namespace", "agentsec", "--show-only", "templates/workloads.yaml", ...values], { maxBuffer: 4 * 1024 * 1024 });
+    return loadAll(stdout).filter(Boolean);
+  };
+  const disabled = await render();
+  const disabledAPI = envOf(one(disabled, "Deployment", "agentsec-api"));
+  assert.equal(disabledAPI.ZASP_GITHUB_NANGO_APP_SLUG, undefined);
+  assert.equal(disabledAPI.ZASP_GITHUB_WEBHOOK_SECRET_FILE, undefined);
+  assert.equal(envOf(one(disabled, "Deployment", "agentsec-discovery-worker")).ZASP_GITHUB_ADVISORY_SNAPSHOT_FILE, undefined);
+
+  const digest = "a".repeat(64);
+  const resources = await render({
+    "nango.githubAppSlug": "reviewed-discovery",
+    "connectors.githubInstallationWebhookSecret": "installation-delivery-key",
+    "discovery.githubAssessment.advisorySnapshotConfigMap": "approved-advisories",
+    "discovery.githubAssessment.advisorySnapshotSHA256": digest,
+    "discovery.githubAssessment.fingerprintKeySecret": "assessment-fingerprint",
+  });
+  const api = one(resources, "Deployment", "agentsec-api");
+  const discovery = one(resources, "Deployment", "agentsec-discovery-worker");
+  const worker = discovery.spec.template.spec;
+  assert.equal(envOf(api).ZASP_GITHUB_NANGO_APP_SLUG, "reviewed-discovery");
+  assert.equal(envOf(api).ZASP_GITHUB_WEBHOOK_SECRET_FILE, "/var/run/secrets/zasp-github-webhook/webhook-secret");
+  assert.equal(envOf(discovery).ZASP_GITHUB_NANGO_APP_SLUG, undefined);
+  assert.equal(envOf(discovery).ZASP_GITHUB_WEBHOOK_SECRET_FILE, undefined);
+  assert.equal(envOf(discovery).ZASP_GITHUB_ADVISORY_SNAPSHOT_SHA256, digest);
+  assert.equal(envOf(discovery).ZASP_GITHUB_ADVISORY_SNAPSHOT_FILE, "/var/run/zasp-github-assessment/advisories.json");
+  assert.equal(envOf(discovery).ZASP_GITHUB_SECRET_SCANNER_FILE, "/app/betterleaks");
+  assert.equal(envOf(discovery).ZASP_GITHUB_SECRET_FINGERPRINT_KEY_FILE, "/var/run/secrets/zasp-github-assessment/fingerprint-key");
+  assert.deepEqual(worker.volumes.find(volume => volume.name === "github-advisory-snapshot").configMap, {
+    name: "approved-advisories", items: [{ key: "advisories.json", path: "advisories.json" }],
+  });
+  assert.deepEqual(worker.volumes.find(volume => volume.name === "github-secret-fingerprint").secret, {
+    secretName: "assessment-fingerprint", defaultMode: 288, items: [{ key: "fingerprint-key", path: "fingerprint-key" }],
+  });
+  assert.equal(envOf(discovery).TMPDIR, "/var/run/zasp-github-scratch");
+  assert.deepEqual(worker.volumes.find(volume => volume.name === "github-repository-scratch").emptyDir, { medium: "Memory", sizeLimit: "64Mi" });
+  assert.deepEqual(worker.containers[0].volumeMounts.find(mount => mount.name === "github-repository-scratch"), {
+    name: "github-repository-scratch", mountPath: "/var/run/zasp-github-scratch",
+  });
+  assert.equal(worker.containers[0].volumeMounts.filter(mount => mount.name.startsWith("github-") && mount.readOnly).length, 2);
+  assert.deepEqual(api.spec.template.spec.volumes.filter(volume => volume.name.startsWith("github-")), [{
+    name: "github-installation-webhook", secret: {
+      secretName: "installation-delivery-key", defaultMode: 288, items: [{ key: "webhook-secret", path: "webhook-secret" }],
+    },
+  }]);
+  assert.equal(worker.volumes.some(volume => volume.name === "github-installation-webhook"), false);
+  await assert.rejects(render({ "discovery.githubAssessment.advisorySnapshotConfigMap": "approved-advisories" }), /requires an advisory snapshot ConfigMap and its lowercase SHA-256/);
+  await assert.rejects(render({ "nango.githubAppSlug": "reviewed-discovery", "discovery.githubAppID": "123457" }), /requires a canonical slug and the same GitHub App ID/);
+  await assert.rejects(render({ "connectors.githubInstallationWebhookSecret": "installation-delivery-key" }), /requires nango\.githubAppSlug/);
+});
+
+test("T-P04 T-P05 hosted GitHub checks keep signing keys and callback limits scoped", async () => {
+  const { set } = hostedReleaseInputs(release);
+  const chart = new URL("../staging/product/", import.meta.url).pathname;
+  const render = async (enabled, overrides = {}) => {
+    const inputs = [...set, ...Object.entries({
+      "nango.githubAppSlug": "reviewed-discovery",
+      "connectors.githubInstallationWebhookSecret": "discovery-webhook-key",
+      "discovery.githubAssessment.advisorySnapshotConfigMap": "approved-advisories",
+      "discovery.githubAssessment.advisorySnapshotSHA256": "a".repeat(64),
+      "connectors.githubChecks.readAppID": "234567",
+      "connectors.githubChecks.writeAppID": "345678",
+      "connectors.githubChecks.readKeyReference": "ref:github/checks/read-key-fixture",
+      "connectors.githubChecks.writeKeyReference": "ref:github/checks/write-key-fixture",
+      "connectors.githubChecks.webhookSecret": "pr-webhook-key",
+      ...overrides,
+    })].flatMap(([key, value]) => ["--set-string", `${key}=${value.replaceAll("\\", "\\\\").replaceAll(",", "\\,")}`]);
+    const { stdout } = await exec("helm", ["template", "zasp", chart, "--namespace", "agentsec", "--show-only", "templates/workloads.yaml", "--show-only", "templates/ingress.yaml", "--set", `connectors.githubChecks.enabled=${enabled}`, ...inputs], { maxBuffer: 4 * 1024 * 1024 });
+    return loadAll(stdout).filter(Boolean);
+  };
+  const disabled = await render(false);
+  assert.equal(disabled.some(({ metadata }) => metadata.name === "zasp-github-pull-request"), false);
+  assert.equal(envOf(one(disabled, "Deployment", "agentsec-api")).ZASP_GITHUB_CHECKS_READ_APP_ID, undefined);
+  const enabled = await render(true);
+  const api = one(enabled, "Deployment", "agentsec-api");
+  const discovery = one(enabled, "Deployment", "agentsec-discovery-worker");
+  assert.equal(envOf(api).ZASP_GITHUB_CHECKS_READ_APP_ID, "234567");
+  assert.equal(envOf(api).ZASP_GITHUB_CHECKS_WEBHOOK_SECRET_FILE, "/var/run/secrets/zasp-github-pull-request/webhook-secret");
+  assert.equal(envOf(api).ZASP_GITHUB_CHECKS_READ_KEY_REFERENCE, undefined);
+  assert.equal(envOf(api).ZASP_GITHUB_CHECKS_WRITE_KEY_REFERENCE, undefined);
+  assert.equal(envOf(discovery).ZASP_GITHUB_CHECKS_WEBHOOK_SECRET_FILE, undefined);
+  assert.equal(envOf(discovery).ZASP_GITHUB_CHECKS_READ_KEY_REFERENCE, "ref:github/checks/read-key-fixture");
+  assert.equal(envOf(discovery).ZASP_GITHUB_CHECKS_WRITE_KEY_REFERENCE, "ref:github/checks/write-key-fixture");
+  assert.equal(envOf(discovery).ZASP_GITHUB_CHECKS_WRITE_APP_ID, "345678");
+  assert.equal(discovery.spec.template.spec.volumes.some(volume => volume.name === "github-pull-request-webhook"), false);
+  assert.deepEqual(api.spec.template.spec.volumes.find(volume => volume.name === "github-pull-request-webhook").secret, {
+    secretName: "pr-webhook-key", defaultMode: 288, items: [{ key: "webhook-secret", path: "webhook-secret" }],
+  });
+  const ingress = one(enabled, "Ingress", "zasp-github-pull-request");
+  assert.equal(ingress.metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"], "256k");
+  assert.deepEqual(ingress.spec.rules[0].http.paths.map(({ path, pathType }) => [path, pathType]), [["/api/v1/webhooks/github-pull-request", "Exact"]]);
+  assert.equal(one(enabled, "Ingress", "zasp-product").metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"], "16k");
+  await assert.rejects(render(true, { "connectors.githubChecks.webhookSecret": "discovery-webhook-key" }), /separate PR webhook Secret/);
+  await assert.rejects(render(true, { "connectors.githubChecks.writeKeyReference": "ref:github/discovery-key-fixture" }), /key references must be scoped/);
+});
 
 test("hosted releases default to Supabase without Neon recovery settings", async () => {
   const { database, recovery, ...defaults } = release;
@@ -854,6 +955,16 @@ test("release renders one TLS origin, split ports, private internals, and migrat
     ["/api/v1", "Prefix", "agentsec-api", 8080],
     ["/", "Prefix", "web", 3000],
   ]);
+  assert.equal(ingress.metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"], "16k");
+  const assessmentIngress = one(resources, "Ingress", "zasp-assessment-reports");
+  assert.equal(assessmentIngress.spec.ingressClassName, ingress.spec.ingressClassName);
+  assert.deepEqual(assessmentIngress.spec.tls, ingress.spec.tls);
+  assert.equal(assessmentIngress.spec.rules[0].host, release.host);
+  assert.equal(assessmentIngress.metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"], String(4 * Math.ceil(4 * 1024 * 1024 / 3) + 8192));
+  assert.equal(assessmentIngress.metadata.annotations["nginx.ingress.kubernetes.io/configuration-snippet"], ingress.metadata.annotations["nginx.ingress.kubernetes.io/configuration-snippet"]);
+  assert.deepEqual(assessmentIngress.spec.rules[0].http.paths.map(({ path, pathType, backend }) => [path, pathType, backend.service.name, backend.service.port.number]), [
+    ["/api/v1/assessment-reports", "Exact", "agentsec-api", 8080],
+  ]);
   const runtimeIngress = one(resources, "Ingress", "zasp-runtime");
   assert.equal(runtimeIngress.spec.tls[0].secretName, release.tlsSecretName);
   assert.equal(runtimeIngress.spec.rules[0].host, release.host);
@@ -870,7 +981,7 @@ test("release renders one TLS origin, split ports, private internals, and migrat
     assert.match(annotations["nginx.ingress.kubernetes.io/configuration-snippet"], new RegExp(value));
   }
   assert.deepEqual(one(resources, "Service", "agentsec-api").spec.ports.map(({ name, port }) => [name, port]), [["product", 8080], ["internal", 8081]]);
-  assert.deepEqual(resources.filter(({ kind }) => kind === "Ingress").map(({ metadata }) => metadata.name).sort(), ["zasp-product", "zasp-runtime"]);
+  assert.deepEqual(resources.filter(({ kind }) => kind === "Ingress").map(({ metadata }) => metadata.name).sort(), ["zasp-assessment-reports", "zasp-product", "zasp-runtime"]);
   assert.equal(resources.some(({ kind, metadata }) => kind === "Service" && ["neo4j", "nango", "otel-collector"].includes(metadata.name) && metadata.annotations?.["service.beta.kubernetes.io/aws-load-balancer-type"]), false);
   assert.equal(one(resources, "Job", "agentsec-schema-v49").metadata.annotations["helm.sh/hook"], "pre-install,pre-upgrade");
   assert.match(one(resources, "Job", "agentsec-schema-v49").spec.template.spec.containers[0].args[0], /exec \/app\/agentsec-migrate up/);

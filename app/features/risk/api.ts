@@ -1,6 +1,8 @@
 import type { APIClient } from "../../../apps/web/api/client";
+import { createAdvisoryInventoryReader, createAdvisorySourceLinkReviewer, type AdvisoryInventoryReader, type AdvisorySourceLinkReviewer } from "../../../apps/web/api/advisory-inventory";
 import { APITransportError, requireAPIData } from "../../../apps/web/api/client";
-import { decodeAttackPath, decodeAttackPathPage, decodeBreakOptionPage, decodeFinding, decodeFindingPage, decodeInventoryDetail, decodeInventoryPage } from "../../../apps/web/api/decoders";
+import { decodeAttackPath, decodeAttackPathPage, decodeBreakOptionPage, decodeFinding, decodeFindingPage, decodeFindingQueuePage, decodeInventoryDetail, decodeInventoryPage } from "../../../apps/web/api/decoders";
+import type { FindingQueueFilters, FindingQueuePage } from "../../../apps/web/api/finding-queue";
 import type { AttackPath, BreakOption, Finding, FindingTicket, InventorySummary } from "../../../apps/web/api/generated";
 import { createRelationshipReader, type RelationshipReader } from "../../../apps/web/api/relationship-graph";
 import { loadAllCursorPages } from "../../../apps/web/api/pagination";
@@ -17,7 +19,10 @@ export type RiskMutationResult = VersionedRisk<Finding> & Readonly<{ auditID: st
 
 export type ProductionRiskAPI = Readonly<{
   readRelationships?: RelationshipReader;
+  readAdvisoryInventory?: AdvisoryInventoryReader;
+  reviewAdvisorySourceLink?: AdvisorySourceLinkReviewer;
   listFindings(signal?: AbortSignal): Promise<readonly Finding[]>;
+  listFindingQueue?(filters: FindingQueueFilters, cursor?: string, signal?: AbortSignal, limit?: number): Promise<FindingQueuePage>;
   getFinding(id: string, signal?: AbortSignal): Promise<VersionedRisk<Finding>>;
   updateFinding(id: string, status: "open" | "under_review" | "resolved", version: string, attempt: RiskMutationAttempt, signal?: AbortSignal): Promise<RiskMutationResult>;
   acceptFindingRisk(id: string, reason: string, version: string, attempt: RiskMutationAttempt, signal?: AbortSignal): Promise<RiskMutationResult>;
@@ -38,9 +43,17 @@ export type PathNode = Readonly<{ name: string; kind: "agent" | "tool" | "identi
 export function createProductionRiskAPI(client: APIClient, credentialKind: CredentialKind = "browser"): ProductionRiskAPI {
   return {
     readRelationships: createRelationshipReader(client),
+    readAdvisoryInventory: createAdvisoryInventoryReader(client),
+    reviewAdvisorySourceLink: credentialKind === "browser" ? createAdvisorySourceLinkReviewer(client) : undefined,
     async listFindings(signal) {
       const loaded = await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/findings", { params: { query: { cursor, limit: 100 } }, signal }), decodeFindingPage), { maximumItems: 10_000, maximumPages: 100 });
       return loaded.items;
+    },
+    async listFindingQueue(filters, cursor, signal, limit = 25) {
+      const query = { ...filters, q: filters.q?.trim() || undefined, team: filters.team?.trim() || undefined,
+        application: filters.application?.trim() || undefined, cursor, limit };
+      const result = await client.GET("/api/v1/findings", { params: { query }, signal });
+      return requireAPIData(result, decodeFindingQueuePage);
     },
     async getFinding(id, signal) {
       const result = await client.GET("/api/v1/findings/{id}", { params: { path: { id } }, signal });

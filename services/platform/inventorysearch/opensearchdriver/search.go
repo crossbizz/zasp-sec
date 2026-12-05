@@ -177,7 +177,12 @@ func searchBody(input inventorysearch.DriverQuery) searchRequest {
 	}
 	must := []any(nil)
 	if input.Text != "" {
-		must = []any{map[string]any{"multi_match": map[string]any{"query": input.Text, "fields": []string{"display_name", "kind", "attributes.value"}, "type": "phrase_prefix"}}}
+		should := []any{
+			map[string]any{"match_phrase_prefix": map[string]string{"display_name": input.Text}},
+			map[string]any{"prefix": map[string]string{"kind": strings.ToLower(input.Text)}},
+			map[string]any{"nested": map[string]any{"path": "attributes", "query": map[string]any{"match_phrase_prefix": map[string]string{"attributes.value": input.Text}}}},
+		}
+		must = []any{map[string]any{"bool": map[string]any{"should": should, "minimum_should_match": 1}}}
 	}
 	request := searchRequest{Size: input.Limit, TrackTotalHits: true, Source: append([]string(nil), searchSourceFields...), Sort: []searchSort{{EntityID: searchSortOrder{Order: "asc"}}}, Query: searchQuery{Bool: searchBool{Filter: filters, Must: must}}}
 	if input.AfterEntityID != "" {

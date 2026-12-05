@@ -40,6 +40,99 @@ function page(action: string) {
 }
 
 describe("production scoped activity navigation", () => {
+  it.each([false, true])("T-F07 opens the same scoped exception and evidence from Approvals (reviewer %s)", async (reviewer) => {
+    window.history.replaceState({}, "", "/protect/approvals");
+    const findingID = "pid_10000006-0000-4000-8000-000000000006";
+    const occurrenceID = "pid_10000007-0000-4000-8000-000000000007";
+    const evidenceID = "pid_10000008-0000-4000-8000-000000000008";
+    const requestID = "pid_10000009-0000-4000-8000-000000000009";
+    const seen = "2026-12-02T00:00:00Z";
+    const occurrence = { id: occurrenceID, surface: "repository", location: "src/first.ts", severity: "high", disposition: "active",
+      first_seen: seen, last_seen: seen, evidence_ids: [evidenceID],
+      exception_request: { id: requestID, state: "pending", requester_id: otherPrincipal, reason: "Migrate the approved scope", expires_at: "2026-12-13T00:00:00Z" } };
+    const finding = { id: findingID, source: "code_cloud", title: "Scoped dependency finding", severity: "high", status: "open", version: 2,
+      created_at: seen, updated_at: seen, evidence_ids: [evidenceID], risk_factors: [], finding_type: "dependencies", priority: "high",
+      first_seen: seen, sla_due: "2026-12-13T00:00:00Z", refinement: { bucket: "awaiting_context", reason: "Review source", rule_version: "code-cloud-v1",
+        confidence: "unknown", coverage: "source" }, occurrences: [occurrence] };
+    const detailRequests: string[] = [];
+    const empty = { items: [], page_info: { has_more: false, next_cursor: null } };
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal),
+        permissions: reviewer ? ["view", "manage_workflows"] : ["view"], capabilities: ["findings.read"] });
+      if (url.pathname === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
+      if (url.pathname === "/api/v1/agents") return json(empty);
+      expect(request.headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
+      if (url.pathname === "/api/v1/findings") {
+        expect(url.searchParams.get("risk_exceptions")).toBe("true");
+        expect(url.searchParams.get("limit")).toBe("25");
+        if (url.searchParams.get("cursor") === "cGFq") return json(empty);
+        return json({ items: [finding], page_info: { has_more: true, next_cursor: "cGFq" } });
+      }
+      if (url.pathname === `/api/v1/findings/${findingID}`) {
+        detailRequests.push(url.pathname);
+        return new Response(JSON.stringify(finding), { headers: { "Content-Type": "application/json", ETag: '"2"' } });
+      }
+      throw new Error(`Unexpected request ${url.pathname}`);
+    });
+    const view = render(<ZaspProductionApp />);
+    expect(await screen.findByRole("heading", { name: "Risk exception approvals" })).toBeVisible();
+    const row = await screen.findByRole("row", { name: /Scoped dependency finding.*Pending independent review/ });
+    expect(within(row).getByText(evidenceID)).toBeVisible();
+    expect(detailRequests).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Next requests" }));
+    expect(await screen.findByText("No visible risk exception requests.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Previous requests" }));
+    const link = await screen.findByRole("link", { name: reviewer ? "Review in Findings" : "Open finding occurrence" });
+    expect(new URL(link.getAttribute("href") ?? "", window.location.origin).searchParams.get("occurrence_id")).toBe(occurrenceID);
+    await userEvent.click(link);
+    const drawer = await screen.findByRole("dialog", { name: finding.title });
+    expect(within(drawer).getByText(/Migrate the approved scope/)).toBeVisible();
+    expect(Boolean(within(drawer).queryByRole("button", { name: "Approve exception" }))).toBe(reviewer);
+    expect(detailRequests).toEqual([`/api/v1/findings/${findingID}`]);
+    view.unmount();
+    vi.unstubAllGlobals();
+  });
+
+
+  it("T-F05 opens an Overview count in the matching authorized Findings queue", async () => {
+    window.history.replaceState({}, "", "/");
+    const findingPathQueries: URLSearchParams[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["inventory.read", "findings.read"] });
+      if (url.pathname === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
+      if (url.pathname === "/api/v1/home/summary") return json({
+        agent_count: 1, high_risk_paths: 0, verified_changes: 0, blocked_changes: 0, pending_approvals: 0,
+        oldest_approval_age_seconds: 0, needs_human_runs: 0, failed_runs: 0, inconclusive_runs: 0,
+        recent_contained: 0, recent_remediated: 0, healthy: true, attention_required: false,
+      });
+      if (url.pathname === "/api/v1/agents") return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      if (url.pathname === "/api/v1/findings") {
+        findingPathQueries.push(url.searchParams);
+        expect(request.headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
+        return json({ items: [{
+          id: otherPrincipal, source: "code_cloud", title: "Authorized dependency", severity: "high", priority: "high", status: "open",
+          owner: "Support Platform", finding_type: "dependencies", evidence_ids: [principal], risk_factors: [], version: 1,
+          created_at: "2026-09-16T00:00:00Z", updated_at: "2026-09-16T00:00:00Z", first_seen: "2026-09-16T00:00:00Z",
+          refinement: { bucket: "prioritized", reason: "Production evidence is current.", confidence: "high", coverage: "production", rule_version: "code-cloud-v1" },
+        }], page_info: { has_more: false, next_cursor: null }, summary: {
+          total_groups: 1, prioritized_groups: 1, awaiting_context_groups: 0, fully_suppressed_groups: 0, verified_groups: 0,
+          open_groups: 1, auto_ignored_groups: 0, new_groups: 1, recently_verified_groups: 0, filtered_groups: 1, filtered_occurrences: 0,
+          timezone: "UTC", window_start: "2026-09-10T00:00:00Z", window_end: "2026-09-17T00:00:00Z",
+        } });
+      }
+      throw new Error(`Unexpected request ${url.pathname}`);
+    });
+    render(<ZaspProductionApp />);
+    const open = (await screen.findByText("Open groups")).closest("button");
+    expect(open).toBeTruthy();
+    await userEvent.click(open!);
+    expect(await screen.findByRole("button", { name: "Open Authorized dependency" })).toBeVisible();
+    expect(window.location.search).toContain("queue=open");
+    expect(findingPathQueries.map(query => [query.get("view"), query.get("queue")])).toEqual([["refined", null], ["all", "open"]]);
+  }, 15_000);
+
   it("opens the calibration CLI link at the export form, including when metrics are unavailable", async () => {
     window.history.replaceState({}, "", "/protect/guardrails?tab=calibration#calibration-exports");
     vi.stubGlobal("fetch", async (request: Request) => {
@@ -77,13 +170,18 @@ describe("production scoped activity navigation", () => {
     if (allowed) expect(screen.getByRole("button", { name: "Import framework" })).toBeVisible();
     else expect(screen.queryByRole("button", { name: "Import framework" })).toBeNull();
   });
-  it.each([true, false])("reflects the installed compliance export capability (enabled %s)", async canExport => {
+  it.each([
+    { canExport: true, canExportPeriod: true },
+    { canExport: true, canExportPeriod: false },
+    { canExport: false, canExportPeriod: true },
+    { canExport: false, canExportPeriod: false },
+  ])("shows each installed compliance export capability ($canExport, $canExportPeriod)", async ({ canExport, canExportPeriod }) => {
     window.history.replaceState({}, "", "/compliance/evidence");
     vi.stubGlobal("fetch", async (request: Request) => {
       const path = new URL(request.url).pathname;
       if (path === "/api/v1/session/bootstrap") return json({
         ...bootstrap(principal), permissions: ["view", "view_audit", "view_compliance"],
-        capabilities: canExport ? ["compliance.read", "compliance.exports"] : ["compliance.read"],
+        capabilities: ["compliance.read", ...(canExport ? ["compliance.exports"] : []), ...(canExportPeriod ? ["compliance.code-cloud-period"] : [])],
       });
       const control = { id: "soc2-policy", framework: "soc2_security", name: "Policy definition",
         evidence_ids: [], fresh_until: "2026-11-28T00:00:00Z", freshness: "missing" };
@@ -93,6 +191,7 @@ describe("production scoped activity navigation", () => {
     render(<ZaspProductionApp />);
     await screen.findByRole("heading", { name: canExport ? "Evidence exports" : "Evidence exports unavailable" });
     expect(Boolean(screen.queryByRole("button", { name: "Create evidence export" }))).toBe(canExport);
+    expect(Boolean(screen.queryByRole("heading", { name: "Code-to-cloud period evidence" }))).toBe(canExportPeriod);
   });
   it("keeps the scoped compliance detail when skipping navigation and reloading", async () => {
     window.history.replaceState({}, "", `/compliance/evidence?source_kind=administration&source_id=audit:42&source_version=1&organization_id=${organization}&workspace_id=${workspace}&environment_id=${environment}`);
@@ -390,7 +489,15 @@ describe("production scoped activity navigation", () => {
       methods.push(request.method);
       if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["red-team.read", "findings.read"] });
       if (["/api/v1/workflow-mutation-receipts", "/api/v1/test-runs", "/api/v1/attack-lab/runs"].includes(path)) return json({ items: [] });
-      if (path === "/api/v1/findings" || path === "/api/v1/agents") return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      if (path === "/api/v1/agents") return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      if (path === "/api/v1/findings") return json({
+        items: [], page_info: { has_more: false, next_cursor: null },
+        summary: {
+          total_groups: 0, prioritized_groups: 0, awaiting_context_groups: 0, fully_suppressed_groups: 0, verified_groups: 0,
+          open_groups: 0, auto_ignored_groups: 0, new_groups: 0, recently_verified_groups: 0, filtered_groups: 0, filtered_occurrences: 0,
+          timezone: "UTC", window_start: "2026-09-10T00:00:00Z", window_end: "2026-09-17T00:00:00Z",
+        },
+      });
       throw new Error(`Unexpected request ${path}`);
     });
     render(<ZaspProductionApp />);
@@ -400,6 +507,69 @@ describe("production scoped activity navigation", () => {
     expect(window.location.pathname).toBe("/violations");
     expect(new Set(methods)).toEqual(new Set(["GET"]));
   });
+
+  it("T-F05/T-F15 opens a scoped container linkage task and restores the finding queue on return", async () => {
+    window.history.replaceState({}, "", "/violations");
+    const user = userEvent.setup();
+    const grouped = {
+      ...finding, agent_id: undefined, path_id: undefined, first_seen: finding.created_at, owner: "Support Platform",
+      finding_type: "containers", priority: "high", location: "support-api/Dockerfile:1",
+      refinement: { bucket: "prioritized", reason: "Matching production evidence", rule_version: "code-cloud-v1", confidence: "high", coverage: "production" },
+      occurrences: [{ id: otherPrincipal, surface: "repository", location: "support-api/Dockerfile:1", revision: "b".repeat(40),
+        first_seen: finding.created_at, last_seen: finding.updated_at, severity: "high", disposition: "active", evidence_ids: [principal] }],
+    };
+    const requests: Request[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      requests.push(request);
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["findings.read"] });
+      if (path === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
+      if (path === "/api/v1/agents") return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+      if (path === "/api/v1/findings") return json({
+        items: [grouped], page_info: { has_more: false, next_cursor: null },
+        summary: {
+          total_groups: 1, prioritized_groups: 1, awaiting_context_groups: 0, fully_suppressed_groups: 0, verified_groups: 0,
+          open_groups: 1, auto_ignored_groups: 0, new_groups: 1, recently_verified_groups: 0, filtered_groups: 1, filtered_occurrences: 1,
+          timezone: "UTC", window_start: "2026-09-10T00:00:00Z", window_end: "2026-09-17T00:00:00Z",
+        },
+      });
+      if (path === `/api/v1/findings/${findingID}`) return new Response(JSON.stringify(grouped), {
+        headers: { "Content-Type": "application/json", ETag: '"1"' },
+      });
+      if (path === `/api/v1/findings/${findingID}/fix`) return json({ items: [], attempts: [], writable_proposal_ids: [] });
+      throw new Error(`Unexpected finding queue request ${path}`);
+    });
+    render(<ZaspProductionApp />);
+    await screen.findByText("1 group · 1 occurrence");
+    await user.click(screen.getByRole("button", { name: "Recently discovered" }));
+    await user.click(screen.getByRole("button", { name: "Occurrences" }));
+    const row = "Open Linked live finding at support-api/Dockerfile:1";
+    const main = screen.getByRole("main");
+    main.scrollTop = 240;
+    await user.click(await screen.findByRole("button", { name: row }));
+    expect(await screen.findByRole("dialog", { name: finding.title })).toHaveTextContent("Matching production evidence");
+    expect(window.location.search).toBe(`?entity_id=${findingID}&${scopeQuery}`);
+    await user.click(screen.getByRole("button", { name: "Open in Fix" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Fix" })).toBeVisible();
+    expect(window.location.pathname).toBe("/risk/fix");
+    expect(await screen.findByRole("heading", { name: "Link Dockerfile source and build evidence" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Review handoff" }));
+    const handoff = screen.getByRole("region", { name: "Handoff preview" });
+    expect(handoff).toHaveTextContent("support-api/Dockerfile:1");
+    expect(handoff).toHaveTextContent("Link the current base digest to build evidence and the affected workloads");
+    expect(screen.queryByRole("button", { name: "Request draft pull request" })).toBeNull();
+    await act(async () => window.history.back());
+    expect(await screen.findByRole("dialog", { name: finding.title })).toHaveTextContent("Support Platform");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByRole("button", { name: row })).toHaveFocus());
+    expect(main.scrollTop).toBe(240);
+    expect(screen.getByRole("button", { name: "Remove Recently discovered filter" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Occurrences" })).toHaveAttribute("aria-pressed", "true");
+    expect(requests.some(request => new URL(request.url).pathname === `/api/v1/findings/${findingID}/fix`)).toBe(true);
+    expect(requests.filter(request => new URL(request.url).pathname.startsWith("/api/v1/findings"))
+      .every(request => request.headers.get("X-Zasp-Expected-Scope") === `${organization}/${workspace}/${environment}`)).toBe(true);
+    expect(requests.every(request => request.method === "GET")).toBe(true);
+  }, 15_000);
 
   it("loads exact records through the real client and preserves scope when following a finding's path", async () => {
     window.history.replaceState({}, "", `/violations?entity_id=${findingID}&${scopeQuery}`);

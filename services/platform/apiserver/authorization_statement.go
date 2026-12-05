@@ -84,6 +84,8 @@ var authorizationStatementRules = []authorizationStatementRule{
 	{`SELECT zasp_authorization80.runtime_sandbox_query_hydrate($1,$2,$3,$4,$5)`, []string{"listSessions"}, 5, 4, 0, ""},
 	{`SELECT zasp_authorization80.global_search($1,$2,$3,$4,$5)`, []string{"globalSearch"}, 5, 0, 0, ""},
 	{`SELECT zasp_authorization80.risk_page('finding',$1,$2,$3,NULLIF($4,''),$5)`, []string{"listFindings"}, 5, 0, 0, ""},
+	{currentFindingQueueSQL, []string{"listFindings"}, 3, 0, 0, ""},
+	{currentApplicationInventorySQL, []string{"listApplications", "getApplication"}, 6, 0, 0, ""},
 	{`SELECT zasp_authorization80.risk_page('attack_path',$1,$2,$3,NULLIF($4,''),$5)`, []string{"listAttackPaths"}, 5, 0, 0, ""},
 	{`SELECT to_jsonb(zasp_authorization80.high_path_count($1,$2,$3))`, []string{"listAttackPaths"}, 3, 0, 0, ""},
 	{`SELECT zasp_authorization80.product_session_event_page($1,$2,$3,$4,$5,$6,$7)`, []string{"listSessionEvents"}, 7, 0, 4, "product_session"},
@@ -92,6 +94,16 @@ var authorizationStatementRules = []authorizationStatementRule{
 	{`SELECT zasp_authorization80.inventory_page($1,$2,$3,$4,NULLIF($5,''),$6)`, []string{"listAgents", "listTools", "listIdentities", "listRuntimes", "listAssets"}, 6, 0, 0, ""},
 	{`SELECT zasp_authorization80.receipt_page($1,$2,$3,$4,$5)`, []string{"listWorkflowMutationReceipts"}, 5, 4, 0, ""},
 	{currentRiskFindingGetSQL, []string{"getFinding"}, 5, 4, 5, "finding"},
+	{currentFindingTicketReserveSQL, []string{"createFindingTicket"}, 11, 4, 5, "finding"},
+	{currentFindingTicketCompleteSQL, []string{"createFindingTicket"}, 9, 4, 5, "finding"},
+	{currentFindingTicketReleaseSQL, []string{"createFindingTicket"}, 8, 4, 5, "finding"},
+	{currentFixWorkSQL, []string{"getFindingFix"}, 5, 4, 5, "finding"},
+	{currentFixReplaySQL, []string{"submitFindingFix"}, 10, 4, 5, "finding"},
+	{findingOccurrenceActionSQL, []string{"mutateFindingOccurrence", "reviewFindingOccurrence"}, 9, 4, 5, "finding"},
+	{currentFixSubmitSQL, []string{"submitFindingFix"}, 10, 4, 5, "finding"},
+	{currentFixClaimSQL, []string{"submitFindingFix"}, 7, 4, 5, "finding"},
+	{currentFixFinishSQL, []string{"submitFindingFix"}, 8, 4, 5, "finding"},
+	{currentFixReviewSQL, []string{"reviewFindingFix"}, 12, 4, 5, "finding"},
 	{postgresRiskFindingGetSQL, []string{"getFinding"}, 4, 0, 4, "finding"},
 	{postgresRiskAttackPathGetSQL, []string{"getAttackPath"}, 4, 0, 4, "attack_path"},
 	{postgresRiskBreakOptionsGetSQL, []string{"getAttackPathBreakOptions"}, 4, 0, 4, "attack_path"},
@@ -134,6 +146,19 @@ func authorizationStatementAllowed(g RequestAuthorization, q string, args []any)
 	// Normalize only these fixed positional contracts. The original statement
 	// and argument array are passed unchanged to PostgreSQL after validation.
 	switch q {
+	case currentFindingTicketReserveSQL, currentFindingTicketCompleteSQL, currentFindingTicketReleaseSQL:
+		if len(args) < 5 || g.Collection || g.PathParameters["id"] == "" || args[4] != g.PathParameters["id"] {
+			return false
+		}
+	case findingOccurrenceActionSQL:
+		if len(args) != 9 || g.Collection || g.Identity.CredentialKind != CredentialBrowserSession ||
+			args[5] != g.PathParameters["occurrenceId"] || g.PathParameters["occurrenceId"] == "" {
+			return false
+		}
+	case currentFindingQueueSQL:
+		if !g.Collection {
+			return false
+		}
 	case currentPATPageSQL, currentRevealPageSQL, currentRevealPATSQL:
 		if g.Collection || g.Identity.CredentialKind != CredentialBrowserSession {
 			return false
@@ -279,6 +304,16 @@ func authorizationStatementAllowed(g RequestAuthorization, q string, args []any)
 			return false
 		}
 		args = []any{args[1], args[2], args[3], args[0]}
+	case currentApplicationInventorySQL:
+		if len(args) != 6 || !g.Collection {
+			return false
+		}
+		id, validID := args[3].(string)
+		after, validAfter := args[4].(string)
+		limit, validLimit := args[5].(int)
+		if !validID || !validAfter || !validLimit || !validApplicationInventoryRequest(g, id, after, limit) {
+			return false
+		}
 	case `SELECT zasp_authorization80.inventory_page($1,$2,$3,$4,NULLIF($5,''),$6)`:
 		kind := map[string]string{"listAgents": "agent", "listTools": "tool", "listIdentities": "identity", "listRuntimes": "runtime", "listAssets": "asset"}[g.OperationID]
 		if len(args) != 6 || !g.Collection || kind == "" {
