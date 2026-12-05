@@ -23,7 +23,7 @@ type AuthenticatedSession = {
 type SessionState = AuthenticatedSession | {
   status: "loading" | "unauthenticated" | "forbidden" | "error";
   error?: unknown;
-  authorizationStatus?: "pending" | "unavailable";
+  retryReason?: "pending" | "temporary";
 };
 
 type ActiveScope = {
@@ -141,7 +141,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         suspendQueryCache();
 	        setStateSessionExpiry(expiryVersion);
 			setStateScopeStale(scopeStaleVersion);
-	        setState({ status: result.response.status === 401 ? "unauthenticated" : result.response.status === 403 ? "forbidden" : "error", error: result.error, authorizationStatus: authorizationFailure(result.error) });
+	        setState({ status: result.response.status === 401 ? "unauthenticated" : result.response.status === 403 ? "forbidden" : "error", error: result.error, retryReason: sessionRetryReason(result.error, result.response.status) });
 			settleScopeAttempt({ status: "failed" }, result.error);
 			  return { status: "failed" };
       }
@@ -177,7 +177,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       suspendQueryCache();
 		  setStateSessionExpiry(expiryVersion);
 		  setStateScopeStale(scopeStaleVersion);
-	      setState({ status: "error", error, authorizationStatus: authorizationFailure(error) });
+	      setState({ status: "error", error, retryReason: sessionRetryReason(error) });
 		  settleScopeAttempt({ status: "failed" }, error);
 		  return { status: "failed" };
 	} finally {
@@ -350,10 +350,17 @@ function authenticatedState(value: SessionBootstrap, scopes: readonly SessionSco
   };
 }
 
-function authorizationFailure(error: unknown): "pending" | "unavailable" | undefined {
+function sessionRetryReason(error: unknown, responseStatus?: number): "pending" | "temporary" | undefined {
+  if (error instanceof APITransportError && error.kind === "timeout") return "temporary";
+  const status = error instanceof APIProductError ? error.status : responseStatus;
   const value = error instanceof APIProductError ? error.product : error;
-  if (typeof value !== "object" || value === null || !("code" in value)) return undefined;
-  return value.code === "authorization_pending" ? "pending" : value.code === "authorization_unavailable" ? "unavailable" : undefined;
+  if (typeof value !== "object" || value === null || !("code" in value) || !("retryable" in value) || value.retryable !== true) return undefined;
+  if (status === 409) {
+    if (value.code === "authorization_pending") return "pending";
+    if (value.code === "authorization_changed") return "temporary";
+  }
+  if (status === 503 && (value.code === "authorization_unavailable" || value.code === "provider_unavailable")) return "temporary";
+  return undefined;
 }
 
 function scopeFromBootstrap(value: SessionBootstrap): ActiveScope {

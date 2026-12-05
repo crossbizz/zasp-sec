@@ -42,6 +42,7 @@ func (a *OpenFGAAuthorizer) preparePostLogin(ctx context.Context, i RequestIdent
 	if g.revision.Desired != g.revision.Applied || g.revision.Desired < 1 || g.revision.Generation < 1 || g.revision.StoreID != a.StoreID || g.revision.ModelID != a.ModelID {
 		return g, authorization.ErrPending
 	}
+	// The snapshot and final revision read bracket every provider check.
 	c := postLoginCapabilityChecks{authorizer: a, identity: i, revision: g.revision, decisions: map[authorization.CheckRequest]bool{}, targets: map[string][]AuthorizationTarget{}, candidates: map[string]bool{}, permissions: map[string]bool{}}
 	environment := AuthorizationTarget{Scope: i.Scope, Kind: "environment", ID: i.Scope.EnvironmentID().String()}
 	// Even self reads with no product grant verify current provider availability.
@@ -95,14 +96,11 @@ func (c *postLoginCapabilityChecks) check(ctx context.Context, t AuthorizationTa
 	if result, ok := c.decisions[r]; ok {
 		return result, nil
 	}
-	checked, err := authorization.CheckRevision(ctx, c.authorizer.Reader, c.authorizer.Checker, r, c.authorizer.StoreID, c.authorizer.ModelID)
+	decision, err := checkWithinRevision(ctx, c.authorizer.Checker, c.revision, r)
 	if err != nil {
 		return false, err
 	}
-	if checked.Revision != c.revision {
-		return false, authorization.ErrConflict
-	}
-	allowed := checked.Decision.Allowed && (c.identity.CredentialKind != CredentialBearerToken || slices.Contains(c.identity.credentialBinding.PATCeiling, p))
+	allowed := decision.Allowed && (c.identity.CredentialKind != CredentialBearerToken || slices.Contains(c.identity.credentialBinding.PATCeiling, p))
 	c.decisions[r] = allowed
 	if allowed {
 		c.permissions[p] = true

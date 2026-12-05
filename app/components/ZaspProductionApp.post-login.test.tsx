@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { ZaspProductionApp } from "./ZaspProductionApp";
@@ -9,7 +9,7 @@ const org="pid_10000001-0000-4000-8000-000000000001", workspace="pid_10000002-00
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 const bootstrap=(capabilities:string[], active=environment)=>({principal:{id:principal,organization_id:org,organization_reference:"organization-postlogin",member_reference:"member-postlogin",role:"security_admin",active:true},organization_id:org,workspace_id:workspace,environment_id:active,permissions:[],capabilities,csrf_token:"c".repeat(32),fresh_auth_expires_at:new Date(Date.now()+240_000).toISOString(),correlation_id:principal});
 const emptyPage=()=>json({items:[],page_info:{has_more:false,next_cursor:null}});
-afterEach(()=>{vi.unstubAllGlobals();window.history.replaceState({},"","/");});
+afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();window.history.replaceState({},"","/");});
 
 it.each([
   ["/protect/approvals", "Security Agent approvals"],
@@ -88,7 +88,7 @@ it.each([false,true])("uses scoped execution-control capability, not organizatio
   if(!scoped)expect(screen.queryByText("Execution controls")).not.toBeInTheDocument();
 });
 
-function PolicyRefreshConsumer(){const session=useSession();return <><span>{session.status === "error" ? session.authorizationStatus : session.status}</span>{session.hasCapability("findings.read")&&<span>Current findings access</span>}<button onClick={()=>void session.retry()}>Refresh policy</button></>;}
+function PolicyRefreshConsumer(){const session=useSession();return <><span>{session.status === "error" ? session.retryReason : session.status}</span>{session.hasCapability("findings.read")&&<span>Current findings access</span>}<button onClick={()=>void session.retry()}>Refresh policy</button></>;}
 it("withdraws earlier capabilities on pending rebootstrap and recovers with current denial",async()=>{
   let phase=0;
   vi.stubGlobal("fetch",async(request:Request)=>{
@@ -129,6 +129,88 @@ it("shows pending and outage without authenticated capabilities, then switches a
   expect(await screen.findByRole("link",{name:"Findings"})).toBeVisible();
   expect(screen.queryByRole("link",{name:"Agents"})).not.toBeInTheDocument();
   expect(screen.getByRole("combobox",{name:"Authorized scope"})).toHaveValue(`${workspace}/${second}`);
+});
+
+it.each([
+  { code: "authorization_changed", status: 409, failedRead: "bootstrap" },
+  { code: "authorization_unavailable", status: 503, failedRead: "bootstrap" },
+  { code: "provider_unavailable", status: 503, failedRead: "scopes" },
+])("automatically reloads the session after $code on $failedRead", async ({ code, status, failedRead }) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let failures = 0;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const route = new URL(request.url).pathname;
+    expect(request.method).toBe("GET");
+    if (route === `/api/v1/session/${failedRead}` && failures++ === 0) {
+      return json({ code, message: "Try again", correlation_id: principal, retryable: true }, status);
+    }
+    if (route === "/api/v1/session/bootstrap") return json(bootstrap(["scope.switch"]));
+    if (route === "/api/v1/session/scopes") return json({ items: [
+      { organization_id: org, workspace_id: workspace, environment_id: environment, label: "Production" },
+    ] });
+    throw Error(`Unexpected request ${route}`);
+  });
+  await act(async () => { render(<ZaspProductionApp />); });
+  expect(screen.getByRole("status")).toHaveTextContent("retry automatically");
+  expect(screen.queryByRole("combobox", { name: "Authorized scope" })).not.toBeInTheDocument();
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  expect(screen.getByRole("heading", { name: "No product capabilities" })).toBeVisible();
+  expect(failures).toBe(2);
+});
+
+it("automatically reloads the session after the transport times out", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let reads = 0;
+  vi.stubGlobal("fetch", (request: Request) => {
+    expect(new URL(request.url).pathname).toBe("/api/v1/session/bootstrap");
+    expect(request.method).toBe("GET");
+    if (++reads === 1) {
+      return new Promise<Response>((_, reject) => {
+        request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+      });
+    }
+    return Promise.resolve(json(bootstrap([])));
+  });
+  await act(async () => { render(<ZaspProductionApp />); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(screen.getByRole("status")).toHaveTextContent("retry automatically");
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  expect(screen.getByRole("heading", { name: "No product capabilities" })).toBeVisible();
+  expect(reads).toBe(2);
+});
+
+it("stops after eight automatic session retries and offers a manual retry", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let reads = 0;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    expect(new URL(request.url).pathname).toBe("/api/v1/session/bootstrap");
+    reads++;
+    return json({ code: "provider_unavailable", message: "Try again", correlation_id: principal, retryable: true }, 503);
+  });
+  await act(async () => { render(<ZaspProductionApp />); });
+  for (let attempt = 0; attempt < 8; attempt++) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  }
+  expect(screen.getByRole("status")).toHaveTextContent("Automatic retries have stopped");
+  expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+  expect(reads).toBe(9);
+});
+
+it.each([
+  { status: 401, retryable: true },
+  { status: 403, retryable: true },
+  { status: 503, retryable: false },
+])("does not retry a session $status with retryable=$retryable", async ({ status, retryable }) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let reads = 0;
+  vi.stubGlobal("fetch", async () => {
+    reads++;
+    return json({ code: "provider_unavailable", message: "Try again", correlation_id: principal, retryable }, status);
+  });
+  await act(async () => { render(<ZaspProductionApp />); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+  expect(reads).toBe(1);
 });
 
 it.each([[true,false],[false,true],[true,true]] as const)("loads only authorized identity subviews (organization %s, environment %s)",async(organizationAllowed,environmentAllowed)=>{
@@ -251,7 +333,11 @@ it.each([
   expect(reads.some(path => path === "/api/v1/agents" || path.startsWith("/api/v1/agents/") || path === "/api/v1/home/summary")).toBe(false);
 });
 
-it.each([true, false])("rechecks a pending scope projection without resubmitting the switch (applied %s)", async applied => {
+it.each([
+  { applied: true, status: 409, code: "authorization_pending" },
+  { applied: false, status: 409, code: "authorization_pending" },
+  { applied: true, status: 503, code: "provider_unavailable" },
+])("reconciles scope after $code without resubmitting the switch (applied $applied)", async ({ applied, status, code }) => {
   let scopeWrites = 0;
   let switchedBootstrapReads = 0;
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -264,7 +350,7 @@ it.each([true, false])("rechecks a pending scope projection without resubmitting
     }
     if (pathname === "/api/v1/session/bootstrap") {
       if (scopeWrites && ++switchedBootstrapReads === 1) {
-        return json({ code: "authorization_pending", message: "Projection pending", correlation_id: principal, retryable: true }, 409);
+        return json({ code, message: "Scope temporarily unavailable", correlation_id: principal, retryable: true }, status);
       }
       return json(bootstrap(["scope.switch"], scopeWrites && applied ? second : environment));
     }
@@ -276,7 +362,7 @@ it.each([true, false])("rechecks a pending scope projection without resubmitting
   });
   render(<ZaspProductionApp />);
   await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Authorized scope" }), `${workspace}/${second}`);
-  expect(await screen.findByRole("heading", { name: "Authorization pending" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: status === 409 ? "Authorization pending" : "Session unavailable" })).toBeVisible();
   expect(screen.queryByRole("combobox", { name: "Authorized scope" })).not.toBeInTheDocument();
   const selected = await screen.findByRole("combobox", { name: "Authorized scope" }, { timeout: 5_000 });
   expect(selected).toHaveValue(`${workspace}/${applied ? second : environment}`);

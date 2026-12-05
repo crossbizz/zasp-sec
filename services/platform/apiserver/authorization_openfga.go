@@ -282,22 +282,31 @@ func (a *OpenFGAAuthorizer) Authorize(ctx context.Context, identity RequestIdent
 func checkCollectionTarget(ctx context.Context, checker authorization.Checker, revision authorization.Revision, requests []authorization.CheckRequest) ([]authorization.CheckedDecision, error) {
 	decisions := make([]authorization.CheckedDecision, 0, len(requests))
 	for _, request := range requests {
-		if _, err := authorization.Map(request); err != nil || request.OrganizationID != revision.OrganizationID {
-			return nil, authorization.ErrInvalid
-		}
-		if ctx.Err() != nil {
-			return nil, authorization.ErrUnavailable
-		}
-		decision, err := checker.Check(ctx, request)
+		decision, err := checkWithinRevision(ctx, checker, revision, request)
 		if err != nil {
 			return nil, err
-		}
-		if decision.ModelID != revision.ModelID {
-			return nil, authorization.ErrConflict
 		}
 		decisions = append(decisions, authorization.CheckedDecision{Request: request, Decision: decision, Revision: revision})
 	}
 	return decisions, nil
+}
+
+// The caller must verify that the revision stays current for the whole check.
+func checkWithinRevision(ctx context.Context, checker authorization.Checker, revision authorization.Revision, request authorization.CheckRequest) (authorization.Decision, error) {
+	if _, err := authorization.Map(request); err != nil || request.OrganizationID != revision.OrganizationID {
+		return authorization.Decision{}, authorization.ErrInvalid
+	}
+	if ctx.Err() != nil {
+		return authorization.Decision{}, authorization.ErrUnavailable
+	}
+	decision, err := checker.Check(ctx, request)
+	if err != nil {
+		return authorization.Decision{}, err
+	}
+	if decision.ModelID != revision.ModelID {
+		return authorization.Decision{}, authorization.ErrConflict
+	}
+	return decision, nil
 }
 
 // Session detail and event readers have an established hidden-or-missing 404

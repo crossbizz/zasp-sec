@@ -47,6 +47,37 @@ func TestProductMiddlewareAuthenticatesCookieAndOwnsRequestIdentity(t *testing.T
 	}
 }
 
+func TestProductMiddlewareDistinguishesSessionLookupFailureFromExpiredSession(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		dbErr  error
+		status int
+		code   string
+		retry  bool
+	}{
+		{name: "database unavailable", dbErr: errors.Join(ErrRepositoryUnavailable, context.DeadlineExceeded), status: http.StatusServiceUnavailable, code: "provider_unavailable", retry: true},
+		{name: "session missing", dbErr: ErrRepositoryNotFound, status: http.StatusUnauthorized, code: "authentication_required"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repository := &PostgresRepository{database: &inventoryJSONDatabase{err: test.dbErr}, currentAuthorization: true}
+			handler := newTestMiddleware(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Error("failed lookup reached a protected handler")
+			}), repository.Authenticate)
+			request := httptest.NewRequest(http.MethodGet, "https://app.zasp.test/api/v1/session/bootstrap", nil)
+			request.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: "session-fixture"})
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			var body struct {
+				Code      string `json:"code"`
+				Retryable bool   `json:"retryable"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || response.Code != test.status || body.Code != test.code || body.Retryable != test.retry {
+				t.Fatalf("got HTTP %d %+v, want %d %s (retryable=%t)", response.Code, body, test.status, test.code, test.retry)
+			}
+		})
+	}
+}
+
 func TestProductMiddlewareSeparatesAuthenticationAndBrowserMutationRejection(t *testing.T) {
 	identity := fixtureRequestIdentity(t)
 	next, err := NewRouter([]Operation{{Method: http.MethodPost, Pattern: "/api/v1/session/sign-out", Security: []CredentialKind{CredentialBrowserSession}, RequireCSRF: true, Handler: http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNoContent) })}})

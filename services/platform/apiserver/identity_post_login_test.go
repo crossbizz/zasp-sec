@@ -175,3 +175,55 @@ func TestP7PostLoginPendingOutput(t *testing.T) {
 		}
 	}
 }
+
+type postLoginRevisionCounter struct {
+	revision authorization.Revision
+	reads    int
+}
+
+func (r *postLoginRevisionCounter) Revision(context.Context, string) (authorization.Revision, error) {
+	r.reads++
+	return r.revision, nil
+}
+
+func TestPostLoginChecksShareSnapshotRevision(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		operation string
+		change    bool
+		want      error
+		checks    int
+	}{
+		{name: "bootstrap", operation: "bootstrapSession", checks: 12},
+		{name: "scope list", operation: "listSessionScopes", checks: 1},
+		{name: "projection advances during checks", operation: "bootstrapSession", change: true, want: authorization.ErrConflict, checks: 12},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			identity := fixtureRequestIdentity(t)
+			identity.credentialBinding = CredentialBinding{Kind: identity.CredentialKind, ID: "fixture-session", Digest: [32]byte{1}}
+			revision := authorization.Revision{OrganizationID: identity.Scope.OrganizationID().String(), Desired: 1, Applied: 1, Generation: 1, StoreID: "01K00000000000000000000001", ModelID: "01K00000000000000000000002"}
+			reader := &postLoginRevisionCounter{revision: revision}
+			tx := &postLoginOutputTx{t: t, snapshot: true, identity: identity, mutate: func(map[string]any) {}}
+			db := &PostgresJSONDatabase{driver: &postLoginOutputDriver{tx: tx}, currentAuthorization: true}
+			checks := 0
+			authorizer := &OpenFGAAuthorizer{
+				Resolver: &PostgresAuthorizationResolver{database: db}, Reader: reader, StoreID: revision.StoreID, ModelID: revision.ModelID,
+				Checker: authorizationDecisionFunc(func(context.Context, authorization.CheckRequest) (authorization.Decision, error) {
+					checks++
+					if test.change && checks == 1 {
+						reader.revision.Desired++
+						reader.revision.Applied++
+					}
+					return authorization.Decision{Allowed: true, ModelID: revision.ModelID}, nil
+				}),
+			}
+			_, err := authorizer.preparePostLogin(context.Background(), identity, RoutedOperation{OperationID: test.operation})
+			if !errors.Is(err, test.want) {
+				t.Fatalf("post-login authorization returned %v, want %v", err, test.want)
+			}
+			if tx.commits != 1 || reader.reads != 1 || checks != test.checks {
+				t.Fatalf("snapshot commits=%d revision reads=%d checks=%d, want 1, 1, %d", tx.commits, reader.reads, checks, test.checks)
+			}
+		})
+	}
+}
