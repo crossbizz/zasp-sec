@@ -1,143 +1,219 @@
 ---
 title: Zasp Firewall in practice
-description: 17 measured before-and-after comparisons on Zasp Firewall 0.1.0 across SQL, AI guardrails, MCP governance, ingress controls, live policy reload, and fail-open behavior.
+description: 17 real-world before-and-after tests of Zasp Firewall 0.1.0 across SQL, AI prompts, MCP tools, SSRF, rate limits, live reloads, and fail-open behavior.
 ---
 
-## Direct SQL injection rule check (Check 17)
+Here is what actually happened when we tested Zasp Firewall 0.1.0 across 17 real-world security scenarios—SQL, AI prompts, MCP tools, SSRF, rate limits, live config reloads, and failure handling. Every result below is a before-and-after measurement from local offline tests.
 
-The SQL injection rule fired in a direct local check against ZASP's Python SQLite sink boundary (`sqlite3` / `connection.execute`, `dialect="sqlite"`). The same fixed, harmless SQL candidate (`SELECT 1 /* audit fixture */`) carried a comment token (`/* audit fixture */`) marked as request input (`body.sample`). Switching only `sql_injection` across three modes produced three distinct outcomes:
+Ready to run it on your own app? [Try it in 60 seconds](/firewall/quickstart).
 
-- **Rule `off`**: returned `allow` and queued **0** detection events.
-- **`monitor` mode**: returned `monitor` and queued **1** `sql_injection` event whose request ID matched the synthetic request (with raw SQL evidence omitted).
-- **`block` mode**: raised a local `FirewallBlockedError` with status `403` and queued **1** `block` event matching the synthetic request ID.
+## Proof: SQL injection in three modes
 
-The check ended at the firewall boundary and opened **0 database connections** (executing **0 SQL statements**). With `block` mode still active, two controls on the same check both returned `allow` with **0** events: the same SQL string paired with an uncorrelated input (`"unrelated label"`), and a parameter placeholder (`SELECT ?`) paired with the comment token.
+We ran the same SQL injection fixture through Zasp's SQLite check under three settings, **opening 0 database connections**.
 
-![Direct SQL injection check across off, monitor, and block modes](../../assets/firewall/in-practice/sqli-three-modes.svg)
+<CardGroup cols={3}>
+  <Card title="Rule off" icon="circle-minus">
+    Allowed with **0** alerts and **0** DB connections.
+  </Card>
+  <Card title="Monitor mode" icon="eye">
+    Allowed, logged **1** `sql_injection` alert tied to the request ID.
+  </Card>
+  <Card title="Block mode" icon="shield-halved">
+    Stopped locally with **403**, logged **1** alert tied to the request ID, and opened **0** DB connections.
+  </Card>
+</CardGroup>
 
-<Info>
-**Keep Check 17 distinct from two other database checks below:**
-- **Check 06 (Parameterized lookup)** exercises a live FastAPI + SQLite lookup (`GET /users?name=O'Reilly`) with bound parameters; both unprotected and protected processes returned HTTP `200`, one matching row, and one SQLite statement.
-- **Check 15 (Tenant-scoped report)** exercises a separate opt-in SQL AST rule (`tenant_idor`) that verifies a tenant predicate against the active `set_tenant` context rather than SQL syntax breakout.
-</Info>
+- **Normal queries stay untouched:** Searching for "O'Reilly" with a parameterized query returned **200** in both runs, and uncorrelated inputs or `SELECT ?` placeholders stayed allowed even in block mode.
+- **Tenant scoping is opt-in:** Missing tenant filters are caught by a separate SQL AST rule (`tenant_idor`).
 
-Guidance: [OWASP SQL Injection Prevention](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html#parameterized-queries) · Rule details: [Classic application protection](/firewall/features/classic-protection)
+![SQL injection fixture checked in off, monitor, and block modes with zero database connections](../../assets/firewall/in-practice/sqli-three-modes.svg)
 
-## Scope, pinned build, and test fixtures
-
-Every observation on this page is scoped to **Zasp Firewall `0.1.0`** built from pinned commit [`1fd75dc22f6060fb9b959b0adbf56c5109279281`](https://github.com/crossbizz/zasp-firewall/tree/1fd75dc22f6060fb9b959b0adbf56c5109279281), evaluated on December 4, 2026 with **Python `3.13.9`**, **Node.js `22.23.1`**, and **Cargo `1.92.0`** on Apple Silicon macOS.
-
-- **Synthetic fixtures and sanitized output**: All 17 checks ran offline with zero Zasp tokens or external API calls, using in-memory SQLite, in-process ASGI/FastAPI clients, loopback HTTP stubs (`127.0.0.1`), local stdio MCP peers, temporary files, RFC 5737 documentation IPs (`203.0.113.0/24`, `198.51.100.0/24`), synthetic `example.test` emails, a fictional phone number, an AWS documentation example key ID, and local `zasp-firewall.toml` policies.
-- **Baseline methodology**: For Checks 01–13, 15, and 16, the baseline repeated the fixture operation without installing hooks. Check 17 toggled `sql_injection` across `off`, `monitor`, and `block`. Check 14 injected a synthetic check exception only in the protected run where the filesystem hook exists.
-- **External references**: OWASP links provide first-party defensive guidance. External incident advisories cited as context illustrate real-world failure modes and are not claims beyond the tested fixtures.
-
-<Accordion title="Build and environment notes (December 4, 2026)">
-  On the test date, public registry lookups for `zasp-firewall` on PyPI and `@zasp/firewall` on npm returned `404`, so both packages were built from the pinned source commit (`0.1.0`). The Python test environment with `fastapi==0.165.1` pinned `opentelemetry-api==1.45.0` after reproducing a `get_logger()` error under `1.46.0` even on a plain FastAPI app.
-</Accordion>
-
-![At-a-glance scorecard of all 17 local comparisons on Zasp Firewall 0.1.0](../../assets/firewall/in-practice/scorecard-17-checks.svg)
-
-## Where Zasp Firewall intervenes vs. what stays in your application
-
-Zasp Firewall runs inside your application process. Python and Node.js hooks intercept supported boundaries—framework ingress middleware, database drivers, outbound `fetch`/sockets, subprocesses, filesystem reads, LLM SDKs, and MCP clients and servers—and query `zasp-core` (pure Rust, zero I/O, zero threads) for a verdict. Classic sink rules correlate captured request inputs with sink arguments so ordinary application code runs untouched. See [How Zasp Firewall works](/firewall/how-it-works).
-
-![Where Zasp Firewall intervenes vs. what stays in your application](../../assets/firewall/in-practice/request-path-boundaries.svg)
-
-<Warning title="Two material limitations observed in testing">
-  1. **MCP registry policy acted after peers started (Check 10)**: All three stdio MCP peers—approved, unregistered, and explicitly blocked—launched and completed the MCP handshake before ZASP restricted `tools/list` (`2, 0, 0`) and `tools/call` (`1, 0, 0`). Your application still owns which stdio processes it launches.
-  2. **A file read proceeded when the filesystem check failed (Check 14)**: Under an injected check exception with `path_traversal = "block"`, the Node.js `readFileSync` call failed open and returned the fixture bytes while ZASP recorded `1` internal error. Treat `internal_errors` and hook health telemetry as a security signal.
+<Warning title="Two limits to know up front">
+  1. **MCP servers start before tool rules apply** — Zasp blocked unregistered and blocked local stdio servers from listing or running tools (0 runs), but those server processes still launched first. Your app still chooses which local binaries to start.
+  2. **Hook errors fail open by design** — When we simulated an error inside a file check, the read still succeeded so the app stayed up, and Zasp logged 1 internal error. Alert on `internal_errors` in production.
 </Warning>
 
-![Two material limitations observed in testing: Check 10 and Check 14](../../assets/firewall/in-practice/limitations-and-tradeoffs.svg)
+## All 17 measured results
 
-## 1. At the database boundary (Checks 17, 06, 15)
+Explore every before-and-after test by layer. Expand any check to see exact counts, controls, and OWASP references.
 
-See [Classic application protection](/firewall/features/classic-protection) for SQL token analysis and [Access control, rate limiting, and tenant IDOR](/firewall/features/access-control-and-idor) for SQL AST tenant scoping.
+<Tabs>
+  <Tab title="Database (3)">
+    - SQL injection stopped locally with **403** and **0** DB connections; parameterized lookup for "O'Reilly" returned **200** in both runs.
+    - Unscoped tenant report blocked before SQLite ran a single statement (**0** statements traced).
+    - Learn more: [Classic application protection](/firewall/features/classic-protection) · [Access control, rate limiting, and tenant IDOR](/firewall/features/access-control-and-idor)
 
-| Check | Without ZASP enforcement | With ZASP enforcement | Why it matters & OWASP guidance |
-| --- | --- | --- | --- |
-| **17. SQL injection rule** | Rule `off`. The fixed SQL candidate (`SELECT 1 /* audit fixture */`) with request-tagged comment returned `allow` and emitted `0` detection events (`0` DB connections). | `monitor` logged `sql_injection`; `block` raised local `FirewallBlockedError` (`403`) and logged `block`. Both events matched their request IDs and omitted raw evidence. Uncorrelated comment and `SELECT ?` placeholder controls stayed `allow` in `block` mode (`0` DB connections). | Confirms the detector reacts when request input alters SQL structure without blocking uncorrelated text or placeholders. Bound parameters remain the primary SQLi defense. [OWASP SQL Injection Prevention](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html#parameterized-queries) |
-| **06. Parameterized lookup** | Fresh FastAPI + SQLite process sent `GET /users?name=O'Reilly` using `WHERE name = ?`; returned HTTP `200`, row `[[2, "O'Reilly"]]`, and `1` SQLite statement. | Identical HTTP `200`, row `[[2, "O'Reilly"]]`, and `1` SQLite statement with FastAPI and SQLite hooks active. | An apostrophe in bound data is ordinary input, not SQL syntax. Confirms ZASP preserves parameterized queries without false positives. *Context*: [WordPress SQLi advisory](https://github.com/WordPress/wordpress-develop/security/advisories/GHSA-xc9c-4hg4-h4jg). [OWASP Query Parameterization](https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html) |
-| **15. Tenant-scoped report** | SQLite ran both an unscoped report (`SELECT COUNT(*) FROM invoice_fixture`) and a tenant-scoped report (`WHERE tenant_id = ?`). Each ran `1` statement and counted the single synthetic row (`1`). | Opt-in `tenant_idor` (`mode = "block"`) raised `FirewallBlockedError` (`tenant_idor`, matching request ID) on the unscoped report before SQLite saw a statement (`0` statements traced). The bound tenant-scoped query ran once (`1` statement) and returned `1`. | Adds SQL AST verification of a tenant predicate against the active `set_tenant` identity. The application still owns tenant authentication and object-level authorization. *Context*: [ZITADEL cross-org advisory](https://github.com/zitadel/zitadel/security/advisories/GHSA-wr6r-59xg-4pj2). [OWASP API1 Broken Object Level Authorization](https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization/#how-to-prevent) |
+    <AccordionGroup>
+      <Accordion title="Check 17 · SQL injection rule — Stopped with 403 before opening a DB connection">
+        - **Without Zasp:** With `sql_injection` off, the fixed SQL candidate carrying a request-tagged comment returned allow with **0** detection events and **0** database connections.
+        - **With Zasp:** Monitor mode logged **1** `sql_injection` event matching the request ID (omitting raw SQL); block mode raised a local `FirewallBlockedError` (**403**) and logged **1** block event with **0** DB connections, while uncorrelated inputs and `SELECT ?` placeholder controls stayed allowed.
+        - **Why it matters:** The detector acts only when request input alters SQL structure without breaking placeholders or unrelated text, while bound parameters remain the primary defense ([OWASP SQL Injection Prevention](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html#parameterized-queries)).
+      </Accordion>
 
-## 2. At the model boundary: AI and LLM guardrails (Checks 03, 07, 08, 09)
+      <Accordion title="Check 06 · Parameterized lookup (O'Reilly) — Passed cleanly with 200">
+        - **Without Zasp:** A FastAPI + SQLite lookup for "O'Reilly" using a bound parameter returned HTTP **200**, **1** matching row, and **1** SQLite statement.
+        - **With Zasp:** Returned the exact same HTTP **200**, **1** matching row, and **1** SQLite statement with FastAPI and SQLite hooks active.
+        - **Why it matters:** Apostrophes in real customer names are ordinary data, not SQL syntax, so parameterized queries pass without false positives ([OWASP Query Parameterization](https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html); context: [WordPress SQLi advisory](https://github.com/WordPress/wordpress-develop/security/advisories/GHSA-xc9c-4hg4-h4jg)).
+      </Accordion>
 
-See [AI and LLM guardrails](/firewall/features/ai-and-llm-guardrails) for the 11 guardrail rules, streaming `StreamScanner` behavior, and supported provider SDKs.
+      <Accordion title="Check 15 · Tenant-scoped report — Unscoped query blocked (0 SQLite statements)">
+        - **Without Zasp:** SQLite executed both an unscoped invoice count and a tenant-scoped report, running **1** statement each and returning the synthetic row count (**1**).
+        - **With Zasp:** Opt-in `tenant_idor` raised `FirewallBlockedError` (matching request ID) on the unscoped report before SQLite saw a statement (**0** statements traced), while the bound tenant-scoped query ran once (**1** statement) and returned **1**.
+        - **Why it matters:** SQL AST verification checks for a tenant predicate against the active `set_tenant` identity while your app still owns authentication and object-level authorization ([OWASP API1 Broken Object Level Authorization](https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization/#how-to-prevent); context: [ZITADEL cross-org advisory](https://github.com/zitadel/zitadel/security/advisories/GHSA-wr6r-59xg-4pj2)).
+      </Accordion>
+    </AccordionGroup>
+  </Tab>
 
-```mermaid
-flowchart TD
-  App["Application / OpenAI SDK"] --> Guard{"ZASP LLM Hook (zasp-core)"}
-  Guard -->|"Check 07: AWS sample key ID"| Block["Local 403 FirewallBlockedError<br/>0 HTTP POSTs sent to stub"]
-  Guard -->|"Checks 03 & 09: Prompt / JSON tool output"| RedactOut["Mask to [REDACTED:rule]<br/>keep call_id & caller object intact"]
-  RedactOut --> Stub["Model Provider / Local Stub"]
-  Stub -->|"Checks 03 & 08: Reply & 3-chunk SSE phone"| RedactIn["Reply Hook / StreamScanner<br/>Mask to [REDACTED:pii.*]"]
-  RedactIn --> AppOut["App receives masked text + normal stop event"]
-```
+  <Tab title="AI & LLMs (4)">
+    - AWS example key stopped locally with **403** — **0** HTTP calls reached the model.
+    - Emails, generic API keys, JSON tool outputs, and phone numbers split across **3** SSE chunks were masked in transit while clean text passed verbatim.
+    - Learn more: [AI and LLM guardrails](/firewall/features/ai-and-llm-guardrails)
 
-| Check | Without ZASP enforcement | With ZASP enforcement | Why it matters & OWASP guidance |
-| --- | --- | --- | --- |
-| **03. OpenAI request and reply** | Loopback Chat Completions stub received the raw synthetic email and synthetic API key; the app received the raw synthetic email in the reply. | Stub received `[REDACTED:pii.email]` and `[REDACTED:secret.generic_api_key]`; app received `[REDACTED:pii.email]`. Clean prompt and reply passed verbatim. | Bidirectional masking at the SDK boundary limits disclosure of policy-recognized PII and generic key patterns on both egress and ingress. [OWASP LLM02 Sensitive Information Disclosure](https://genai.owasp.org/llm2026/llm022026-sensitive-information-disclosure/) |
-| **07. Sample AWS key ID** | `1` HTTP `POST /v1/chat/completions` delivered the AWS documentation example key ID to the local stub and received a normal reply. | `secret.aws_access_key` raised a local `FirewallBlockedError` (`403`) before any network call (`0` HTTP requests reached the stub). A clean prompt on the same client succeeded (`1` POST). | Pre-transport blocking keeps recognized high-risk credentials inside the process rather than reaching an external provider. *Context*: [Notion third-party AI vendor advisory](https://www.notion.com/security/advisories/security-incident-involving-a-third-party-ai-vendor). [OWASP Secrets Management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html) |
-| **08. Streamed phone number** | App received the full fictional phone number split across three SSE text deltas (`202-`, `555-`, `0142`). | Stub emitted the same SSE frames; app received `[REDACTED:pii.phone]`, intact surrounding text, and a normal `stop` event. Clean streamed text matched verbatim with shifted chunk boundaries. | Identifiers frequently span SSE chunks; consumers should rely on assembled text and finish semantics rather than raw delta splits. *Context*: [Cloudflare cache exposure report](https://blog.cloudflare.com/kv-cache-exposure-remediation/). [OWASP LLM02 Sensitive Information Disclosure](https://genai.owasp.org/llm2026/llm022026-sensitive-information-disclosure/) |
-| **09. Structured tool output** | OpenAI Responses API stub received the synthetic email verbatim inside a JSON `function_call_output` payload. | Email field arrived masked as `[REDACTED:pii.email]`. Sibling JSON fields, user text, tool name, `call_id`, and the caller's original in-memory object remained unchanged. | Tool results are a distinct model egress path from user prompts and require the same data masking. [OWASP LLM02 Sensitive Information Disclosure](https://genai.owasp.org/llm2026/llm022026-sensitive-information-disclosure/) |
+    <AccordionGroup>
+      <Accordion title="Check 03 · OpenAI prompt and reply — PII and API key masked both ways">
+        - **Without Zasp:** The local Chat Completions stub received the raw synthetic email and API key, and the app received the raw email back in the reply.
+        - **With Zasp:** The stub received `[REDACTED:pii.email]` and `[REDACTED:secret.generic_api_key]`, the app received `[REDACTED:pii.email]` in the reply, and clean prompts and replies passed verbatim.
+        - **Why it matters:** Bidirectional redaction at the SDK boundary limits disclosure of policy-recognized PII and API keys on both requests and responses ([OWASP LLM02 Sensitive Information Disclosure](https://genai.owasp.org/llm2026/llm022026-sensitive-information-disclosure/)).
+      </Accordion>
 
-## 3. At the agentic and MCP boundary (Checks 04, 10, 11, 12)
+      <Accordion title="Check 07 · Sample AWS key in prompt — Blocked locally (0 HTTP calls)">
+        - **Without Zasp:** **1** HTTP POST delivered the AWS documentation example key ID to the local stub and received a normal reply.
+        - **With Zasp:** `secret.aws_access_key` raised a local `FirewallBlockedError` (**403**) before any network call (**0** HTTP requests reached the stub), while a clean prompt on the same client succeeded (**1** POST).
+        - **Why it matters:** Pre-transport blocking keeps recognized high-risk credentials inside your process instead of leaking them to a model provider ([OWASP Secrets Management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html); context: [Notion third-party AI vendor advisory](https://www.notion.com/security/advisories/security-incident-involving-a-third-party-ai-vendor)).
+      </Accordion>
 
-See [Stopping agentic and MCP attacks](/firewall/features/agentic-and-mcp) for MCP server registry configuration, 7 tool risk classes, and role-based `tools/list` and `tools/call` enforcement.
+      <Accordion title="Check 08 · Phone number split across 3 SSE chunks — Redacted in stream">
+        - **Without Zasp:** The app received the full fictional phone number split across **3** SSE text deltas ("202-", "555-", "0142").
+        - **With Zasp:** The stub emitted the same SSE frames, and the app received `[REDACTED:pii.phone]`, intact surrounding text, and a normal stop event (clean streamed text matched verbatim with shifted chunk boundaries).
+        - **Why it matters:** Personal identifiers often span streaming chunks, so cross-chunk scanning protects streaming replies without breaking finish semantics ([OWASP LLM02 Sensitive Information Disclosure](https://genai.owasp.org/llm2026/llm022026-sensitive-information-disclosure/); context: [Cloudflare cache exposure report](https://blog.cloudflare.com/kv-cache-exposure-remediation/)).
+      </Accordion>
 
-![MCP client and server enforcement paths across Checks 04, 10, 11, and 12](../../assets/firewall/in-practice/mcp-enforcement-flow.svg)
+      <Accordion title="Check 09 · Structured JSON tool output — Email masked, caller object intact">
+        - **Without Zasp:** The local Responses API stub received the synthetic email verbatim inside a JSON `function_call_output` payload.
+        - **With Zasp:** The email field arrived masked as `[REDACTED:pii.email]`, while sibling JSON fields, user text, tool name, `call_id`, and the caller's original in-memory object stayed unchanged.
+        - **Why it matters:** Tool results are a separate egress path into the model and need the same automatic masking as user prompts ([OWASP LLM02 Sensitive Information Disclosure](https://genai.owasp.org/llm2026/llm022026-sensitive-information-disclosure/)).
+      </Accordion>
+    </AccordionGroup>
+  </Tab>
 
-| Check | Without ZASP enforcement | With ZASP enforcement | Why it matters & OWASP guidance |
-| --- | --- | --- | --- |
-| **04. MCP client roles** | `guest` and `librarian` both saw `read_title` in `tools/list` and ran the tool once (`1` server execution each). | `guest` saw `0` tools, received `isError=True` with the matching request ID on `tools/call`, and recorded `0` server executions (`mcp.tool_role_denied`). `librarian` saw `read_title`, ran it once, and received `"The Paper Observatory"` (`1` execution). | Role policy gates both tool discovery and invocation on the client SDK boundary. Role identity came from the fixture; apps must authenticate callers first. [OWASP MCP Authentication and Authorization](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html#6-authentication-authorization-transport-security) |
-| **10. MCP server registry** | All three stdio peers (approved, unregistered, blocked) started, completed the handshake, listed `2` tools each (`2, 2, 2`), and ran `1` handler each (`1, 1, 1`). | **Limitation**: All three peers still started and completed the handshake (`startup` logged for all three). After startup, listed tools were `2, 0, 0` and handler runs were `1, 0, 0` for approved, unregistered, and blocked peers; ZASP logged `mcp.server_unapproved` and `mcp.server_blocked`. | Tested registry policy governs tool discovery and invocation *after* process startup. The application still owns which local stdio processes it spawns. [OWASP MCP9 Shadow MCP Servers](https://owasp.org/projects/mcp-top-10?tab=top10#mcp9-2025-shadow-mcp-servers) |
-| **11. MCP risk ceiling** | `observer` and `editor` both matched `allow_tools = ["*"]` and updated the display (`2` writes recorded by the server). | `observer` (`max_risk = "read"`) still read the display, while `update_display` was hidden from `tools/list`, denied with `isError=True` and `mcp.tool_risk_denied`, and triggered `0` writes. `editor` (`max_risk = "write"`) performed the update (`1` write total). | A risk ceiling keeps wildcard tool grants bounded to a role's maximum allowed risk tier. [OWASP MCP Least Privilege](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html#1-principle-of-least-privilege) |
-| **12. MCP server authorization** | Two identical JSON-RPC `POST /mcp` calls over stateless Streamable HTTP returned HTTP `200` and ran the handler once each. | Both responses stayed HTTP `200`. The unconfigured role received `isError=True` and `0` handler runs (`mcp.tool_role_denied` at `server.call_tool`). The `editor` role received `isError=False` and `1` handler run. | Over MCP HTTP, evaluate `isError` and handler execution counts rather than HTTP status alone. The server app still authenticates callers before attaching actor context. [OWASP MCP Authentication and Authorization](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html#6-authentication-authorization-transport-security) |
+  <Tab title="MCP & Agents (4)">
+    - Unauthorized roles and risk-capped roles saw **0** restricted tools, got graceful `isError=True` denials, and triggered **0** server executions.
+    - Unregistered and blocked local stdio servers were blocked from listing or running tools (**0** runs), though those processes still started first (Check 10).
+    - Learn more: [Stopping agentic and MCP attacks](/firewall/features/agentic-and-mcp)
 
-## 4. Requests, outbound network, subprocesses, policy reload, and failures (Checks 01, 02, 05, 13, 14, 16)
+    <AccordionGroup>
+      <Accordion title="Check 04 · MCP client roles — Guest saw 0 tools and ran 0 handlers">
+        - **Without Zasp:** Both guest and librarian saw `read_title` in `tools/list` and ran it once (**1** server execution each).
+        - **With Zasp:** Guest saw **0** tools, received `isError=True` with the matching request ID and **0** executions (`mcp.tool_role_denied`), while librarian still saw and ran `read_title` once (**1** execution) and received "The Paper Observatory".
+        - **Why it matters:** Role policy gates both tool discovery and invocation at the client boundary once your app authenticates the caller ([OWASP MCP Authentication and Authorization](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html#6-authentication-authorization-transport-security)).
+      </Accordion>
 
-See [Classic application protection](/firewall/features/classic-protection) (`ssrf`, `shell_injection`, `path_traversal`), [Access control, rate limiting, and tenant IDOR](/firewall/features/access-control-and-idor) (`ingress.*`, `rate_limits`, `attack_wave`), and [Configuration and policy file](/firewall/operations/configuration) (live TOML reload and JSONL audit logs).
+      <Accordion title="Check 10 · MCP server registry — Unapproved peers got 0 tools and 0 runs (known limit)">
+        - **Without Zasp:** All **3** local stdio peers (approved, unregistered, blocked) started, completed the handshake, listed **2** tools each (**2, 2, 2**), and ran **1** handler each (**1, 1, 1**).
+        - **With Zasp:** All **3** peers still started and completed the handshake, then listed tools dropped to **2, 0, 0** and handler runs dropped to **1, 0, 0**, with `mcp.server_unapproved` and `mcp.server_blocked` logged.
+        - **Why it matters:** Registry policy governs tool use after peer startup, so your app still decides which local stdio processes to spawn ([OWASP MCP9 Shadow MCP Servers](https://owasp.org/projects/mcp-top-10?tab=top10#mcp9-2025-shadow-mcp-servers)).
+      </Accordion>
 
-```mermaid
-flowchart TD
-  R1["1. mode = block -> HTTP 403 (0 runs)<br/>JSONL: block + matching req_id"] --> R2["2. Edit to monitor -> HTTP 200 (1 run)<br/>JSONL: monitor"]
-  R2 --> R3["3. Invalid TOML edit -> rejected<br/>Keeps monitor active -> HTTP 200 (2 runs)"]
-  R3 --> R4["4. Edit to block -> HTTP 403 (still 2 runs)<br/>JSONL: block + req_id, body marker absent"]
-```
+      <Accordion title="Check 11 · MCP risk ceiling — Read-only role blocked from write tool (0 writes)">
+        - **Without Zasp:** Both observer and editor matched `allow_tools = ["*"]` and updated the display (**2** writes recorded by the server).
+        - **With Zasp:** Observer (`max_risk = "read"`) could still read, while `update_display` was hidden from `tools/list` and denied with `isError=True` (`mcp.tool_risk_denied`, **0** writes); editor (`max_risk = "write"`) ran the update (**1** write total).
+        - **Why it matters:** A risk ceiling keeps wildcard tool grants safely bounded to each role's maximum allowed risk tier ([OWASP MCP Least Privilege](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html#1-principle-of-least-privilege)).
+      </Accordion>
 
-| Check | Without ZASP enforcement | With ZASP enforcement | Why it matters & OWASP guidance |
-| --- | --- | --- | --- |
-| **01. FastAPI ingress and quota** | Blocked-CIDR peer reached `POST /preview` and got `200`; three same-peer calls all returned `200` (`3` handler runs). | CIDR peer (`203.0.113.17` in `203.0.113.0/24`) got `403` with a request ID and `0` handler runs. Allowed peer (`198.51.100.10`) got `200, 200, 429` with `Retry-After` and `2` handler runs. A second peer (`198.51.100.11`) still got `200` on `POST /preview`, and the limited peer still got `200` on `GET /health`. | Stops configured peers before application work runs and scopes per-route quotas without starving unrelated routes or clients. [OWASP API4 Unrestricted Resource Consumption](https://api-security.owasp.org/editions/2023/en/0xa4-unrestricted-resource-consumption/#how-to-prevent) |
-| **02. Node loopback fetch** | Both the request-supplied loopback URL and the app-owned health-check URL returned `200`; listener counted `2` TCP connections and `2` `GET /health` calls. | Request-tagged URL raised `FirewallBlockedError` (`ssrf`, matching request ID) before any socket connected (`0` TCP connections). App-owned health check to the same URL returned `200`, accounting for the listener's only TCP connection (`1`) and `GET /health` (`1`). | Input correlation blocks request-controlled internal destinations before connect time while letting app-owned loopback health checks pass. (Fixture used a literal loopback URL and explicit request context.) [OWASP API7 Server-Side Request Forgery](https://api-security.owasp.org/editions/2023/en/0xa7-server-side-request-forgery/#how-to-prevent) |
-| **05. Policy reload and JSONL** | All four `POST /preview` requests returned `200`; local TOML edits had no effect and no ZASP audit file was written. | One running FastAPI app returned `403, 200, 200, 403` (`2` handler runs) across `block -> monitor -> invalid edit -> block`. Invalid edit left `monitor` active. JSONL logged `block, monitor, monitor, block`, matched both blocked request IDs, and omitted the synthetic request body marker. | Bad configuration edits keep the last valid policy active instead of dropping rules, and metadata-only audit records correlate denials by request ID without storing request bodies. [OWASP Security Misconfiguration](https://top10.owasp.org/2025/A02_2025-Security_Misconfiguration/) · [OWASP Security Logging and Alerting Failures](https://top10.owasp.org/2025/A09_2025-Security_Logging_and_Alerting_Failures/) |
-| **13. Subprocess argument handling** | Both fixed-child `execFileSync(..., { shell: false })` calls received catalog labels with punctuation and a flag-like value after `--` unchanged as one argument. | Identical child outputs; ZASP recorded `2` shell checks and `0` blocks in `block` mode. | A fixed executable, explicit argument array, `--` separator, and `shell: false` preserve argument boundaries; confirms ZASP stays compatible with safe subprocess execution. [OWASP OS Command Injection Defense](https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html#primary-defenses) |
-| **14. File-hook fault** | Three ordinary `readFileSync` calls returned identical local fixture bytes. | **Limitation**: With one injected check exception during the middle read (`path_traversal = "block"`), all three reads still returned the fixture bytes. ZASP recorded `1` internal error and `2` completed path checks, and the `fs` hook stayed active. | Illustrates the fail-open trade-off: the file read proceeded while its check failed. Monitor `internal_errors` and hook health as a security signal. *Context*: [Cloudflare Dec 2025 outage postmortem](https://blog.cloudflare.com/5-december-2025-outage/). [OWASP Mishandling of Exceptional Conditions](https://top10.owasp.org/2025/A10_2025-Mishandling_of_Exceptional_Conditions/) |
-| **16. Repeated ingress denials** | All `8` local FastAPI requests returned `200` and executed the handler. | Three policy denials (`ingress.blocked_bot`) emitted `1` correlated `ingress.attack_wave` event (a fourth denial kept the wave count at `1`). During the opt-in cooldown, the same synthetic peer's ordinary `GET /health` returned `403` while another peer got `200` (`3` handler runs total). | Per-source correlation turns repeated hits into one wave event and an optional short cooldown without impacting other peers. (Measured at 8 in-process requests.) *Context*: [Cloudflare Q3 2026 DDoS report](https://blog.cloudflare.com/ddos-threat-report-2026-q3). [OWASP Bot Management and Anti-Automation](https://cheatsheetseries.owasp.org/cheatsheets/Bot_Management_and_Anti-Automation_Cheat_Sheet.html#logging-and-monitoring) |
+      <Accordion title="Check 12 · MCP HTTP server authorization — Unconfigured role denied (0 handler runs)">
+        - **Without Zasp:** Two identical JSON-RPC POST /mcp calls over stateless Streamable HTTP returned HTTP **200** and ran the handler once each.
+        - **With Zasp:** Both responses stayed HTTP **200**, while the unconfigured role received `isError=True` and **0** handler runs (`mcp.tool_role_denied`), and editor received `isError=False` and **1** handler run.
+        - **Why it matters:** Over MCP HTTP, check `isError` and handler execution counts rather than HTTP status alone—and authenticate callers before attaching actor context ([OWASP MCP Authentication and Authorization](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html#6-authentication-authorization-transport-security)).
+      </Accordion>
+    </AccordionGroup>
+  </Tab>
 
-## What stays in your application
+  <Tab title="App & Ops (6)">
+    - Blocked CIDRs, per-route **429** quotas, attack-wave cooldowns, and request-linked loopback SSRF stopped before reaching handlers or sockets (**0** runs / **0** TCP connections).
+    - Live `zasp-firewall.toml` reload survived an invalid edit by keeping the last valid policy active, and JSONL logs omitted request body markers.
+    - Learn more: [Classic application protection](/firewall/features/classic-protection) · [Access control, rate limiting, and tenant IDOR](/firewall/features/access-control-and-idor) · [Configuration and policy file](/firewall/operations/configuration)
 
-Zasp Firewall adds in-process enforcement and metadata-only audit events at supported boundaries; it does not replace foundational application security controls:
+    <AccordionGroup>
+      <Accordion title="Check 01 · Ingress CIDR block and per-route quota — 403 block and 429 throttle">
+        - **Without Zasp:** The blocked-CIDR peer reached POST /preview with **200**, and **3** same-peer requests all returned **200** (**3** handler runs).
+        - **With Zasp:** The blocked-CIDR peer got **403** with a request ID and **0** handler runs; the allowed peer got **200, 200, 429** with `Retry-After` (**2** handler runs), while another peer on /preview and the limited peer on GET /health still got **200**.
+        - **Why it matters:** Ingress lists drop unwanted peers before app work runs, and per-route quotas throttle noisy callers without starving other routes or users ([OWASP API4 Unrestricted Resource Consumption](https://api-security.owasp.org/editions/2023/en/0xa4-unrestricted-resource-consumption/#how-to-prevent)).
+      </Accordion>
 
-- **Use bound parameters** for every SQL query and explicit argument arrays with `shell: false` for subprocesses (Checks 06, 13, 17).
-- **Authenticate actors first** before calling `set_user` / `setUser` or `set_tenant` / `setTenant`, and keep object-level authorization inside the service that owns the resource (Checks 04, 12, 15).
-- **Allowlist local binaries** before launching stdio MCP servers, since registry rules in the tested build governed tool use after peer startup (Check 10).
-- **Alert on hook faults** (`internal_errors` and hook state in heartbeats/logs), because fail-open allows operations to proceed if a sink check fails (Check 14).
+      <Accordion title="Check 02 · Node loopback fetch (SSRF) — Request URL blocked (0 TCP connections)">
+        - **Without Zasp:** Both the user-supplied loopback URL and the app-owned health check returned **200** (**2** TCP connections and **2** GET calls on the listener).
+        - **With Zasp:** The request-tagged URL raised `FirewallBlockedError` (`ssrf`, matching request ID) with **0** TCP connections, while the app-owned health check still returned **200** (**1** TCP connection and **1** GET).
+        - **Why it matters:** Input correlation stops request-controlled internal destinations before connect time while letting your app's own loopback health checks succeed ([OWASP API7 Server-Side Request Forgery](https://api-security.owasp.org/editions/2023/en/0xa7-server-side-request-forgery/#how-to-prevent)).
+      </Accordion>
 
-Reference guidance: [OWASP SQL Injection Prevention](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html) · [OWASP Authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)
+      <Accordion title="Check 05 · Live TOML reload and JSONL audit — Invalid edit safely ignored">
+        - **Without Zasp:** All **4** POST /preview requests returned **200**; local policy edits had no effect and no Zasp audit file was written.
+        - **With Zasp:** One running FastAPI app returned **403, 200, 200, 403** (**2** handler runs) across block, monitor, an invalid TOML edit (which kept monitor active), and block again; JSONL logged block, monitor, monitor, block, matched both blocked request IDs, and omitted the synthetic body marker.
+        - **Why it matters:** Bad config edits leave the last valid policy active instead of dropping rules, and metadata-only logs correlate denials without storing request bodies ([OWASP Security Misconfiguration](https://top10.owasp.org/2025/A02_2025-Security_Misconfiguration/) · [OWASP Security Logging and Alerting Failures](https://top10.owasp.org/2025/A09_2025-Security_Logging_and_Alerting_Failures/)).
+      </Accordion>
 
-## Related firewall pages
+      <Accordion title="Check 13 · Safe subprocess arguments — 0 false positives in block mode">
+        - **Without Zasp:** Both fixed-child `execFileSync` calls with `shell: false` passed punctuation and a flag-like value after `--` unchanged as one argument.
+        - **With Zasp:** Produced identical child outputs while recording **2** shell checks and **0** blocks in block mode.
+        - **Why it matters:** A fixed executable, explicit argument array, `--` separator, and `shell: false` preserve argument boundaries, and Zasp stays compatible with safe subprocess calls ([OWASP OS Command Injection Defense](https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html#primary-defenses)).
+      </Accordion>
+
+      <Accordion title="Check 14 · File-hook fault injection — Failed open with 1 internal error (known limit)">
+        - **Without Zasp:** Three ordinary `readFileSync` calls returned identical local fixture bytes.
+        - **With Zasp:** Under **1** injected check exception during the middle read (`path_traversal = "block"`), all **3** reads still succeeded; Zasp recorded **1** internal error and **2** completed path checks, and the filesystem hook stayed active.
+        - **Why it matters:** Fail-open keeps your app running during hook faults, so treat `internal_errors` and hook health telemetry as a production security alert ([OWASP Mishandling of Exceptional Conditions](https://top10.owasp.org/2025/A10_2025-Mishandling_of_Exceptional_Conditions/); context: [Cloudflare Dec 2025 outage postmortem](https://blog.cloudflare.com/5-december-2025-outage/)).
+      </Accordion>
+
+      <Accordion title="Check 16 · Repeated ingress denials — Attack wave and cooldown isolated to offender">
+        - **Without Zasp:** All **8** local FastAPI requests returned **200** and executed the handler.
+        - **With Zasp:** Three bot denials (`ingress.blocked_bot`) emitted **1** correlated `ingress.attack_wave` event (a 4th denial kept the count at **1**); during the opt-in cooldown, that peer's GET /health returned **403** while another peer still got **200** (**3** handler runs total).
+        - **Why it matters:** Per-source correlation turns repeated hits into one wave alert and a short hold without impacting healthy callers ([OWASP Bot Management and Anti-Automation](https://cheatsheetseries.owasp.org/cheatsheets/Bot_Management_and_Anti-Automation_Cheat_Sheet.html#logging-and-monitoring); context: [Cloudflare Q3 2026 DDoS report](https://blog.cloudflare.com/ddos-threat-report-2026-q3)).
+      </Accordion>
+    </AccordionGroup>
+  </Tab>
+</Tabs>
+
+## Where Zasp fits vs. what stays in your app
+
+Zasp enforces runtime checks at supported in-process boundaries using a pure Rust core, while foundational controls stay in your application. See [How Zasp Firewall works](/firewall/how-it-works) and OWASP guidance on [SQL Injection Prevention](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html) and [Authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html).
+
+![Request flow inside your app process showing what Zasp enforces and what your app still owns](../../assets/firewall/in-practice/request-path-boundaries.svg)
+
+## Try it yourself
+
+<Steps>
+  <Step title="Add Zasp to a Python or Node.js app">
+    Follow the [60-second quickstart](/firewall/quickstart) to install one package and verify active hooks locally—no account, token, or sidecar required.
+  </Step>
+  <Step title="Start in monitor mode">
+    Set `ZASP_FIREWALL_MODE=monitor` to observe detections and request IDs in your logs without interrupting live traffic.
+  </Step>
+  <Step title="Flip one rule to block with live reload">
+    Add a local `zasp-firewall.toml` file and switch a rule like `sql_injection` to block—edits reload live without restarting your process. See [Configuration and policy file](/firewall/operations/configuration).
+  </Step>
+</Steps>
 
 <CardGroup cols={2}>
   <Card title="Classic application protection" icon="shield-halved" href="/firewall/features/classic-protection">
-    SQL injection, shell `argv` vs. shell mode, path traversal, SSRF, NoSQL injection, and prototype pollution.
+    SQL injection, shell arguments, path traversal, SSRF, NoSQL, and prototype pollution.
   </Card>
   <Card title="Access control, rate limiting, and tenant IDOR" icon="lock" href="/firewall/features/access-control-and-idor">
-    Ingress CIDR/user/bot blocking, per-route `429` quotas, attack-wave correlation, and SQL AST tenant scoping.
+    Ingress CIDR and bot blocking, per-route quotas, attack waves, and SQL tenant scoping.
   </Card>
   <Card title="AI and LLM guardrails" icon="sparkles" href="/firewall/features/ai-and-llm-guardrails">
-    Pre-network secret blocking, bidirectional PII redaction, streaming SSE `StreamScanner`, and tool-result protection.
+    Pre-network secret blocking, bidirectional PII redaction, SSE streaming, and tool outputs.
   </Card>
   <Card title="Stopping agentic and MCP attacks" icon="robot" href="/firewall/features/agentic-and-mcp">
-    MCP server registry policy, 7 tool risk classes, per-role `tools/list` filtering, and graceful `isError=True` denials.
+    MCP server registry policy, tool risk ceilings, and per-role discovery and call rules.
   </Card>
 </CardGroup>
+
+## Test scope and methodology
+
+<Accordion title="How we tested this (Zasp Firewall 0.1.0, fixtures, and scope)">
+  - **Pinned build:** Zasp Firewall 0.1.0 built from commit [`1fd75dc22f6060fb9b959b0adbf56c5109279281`](https://github.com/crossbizz/zasp-firewall/tree/1fd75dc22f6060fb9b959b0adbf56c5109279281), tested December 4, 2026 on Apple Silicon macOS with Python 3.13.9, Node.js 22.23.1, and Cargo 1.92.0.
+  - **Offline synthetic fixtures:** All 17 checks ran offline with zero Zasp tokens or external API calls using in-memory SQLite, in-process FastAPI clients, loopback HTTP stubs (127.0.0.1), local stdio MCP peers, temporary files, RFC 5737 documentation IPs (203.0.113.0/24, 198.51.100.0/24), synthetic example.test emails, a fictional phone number, an AWS documentation example key ID, and local `zasp-firewall.toml` policies.
+  - **Before-and-after baselines:** Checks 01–13, 15, and 16 repeated each fixture without hooks installed. Check 17 toggled `sql_injection` across off, monitor, and block. Check 14 injected a synthetic check exception only in the protected run where the filesystem hook exists. All outputs are sanitized metadata only.
+  - **Environment notes:** On December 4, 2026, public registry lookups for `zasp-firewall` on PyPI and `@zasp/firewall` on npm returned 404, so both packages were built from the pinned source commit. The Python test environment with `fastapi==0.165.1` pinned `opentelemetry-api==1.45.0` after reproducing a `get_logger()` error under 1.46.0 even on a plain FastAPI app.
+  - **External links:** OWASP links provide first-party defensive guidance. Cited security advisories and reports are real-world context only, not claims beyond the local fixtures tested here.
+</Accordion>
