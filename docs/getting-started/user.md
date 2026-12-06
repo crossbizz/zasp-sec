@@ -1253,7 +1253,7 @@ The messages below are the ones the product shows.
 
 | You see | What it means | What to do |
 | --- | --- | --- |
-| **Authorization pending** | Your access is being applied after sign-in or a role change | Wait. The page retries by itself for about 16 seconds. Then choose **Retry**. |
+| **Authorization pending** | Your access is being applied after sign-in or a role change | The page retries quickly at first, then backs off for just over a minute. Choose **Retry** to check immediately. |
 | **No product capabilities** | Your account has no role in this scope | Ask an Organization administrator for a role, or choose another scope |
 | **Scope unavailable** | The scope was refused | Sign out and in again; if it persists, your membership was removed |
 | "This activity link belongs to a different organization, workspace or environment." | A link was made in another scope | Select that scope in **Authorized scope**, then open the link again |

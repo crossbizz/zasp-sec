@@ -83,6 +83,34 @@ func (p *releaseProbe) stop() error {
 	return err
 }
 
+func TestV8PatchUpgradeRollsBack(t *testing.T) {
+	dsn := os.Getenv("ZASP_V8_UPGRADE_TEST_DSN")
+	if dsn == "" {
+		t.Skip("run scripts/test-feature-v2-upgrade.sh against its disposable cluster")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	before, err := Verify(ctx, conn)
+	if err != nil || !before.Sealed || !before.Intact || before.Artifact != precedingV8Artifact || before.Current {
+		t.Fatalf("expected the intact V8 predecessor: %+v, %v", before, err)
+	}
+	const injected = "injected V8 patch readiness failure"
+	err = Ensure(ctx, conn, Check{Name: injected, SQL: "SELECT false"})
+	var failure *StageError
+	if !errors.As(err, &failure) || failure.Stage != StageVerification || failure.Reason != injected || failure.Err != nil {
+		t.Fatalf("expected rollback at final readiness verification: %v", err)
+	}
+	after, err := Verify(ctx, conn)
+	if err != nil || after != before {
+		t.Fatalf("expected the original V8 seal after rollback: %+v, %v", after, err)
+	}
+}
+
 // Supply a disposable database freshly installed from the exact previous release.
 func TestV2UpgradePopulatedBaseline(t *testing.T) {
 	dsn := os.Getenv("ZASP_V2_UPGRADE_TEST_DSN")

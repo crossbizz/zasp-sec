@@ -45,7 +45,7 @@ Select the target with `--config` and its recorded `ZASP_PROFILE`. The CLI rejec
 | Web application | The browser interface. Static pages and a small Node.js server. | The API, on the same origin. |
 | API (`agentsec-api`) | Every product request. Also serves the hosted gateway when enabled. | PostgreSQL, Temporal, OpenFGA, the identity provider, AWS APIs, a search endpoint. |
 | Workers (`agentsec-worker`, one process per mode) | Scheduler, discovery, outbox publisher, three projection workers (risk, graph, search), Security Agent planner and action worker. | PostgreSQL. Discovery also needs a queue, an evidence bucket and its key. The graph worker needs Neo4j, the search worker OpenSearch. |
-| Permission projector | Copies permission changes from PostgreSQL to OpenFGA, every few seconds locally and once a minute in production. | PostgreSQL, OpenFGA. |
+| Permission projector | Copies permission changes from PostgreSQL to OpenFGA. Local and evaluation Kubernetes stacks wake on database notifications and poll as a fallback. The hosted chart runs a pass once a minute. | PostgreSQL, OpenFGA. |
 | PostgreSQL 16 or later (18 is the reference) | The system of record. Every decision is made from it. | A database with `C` collation and a role named `zasp_operator`. |
 | Temporal 1.32 | Runs long workflows: discovery and Security Agent runs. | Its own database. |
 | OpenFGA 1.21 | Answers "may this member do this". | Its own database. |

@@ -1156,24 +1156,17 @@ cmd_ui() {
   exec node "$HERE/front.mjs"
 }
 
-# Applies pending permission changes every few seconds, in the foreground. A
-# new Organization, member or resource answers 'authorization_unavailable'
-# until a pass has run. In production a CronJob runs the same command with the
-# same arguments once a minute.
+# Applies pending permission changes when notified and checks the queue on a timer.
 cmd_project() {
   [ "$#" -eq 0 ] || fail "usage: $0 project"
   claim_machine
   require_provider
   load_environment
-  local interval="${ZASP_REAL_STACK_PROJECT_INTERVAL:-5}" reconcile_dsn
-  reconcile_dsn="$(dsn zasp_svc_outbox)"
-  trap 'exit 0' INT TERM
-  echo "real-stack: applying permission changes every ${interval}s"
-  while :; do
-    ZASP_POSTGRES_DSN="$reconcile_dsn" "$BIN/zasp-authorization-reconcile" -mode reconcile -limit 20 -timeout 1m ||
-      echo "real-stack: $(date '+%H:%M:%S') a permission pass failed; it is repeated" >&2
-    sleep "$interval"
-  done
+  local interval="${ZASP_REAL_STACK_PROJECT_INTERVAL:-5}"
+  ZASP_POSTGRES_DSN="$(dsn zasp_svc_outbox)"
+  export ZASP_POSTGRES_DSN
+  echo "real-stack: watching for permission changes with a ${interval}s polling interval"
+  exec "$BIN/zasp-authorization-reconcile" --mode watch --limit 20 --timeout 1m --poll-interval "${interval}s"
 }
 
 # The background processes of 'start', in start order. Native mode runs the
@@ -1218,10 +1211,14 @@ process_pid() { cat "$RUN/$1.pid" 2>/dev/null || true; }
 # True when the recorded process still runs. The command is checked as well: a
 # pid left in a file from before a reboot may belong to something else by now.
 process_alive() {
-  local pid
+  local pid process
   pid="$(process_pid "$1")"
-  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null &&
-    ps -p "$pid" -o command= 2>/dev/null | grep -Eq 'real-stack/(stack\.sh|front\.mjs)|agentsec-(api|worker)'
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
+  process="$(ps -p "$pid" -o command= 2>/dev/null)" || return 1
+  if [ "$1" = projector ] && [[ "$process" == "$BIN/zasp-authorization-reconcile --mode watch "* ]]; then
+    return 0
+  fi
+  printf '%s\n' "$process" | grep -Eq 'real-stack/(stack\.sh|front\.mjs)|agentsec-(api|worker)'
 }
 
 # Starts one process in the background unless it already runs. Arguments: the

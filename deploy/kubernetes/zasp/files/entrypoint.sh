@@ -395,17 +395,12 @@ cmd_worker() {
   exec /app/agentsec-worker
 }
 
-# Applies pending permission changes every few seconds. A new organization,
-# member or resource answers 'authorization_pending' until a pass has run.
+# Applies pending permission changes when notified and checks the queue on a timer.
 cmd_projector() {
   load_environment
-  reconcile_dsn="$(dsn zasp_svc_outbox)"
-  trap 'exit 0' INT TERM
-  while :; do
-    ZASP_POSTGRES_DSN="$reconcile_dsn" /app/zasp-authorization-reconcile -mode reconcile -limit 20 -timeout 1m ||
-      echo "zasp: a permission pass failed; it is repeated" >&2
-    sleep "${ZASP_PROJECT_INTERVAL:-5}"
-  done
+  ZASP_POSTGRES_DSN="$(dsn zasp_svc_outbox)"
+  export ZASP_POSTGRES_DSN
+  exec /app/zasp-authorization-reconcile --mode watch --limit 20 --timeout 1m --poll-interval "${ZASP_PROJECT_INTERVAL:-5}s"
 }
 
 # The TLS front: serves the web application and forwards /api to the API with
