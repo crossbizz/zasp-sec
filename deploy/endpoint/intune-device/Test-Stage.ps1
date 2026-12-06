@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$StageOnly)
 $ErrorActionPreference='Stop'
 # Exercise the staging path with a synthetic signature result. The separate
 # native unsigned-release test uses the real Authenticode verifier.
@@ -16,21 +16,24 @@ try {
  }
  $stage=Join-Path $fixture 'stage'
  & (Join-Path $PSScriptRoot 'Stage-Device.ps1') -SignedExecutable $exe -AgentSHA256 $hash -SignerThumbprint $thumb -NewOutput $stage
- foreach ($name in @('Manage-Device.ps1','Manage-Pretool.ps1','Collect-Inventory.ps1','Watch-Inventory.ps1','Sync-Inventory.ps1')) {
+ foreach ($name in @('Manage-Device.ps1','Manage-Pretool.ps1','Manage-MCP.ps1','Collect-Inventory.ps1','Watch-Inventory.ps1','Sync-Inventory.ps1')) {
   if ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $stage "input/$name")).Hash) { throw 'Staged management file differs.' }
  }
- foreach ($name in @('Detect-Device.ps1','Detect-Pretool.ps1')) {
+ foreach ($name in @('Detect-Device.ps1','Detect-Pretool.ps1','Detect-MCP.ps1')) {
   $path=Join-Path $stage $name
   $source=[IO.File]::ReadAllText($path)
   $errors=$null; $tokens=$null
   $null=[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
   if ($errors.Count -or !$source.Contains($hash) -or !$source.Contains($thumb)) { throw "Invalid generated $name" }
  }
+ $release=Get-Content -Raw -LiteralPath (Join-Path $stage 'zasp-device-release.json')|ConvertFrom-Json
+ if ($release.package_version -cne '9.0.0' -or $release.windows_pilot_build -cne '26200.9974' -or $release.claude_code_version -cne '2.1.337' -or
+     $release.executable_sha256 -cne $hash.ToLowerInvariant() -or $release.authenticode_thumbprint -cne $thumb) { throw 'Invalid release manifest.' }
  $target=Join-Path $fixture 'wrong-pin'
  $rejected=$false
  try { & (Join-Path $PSScriptRoot 'Stage-Device.ps1') -SignedExecutable $exe -AgentSHA256 $hash -SignerThumbprint ('B'*40) -NewOutput $target } catch { $rejected=$_.Exception.Message -eq 'Release verification failed.' }
  if (!$rejected -or (Test-Path -LiteralPath $target)) {throw 'Mismatched signer was staged.'}
- Write-Output 'Verified both generated Intune detectors and packaged broker management scripts.'
+ Write-Output 'Verified generated Intune detectors and packaged broker management scripts.'
 } finally { if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force } }
 
-& (Join-Path $PSScriptRoot 'Test-InventoryWatch.ps1')
+if (!$StageOnly) { & (Join-Path $PSScriptRoot 'Test-InventoryWatch.ps1') }

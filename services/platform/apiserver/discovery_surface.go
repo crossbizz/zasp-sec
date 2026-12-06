@@ -111,7 +111,8 @@ func (surface *discoveryWorkflowSurface) ServeHTTP(writer http.ResponseWriter, r
 			return
 		}
 		surface.fleet.cohort(writer, request, routed)
-	case "getEndpointPolicyCohort", "updateEndpointPolicyCohort", "registerEndpointDevice", "listEndpointDevices", "getEndpointDevice", "rotateEndpointCredential", "retireEndpointDevice", "publishEndpointPolicy", "exchangeEndpointEnrollment", "recordEndpointHeartbeat", "recordEndpointInventory", "recordEndpointObservations", "fetchEndpointPolicy":
+	case "getEndpointPolicyCohort", "updateEndpointPolicyCohort", "registerEndpointDevice", "listEndpointDevices", "getEndpointDevice", "rotateEndpointCredential", "retireEndpointDevice", "publishEndpointPolicy", "exchangeEndpointEnrollment", "recordEndpointHeartbeat", "recordEndpointInventory", "recordEndpointObservations", "fetchEndpointPolicy",
+		"listEndpointMCPUsage", "getEndpointMCPDeviceUsage", "getEndpointMCPPolicyIntent", "updateEndpointMCPPolicyIntent", "recordEndpointMCPEvents", "recordEndpointMCPHealth", "fetchEndpointMCPPolicy", "recordEndpointMCPPolicyAck":
 		if surface.fleet == nil {
 			writeProductionError(writer, request, ErrRepositoryNotFound)
 			return

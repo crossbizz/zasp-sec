@@ -50,6 +50,14 @@ The deployment administrator pins the SHA-256 of the reviewed trust JSON in the 
 
 PR CI runs the fixture suite locally. A separate protected, manually dispatched workflow evaluates actual receipts. Configure GitHub Environment `zasp-live-pilot` with approved reviewers and protected release refs. Mount the trusted files read-only on the release runner. Configure `ZASP_PILOT_ENVIRONMENT`, `ZASP_PILOT_RECEIPTS_ROOT`, `ZASP_PILOT_TRUST_FILE`, `ZASP_PILOT_TRUST_SHA256` and `ZASP_CLI_RELEASE_PUBLIC_KEY_FILE` as Environment variables. The receipt directory is `$ZASP_PILOT_RECEIPTS_ROOT/<commit>`. Dispatch **Verify staging pilot evidence** on that commit and supply its successful signing workflow run ID. The job checks the signing run identity and commit, verifies the downloaded staged bundle and saves the assessment under `staging-pilot-evidence-<commit>`. It never invokes a provider operation. [Manual workflow](../../.github/workflows/verify-live-pilot.yml)
 
+### Managed MCP profile set
+
+Select `managed-mcp` to require the core evidence and four additional receipts. Use `managed_mcp_jamf` and `managed_mcp_intune` for device evidence. The independently operated destination recorder signs `managed_mcp_jamf_destination` and `managed_mcp_intune_destination` under distinct trusted public keys. Add all four public keys to the staging trust file and record its approved SHA-256 digest before validation.
+
+Each pair binds the same staging Environment, application commit, signed package SHA-256 and version, OS and Claude Code build, pilot and comparison devices, cohort, call tags and strictly increasing block and removal revisions. The pinned candidates are Claude Code 2.1.337 on macOS Tahoe 26.7.3 (25G342) and Windows 11 Enterprise 25H2 (26200.9974). Record allowed, blocked, restored and comparison operations on both stdio and Streamable HTTP. The destination recorder signs dispatch counts of `1`, `0`, `1` and `1` for each transport, respectively, and includes evidence references for unchanged and restored destination readback.
+
+The endpoint receipt supplies at least 100 pre-hook latency samples across cold and warm runs, with both p95 values at or below 75 ms. Include monitor-sample eligibility and paired counts so the verifier can check the 95% correlation gate. Both the block and removal acknowledgments must arrive within five minutes. Preserve signed install, managed assignment, certificate enrollment, managed settings, monitor, local denial, offline, upgrade and repair, renewal, retirement and uninstall references. Use the `fixture` lane for generated proofs in CI. [Managed acceptance test plan](../zasp-mcp-v2/tests.md)
+
 To reproduce verification offline, use Node 22.23.1 with the retained approved files. The last parameter must name a new report file.
 
 ```sh

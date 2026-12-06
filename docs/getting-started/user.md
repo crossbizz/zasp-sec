@@ -648,6 +648,8 @@ Google Cloud service accounts. **Runtimes** lists where agents run.
 
 ## 4. MCP servers and the registry
 
+For client-reported tool activity from managed Claude Code devices, open the **Endpoint usage** tab in **Tools & MCP**. Review the exact tool name and cohort before publishing a monitor or enforce rule. [Managed endpoint MCP guide](/guides/managed-endpoint-mcp)
+
 Open **Tools & MCP**. The table **MCP servers** lists every MCP server Zasp
 found.
 

@@ -691,6 +691,33 @@ openbaoClients:
   kvMount: ""
   transitKey: ""
 
+# Deliberate opt-in for one approved staging device cohort.
+managedEndpointMCP:
+  enabled: false
+  image: ""
+  enrollmentSecret: ""
+  openbaoNamespace: ""
+  databasePort: 5432
+  databaseCIDRs: []
+  issuer:
+    databaseSecret: ""
+    organization: ""
+    workspace: ""
+    environment: ""
+    cohort: ""
+    publicKey: ""
+    transitKey: ""
+    transitVersion: "1"
+  roster:
+    enabled: false
+    deployment: ""
+    provider: ""
+    tenant: ""
+    group: ""
+    clientID: ""
+    secret: ""
+    providerCIDRs: []
+
 # Operator credentials originate outside the tenant identity authority. Each site
 # supplies its own id and dedicated database credentials in a namespace Secret.
 deploymentAdmin:

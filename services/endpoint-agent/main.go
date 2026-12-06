@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 )
 
@@ -31,10 +32,18 @@ func managedHook(harness, socket, failureMode string, require bool, input io.Rea
 	if require || token != "" {
 		failureMode = "deny"
 	}
+	return preToolHook(request{Operation: "pre-tool", Harness: harness, Delegation: token, RequireDelegation: require}, socket, failureMode, input, out, diag)
+}
+
+func preToolHook(req request, socket, failureMode string, input io.Reader, out, diag io.Writer) error {
 	data, err := boundedRead(input, wireLimit)
 	var r response
 	if err == nil && json.Valid(data) {
-		r, err = call(socket, request{Operation: "pre-tool", Hook: data, Harness: harness, Delegation: token, RequireDelegation: require})
+		req.Hook = data
+		r, err = call(socket, req)
+	} else if req.Operation == "mcp-pre-tool" {
+		// Record the coverage loss without sending malformed hook input.
+		_, _ = call(socket, req)
 	}
 	reason := ""
 	message := ""
@@ -101,12 +110,47 @@ func run(ctx context.Context, args []string, in io.Reader, out, diag io.Writer) 
 			return err
 		}
 		return json.NewEncoder(out).Encode(map[string]any{"device_public_key": []byte(pub)})
+	case "enroll-managed":
+		profile := f.String("profile", managedEnrollmentProfilePath, "root-owned Jamf assignment profile")
+		if f.Parse(args[1:]) != nil || f.NArg() != 0 {
+			return errInvalid
+		}
+		claim, err := enrollManagedMac(ctx, *profile)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(claim)
 	case "serve":
 		path := f.String("config", "/Library/Application Support/Zasp/endpoint.json", "managed configuration")
+		profile := f.String("managed-profile", managedEnrollmentProfilePath, "Jamf managed enrollment profile")
 		if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 {
 			return errInvalid
 		}
+		if runtime.GOOS == "darwin" && *path == "/Library/Application Support/Zasp/endpoint.json" {
+			if _, err := os.Lstat(*path); os.IsNotExist(err) {
+				if _, err := os.Lstat(*profile); err == nil {
+					return serveManagedMac(ctx, *profile)
+				}
+			}
+		}
 		return serve(ctx, *path)
+	case "claude-mcp-pre-tool", "claude-post-tool":
+		socket := f.String("socket", defaultSocket, "endpoint socket path")
+		if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 {
+			return errInvalid
+		}
+		if args[0] == "claude-mcp-pre-tool" {
+			return preToolHook(request{Operation: "mcp-pre-tool", Harness: "claude"}, *socket, "continue", in, out, diag)
+		}
+		raw, err := boundedRead(in, wireLimit)
+		if err != nil || !json.Valid(raw) {
+			raw = nil
+		}
+		_, err = call(*socket, request{Operation: "mcp-post-tool", Hook: raw, Harness: "claude"})
+		if err != nil {
+			fmt.Fprintln(diag, "Zasp endpoint MCP evidence unavailable. Run zasp-endpoint status.")
+		}
+		return json.NewEncoder(out).Encode(struct{}{})
 	case "codex-pre-tool", "claude-pre-tool", "status", "export", "archive", "inventory", "sync-now":
 		requireDelegation := f.Bool("require-delegation", false, "require a verified task grant and deny if the endpoint is unavailable")
 		socket := f.String("socket", defaultSocket, "endpoint socket path")

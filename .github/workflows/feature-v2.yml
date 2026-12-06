@@ -17,6 +17,7 @@ jobs:
           go test -C cmd/zaspctl -race -count=1 ./...
           go test -C services/endpoint-agent -race -count=1 ./...
           go test -C services/platform -race -count=1 ./endpointprotocol
+          go test -C services/platform -race -count=1 ./managedmdm ./cmd/endpoint-mdm-roster ./cmd/endpoint-mcp-issuer ./recovery/transit
       - name: Validate pinned framework catalogs
         run: python3 -m unittest discover -s scripts/framework-catalog
       - name: Test Python tool middleware and reviewed loader
@@ -32,7 +33,7 @@ jobs:
       - name: Verify CLI release staging and rollback with a disposable key
         run: node --test deploy/cli-release/release.test.mjs
       - name: Verify synthetic pilot evidence and trust failures offline
-        run: node --test scripts/verify-live-pilot.test.mjs
+        run: node --test scripts/verify-live-pilot.test.mjs deploy/endpoint/control-plane.test.mjs
 
   skill-scanner-benchmark:
     runs-on: ubuntu-22.04

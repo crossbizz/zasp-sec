@@ -21,6 +21,18 @@ export const profiles = {
   archive: ["encrypted_version_created", "exact_version_expired", "deletion_readback"],
   jamf: ["signed_install", "claude_version", "hook_precedence", "v2_rule", "ticket_pair", "upgrade", "rollback", "retired", "uninstalled"],
 };
+const managedEndpointEvidence = ["signed_install", "assignment", "managed_settings", "certificate_enrollment", "pre_and_post", "monitor", "block_ack", "local_denial", "removal_ack", "offline", "upgrade_repair", "renewal", "retirement", "uninstall"];
+const managedDestinationEvidence = ["direct_connection", "destination_recorder", "unchanged_readback", "restored_readback"];
+export const managedMCPProfiles = {
+  managed_mcp_jamf: managedEndpointEvidence,
+  managed_mcp_jamf_destination: managedDestinationEvidence,
+  managed_mcp_intune: managedEndpointEvidence,
+  managed_mcp_intune_destination: managedDestinationEvidence,
+};
+const managedFields = ["cohort", "device_ref", "comparison_device_ref", "package_version", "package_sha256", "client_version", "os_version", "os_build", "calls", "block_revision", "removal_revision"];
+const managedTransports = ["stdio", "streamable_http"];
+const managedCallPhases = ["allowed", "blocked", "restored", "comparison"];
+const managedBuilds = {jamf: {version: "26.7.3", build: "25G342"}, intune: {version: "25H2", build: "26200.9974"}};
 const assets = ["zaspctl-darwin-amd64", "zaspctl-darwin-arm64", "zaspctl-linux-amd64", "zaspctl-windows-amd64.exe"];
 const common = ["schema", "lane", "profile", "environment", "commit", "observed_at", "evidence"];
 const extra = {
@@ -70,18 +82,38 @@ function publicKey(pem) {
   requireValue(key.asymmetricKeyType === "ed25519", "Expected Ed25519");
   return key;
 }
-function verifyEntry(raw, signature, key, profile, params) {
+function latencyP95(samples, minimum) {
+  requireValue(Array.isArray(samples) && samples.length >= minimum && samples.length <= 4096 &&
+    samples.every(n => Number.isFinite(n) && n >= 0), "Missing latency samples");
+  const values = [...samples].sort((a, b) => a - b);
+  return values[Math.ceil(values.length * 0.95) - 1];
+}
+function managedMeasurements(v) {
+  requireValue(fields(v, ["cold_ms", "warm_ms", "eligible", "paired", "publish_ack_ms", "remove_ack_ms"]), "Missing managed MCP measurements");
+  const cold = latencyP95(v.cold_ms, 10), warm = latencyP95(v.warm_ms, 10);
+  const samples = v.cold_ms.length + v.warm_ms.length;
+  requireValue(samples >= 100 && cold <= 75 && warm <= 75, "Managed MCP latency budget exceeded");
+  requireValue(Number.isSafeInteger(v.eligible) && Number.isSafeInteger(v.paired) && v.eligible > 0 &&
+    v.paired <= v.eligible && v.paired / v.eligible >= 0.95, "Managed MCP pre/post coverage below threshold");
+  requireValue([v.publish_ack_ms, v.remove_ack_ms].every(value => Number.isFinite(value) && value > 0 && value <= 300000), "Managed MCP acknowledgment exceeded five minutes");
+  return {samples, cold_p95_ms: cold, warm_p95_ms: warm, eligible: v.eligible, paired: v.paired,
+    publish_ack_ms: v.publish_ack_ms, remove_ack_ms: v.remove_ack_ms};
+}
+function verifyEntry(raw, signature, key, profile, requiredEvidence, params) {
   const {environment, commit, lane, now} = params;
   requireValue(signature.length === 64 && verify(null, Buffer.concat([domain, raw]), key, signature), "Pilot receipt signature rejected");
   const v = JSON.parse(raw);
   // Canonical encoding makes duplicate properties invalid, including an
   // overwritten evidence ID or time, and keeps collector signing reproducible.
-  requireValue(raw.equals(Buffer.from(JSON.stringify(v) + "\n")) && fields(v, [...common, ...(extra[profile] ?? [])]), "Noncanonical or unexpected receipt content");
+  const managed = Object.hasOwn(managedMCPProfiles, profile);
+  const destination = managed && profile.endsWith("_destination");
+  const extraFields = managed ? [...managedFields, destination ? "destination_counts" : "measurements"] : extra[profile] ?? [];
+  requireValue(raw.equals(Buffer.from(JSON.stringify(v) + "\n")) && fields(v, [...common, ...extraFields]), "Noncanonical or unexpected receipt content");
   const observed = timestamp(v.observed_at);
   requireValue(v.schema === "zasp.live-pilot.v1" && v.lane === lane && v.profile === profile &&
     v.environment === environment && v.commit === commit && observed <= now && now - observed < 7 * 86400_000, "Wrong or stale staging observation");
-  requireValue(fields(v.evidence, profiles[profile]) && Object.values(v.evidence).every(id) &&
-    new Set(Object.values(v.evidence)).size === profiles[profile].length, "Missing distinct evidence references");
+  requireValue(fields(v.evidence, requiredEvidence) && Object.values(v.evidence).every(id) &&
+    new Set(Object.values(v.evidence)).size === requiredEvidence.length, "Missing distinct evidence references");
   const summary = {profile, observed_at: v.observed_at, receipt_sha256: sha(raw), evidence: v.evidence};
   if (profile === "native_signing") {
     requireValue(versionID.test(v.version) && digest.test(v.manifest_sha256), "Invalid native release binding");
@@ -94,49 +126,80 @@ function verifyEntry(raw, signature, key, profile, params) {
     Object.assign(summary, {version_id: v.version_id, created_at: v.created_at, deleted_at: v.deleted_at});
   }
   if (profile === "jamf") {
-    requireValue([v.device_ref, v.os_build, v.harness_build].every(id) && Array.isArray(v.hook_latency_ms) &&
-      v.hook_latency_ms.length >= 20 && v.hook_latency_ms.length <= 4096 &&
-      v.hook_latency_ms.every(n => Number.isFinite(n) && n >= 0), "Missing device, build or latency samples");
-    const values = [...v.hook_latency_ms].sort((a,b) => a-b);
-    const p95 = values[Math.ceil(values.length * 0.95)-1];
+    requireValue([v.device_ref, v.os_build, v.harness_build].every(id), "Missing device or build");
+    const p95 = latencyP95(v.hook_latency_ms, 20);
     requireValue(p95 <= 75, "Managed-device latency budget exceeded");
-    Object.assign(summary, {device_ref:v.device_ref, os_build:v.os_build, harness_build:v.harness_build, samples:values.length, p95_ms:p95});
+    Object.assign(summary, {device_ref:v.device_ref, os_build:v.os_build, harness_build:v.harness_build, samples:v.hook_latency_ms.length, p95_ms:p95});
+  }
+  if (managed) {
+    const pinned = managedBuilds[profile.split("_")[2]];
+    requireValue([v.cohort, v.device_ref, v.comparison_device_ref].every(id) && v.device_ref !== v.comparison_device_ref && versionID.test(v.package_version) &&
+      digest.test(v.package_sha256) && v.client_version === "2.1.337" && v.os_version === pinned.version && v.os_build === pinned.build && Number.isSafeInteger(v.block_revision) &&
+      Number.isSafeInteger(v.removal_revision) && v.block_revision > 0 && v.removal_revision > v.block_revision,
+    "Wrong cohort, device, package, Claude Code version or policy revision");
+    requireValue(fields(v.calls, managedTransports) && managedTransports.every(transport =>
+      fields(v.calls[transport], managedCallPhases) && Object.values(v.calls[transport]).every(id)), "Invalid call correlation");
+    requireValue(new Set(Object.values(v.calls).flatMap(Object.values)).size === managedTransports.length * managedCallPhases.length, "Expected distinct call tags");
+    if (destination) {
+      requireValue(fields(v.destination_counts, managedTransports) && managedTransports.every(transport =>
+        isDeepStrictEqual(v.destination_counts[transport], {allowed: 1, blocked: 0, restored: 1, comparison: 1})),
+      "Destination did not confirm allow, block, comparison and rollback");
+      summary.destination_counts = v.destination_counts;
+    } else {
+      summary.measurements = managedMeasurements(v.measurements);
+    }
+    for (const field of managedFields) summary[field] = v[field];
   }
   return summary;
 }
 
-export async function verifyPilot({commit, environment, trustFile, trustDigest, directory, stagedRoot, releaseKey, lane = "staging", now = Date.now()}) {
+export async function verifyPilot({commit, environment, trustFile, trustDigest, directory, stagedRoot, releaseKey, lane = "staging", now = Date.now(), profileSet = "core"}) {
   requireValue(["fixture","staging"].includes(lane) && commitID.test(commit) && id(environment) && digest.test(trustDigest) && Number.isSafeInteger(now), "Expected release SHA, trusted digest, lane and staging Environment");
+  requireValue(["core", "managed-mcp"].includes(profileSet), "Unexpected evidence profile set");
+  const requiredProfiles = profileSet === "managed-mcp" ? {...profiles, ...managedMCPProfiles} : profiles;
   const data = await bounded(trustFile);
   requireValue(sha(data) === trustDigest, "Pilot trust file differs from approved digest");
   const trust = JSON.parse(data);
   requireValue(fields(trust, ["lane","environment","keys","release_key_sha256"]) && trust.environment === environment && trust.lane === lane &&
-    fields(trust.keys,Object.keys(profiles)) && sha(await bounded(releaseKey)) === trust.release_key_sha256, "Unexpected trust domain");
+    fields(trust.keys,Object.keys(requiredProfiles)) && sha(await bounded(releaseKey)) === trust.release_key_sha256, "Unexpected trust domain");
   const receipts = [];
-  for (const profile of Object.keys(profiles)) {
+  const keyFingerprints = new Map();
+  for (const [profile, requiredEvidence] of Object.entries(requiredProfiles)) {
     const key = publicKey(trust.keys[profile]);
+    keyFingerprints.set(profile, sha(key.export({type:"spki",format:"der"})));
     const names = profile === "jamf" ? ["jamf-1","jamf-2"] : [profile];
     for (const name of names) {
       const raw = await bounded(path.join(directory,name+".json"));
       const signature = await bounded(path.join(directory,name+".sig"));
-      receipts.push(verifyEntry(raw,signature,key,profile,{environment,commit,lane,now}));
+      receipts.push(verifyEntry(raw,signature,key,profile,requiredEvidence,{environment,commit,lane,now}));
     }
   }
   const devices = receipts.filter(v => v.profile === "jamf").map(v => v.device_ref);
   requireValue(new Set(devices).size === 2, "Expected two distinct enrolled devices");
+  if (profileSet === "managed-mcp") {
+    for (const platform of ["jamf", "intune"]) {
+      const name = `managed_mcp_${platform}`;
+      const endpoint = receipts.find(r => r.profile === name);
+      const destination = receipts.find(r => r.profile === `${name}_destination`);
+      requireValue(keyFingerprints.get(name) !== keyFingerprints.get(destination.profile) &&
+        managedFields.every(field => isDeepStrictEqual(endpoint[field], destination[field])), "Destination record must independently bind the endpoint scenarios");
+    }
+  }
   const native = receipts.find(r => r.profile === "native_signing");
   const checked = verifyBundle(native.version,commit,releaseKey,path.join(stagedRoot,"public/downloads/zaspctl",native.version));
   const pin = JSON.parse(await bounded(path.join(stagedRoot,"app/features/tools/cli-release-pin.json")));
   requireValue(isDeepStrictEqual(pin,checked) && native.manifest_sha256 === checked.manifest_sha256 &&
     isDeepStrictEqual(checked.assets.map(a => a.name).sort(),assets), "Staged binaries, manifest or console pin differ from the signed source");
-  return {schema:"zasp.live-pilot-assessment.v1",lane,environment,commit,assessed_at:new Date(now).toISOString(),trust_sha256:trustDigest,receipts};
+  const report = {schema:"zasp.live-pilot-assessment.v1",lane,environment,commit,assessed_at:new Date(now).toISOString(),trust_sha256:trustDigest,receipts};
+  if (profileSet !== "core") report.profile_set = profileSet;
+  return report;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    const [lane,commit,environment,trustFile,trustDigest,directory,stagedRoot,releaseKey,target] = process.argv.slice(2);
-    if (process.argv.length !== 11) throw new Error("Usage: verify-live-pilot.mjs LANE SHA ENV TRUST TRUST_SHA RECEIPTS STAGED_ROOT RELEASE_PUBLIC_KEY NEW_REPORT");
-    const result = await verifyPilot({lane,commit,environment,trustFile,trustDigest,directory,stagedRoot,releaseKey});
+    const [lane,commit,environment,trustFile,trustDigest,directory,stagedRoot,releaseKey,target,profileSet] = process.argv.slice(2);
+    if (![11, 12].includes(process.argv.length)) throw new Error("Usage: verify-live-pilot.mjs LANE SHA ENV TRUST TRUST_SHA RECEIPTS STAGED_ROOT RELEASE_PUBLIC_KEY NEW_REPORT [core|managed-mcp]");
+    const result = await verifyPilot({lane,commit,environment,trustFile,trustDigest,directory,stagedRoot,releaseKey,profileSet});
     await writeFile(target, JSON.stringify(result,null,2)+"\n", {flag:"wx",mode:0o600});
     console.log(`Verified ${lane} pilot receipts.`);
   } catch (error) {

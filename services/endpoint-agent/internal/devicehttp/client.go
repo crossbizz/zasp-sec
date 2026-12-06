@@ -15,6 +15,7 @@ import (
 )
 
 var ErrUnavailable = errors.New("device request unavailable")
+var ErrMCPEventConflict = errors.New("endpoint MCP event conflict")
 
 func ValidOrigin(origin string) bool {
 	u, err := url.Parse(origin)
@@ -53,8 +54,11 @@ func Send(ctx context.Context, client *http.Client, origin, op, method, path, to
 		return ErrUnavailable
 	}
 	defer res.Body.Close()
+	if op == "recordEndpointMCPEvents" && res.StatusCode == http.StatusConflict {
+		return ErrMCPEventConflict
+	}
 	limit := int64(16 << 10)
-	if op == "fetchEndpointPolicy" {
+	if op == "fetchEndpointPolicy" || op == "fetchEndpointMCPPolicy" {
 		limit = 48 << 10
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))

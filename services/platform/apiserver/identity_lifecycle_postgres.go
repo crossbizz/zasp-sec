@@ -21,6 +21,8 @@ const (
 	identityPostLoginSnapshot
 	identityPostLoginRead
 	identityCLILoginExchange
+	identityManagedEndpointGroup
+	identityManagedEndpointClaim
 )
 
 // This private adapter dispatches only these fixed native entries. It accepts no
@@ -47,6 +49,8 @@ func (d *PostgresJSONDatabase) identityTransaction(ctx context.Context, op ident
 		`SELECT zasp_authorization80_identity.post_login_snapshot($1::jsonb)`,
 		`SELECT zasp_authorization80_identity.post_login_read($1::jsonb,$2::jsonb,$3,$4)`,
 		`SELECT zasp_authorization80_identity.cli_exchange($1,$2,$3,$4)`,
+		`SELECT zasp_authorization80.managed_endpoint_bootstrap_group($1)`,
+		`SELECT zasp_authorization80.managed_endpoint_claim($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 	}
 	if int(op) >= len(queries) {
 		return nil, ErrRepositoryOperation

@@ -143,3 +143,116 @@ func TestRemoteRejectsIdentityInURLAndPlaintext(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedMCPRemoteSyncKeepsEvidenceAndAckDistinct(t *testing.T) {
+	f := newFixture(t)
+	b := f.b
+	var err error
+	b.managedMCP, err = openManagedMCP(b.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.mcpPolicyKey = b.policyKey
+	binding := endpointprotocol.Binding(b.binding)
+	public := b.key.Public().(ed25519.PublicKey)
+	bundle := f.managedPolicy(t, 1, managedTestTool)
+	if _, err := b.captureManagedMCP(managedTestHook("PreToolUse", managedTestTool, "first"), "pre"); err != nil {
+		t.Fatal(err)
+	}
+	var requests sync.Mutex
+	acks, batches := 0, 0
+	var original endpointprotocol.Signed
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		op := map[string]string{
+			"/api/v1/device-enrollments/exchange":           "exchangeEndpointEnrollment",
+			"/api/v1/devices/test-device/policy-bundle":     "fetchEndpointPolicy",
+			"/api/v1/devices/test-device/heartbeat":         "recordEndpointHeartbeat",
+			"/api/v1/devices/test-device/mcp-policy-bundle": "fetchEndpointMCPPolicy",
+			"/api/v1/devices/test-device/mcp-policy-ack":    "recordEndpointMCPPolicyAck",
+			"/api/v1/devices/test-device/mcp-observations":  "recordEndpointMCPEvents",
+			"/api/v1/devices/test-device/mcp-health":        "recordEndpointMCPHealth",
+		}[path]
+		body, _ := io.ReadAll(r.Body)
+		actual, proof, err := endpointprotocol.Parse(r.Header, binding.Organization, binding.Workspace, binding.Environment, op, body, time.Now())
+		if op == "" || r.Header.Get("Authorization") != "Bearer test-private-value" || err != nil || actual.Binding != binding || !endpointprotocol.Verify(r.Header, public, proof) {
+			t.Error("missing device proof on " + path)
+			http.Error(w, "denied", 403)
+			return
+		}
+		requests.Lock()
+		defer requests.Unlock()
+		switch op {
+		case "exchangeEndpointEnrollment":
+			_ = json.NewEncoder(w).Encode(map[string]any{"device_id": b.binding.Device, "credential_generation": b.binding.Generation, "state": "active"})
+			return
+		case "fetchEndpointPolicy":
+			io.WriteString(w, `{"bundle":null}`)
+			return
+		case "fetchEndpointMCPPolicy":
+			_ = json.NewEncoder(w).Encode(map[string]any{"bundle": bundle})
+			return
+		case "recordEndpointMCPHealth":
+			var health endpointprotocol.MCPHealth
+			if !endpointprotocol.Strict(body, &health) || !health.Valid() || health.Status != "active" || health.PolicyRevision != 1 {
+				t.Errorf("invalid health: %s", body)
+			}
+		case "recordEndpointMCPPolicyAck":
+			var input struct {
+				Ack endpointprotocol.Signed `json:"ack"`
+			}
+			if !endpointprotocol.Strict(body, &input) {
+				t.Error("invalid acknowledgment envelope shape")
+			}
+			ack, ok := input.Ack.AuthenticatedMCPAckFor(public, binding, f.now)
+			if !ok || ack.Revision != 1 || ack.Digest != endpointprotocol.MCPPayloadDigest(bundle.Payload) {
+				t.Errorf("invalid acknowledgment: %+v", ack)
+			}
+			acks++
+		case "recordEndpointMCPEvents":
+			var input struct {
+				Events []endpointprotocol.Signed `json:"events"`
+			}
+			if !endpointprotocol.Strict(body, &input) || len(input.Events) == 0 {
+				t.Error("invalid event batch shape")
+				return
+			}
+			batches++
+			item, ok := input.Events[0].AuthenticatedMCPEventFor(public, binding, f.now)
+			if !ok || item.Outcome != "attempted" || item.PolicyRevision != 0 {
+				t.Errorf("invalid event: %+v", item)
+			}
+			if batches == 1 {
+				original = input.Events[0]
+				w.WriteHeader(503)
+				return
+			}
+			if !bytes.Equal(original.Payload, input.Events[0].Payload) || !bytes.Equal(original.Signature, input.Events[0].Signature) {
+				t.Error("retry changed an event's signed bytes")
+			}
+		}
+		io.WriteString(w, `{"recorded":true}`)
+	}))
+	defer server.Close()
+	token := filepath.Join(b.store.dir, "token")
+	if err := os.WriteFile(token, []byte("test-private-value"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	agent, err := newRemote(remoteConfig{Origin: server.URL, TokenFile: token}, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent.client = server.Client()
+	var brokerMu sync.Mutex
+	if status := agent.syncOnce(context.Background(), &brokerMu); status != "mcp_observations_pending" || b.managedMCP.state.AckPending || len(b.managedMCP.state.Events) != 1 {
+		t.Fatalf("ack and observation retry were conflated: %s", status)
+	}
+	if status := agent.syncOnce(context.Background(), &brokerMu); status != "connected" || len(b.managedMCP.state.Events) != 0 {
+		t.Fatalf("did not drain exact accepted events: %s", status)
+	}
+	requests.Lock()
+	defer requests.Unlock()
+	if acks != 1 || batches != 2 {
+		t.Fatalf("unexpected deliveries: %d policy acknowledgments, %d event batches", acks, batches)
+	}
+}

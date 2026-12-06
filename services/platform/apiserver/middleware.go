@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+	"github.com/zasp-ai/zasp-sec/services/platform/endpointprotocol"
 	"github.com/zasp-ai/zasp-sec/services/platform/mcpserver"
 )
 
@@ -93,6 +94,19 @@ func NewProductMiddleware(security ProductSecurity, next http.Handler) (http.Han
 		}()
 
 		maximumBody := security.MaximumBodyBytes
+		if request.URL != nil {
+			path := request.URL.Path
+			if request.Method == http.MethodPost && (path == endpointprotocol.ManagedEnrollmentPath || path == endpointprotocol.ManagedEnrollmentChallengePath) {
+				maximumBody = max(maximumBody, endpointprotocol.ManagedEnrollmentLimit)
+			}
+			deployments := endpointprotocol.ManagedEnrollmentPath + "/deployments"
+			id, onDeployment := strings.CutPrefix(path, deployments+"/")
+			deployment, onRoster := strings.CutSuffix(id, "/roster")
+			if (request.Method == http.MethodPost && path == deployments) ||
+				(request.Method == http.MethodPut && onDeployment && onRoster && validProductID(deployment)) {
+				maximumBody = max(maximumBody, managedEndpointAdminLimit)
+			}
+		}
 		// A guardrail decision carries up to 32768 bytes of text, which JSON
 		// may escape to several times that: this one route takes the body
 		// its handler reads.
@@ -110,6 +124,9 @@ func NewProductMiddleware(security ProductSecurity, next http.Handler) (http.Han
 			device, suffix := strings.CutSuffix(path, "/inventory-snapshots")
 			if prefix && suffix && validProductID(device) {
 				maximumBody = endpointInventoryBodyLimit
+			}
+			if device, suffix = strings.CutSuffix(path, "/mcp-observations"); prefix && suffix && validProductID(device) {
+				maximumBody = endpointprotocol.MCPRequestMaxBytes
 			}
 		}
 		gateway := security.GatewayMaximumBodyBytes > maximumBody && request.URL != nil && HostedGatewayTrafficPath(request.URL.Path)

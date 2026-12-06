@@ -240,6 +240,19 @@ const OPERATIONS = {
   recordEndpointInventory: ["sensors", "recordEndpointInventory"],
   recordEndpointObservations: ["sensors", "recordEndpointObservations"],
   fetchEndpointPolicy: ["sensors", "fetchEndpointPolicy"],
+  listEndpointMCPUsage: ["sensors", "listEndpointMCPUsage"],
+  getEndpointMCPDeviceUsage: ["sensors", "getEndpointMCPDeviceUsage"],
+  getEndpointMCPPolicyIntent: ["sensors", "getEndpointMCPPolicyIntent"],
+  updateEndpointMCPPolicyIntent: ["sensors", "updateEndpointMCPPolicyIntent"],
+  recordEndpointMCPEvents: ["sensors", "recordEndpointMCPEvents"],
+  recordEndpointMCPHealth: ["sensors", "recordEndpointMCPHealth"],
+  fetchEndpointMCPPolicy: ["sensors", "fetchEndpointMCPPolicy"],
+  recordEndpointMCPPolicyAck: ["sensors", "recordEndpointMCPPolicyAck"],
+  challengeManagedEndpointEnrollment: ["sensors", "challengeManagedEndpointEnrollment"],
+  exchangeManagedEndpointEnrollment: ["sensors", "exchangeManagedEndpointEnrollment"],
+  listManagedEndpointDeployments: ["sensors", "listManagedEndpointDeployments"],
+  createManagedEndpointDeployment: ["sensors", "createManagedEndpointDeployment"],
+  replaceManagedEndpointRoster: ["sensors", "replaceManagedEndpointRoster"],
   listAgentSuggestions: ["policies", "listAgentSuggestions"],
   refreshAgentSuggestions: ["policies", "refreshAgentSuggestions"],
   reviewAgentSuggestion: ["policies", "reviewAgentSuggestion"],
@@ -414,6 +427,8 @@ const OPERATION_AUTH_NOTES = {
   evaluateClaudeEnterpriseHook: "The provider authenticates with a signed webhook delivery.",
   startCLILogin: "Authentication: public start, bound to a CLI PKCE challenge.",
   exchangeCLILogin: "Authentication: approved CLI request and its PKCE verifier.",
+  challengeManagedEndpointEnrollment: "Authentication: proof of possession of an approved device certificate and the locally generated device key.",
+  exchangeManagedEndpointEnrollment: "Authentication: proof of possession of both keys bound to a fresh enrollment challenge.",
 };
 const NO_AUTH = "Authentication: none. The route is part of the browser sign-in flow.";
 
