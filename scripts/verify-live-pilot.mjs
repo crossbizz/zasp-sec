@@ -12,6 +12,8 @@ const commitID = /^[a-f0-9]{40}$/;
 const digest = /^[a-f0-9]{64}$/;
 const versionID = /^v(?:0|[1-9]\d{0,7})\.(?:0|[1-9]\d{0,7})\.(?:0|[1-9]\d{0,7})$/;
 const domain = Buffer.from("zasp.live-pilot.v1\0");
+const managedPackageSchema = "zasp.managed-mcp-package-manifest.v1";
+const managedPackageVersion = "v9.0.0";
 export const profiles = {
   native_signing: ["darwin_arm64_notarized", "darwin_amd64_notarized", "windows_authenticode", "staged_manifest", "console_download"],
   stytch_login: ["browser_authenticated", "findings_only_received", "review_opened"],
@@ -33,6 +35,7 @@ const managedFields = ["cohort", "device_ref", "comparison_device_ref", "package
 const managedTransports = ["stdio", "streamable_http"];
 const managedCallPhases = ["allowed", "blocked", "restored", "comparison"];
 const managedBuilds = {jamf: {version: "26.7.3", build: "25G342"}, intune: {version: "25H2", build: "26200.9974"}};
+const managedPlatforms = Object.keys(managedBuilds);
 const assets = ["zaspctl-darwin-amd64", "zaspctl-darwin-arm64", "zaspctl-linux-amd64", "zaspctl-windows-amd64.exe"];
 const common = ["schema", "lane", "profile", "environment", "commit", "observed_at", "evidence"];
 const extra = {
@@ -99,6 +102,19 @@ function managedMeasurements(v) {
   return {samples, cold_p95_ms: cold, warm_p95_ms: warm, eligible: v.eligible, paired: v.paired,
     publish_ack_ms: v.publish_ack_ms, remove_ack_ms: v.remove_ack_ms};
 }
+async function managedPackageManifest(directory, key, lane, environment, commit) {
+  const raw = await bounded(path.join(directory, "managed-mcp-packages.json"));
+  const signature = await bounded(path.join(directory, "managed-mcp-packages.sig"));
+  const signedBytes = Buffer.concat([Buffer.from(`${managedPackageSchema}\0`), raw]);
+  requireValue(signature.length === 64 && verify(null, signedBytes, key, signature), "Managed package manifest signature rejected");
+  const manifest = JSON.parse(raw);
+  requireValue(raw.equals(Buffer.from(JSON.stringify(manifest) + "\n")) &&
+    fields(manifest, ["schema", "lane", "environment", "commit", "version", "packages"]) &&
+    manifest.schema === managedPackageSchema && manifest.lane === lane && manifest.environment === environment &&
+    manifest.commit === commit && manifest.version === managedPackageVersion && fields(manifest.packages, managedPlatforms) &&
+    Object.values(manifest.packages).every(checksum => typeof checksum === "string" && digest.test(checksum)), "Invalid signed managed package manifest");
+  return {manifest, checksum: sha(raw)};
+}
 function verifyEntry(raw, signature, key, profile, requiredEvidence, params) {
   const {environment, commit, lane, now} = params;
   requireValue(signature.length === 64 && verify(null, Buffer.concat([domain, raw]), key, signature), "Pilot receipt signature rejected");
@@ -133,7 +149,7 @@ function verifyEntry(raw, signature, key, profile, requiredEvidence, params) {
   }
   if (managed) {
     const pinned = managedBuilds[profile.split("_")[2]];
-    requireValue([v.cohort, v.device_ref, v.comparison_device_ref].every(id) && v.device_ref !== v.comparison_device_ref && versionID.test(v.package_version) &&
+    requireValue([v.cohort, v.device_ref, v.comparison_device_ref].every(id) && v.device_ref !== v.comparison_device_ref && v.package_version === managedPackageVersion &&
       digest.test(v.package_sha256) && v.client_version === "2.1.337" && v.os_version === pinned.version && v.os_build === pinned.build && Number.isSafeInteger(v.block_revision) &&
       Number.isSafeInteger(v.removal_revision) && v.block_revision > 0 && v.removal_revision > v.block_revision,
     "Wrong cohort, device, package, Claude Code version or policy revision");
@@ -160,8 +176,12 @@ export async function verifyPilot({commit, environment, trustFile, trustDigest, 
   const data = await bounded(trustFile);
   requireValue(sha(data) === trustDigest, "Pilot trust file differs from approved digest");
   const trust = JSON.parse(data);
+  const releaseKeyBytes = await bounded(releaseKey);
   requireValue(fields(trust, ["lane","environment","keys","release_key_sha256"]) && trust.environment === environment && trust.lane === lane &&
-    fields(trust.keys,Object.keys(requiredProfiles)) && sha(await bounded(releaseKey)) === trust.release_key_sha256, "Unexpected trust domain");
+    trust.keys && typeof trust.keys === "object" && !Array.isArray(trust.keys) &&
+    Object.keys(requiredProfiles).every(profile => Object.hasOwn(trust.keys, profile)) &&
+    Object.keys(trust.keys).every(profile => Object.hasOwn(profiles, profile) || Object.hasOwn(managedMCPProfiles, profile)) &&
+    sha(releaseKeyBytes) === trust.release_key_sha256, "Unexpected trust domain");
   const receipts = [];
   const keyFingerprints = new Map();
   for (const [profile, requiredEvidence] of Object.entries(requiredProfiles)) {
@@ -176,13 +196,16 @@ export async function verifyPilot({commit, environment, trustFile, trustDigest, 
   }
   const devices = receipts.filter(v => v.profile === "jamf").map(v => v.device_ref);
   requireValue(new Set(devices).size === 2, "Expected two distinct enrolled devices");
+  let endpointManifest;
   if (profileSet === "managed-mcp") {
-    for (const platform of ["jamf", "intune"]) {
+    endpointManifest = await managedPackageManifest(directory, publicKey(releaseKeyBytes.toString("utf8")), lane, environment, commit);
+    for (const platform of managedPlatforms) {
       const name = `managed_mcp_${platform}`;
       const endpoint = receipts.find(r => r.profile === name);
       const destination = receipts.find(r => r.profile === `${name}_destination`);
       requireValue(keyFingerprints.get(name) !== keyFingerprints.get(destination.profile) &&
         managedFields.every(field => isDeepStrictEqual(endpoint[field], destination[field])), "Destination record must independently bind the endpoint scenarios");
+      requireValue(endpoint.package_sha256 === endpointManifest.manifest.packages[platform], "Managed package differs from the protected release manifest");
     }
   }
   const native = receipts.find(r => r.profile === "native_signing");
@@ -191,7 +214,10 @@ export async function verifyPilot({commit, environment, trustFile, trustDigest, 
   requireValue(isDeepStrictEqual(pin,checked) && native.manifest_sha256 === checked.manifest_sha256 &&
     isDeepStrictEqual(checked.assets.map(a => a.name).sort(),assets), "Staged binaries, manifest or console pin differ from the signed source");
   const report = {schema:"zasp.live-pilot-assessment.v1",lane,environment,commit,assessed_at:new Date(now).toISOString(),trust_sha256:trustDigest,receipts};
-  if (profileSet !== "core") report.profile_set = profileSet;
+  if (endpointManifest) {
+    report.profile_set = profileSet;
+    report.endpoint_package_manifest_sha256 = endpointManifest.checksum;
+  }
   return report;
 }
 

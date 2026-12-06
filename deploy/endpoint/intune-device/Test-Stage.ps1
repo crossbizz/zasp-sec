@@ -29,6 +29,23 @@ try {
  $release=Get-Content -Raw -LiteralPath (Join-Path $stage 'zasp-device-release.json')|ConvertFrom-Json
  if ($release.package_version -cne '9.0.0' -or $release.windows_pilot_build -cne '26200.9974' -or $release.claude_code_version -cne '2.1.337' -or
      $release.executable_sha256 -cne $hash.ToLowerInvariant() -or $release.authenticode_thumbprint -cne $thumb) { throw 'Invalid release manifest.' }
+ $transport=Join-Path $fixture 'transport'
+ [IO.Directory]::CreateDirectory($transport)|Out-Null
+ $sync=Join-Path $transport 'Sync-Inventory.ps1'
+ Copy-Item -LiteralPath (Join-Path $stage 'input/Sync-Inventory.ps1') -Destination $sync
+ [IO.File]::WriteAllText((Join-Path $transport 'Watch-Inventory.ps1'),@'
+function Watch-ZaspPaths([string[]]$Files,[int]$TransportHeartbeatSeconds,[scriptblock]$OnChange) { $TransportHeartbeatSeconds }
+'@)
+ $legacyPoll,$managedPoll=& {
+  function Join-Path([AllowEmptyString()][string]$Path,[string]$ChildPath) {
+   if ($ChildPath -eq 'Zasp Inventory Device') { return $transport }
+   Microsoft.PowerShell.Management\Join-Path -Path $Path -ChildPath $ChildPath
+  }
+  & $sync
+  [IO.File]::WriteAllText((Join-Path $transport 'intune-enrollment.json'),'{}')
+  & $sync
+ }
+ if ($legacyPoll -ne 300 -or $managedPoll -ne 240) { throw 'Managed policy polling requires headroom within the acknowledgment budget.' }
  $target=Join-Path $fixture 'wrong-pin'
  $rejected=$false
  try { & (Join-Path $PSScriptRoot 'Stage-Device.ps1') -SignedExecutable $exe -AgentSHA256 $hash -SignerThumbprint ('B'*40) -NewOutput $target } catch { $rejected=$_.Exception.Message -eq 'Release verification failed.' }

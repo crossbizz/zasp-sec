@@ -9,6 +9,8 @@ import { verifyPilot, profiles } from "./verify-live-pilot.mjs";
 
 const sha = b => createHash("sha256").update(b).digest("hex");
 const manifestJSON = x => JSON.stringify(x,null,2)+"\n";
+const endpointVersion = "v9.0.0";
+const endpointPackages = {jamf:"a".repeat(64),intune:"b".repeat(64)};
 async function fixture(t, selectedProfiles = profiles) {
   const dir = await mkdtemp(path.join(tmpdir(),"pilot-attestation-"));
   t.after(() => rm(dir,{recursive:true,force:true}));
@@ -51,7 +53,7 @@ async function fixture(t, selectedProfiles = profiles) {
         const mdm = profile.split("_")[2];
         const transports = ["stdio", "streamable_http"], scenarios = ["allowed", "blocked", "restored", "comparison"];
         Object.assign(entry,{cohort:"test-mdm",device_ref:`managed-${mdm}`,comparison_device_ref:`comparison-${mdm}`,
-          package_version:version,package_sha256:"f".repeat(64),client_version:"2.1.337",os_version:mdm==="jamf"?"26.7.3":"25H2",os_build:mdm==="jamf"?"25G342":"26200.9974",
+          package_version:endpointVersion,package_sha256:endpointPackages[mdm],client_version:"2.1.337",os_version:mdm==="jamf"?"26.7.3":"25H2",os_build:mdm==="jamf"?"25G342":"26200.9974",
           calls:Object.fromEntries(transports.map(transport=>[transport,Object.fromEntries(scenarios.map(scenario=>[scenario,`${transport}-${scenario}`]))])),
           block_revision:2,removal_revision:3});
         if (profile.endsWith("_destination")) {
@@ -66,7 +68,13 @@ async function fixture(t, selectedProfiles = profiles) {
   }
   const trustFile=path.join(dir,"trust.json"),data=JSON.stringify(trust);
   await writeFile(trustFile,data);
-  return {args:{commit,environment,now,lane,directory:dir,stagedRoot:dir,releaseKey,trustFile,trustDigest:sha(data)},dir,put,entries,pin,pinPath,folder};
+  const putPackages = async (packages = endpointPackages) => {
+    const raw=Buffer.from(JSON.stringify({schema:"zasp.managed-mcp-package-manifest.v1",lane,environment,commit,version:endpointVersion,packages})+"\n");
+    await writeFile(path.join(dir,"managed-mcp-packages.json"),raw);
+    await writeFile(path.join(dir,"managed-mcp-packages.sig"),sign(null,Buffer.concat([Buffer.from("zasp.managed-mcp-package-manifest.v1\0"),raw]),native.privateKey));
+  };
+  if (Object.hasOwn(selectedProfiles, "managed_mcp_jamf")) await putPackages();
+  return {args:{commit,environment,now,lane,directory:dir,stagedRoot:dir,releaseKey,trustFile,trustDigest:sha(data)},dir,put,putPackages,entries,pin,pinPath,folder};
 }
 test("validates all seven scoped scenarios and executes the offline verifier CLI",async t=>{
   const {args,dir}=await fixture(t);
@@ -116,11 +124,18 @@ test("managed MCP requires distinct endpoint and destination records for each MD
     managed_mcp_intune: ["signed_install","assignment","managed_settings","certificate_enrollment","pre_and_post","monitor","block_ack","local_denial","removal_ack","offline","upgrade_repair","renewal","retirement","uninstall"],
     managed_mcp_intune_destination: ["direct_connection","destination_recorder","unchanged_readback","restored_readback"],
   };
-  const {args,put,entries}=await fixture(t,{...profiles,...managed});
+  const {args,put,putPackages,entries,dir}=await fixture(t,{...profiles,...managed});
   const options={...args,profileSet:"managed-mcp"};
   const report=await verifyPilot(options);
   assert.equal(report.profile_set,"managed-mcp");
   assert.equal(report.receipts.length,12);
+  assert.equal((await verifyPilot(args)).receipts.length,8);
+  await putPackages({...endpointPackages,intune:"c".repeat(64)});
+  await assert.rejects(verifyPilot(options));
+  await putPackages();
+  await rm(path.join(dir,"managed-mcp-packages.sig"));
+  await assert.rejects(verifyPilot(options));
+  await putPackages();
   for(const [name,change] of [
     ["managed_mcp_jamf",{removal_revision:2}],
     ["managed_mcp_intune_destination",{destination_counts:{...entries.managed_mcp_intune_destination.destination_counts,stdio:{allowed:1,blocked:1,restored:1,comparison:1}}}],
