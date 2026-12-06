@@ -5,7 +5,7 @@ import { APIProvider } from "../../api/APIProvider";
 import { DeviceMCPUsage, EndpointMCPUsage } from "./EndpointMCPUsage";
 import { APIProductError } from "../../../apps/web/api/client";
 import type { EndpointMCPAPI } from "../../../apps/web/api/endpoint-mcp";
-import type { EndpointMCPPolicyIntent } from "../../../apps/web/api/generated";
+import type { EndpointMcpPolicyIntent } from "../../../apps/web/api/generated";
 
 const deviceID = "pid_00000000-0000-4000-8000-000000000001";
 const anotherDevice = "pid_00000000-0000-4000-8000-000000000002";
@@ -20,7 +20,7 @@ function fixture(): EndpointMCPAPI {
     delivered_revision: 0, delivered_at: null, acknowledged_revision: 0, acknowledged_at: null, state: "pending_delivery" as const,
     delivered_intent_revision: 0, acknowledged_intent_revision: 0, expires_at: null, last_attempt_at: null, next_retry_at: null, last_error_code: null }];
   const otherRule = { client: selector.client, adapter: selector.adapter, tool: "mcp__records__OtherTool", mode: "enforce" as const };
-  let policy: EndpointMCPPolicyIntent = { cohort: selector.cohort, revision: 4, rules: [otherRule],
+  let policy: EndpointMcpPolicyIntent = { cohort: selector.cohort, revision: 4, rules: [otherRule],
     devices, device_count: 2, adapter: selector.adapter, unsupported_device_count: 0, offline_device_count: 1, coverage_digest };
   return {
     listUsage: vi.fn<EndpointMCPAPI["listUsage"]>(async () => ({ items: [{ ...selector, selector_id: "e".repeat(64), origin_scope: "all_matching_aliases",
@@ -131,4 +131,19 @@ it("reports partial coverage and makes a stale usage row unavailable for policy 
   await user.click(screen.getByRole("button", { name: "Refresh usage" }));
   expect(await screen.findByText(/Showing the last retrieved usage/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Review policy" })).toBeDisabled();
+});
+
+it.each([false, true])("explains configured reports and discovered MCP inventory (usage page empty %s)", async empty => {
+  const user = userEvent.setup();
+  const api = fixture();
+  if (empty) {
+    const page = await api.listUsage();
+    vi.mocked(api.listUsage).mockResolvedValueOnce({ ...page, items: [] });
+  }
+  render(<APIProvider><EndpointMCPUsage api={api} canManage={false} fresh canViewDevices={false} onReauthenticate={vi.fn()} /></APIProvider>);
+  if (!empty) expect(await screen.findByRole("columnheader", { name: "Configured reports" })).toBeVisible();
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Evidence on this page" }), "Configured reports");
+  expect(screen.getByText(/Configured tool listings are unavailable from the current Claude Code hooks/)).toBeVisible();
+  expect(screen.getByText("MCP servers", { exact: true })).toBeVisible();
+  if (empty) expect(screen.getByText("No configured tool reports in this view.")).toBeVisible();
 });

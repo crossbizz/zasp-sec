@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { APIProductError } from "../../../apps/web/api/client";
 import { mcpAdapterLabels, type EndpointMCPAPI, type MCPUsageFilter } from "../../../apps/web/api/endpoint-mcp";
-import type { EndpointMCPAdapter, EndpointMCPDevicePolicy, EndpointMCPPolicyIntentUpdate, EndpointMCPUsageItem } from "../../../apps/web/api/generated";
+import type { EndpointMcpAdapter, EndpointMcpDevicePolicy, EndpointMcpPolicyIntentUpdate, EndpointMcpUsageItem } from "../../../apps/web/api/generated";
 import { useAPIQuery } from "../../api/query";
 import { Time } from "../../components/time";
 import { Button, Card, Field, Modal, Select } from "../../components/ui";
@@ -34,7 +34,7 @@ export function EndpointMCPUsage({ api, ...access }: { api: EndpointMCPAPI } & A
   const [days, setDays] = useState(30);
   const [filter, setFilter] = useState<MCPUsageFilter>({});
   const [kind, setKind] = useState("all");
-  const [selected, setSelected] = useState<EndpointMCPUsageItem>();
+  const [selected, setSelected] = useState<EndpointMcpUsageItem>();
   const { after } = pages;
   const load = useCallback((signal?: AbortSignal) => api.listUsage(after, signal, filter), [api, after, filter]);
   const query = useAPIQuery(`endpoint-mcp:usage:${filter.cohort ?? ""}:${filter.adapter ?? ""}:${filter.days ?? ""}:${after ?? ""}`, load);
@@ -46,7 +46,7 @@ export function EndpointMCPUsage({ api, ...access }: { api: EndpointMCPAPI } & A
       event.preventDefault();
       if (cohort && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(cohort)) return;
       pages.reset();
-      setFilter({ cohort: cohort || undefined, adapter: adapter ? adapter as EndpointMCPAdapter : undefined, days });
+      setFilter({ cohort: cohort || undefined, adapter: adapter ? adapter as EndpointMcpAdapter : undefined, days });
     }}>
       <Field label="Exact cohort name" value={cohort} maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" onChange={event => setCohort(event.target.value.trim())} />
       <Select label="Client adapter" value={adapter} onChange={event => setAdapter(event.target.value)}>
@@ -69,25 +69,25 @@ export function EndpointMCPUsage({ api, ...access }: { api: EndpointMCPAPI } & A
       </details>
       {(data.coverage.stale > 0 || data.coverage.client_pending > 0 || data.coverage.unsupported > 0 || data.coverage.degraded > 0 || data.coverage.dropped_receipts > 0) &&
         <p role="status">Usage evidence may be incomplete. Open device coverage for counts.</p>}
-      {data.items.length === 0 ? <p>{Object.keys(filter).length > 0 ? "No endpoint MCP evidence matches these filters." : "No managed endpoint MCP calls have been recorded in this Environment."}</p> : <>
-        <div className="form-grid">
-          <Select label="Evidence on this page" value={kind} onChange={event => setKind(event.target.value)}>
-            <option value="all">All evidence</option><option value="used">Used</option><option value="configured">Configured</option><option value="attempted">Attempted</option>
-          </Select>
-        </div>
-        {rows.length === 0 && <p>No entries on this page match your filters.</p>}
-        {rows.length > 0 && <div className="table-scroll"><table className="data-table" aria-label="Endpoint MCP usage">
-          <thead><tr><th scope="col">Exact tool name</th><th scope="col">Client adapter</th><th scope="col">Cohort</th><th scope="col">Configured</th>
-            <th scope="col">Attempts</th><th scope="col">Client-reported use</th><th scope="col">Unknown outcome</th><th scope="col">Would block</th>
-            <th scope="col">Local denials</th><th scope="col">Reporting devices</th><th scope="col">Last activity</th></tr></thead>
-          <tbody>{rows.map(row => <tr key={row.selector_id}>
-            <td><code>{row.tool}</code><br /><Button disabled={query.status === "stale"} onClick={() => setSelected(row)}>Review policy</Button></td>
-            <td>{mcpAdapterLabels[row.adapter]}</td><td>{row.cohort}</td>
-            <td>{row.configured ?? 0}</td><td>{row.attempts}</td><td>{row.used} ({row.succeeded} succeeded, {row.failed} failed)</td><td>{row.unknown}</td>
-            <td>{row.would_block ?? 0}</td><td>{row.denied}</td><td>{row.device_count}</td><td><Time value={row.last_observed_at} /></td>
-          </tr>)}</tbody>
-        </table></div>}
-      </>}
+      <div className="form-grid">
+        <Select label="Evidence on this page" value={kind} onChange={event => setKind(event.target.value)}>
+          <option value="all">All evidence</option><option value="used">Used</option><option value="configured">Configured reports</option><option value="attempted">Attempted</option>
+        </Select>
+      </div>
+      {kind === "configured" && <p>Configured tool listings are unavailable from the current Claude Code hooks. Review discovered server configurations in the <strong>MCP servers</strong> tab.</p>}
+      {rows.length === 0 && (kind === "configured" ? <p>No configured tool reports in this view.</p> :
+        <p>{data.items.length > 0 || Object.keys(filter).length > 0 ? "No endpoint MCP evidence matches these filters." : "No managed endpoint MCP calls have been recorded in this Environment."}</p>)}
+      {rows.length > 0 && <div className="table-scroll"><table className="data-table" aria-label="Endpoint MCP usage">
+        <thead><tr><th scope="col">Exact tool name</th><th scope="col">Client adapter</th><th scope="col">Cohort</th><th scope="col">Configured reports</th>
+          <th scope="col">Attempts</th><th scope="col">Client-reported use</th><th scope="col">Unknown outcome</th><th scope="col">Would block</th>
+          <th scope="col">Local denials</th><th scope="col">Reporting devices</th><th scope="col">Last activity</th></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.selector_id}>
+          <td><code>{row.tool}</code><br /><Button disabled={query.status === "stale"} onClick={() => setSelected(row)}>Review policy</Button></td>
+          <td>{mcpAdapterLabels[row.adapter]}</td><td>{row.cohort}</td>
+          <td>{row.configured ?? 0}</td><td>{row.attempts}</td><td>{row.used} ({row.succeeded} succeeded, {row.failed} failed)</td><td>{row.unknown}</td>
+          <td>{row.would_block ?? 0}</td><td>{row.denied}</td><td>{row.device_count}</td><td><Time value={row.last_observed_at} /></td>
+        </tr>)}</tbody>
+      </table></div>}
       <PageButtons pages={pages} next={data.next_after} />
     </>}
     {selected && query.status !== "forbidden" && <PolicyPreview api={api} row={selected} {...access}
@@ -95,7 +95,7 @@ export function EndpointMCPUsage({ api, ...access }: { api: EndpointMCPAPI } & A
   </Card>;
 }
 
-function PolicyPreview({ api, row, canManage, fresh, canViewDevices, onReauthenticate, close }: { api: EndpointMCPAPI; row: EndpointMCPUsageItem; close(): void } & Access) {
+function PolicyPreview({ api, row, canManage, fresh, canViewDevices, onReauthenticate, close }: { api: EndpointMCPAPI; row: EndpointMcpUsageItem; close(): void } & Access) {
   const load = useCallback((signal?: AbortSignal) => api.getPolicy(row.cohort, signal), [api, row.cohort]);
   const query = useAPIQuery(`endpoint-mcp:policy:${row.cohort}`, load, true, { clearOnReload: true });
   const policy = query.data;
@@ -104,17 +104,17 @@ function PolicyPreview({ api, row, canManage, fresh, canViewDevices, onReauthent
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
-  const [retryAction, setRetryAction] = useState<EndpointMCPPolicyIntentUpdate["action"]>();
+  const [retryAction, setRetryAction] = useState<EndpointMcpPolicyIntentUpdate["action"]>();
   const selectedMode = mode ?? rule?.mode ?? "monitor";
   const active = useRef<AbortController | null>(null);
-  const attempt = useRef<{ body: EndpointMCPPolicyIntentUpdate; key: string } | null>(null);
+  const attempt = useRef<{ body: EndpointMcpPolicyIntentUpdate; key: string } | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   const compatible = policy?.adapter === row.adapter && row.adapter !== "linux_claude_mcp_simulation";
   const eligible = compatible && Boolean(policy?.device_count);
 
-  async function submit(action: EndpointMCPPolicyIntentUpdate["action"]) {
+  async function submit(action: EndpointMcpPolicyIntentUpdate["action"]) {
     if (!canManage || !fresh || !policy || !compatible || (action === "block" ? !eligible : !rule) || query.status !== "success" || active.current) return;
-    const body: EndpointMCPPolicyIntentUpdate = { expected_revision: policy.revision, coverage_digest: policy.coverage_digest,
+    const body: EndpointMcpPolicyIntentUpdate = { expected_revision: policy.revision, coverage_digest: policy.coverage_digest,
       client: row.client, adapter: row.adapter, tool: row.tool, action, ...(action === "block" && { mode: selectedMode }) };
     if (!attempt.current || JSON.stringify(body) !== JSON.stringify(attempt.current.body)) attempt.current = { body, key: `endpoint-mcp-${crypto.randomUUID()}` };
     const request = attempt.current;
@@ -196,15 +196,15 @@ function PolicyPreview({ api, row, canManage, fresh, canViewDevices, onReauthent
 
 function labelCode(value: string) { return value.replaceAll("_", " "); }
 
-function statusLabel(value: EndpointMCPDevicePolicy["state"]) {
+function statusLabel(value: EndpointMcpDevicePolicy["state"]) {
   return value === "client_pending" ? "Enrollment complete · client pending" : labelCode(value);
 }
 
-function Delivery({ status }: { status: EndpointMCPDevicePolicy }) {
+function Delivery({ status }: { status: EndpointMcpDevicePolicy }) {
   return status.delivered_revision > 0 ? <><span>Delivered revision {status.delivered_revision}</span><br /><Time value={status.delivered_at} /></> : <>No delivery recorded</>;
 }
 
-function Acknowledgment({ status }: { status: EndpointMCPDevicePolicy }) {
+function Acknowledgment({ status }: { status: EndpointMcpDevicePolicy }) {
   return status.acknowledged_revision > 0 ? <><span>Acknowledged revision {status.acknowledged_revision}</span><br /><Time value={status.acknowledged_at} /></> : <>No acknowledgment recorded</>;
 }
 

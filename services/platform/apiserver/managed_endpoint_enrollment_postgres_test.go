@@ -2,7 +2,6 @@ package apiserver
 
 import (
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -131,7 +130,19 @@ func TestManagedEnrollmentInstalledPostgres(t *testing.T) {
 		}
 		return "zasp_pat_" + base64.RawURLEncoding.EncodeToString(seed[:])
 	}
-	sendMachine := func(handler *identityHTTPHandler, op, path string, payload endpointprotocol.ManagedEnrollmentRequest) *httptest.ResponseRecorder {
+	machineRouter := func(handler *identityHTTPHandler) http.Handler {
+		t.Helper()
+		router, err := NewRouter([]Operation{
+			{Method: http.MethodPost, Pattern: endpointprotocol.ManagedEnrollmentChallengePath, OperationID: "challengeManagedEndpointEnrollment", Handler: handler},
+			{Method: http.MethodPost, Pattern: endpointprotocol.ManagedEnrollmentPath, OperationID: "exchangeManagedEndpointEnrollment", Handler: handler},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return router
+	}
+	router := machineRouter(h)
+	sendMachine := func(handler http.Handler, path string, payload endpointprotocol.ManagedEnrollmentRequest) *httptest.ResponseRecorder {
 		body, err := json.Marshal(payload)
 		if err != nil {
 			panic(err)
@@ -139,12 +150,12 @@ func TestManagedEnrollmentInstalledPostgres(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body)).WithContext(b.ctx)
 		req.Header.Set("Content-Type", "application/json")
 		resp := httptest.NewRecorder()
-		handler.ServeHTTP(resp, req.WithContext(context.WithValue(req.Context(), routedOperationContextKey{}, RoutedOperation{OperationID: op})))
+		handler.ServeHTTP(resp, req)
 		return resp
 	}
 	machineCall := func(op, path string, payload endpointprotocol.ManagedEnrollmentRequest, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		resp := sendMachine(h, op, path, payload)
+		resp := sendMachine(router, path, payload)
 		if resp.Code != want {
 			t.Fatalf("%s returned %d want %d: %s", op, resp.Code, want, resp.Body.String())
 		}
@@ -199,9 +210,10 @@ func TestManagedEnrollmentInstalledPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	peer := &identityHTTPHandler{repository: secondRepo, managedEnrollmentKey: key, now: time.Now}
+	peerRouter := machineRouter(peer)
 	second := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		second <- sendMachine(peer, "exchangeManagedEndpointEnrollment", endpointprotocol.ManagedEnrollmentPath, concurrent)
+		second <- sendMachine(peerRouter, endpointprotocol.ManagedEnrollmentPath, concurrent)
 	}()
 	grant := claim(initial, 200)
 	comparison := <-second

@@ -22,7 +22,7 @@ Assign the package, certificate profile and Claude Code settings through MDM. Ke
 
 ## Review, enforce and roll back
 
-1. Open **Sensors → Devices** and verify the expected enrollment, recent health and active Claude Code adapter. An enrolled device can remain client pending until its approved employee hook connects.
+1. Open **Sensors → Devices** and verify the expected enrollment, recent health and active Claude Code adapter. An enrolled device remains client pending until a callback is observed. After more than 24 hours without a callback, coverage reports **Degraded** and the assigned broker can still receive policy. Read client coverage alongside the signed policy acknowledgment, which records admission by the broker.
 2. Open **Tools & MCP → Endpoint usage**. Confirm client-reported use with a benign test destination. Review the exact adapter, alias and cohort before publishing a monitor rule. An alias may represent several origins.
 3. After monitor validation, publish enforcement for the same test selector and wait for the pilot device's signed acknowledgment. Independently confirm the destination saw no test update dispatch and its record did not change. Confirm the comparison device still reaches its own test record.
 4. Choose **Remove block** and wait for acknowledgment of the higher revision. Verify the test update reaches its original destination. Preserve the signed device, acknowledgment and independent destination records as separate evidence. [Pilot acceptance and rollback gates](../zasp-mcp-v2/tests.md)

@@ -1,7 +1,7 @@
 import { APITransportError, requireAPIData, type APIClient } from "./client";
 import type {
-  EndpointMCPAdapter, EndpointMCPCall, EndpointMCPDevicePolicy, EndpointMCPDeviceUsage, EndpointMCPHealth,
-  EndpointMCPPolicyIntent, EndpointMCPPolicyIntentUpdate, EndpointMCPPolicyRule, EndpointMCPTransport, EndpointMCPUsage, EndpointMCPUsageItem,
+  EndpointMcpAdapter, EndpointMcpCall, EndpointMcpDevicePolicy, EndpointMcpDeviceUsage, EndpointMcpHealth,
+  EndpointMcpPolicyIntent, EndpointMcpPolicyIntentUpdate, EndpointMcpPolicyRule, EndpointMcpTransport, EndpointMcpUsage, EndpointMcpUsageItem,
 } from "./generated";
 
 export const mcpAdapterLabels = {
@@ -57,17 +57,17 @@ function nextCursor(value: unknown, previous?: string): string | null {
   return text(value, /^[0-9A-Za-z._:-]{1,512}$/);
 }
 
-function adapter(value: unknown): EndpointMCPAdapter {
+function adapter(value: unknown): EndpointMcpAdapter {
   if (typeof value !== "string" || !Object.hasOwn(mcpAdapterLabels, value)) return invalid();
-  return value as EndpointMCPAdapter;
+  return value as EndpointMcpAdapter;
 }
 
-function transport(value: unknown): EndpointMCPTransport {
+function transport(value: unknown): EndpointMcpTransport {
   if (value !== "unknown" && value !== "stdio" && value !== "streamable_http" && value !== "sse") return invalid();
   return value;
 }
 
-function source(value: unknown): EndpointMCPCall["source_class"] {
+function source(value: unknown): EndpointMcpCall["source_class"] {
   if (value !== "unknown" && value !== "client_reported") return invalid();
   return value;
 }
@@ -77,7 +77,7 @@ function selector(row: Record<string, unknown>) {
   return { client: row.client, adapter: adapter(row.adapter), tool: text(row.tool, toolName) } as const;
 }
 
-function usageItem(value: unknown): EndpointMCPUsageItem {
+function usageItem(value: unknown): EndpointMcpUsageItem {
   const row = record(value);
   const attempts = count(row.attempts), used = count(row.used), succeeded = count(row.succeeded), failed = count(row.failed), denied = count(row.denied);
   const device_count = count(row.device_count);
@@ -91,7 +91,7 @@ function usageItem(value: unknown): EndpointMCPUsageItem {
     source_classes: list(row.source_classes, 3, value => value === "configured" ? value : source(value)), transports: list(row.transports, 4, transport) };
 }
 
-function call(value: unknown): EndpointMCPCall {
+function call(value: unknown): EndpointMcpCall {
   const row = record(value);
   const attempted_at = optionalTime(row.attempted_at), completed_at = optionalTime(row.completed_at);
   const { outcome, verdict, destination_effect } = row;
@@ -104,7 +104,7 @@ function call(value: unknown): EndpointMCPCall {
     server_alias: row.server_alias === null ? null : text(row.server_alias, sourceAlias), source_class: source(row.source_class), transport: transport(row.transport) };
 }
 
-function devicePolicy(value: unknown): EndpointMCPDevicePolicy {
+function devicePolicy(value: unknown): EndpointMcpDevicePolicy {
   const row = record(value);
   const desired_revision = count(row.desired_revision), delivered_revision = count(row.delivered_revision), acknowledged_revision = count(row.acknowledged_revision);
   const delivered_at = optionalTime(row.delivered_at), acknowledged_at = optionalTime(row.acknowledged_at);
@@ -112,18 +112,18 @@ function devicePolicy(value: unknown): EndpointMCPDevicePolicy {
   if (last_error_code !== null && last_error_code !== "signer_unavailable" && last_error_code !== "invalid_snapshot") return invalid();
   if ((delivered_revision === 0) !== (delivered_at === null) || (acknowledged_revision === 0) !== (acknowledged_at === null)) return invalid();
   return { device_id: text(row.device_id, productID), desired_revision, delivered_revision, acknowledged_revision, delivered_at, acknowledged_at,
-    state: text(row.state, statePattern) as EndpointMCPDevicePolicy["state"],
+    state: text(row.state, statePattern) as EndpointMcpDevicePolicy["state"],
     delivered_intent_revision: count(row.delivered_intent_revision), acknowledged_intent_revision: count(row.acknowledged_intent_revision),
     expires_at: optionalTime(row.expires_at), last_attempt_at: optionalTime(row.last_attempt_at), next_retry_at: optionalTime(row.next_retry_at), last_error_code };
 }
 
-function policyRule(value: unknown): EndpointMCPPolicyRule {
+function policyRule(value: unknown): EndpointMcpPolicyRule {
   const row = record(value);
   if (row.mode !== "monitor" && row.mode !== "enforce") return invalid();
   return { ...selector(row), mode: row.mode };
 }
 
-function policy(value: unknown, cohort: string): EndpointMCPPolicyIntent {
+function policy(value: unknown, cohort: string): EndpointMcpPolicyIntent {
   const row = record(value);
   const devices = list(row.devices, 100, devicePolicy), device_count = count(row.device_count);
   const rules = list(row.rules, 32, policyRule);
@@ -135,18 +135,18 @@ function policy(value: unknown, cohort: string): EndpointMCPPolicyIntent {
     coverage_digest: text(row.coverage_digest, hexDigest), ...(audit && { audit_id: audit }) };
 }
 
-function coverage(value: unknown): EndpointMCPUsage["coverage"] {
+function coverage(value: unknown): EndpointMcpUsage["coverage"] {
   const row = record(value);
   return { expected: count(row.expected), online: count(row.online), stale: count(row.stale), active: count(row.active),
     client_pending: count(row.client_pending), unsupported: count(row.unsupported), degraded: count(row.degraded),
     queued_events: count(row.queued_events), dropped_receipts: count(row.dropped_receipts) };
 }
 
-function health(value: unknown): EndpointMCPHealth {
+function health(value: unknown): EndpointMcpHealth {
   const row = record(value);
   const queued_events = count(row.queued_events);
   if (row.client !== "claude_code" || queued_events > 256) return invalid();
-  return { client: row.client, adapter: adapter(row.adapter), client_status: text(row.client_status, healthPattern) as EndpointMCPHealth["client_status"],
+  return { client: row.client, adapter: adapter(row.adapter), client_status: text(row.client_status, healthPattern) as EndpointMcpHealth["client_status"],
     bundle_revision: count(row.bundle_revision), queued_events, dropped_events: count(row.dropped_events), reported_at: timestamp(row.reported_at) };
 }
 
@@ -156,11 +156,11 @@ function noStore<T>(result: { data?: unknown; error?: unknown; response: Respons
   return data;
 }
 
-export type MCPUsageFilter = { cohort?: string; adapter?: EndpointMCPAdapter; days?: number };
+export type MCPUsageFilter = { cohort?: string; adapter?: EndpointMcpAdapter; days?: number };
 
 export function createEndpointMCPAPI(client: APIClient) {
   return {
-    async listUsage(after?: string, signal?: AbortSignal, filter?: MCPUsageFilter): Promise<EndpointMCPUsage> {
+    async listUsage(after?: string, signal?: AbortSignal, filter?: MCPUsageFilter): Promise<EndpointMcpUsage> {
       const result = await client.GET("/api/v1/endpoint-mcp/usage", { params: { query: { after, limit, ...filter } }, signal });
       return noStore(result, value => {
         const page = record(value);
@@ -168,7 +168,7 @@ export function createEndpointMCPAPI(client: APIClient) {
           coverage: coverage(page.coverage) };
       });
     },
-    async getDeviceUsage(id: string, after?: string, signal?: AbortSignal): Promise<EndpointMCPDeviceUsage> {
+    async getDeviceUsage(id: string, after?: string, signal?: AbortSignal): Promise<EndpointMcpDeviceUsage> {
       const result = await client.GET("/api/v1/devices/{id}/mcp-usage", { params: { path: { id }, query: { after, limit } }, signal });
       return noStore(result, value => {
         const page = record(value);
@@ -178,18 +178,18 @@ export function createEndpointMCPAPI(client: APIClient) {
           next_after: nextCursor(page.next_after, after), mcp_policy: status, health: page.health === null ? null : health(page.health) };
       });
     },
-    async getPolicy(cohort: string, signal?: AbortSignal): Promise<EndpointMCPPolicyIntent> {
+    async getPolicy(cohort: string, signal?: AbortSignal): Promise<EndpointMcpPolicyIntent> {
       const result = await client.GET("/api/v1/endpoint-mcp/cohorts/{cohort}/tool-policy", { params: { path: { cohort } }, signal });
       return noStore(result, value => policy(value, cohort));
     },
-    async updatePolicy(cohort: string, body: EndpointMCPPolicyIntentUpdate, key: string, signal?: AbortSignal): Promise<EndpointMCPPolicyIntent> {
+    async updatePolicy(cohort: string, body: EndpointMcpPolicyIntentUpdate, key: string, signal?: AbortSignal): Promise<EndpointMcpPolicyIntent> {
       if (!cohortLabel.test(cohort) || !idempotency.test(key) || !hexDigest.test(body.coverage_digest) || !toolName.test(body.tool) || !Object.hasOwn(mcpAdapterLabels, body.adapter) ||
         !Number.isSafeInteger(body.expected_revision) || body.expected_revision < 0 || body.expected_revision >= 1_000_000 ||
         (body.action === "block" ? body.mode !== "enforce" && body.mode !== "monitor" : body.action !== "remove_block" || body.mode !== undefined)) {
         throw new APITransportError("invalid_configuration", "Invalid managed MCP policy intent");
       }
       const result = await client.PUT("/api/v1/endpoint-mcp/cohorts/{cohort}/tool-policy", {
-        params: { path: { cohort }, header: { "X-CSRF-Token": "", "Idempotency-Key": key } }, body, signal,
+        params: { path: { cohort }, header: { "X-CSRF-Token": "", "X-Zasp-Fresh-Auth": "confirmed", "Idempotency-Key": key } }, body, signal,
       });
       const updated = noStore(result, value => policy(value, cohort));
       const rule = updated.rules.find(r => r.client === body.client && r.adapter === body.adapter && r.tool === body.tool);

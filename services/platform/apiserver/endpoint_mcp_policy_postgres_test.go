@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -19,6 +20,9 @@ func TestMCPPolicyOnInstalledBaselinePostgres(t *testing.T) {
 	admin := b.member("security_admin", "manage_api_tokens", "manage_workflows", "view")
 	otherAdmin := b.member("security_admin", "manage_workflows", "view")
 	viewer := b.member("read_only_viewer", "view")
+	if err := b.product.RequireCurrentAuthorization(); err != nil {
+		t.Fatal(err)
+	}
 	repo, err := NewPostgresRepository(b.product)
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +34,11 @@ func TestMCPPolicyOnInstalledBaselinePostgres(t *testing.T) {
 	public, private, _ := ed25519.GenerateKey(nil)
 	encodedPublic := base64.StdEncoding.EncodeToString(public)
 	fleet := &endpointFleetHandler{database: b.product, newID: newWorkflowProductID, clock: time.Now}
-	surface := &discoveryWorkflowSurface{fleet: fleet}
+	discovery := &discoveryWorkflowSurface{fleet: fleet}
+	// The application middleware issues a distinct correlation ID for each request.
+	surface := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		discovery.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), correlationContextKey{}, b.id())))
+	})
 
 	request := func(actor installedPrincipal, op, method, path string, parameters map[string]string, value any, headers map[string]string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -121,14 +129,14 @@ func TestMCPPolicyOnInstalledBaselinePostgres(t *testing.T) {
 		return request(actor, "updateEndpointMCPPolicyIntent", "PUT", policyPath, policyParams, body, map[string]string{"Idempotency-Key": idem}, status)
 	}
 	write(admin, before, 0, "block", "monitor", tool, "before-qualified-client", http.StatusConflict)
+	b.refused[viewer.identity.PrincipalID.String()+" manage_workflows"] = true
 	if _, err := b.checked(viewer, RoutedOperation{OperationID: "updateEndpointMCPPolicyIntent", PathParameters: policyParams}); err == nil {
 		t.Fatal("viewer could publish")
 	}
 	staleAdmin := admin
 	staleAdmin.identity.FreshAuthenticated = false
-	if _, err := b.checked(staleAdmin, RoutedOperation{OperationID: "updateEndpointMCPPolicyIntent", PathParameters: policyParams}); err == nil {
-		t.Fatal("stale session could publish")
-	}
+	staleAdmin.identity.FreshAuthExpiresAt = time.Time{}
+	write(staleAdmin, preview, 0, "block", "monitor", tool, "stale-auth-policy-intent", http.StatusForbidden)
 	resp := write(admin, preview, 0, "block", "monitor", tool, "mcp-policy-monitor-replay", http.StatusOK)
 	initial := object(resp)
 	audit := resp.Header().Get("X-Audit-ID")

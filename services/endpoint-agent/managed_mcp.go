@@ -33,6 +33,7 @@ type managedMCPState struct {
 	Ack        endpointprotocol.Signed `json:"ack"`
 	AckPending bool                    `json:"ack_pending"`
 	SeenHook   bool                    `json:"seen_hook,omitempty"`
+	LastHook   time.Time               `json:"last_hook,omitzero"`
 	Events     []queuedMCPEvent        `json:"events"`
 	Recent     map[string]time.Time    `json:"recent,omitempty"`
 	Gaps       uint64                  `json:"gaps"`
@@ -77,12 +78,16 @@ func (b *broker) managedMCPHealth(h *health) {
 	}
 	now := b.managedMCPNow()
 	policy, valid := m.state.Bundle.AuthenticatedMCPPolicyFor(b.mcpPolicyKey, endpointprotocol.Binding(b.binding), now)
+	h.MCPClientStatus = managedmcp.HookCoverage(now, m.state.LastHook, m.state.SeenHook)
 	h.MCPStatus = "policy_unavailable"
 	if valid {
 		h.MCPRevision = policy.Revision
 		h.MCPStatus = "verified_cache"
 		if !policy.ExpiresAt.After(now) {
 			h.MCPStatus = "policy_expired"
+			if h.MCPClientStatus == "active" {
+				h.MCPClientStatus = "policy_expired"
+			}
 		}
 	}
 	h.MCPQueued, h.MCPGaps = len(m.state.Events), m.state.Gaps
@@ -146,7 +151,9 @@ func (b *broker) queueManagedMCP(call managedmcp.Call, adapter, outcome string, 
 	m := b.managedMCP
 	id := endpointprotocol.MCPStageID(call.ID, call.Phase)
 	if observed, seen := m.state.Recent[id]; seen && now.Sub(observed) <= endpointprotocol.MCPEventMaxAge {
-		return false, nil
+		next := m.state
+		next.SeenHook, next.LastHook, next.Latest = true, now, now
+		return false, m.commit(next)
 	}
 	// Sign the decision before answering the synchronous hook. A known block
 	// remains a deny even if the evidence spool cannot durably accept it.
@@ -155,7 +162,7 @@ func (b *broker) queueManagedMCP(call managedmcp.Call, adapter, outcome string, 
 		return false, err
 	}
 	next := m.withoutExpired(now)
-	next.SeenHook = true
+	next.SeenHook, next.LastHook = true, now
 	if len(next.Events) == maxManagedMCPEvents {
 		next.addGap()
 		if err := m.commit(next); err != nil {
@@ -262,13 +269,11 @@ func (a *remoteAgent) syncManagedMCP(ctx context.Context, mu *sync.Mutex, base, 
 	batch := append([]queuedMCPEvent(nil), m.state.Events[:min(len(m.state.Events), endpointprotocol.MCPBatchMaxEvents)]...)
 	var health health
 	b.managedMCPHealth(&health)
-	deviceHealth := endpointprotocol.MCPHealth{Client: endpointprotocol.MCPClientClaudeCode, Adapter: managedMCPAdapter(), Status: "active", PolicyRevision: health.MCPRevision, Queued: health.MCPQueued, Gaps: health.MCPGaps}
+	deviceHealth := endpointprotocol.MCPHealth{Client: endpointprotocol.MCPClientClaudeCode, Adapter: managedMCPAdapter(), Status: health.MCPClientStatus, PolicyRevision: health.MCPRevision, Queued: health.MCPQueued, Gaps: health.MCPGaps}
 	switch {
-	case !m.state.SeenHook:
-		deviceHealth.Status, deviceHealth.PolicyRevision = "client_pending", 0
-	case health.MCPStatus == "policy_expired":
-		deviceHealth.Status = "policy_expired"
-	case status != "connected" || health.MCPQueued >= maxManagedMCPEvents:
+	case deviceHealth.Status == "client_pending":
+		deviceHealth.PolicyRevision = 0
+	case deviceHealth.Status == "active" && (status != "connected" || health.MCPQueued >= maxManagedMCPEvents):
 		deviceHealth.Status = "degraded"
 	}
 	mu.Unlock()

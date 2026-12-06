@@ -24,6 +24,7 @@ import (
 
 const mcpPipe = `\\.\pipe\zasp-claude-mcp-v1`
 const mcpProbe = "ZASP-MCP-BROKER-HEALTH-V1"
+const mcpHookLoss = "ZASP-MCP-HOOK-LOSS-V1"
 const mcpConfigName = "mcp-overlay.json"
 const mcpAdapter = endpointprotocol.MCPAdapterWindows
 
@@ -180,12 +181,18 @@ func withMCPSpool(root string, binding endpointprotocol.Binding, public ed25519.
 }
 
 func decideMCP(root string, c windowsinventory.Config, issuer ed25519.PublicKey, key ed25519.PrivateKey, raw []byte) []byte {
-	call, ok := managedmcp.Normalize(raw, key, mcpAdapter)
-	if !ok {
-		return []byte("{}")
-	}
 	now := time.Now().UTC()
 	public := key.Public().(ed25519.PublicKey)
+	call, ok := managedmcp.Normalize(raw, key, mcpAdapter)
+	if !ok {
+		// Invalid input and the shim's body-free loss notification count as
+		// evidence gaps without producing a call or refreshing hook coverage.
+		_ = withMCPSpool(root, c.Binding, public, now, func(spool *mcpSpool) error {
+			spool.drop()
+			return nil
+		})
+		return []byte("{}")
+	}
 	revision, outcome := uint64(0), call.Outcome
 	if call.Phase == "pre" {
 		cache, _ := readMCPCache(root, c.Binding, issuer, public, now)
@@ -255,15 +262,22 @@ func startMCPBroker(root string) error {
 	}
 }
 
+func readMCPHook(input io.Reader) ([]byte, bool) {
+	raw, err := bounded(input, managedmcp.MaxHookBytes)
+	if err != nil || !json.Valid(raw) {
+		return []byte(mcpHookLoss), false
+	}
+	return raw, true
+}
+
 func mcpHook(name string, pre bool, input io.Reader, output io.Writer) error {
 	response := []byte("{}")
-	if raw, err := bounded(input, managedmcp.MaxHookBytes); err == nil && len(raw) > 0 {
-		reply, err := exchangePipe(name, raw)
-		if pre && err == nil && json.Valid(reply) {
-			response = reply
-		}
+	request, valid := readMCPHook(input)
+	reply, err := exchangePipe(name, request)
+	if pre && valid && err == nil && json.Valid(reply) {
+		response = reply
 	}
-	_, err := output.Write(append(response, '\n'))
+	_, err = output.Write(append(response, '\n'))
 	return err
 }
 
@@ -284,9 +298,7 @@ func readMCPHealth(root string, c windowsinventory.Config, key ed25519.PrivateKe
 	now := time.Now().UTC()
 	spoolErr := withMCPSpool(root, c.Binding, public, now, func(spool *mcpSpool) error {
 		status.Queued, status.Gaps = len(spool.Pending), min(1<<53, spool.Dropped+intuneEvidenceGaps(root))
-		if !spool.LastHook.IsZero() {
-			status.Status = "active"
-		}
+		status.Status = managedmcp.HookCoverage(now, spool.LastHook, false)
 		return nil
 	})
 	online, probeErr := exchangePipe(mcpPipe, []byte(mcpProbe))
@@ -295,9 +307,11 @@ func readMCPHealth(root string, c windowsinventory.Config, key ed25519.PrivateKe
 		status.Status = "degraded"
 		return status
 	}
-	if policy, ok := cache.Policy.AuthenticatedMCPPolicyFor(issuer, c.Binding, now); ok && status.Status == "active" {
+	if policy, ok := cache.Policy.AuthenticatedMCPPolicyFor(issuer, c.Binding, now); ok && status.Status != "client_pending" {
 		if !policy.ExpiresAt.After(now) {
-			status.Status = "policy_expired"
+			if status.Status == "active" {
+				status.Status = "policy_expired"
+			}
 		} else {
 			status.PolicyRevision = policy.Revision
 		}

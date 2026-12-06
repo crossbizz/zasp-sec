@@ -52,6 +52,19 @@ func TestWindowsMCPQueueKeepsStableStageBytes(t *testing.T) {
 	}
 }
 
+func TestWindowsMCPRejectedHookInputUsesBodyFreeGap(t *testing.T) {
+	valid := []byte(`{"hook_event_name":"PreToolUse","tool_name":"mcp__fixture__write"}`)
+	if raw, accepted := readMCPHook(bytes.NewReader(valid)); !accepted || !bytes.Equal(raw, valid) {
+		t.Fatal("valid hook input changed")
+	}
+	for _, raw := range [][]byte{nil, []byte(`{"tool_input":"private-incomplete`), bytes.Repeat([]byte{'x'}, managedmcp.MaxHookBytes+1)} {
+		message, accepted := readMCPHook(bytes.NewReader(raw))
+		if accepted || string(message) != "ZASP-MCP-HOOK-LOSS-V1" {
+			t.Fatal("rejected input did not produce a body-free notification")
+		}
+	}
+}
+
 func writeNativeMCPPolicy(t *testing.T, root string, binding endpointprotocol.Binding, issuer, device ed25519.PrivateKey) {
 	t.Helper()
 	now := time.Now().UTC()
@@ -111,14 +124,20 @@ func assertAssignedMCPHook(t *testing.T, name string) {
 	if _, err := exchangePipe(name, []byte(mcpProbe)); err == nil {
 		t.Fatal("employee obtained the SYSTEM-only MCP health probe")
 	}
+	for _, raw := range [][]byte{[]byte(`{"tool_input":"private-incomplete`), bytes.Repeat([]byte{'x'}, managedmcp.MaxHookBytes+1)} {
+		var output bytes.Buffer
+		if err := mcpHook(name, true, bytes.NewReader(raw), &output); err != nil || output.String() != "{}\n" {
+			t.Fatalf("rejected callback changed permission result: %s %v", output.String(), err)
+		}
+	}
 }
 
 func assertNativeMCPSpool(t *testing.T, root string, config windowsinventory.Config, public ed25519.PublicKey) {
 	t.Helper()
 	now := time.Now().UTC()
 	if err := withMCPSpool(root, config.Binding, public, now, func(spool *mcpSpool) error {
-		if len(spool.Pending) != 4 || spool.Dropped != 0 {
-			t.Fatalf("expected four private signed MCP stages and no gaps, got %d and %d", len(spool.Pending), spool.Dropped)
+		if len(spool.Pending) != 4 || spool.Dropped != 2 {
+			t.Fatalf("expected four private signed MCP stages and two gaps, got %d and %d", len(spool.Pending), spool.Dropped)
 		}
 		outcomes := map[string]endpointprotocol.MCPEvent{}
 		for _, signed := range spool.Pending {

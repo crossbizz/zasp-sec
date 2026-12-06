@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bootstrap, id, pageOf } from "./fixtures.mjs";
 
-const origin = process.env.ZASP_UI_REVIEW_ORIGIN || "http://127.0.0.1:3077";
+const origin = new URL(process.env.ZASP_UI_REVIEW_ORIGIN || "http://localhost:3077").origin;
 const cohort = "jamf-pilot";
 const tool = "mcp__records__UpdateRecord";
 const adapter = "macos_claude_mcp";
@@ -41,7 +41,10 @@ test("managed MCP console shows scoped use, conflicts, refreshed acknowledgment 
   async function browserContext(admin, foreign = false) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const identity = { ...bootstrap, permissions: admin ? bootstrap.permissions : ["view"],
-      ...(foreign && { environment_id: id(203) }) };
+      ...(foreign && {
+        organization_id: id(201), workspace_id: id(202), environment_id: id(203), correlation_id: id(204),
+        principal: { ...bootstrap.principal, id: id(204), organization_id: id(201), organization_reference: "foreign-ui-review", member_reference: "foreign-reviewer" },
+      }) };
     const scope = `${identity.organization_id}/${identity.workspace_id}/${identity.environment_id}`;
     await context.route("**/*", async route => {
       const request = route.request(), url = new URL(request.url());
@@ -59,6 +62,7 @@ test("managed MCP console shows scoped use, conflicts, refreshed acknowledgment 
         assert(admin && !foreign);
         assert.equal(request.headers()["x-zasp-expected-scope"], scope);
         assert.equal(request.headers()["x-csrf-token"], bootstrap.csrf_token);
+        assert.equal(request.headers()["x-zasp-fresh-auth"], "confirmed");
         assert.match(request.headers()["idempotency-key"], /^endpoint-mcp-/);
         const body = request.postDataJSON();
         mutations.push(body);
@@ -85,7 +89,7 @@ test("managed MCP console shows scoped use, conflicts, refreshed acknowledgment 
   }
 
   async function openUsage(page) {
-    assert((await page.goto(`${origin}/inventory/tools`))?.ok());
+    assert((await page.goto(`${origin}/inventory/tools`, { waitUntil: "commit", timeout: 60_000 }))?.ok());
     await page.getByRole("tab", { name: "Endpoint usage" }).click();
   }
 
@@ -99,12 +103,17 @@ test("managed MCP console shows scoped use, conflicts, refreshed acknowledgment 
   try {
     const admin = await browserContext(true);
     const first = await admin.newPage(), competing = await admin.newPage();
-    await first.goto(`${origin}/integrations/sensors?tab=devices`);
+    assert((await first.goto(`${origin}/integrations/sensors?tab=devices`, { waitUntil: "commit", timeout: 60_000 }))?.ok());
     await first.getByRole("heading", { name: "Managed deployments" }).waitFor();
     await first.getByRole("table", { name: "Managed endpoint deployments" }).getByText(cohort).waitFor();
 
     await openUsage(first);
     await first.getByText("1 (1 succeeded, 0 failed)").waitFor();
+    const evidenceFilter = first.getByRole("combobox", { name: "Evidence on this page" });
+    await evidenceFilter.selectOption({ label: "Configured reports" });
+    await first.getByText(/Configured tool listings are unavailable from the current Claude Code hooks/).waitFor();
+    await first.getByText("No configured tool reports in this view.").waitFor();
+    await evidenceFilter.selectOption("all");
     const firstReview = await review(first);
     await openUsage(competing);
     const staleReview = await review(competing);

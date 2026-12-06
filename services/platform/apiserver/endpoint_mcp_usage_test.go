@@ -56,6 +56,9 @@ func TestEndpointMCPUsageIngressLimitIsRouteSpecific(t *testing.T) {
 func TestEndpointMCPUsageOnInstalledBaselinePostgres(t *testing.T) {
 	b := startInstalledV2Baseline(t)
 	admin := b.member("security_admin", "manage_api_tokens", "manage_workflows", "view")
+	if err := b.product.RequireCurrentAuthorization(); err != nil {
+		t.Fatal(err)
+	}
 	repo, err := NewPostgresRepository(b.product)
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +217,14 @@ func TestEndpointMCPUsageOnInstalledBaselinePostgres(t *testing.T) {
 	if cross := tenant.serve(isolated, viewer, "getEndpointMCPDeviceUsage", "GET", base+"/mcp-usage", map[string]string{"id": id}, "", nil); cross.Code != 404 {
 		t.Fatalf("cross-tenant device read got %d: %s", cross.Code, cross.Body.String())
 	}
-	if cross := tenant.serve(isolated, viewer, list, "GET", usagePath, nil, "", nil); cross.Code != 200 || !strings.Contains(cross.Body.String(), `"items":[]`) {
+	cross := tenant.serve(isolated, viewer, list, "GET", usagePath, nil, "", nil)
+	var empty struct {
+		Items    []json.RawMessage `json:"items"`
+		Coverage struct {
+			Expected int `json:"expected"`
+		} `json:"coverage"`
+	}
+	if cross.Code != 200 || json.Unmarshal(cross.Body.Bytes(), &empty) != nil || empty.Items == nil || len(empty.Items) != 0 || empty.Coverage.Expected != 0 {
 		t.Fatalf("cross-tenant list leaked usage: %d %s", cross.Code, cross.Body.String())
 	}
 }

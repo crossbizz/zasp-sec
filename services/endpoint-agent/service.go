@@ -122,16 +122,17 @@ type request struct {
 }
 
 type health struct {
-	PolicyStatus string `json:"policy_status"`
-	Revision     uint64 `json:"policy_revision"`
-	Mode         string `json:"mode,omitempty"`
-	Queued       int    `json:"queued_receipts"`
-	Gaps         uint64 `json:"dropped_receipts"`
-	Remote       string `json:"remote_state,omitempty"`
-	MCPRevision  uint64 `json:"mcp_policy_revision,omitempty"`
-	MCPStatus    string `json:"mcp_policy_status,omitempty"`
-	MCPQueued    int    `json:"queued_mcp_events,omitempty"`
-	MCPGaps      uint64 `json:"mcp_event_gaps,omitempty"`
+	PolicyStatus    string `json:"policy_status"`
+	Revision        uint64 `json:"policy_revision"`
+	Mode            string `json:"mode,omitempty"`
+	Queued          int    `json:"queued_receipts"`
+	Gaps            uint64 `json:"dropped_receipts"`
+	Remote          string `json:"remote_state,omitempty"`
+	MCPRevision     uint64 `json:"mcp_policy_revision,omitempty"`
+	MCPStatus       string `json:"mcp_policy_status,omitempty"`
+	MCPClientStatus string `json:"mcp_client_status,omitempty"`
+	MCPQueued       int    `json:"queued_mcp_events,omitempty"`
+	MCPGaps         uint64 `json:"mcp_event_gaps,omitempty"`
 }
 
 type response struct {

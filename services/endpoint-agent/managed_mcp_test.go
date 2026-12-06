@@ -162,3 +162,49 @@ func TestManagedMCPKeepsKnownDenyWhenSpoolIsFull(t *testing.T) {
 		t.Fatalf("queue lost the local denial or claimed evidence: %+v %v", decision, err)
 	}
 }
+
+func TestManagedMCPCallbackHealthAgesIndependentlyOfAcknowledgment(t *testing.T) {
+	f := newFixture(t)
+	m, err := openManagedMCP(f.b.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.b.managedMCP, f.b.mcpPolicyKey = m, f.b.policyKey
+	check := func(want string, revision uint64) {
+		t.Helper()
+		var h health
+		f.b.managedMCPHealth(&h)
+		if h.MCPClientStatus != want || h.MCPRevision != revision {
+			t.Fatalf("status %q at revision %d, want %q at %d", h.MCPClientStatus, h.MCPRevision, want, revision)
+		}
+	}
+	check("client_pending", 0)
+	legacy := m.state
+	legacy.SeenHook = true
+	if err := m.commit(legacy); err != nil {
+		t.Fatal(err)
+	}
+	f.b.managedMCP, err = openManagedMCP(f.b.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("degraded", 0)
+	if _, err := f.b.captureManagedMCP(managedTestHook("PreToolUse", managedTestTool, "initial"), "pre"); err != nil {
+		t.Fatal(err)
+	}
+	m, err = openManagedMCP(f.b.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.b.managedMCP = m
+	check("active", 0)
+	f.now = f.now.Add(24*time.Hour + time.Second)
+	if err := f.b.admitManagedMCP(f.managedPolicy(t, 1)); err != nil {
+		t.Fatal(err)
+	}
+	check("degraded", 1)
+	if _, err := f.b.captureManagedMCP(managedTestHook("PreToolUse", managedTestTool, "fresh"), "pre"); err != nil {
+		t.Fatal(err)
+	}
+	check("active", 1)
+}

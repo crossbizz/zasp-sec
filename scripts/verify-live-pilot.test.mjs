@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { verifyPilot, profiles } from "./verify-live-pilot.mjs";
+import { verifyPilot, profiles, managedMCPProfiles } from "./verify-live-pilot.mjs";
 
 const sha = b => createHash("sha256").update(b).digest("hex");
 const manifestJSON = x => JSON.stringify(x,null,2)+"\n";
@@ -117,11 +117,30 @@ test("rejects signature reuse and incomplete device coverage",async t=>{
   await rm(path.join(dir,"jamf-2.json"));
   await assert.rejects(verifyPilot(args));
 });
+
+for (const platform of ["jamf", "intune"]) {
+  test(`verifies ${platform} managed releases independently`, async t => {
+    const endpoint = `managed_mcp_${platform}`, destination = `${endpoint}_destination`;
+    const {args,putPackages,dir} = await fixture(t, {[endpoint]:managedMCPProfiles[endpoint], [destination]:managedMCPProfiles[destination]});
+    await putPackages({[platform]:endpointPackages[platform]});
+    const options = {...args, profileSet:`managed-mcp-${platform}`, stagedRoot:undefined};
+    const report = await verifyPilot(options);
+    assert.equal(report.profile_set, options.profileSet);
+    assert.deepEqual(report.receipts.map(r => r.profile), [endpoint, destination]);
+    await assert.rejects(verifyPilot({...args, profileSet:"managed-mcp"}));
+    await putPackages({[platform]:"f".repeat(64)});
+    await assert.rejects(verifyPilot(options));
+    await putPackages({[platform]:endpointPackages[platform]});
+    await rm(path.join(dir, destination+".sig"));
+    await assert.rejects(verifyPilot(options));
+  });
+}
+
 test("managed MCP requires distinct endpoint and destination records for each MDM lane",async t=>{
   const managed = {
-    managed_mcp_jamf: ["signed_install","assignment","managed_settings","certificate_enrollment","pre_and_post","monitor","block_ack","local_denial","removal_ack","offline","upgrade_repair","renewal","retirement","uninstall"],
+    managed_mcp_jamf: ["signed_install","assignment","managed_settings","managed_hook_precedence","client_hook_launch_and_timeout","certificate_enrollment","pre_and_post","monitor","block_ack","local_denial","removal_ack","offline","upgrade_repair","renewal","retirement","uninstall"],
     managed_mcp_jamf_destination: ["direct_connection","destination_recorder","unchanged_readback","restored_readback"],
-    managed_mcp_intune: ["signed_install","assignment","managed_settings","certificate_enrollment","pre_and_post","monitor","block_ack","local_denial","removal_ack","offline","upgrade_repair","renewal","retirement","uninstall"],
+    managed_mcp_intune: ["signed_install","assignment","managed_settings","managed_hook_precedence","client_hook_launch_and_timeout","certificate_enrollment","pre_and_post","monitor","block_ack","local_denial","removal_ack","offline","upgrade_repair","renewal","retirement","uninstall"],
     managed_mcp_intune_destination: ["direct_connection","destination_recorder","unchanged_readback","restored_readback"],
   };
   const {args,put,putPackages,entries,dir}=await fixture(t,{...profiles,...managed});
@@ -136,6 +155,17 @@ test("managed MCP requires distinct endpoint and destination records for each MD
   await rm(path.join(dir,"managed-mcp-packages.sig"));
   await assert.rejects(verifyPilot(options));
   await putPackages();
+  for (const name of ["managed_mcp_jamf", "managed_mcp_intune"]) {
+    for (const field of ["managed_hook_precedence", "client_hook_launch_and_timeout"]) {
+      const evidence = {...entries[name].evidence};
+      delete evidence[field];
+      await put(name,{evidence});
+      await assert.rejects(verifyPilot(options));
+      await put(name,{evidence:{...entries[name].evidence,[field]:evidence.offline}});
+      await assert.rejects(verifyPilot(options));
+      await put(name);
+    }
+  }
   for(const [name,change] of [
     ["managed_mcp_jamf",{removal_revision:2}],
     ["managed_mcp_intune_destination",{destination_counts:{...entries.managed_mcp_intune_destination.destination_counts,stdio:{allowed:1,blocked:1,restored:1,comparison:1}}}],

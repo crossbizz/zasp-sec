@@ -21,6 +21,7 @@ it("sends a scoped, fresh, idempotent policy intent and verifies the audited exa
     expect(new URL(request.url).pathname).toBe(`/api/v1/endpoint-mcp/cohorts/${cohort}/tool-policy`);
     expect(request.headers.get("X-Zasp-Expected-Scope")).toBe(scope);
     expect(request.headers.get("X-CSRF-Token")).toBe("csrf-test");
+    expect(request.headers.get("X-Zasp-Fresh-Auth")).toBe("confirmed");
     expect(request.headers.get("Idempotency-Key")).toBe("endpoint_mcp_exact_test");
     expect(await request.json()).toEqual(intent);
     return response(policy, { "X-Audit-ID": id });
