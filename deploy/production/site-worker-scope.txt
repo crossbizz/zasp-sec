@@ -278,6 +278,7 @@ source worker services/platform/apiserver/inventory_semantic_review.go
 source worker services/platform/apiserver/mcp_inventory.go
 source worker services/platform/apiserver/middleware.go
 source worker services/platform/apiserver/oauth_secret_store.go
+source worker services/platform/apiserver/operation_telemetry.go
 source worker services/platform/apiserver/policy_public_handler.go
 source worker services/platform/apiserver/postgres_database.go
 source worker services/platform/apiserver/pretool_cohort.go
@@ -553,6 +554,7 @@ source worker,reconciler services/platform/policy/gateway_cache.go
 source worker services/platform/policy/policy.go
 source worker services/platform/privatearchive/retention.go
 source worker services/platform/producttelemetry/posthog.go
+source worker services/platform/producttelemetry/posthog_operations.go
 source worker services/platform/providerhooks/claude_enterprise.go
 source worker services/platform/publicaddress/publicaddress.go
 source worker services/platform/recovery/manifest.go

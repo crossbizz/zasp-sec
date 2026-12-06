@@ -7,15 +7,16 @@ const root = resolve(import.meta.dirname, "../..");
 
 describe("M4 UI and golden-gate batch", () => {
   it("wires production inventory and risk routes without importing demo actions", async () => {
-    const [app, productionView, riskView, globalSearch] = await Promise.all([
+    const [app, routes, productionView, riskView, globalSearch] = await Promise.all([
       readFile(resolve(root, "app/components/ZaspProductionApp.tsx"), "utf8"),
+      readFile(resolve(root, "app/domain/production-routes.ts"), "utf8"),
       readFile(resolve(root, "app/features/agents/ProductionAgentSecurityView.tsx"), "utf8"),
       readFile(resolve(root, "app/features/risk/ProductionRiskView.tsx"), "utf8"),
       readFile(resolve(root, "app/components/ProductionGlobalSearch.tsx"), "utf8"),
     ]);
     expect(app).toContain("<ProductionAgentSecurityView");
     expect(app).toContain("<ProductionRiskView");
-    for (const route of ["/discovery/assets", "/inventory/tools", "/identities", "/inventory/runtimes", "/violations", "/exposure/attack-paths"]) expect(app).toContain(route);
+    for (const route of ["/discovery/assets", "/inventory/tools", "/identities", "/inventory/runtimes", "/violations", "/exposure/attack-paths"]) expect(routes).toContain(route);
     for (const operation of ["listAgents", "getAgent", "updateAgent", "getAgentCapabilities", "getAgentRelationships", "listAgentSessions", "getHomeSummary"]) expect(productionView).toContain(operation);
     for (const operation of ["updateFinding", "acceptFindingRisk", "createFindingTicket", "getAttackPathBreakOptions"]) expect(riskView).toContain(operation);
     expect(app).toContain("<ProductionGlobalSearch");

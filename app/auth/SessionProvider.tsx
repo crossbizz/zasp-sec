@@ -7,6 +7,8 @@ import { APIProductError, APITransportError, requireAPIData } from "../../apps/w
 import { decodeSessionBootstrap, decodeSessionScopePage } from "../../apps/web/api/decoders";
 import { safeReturnPath } from "./browser-flow";
 import { useAPI } from "../api/APIProvider";
+import { captureConsoleInteraction, setConsoleAnalyticsSession } from "../analytics/browser";
+import { ANALYTICS_SESSION_HEADER } from "../analytics/privacy";
 
 type AuthenticatedSession = {
   status: "authenticated";
@@ -90,6 +92,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		if (!attempt) return;
 		attempt.generation += 1;
 		if (outcome.status === "failed") {
+			captureConsoleInteraction("scope_switch_completed", "error");
 			attempt.next = "reconcile";
 			setScopeSwitch({
 				status: "error",
@@ -103,11 +106,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			return;
 		}
 		if (sameScope(outcome.activeScope, attempt.target)) {
+			captureConsoleInteraction("scope_switch_completed", "success");
 			scopeAttempt.current = null;
 			setScopeSwitch({ status: "idle" });
 			return;
 		}
 		attempt.next = "mutate";
+		captureConsoleInteraction("scope_switch_completed", "error");
 		setScopeSwitch({
 			status: "error",
 			error: {
@@ -143,6 +148,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			setStateScopeStale(scopeStaleVersion);
 	        setState({ status: result.response.status === 401 ? "unauthenticated" : result.response.status === 403 ? "forbidden" : "error", error: result.error, retryReason: sessionRetryReason(result.error, result.response.status) });
 			settleScopeAttempt({ status: "failed" }, result.error);
+			setConsoleAnalyticsSession(null);
 			  return { status: "failed" };
       }
       const bootstrapValue = requireAPIData(result, decodeSessionBootstrap);
@@ -165,6 +171,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setStateSessionExpiry(expiryVersion);
 	  setStateScopeStale(scopeStaleVersion);
 		  setQueryScope(activeScopeKey);
+	      setConsoleAnalyticsSession(result.response.headers.get(ANALYTICS_SESSION_HEADER));
 	      setState(authenticatedState(bootstrapValue, scopes));
 		  if (Date.parse(bootstrapValue.fresh_auth_expires_at) > Date.now()) markFreshAuthenticated();
 		  settleScopeAttempt({ status: "authenticated", activeScope });
@@ -179,6 +186,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		  setStateScopeStale(scopeStaleVersion);
 	      setState({ status: "error", error, retryReason: sessionRetryReason(error) });
 		  settleScopeAttempt({ status: "failed" }, error);
+		  setConsoleAnalyticsSession(null);
 		  return { status: "failed" };
 	} finally {
 		if (latestLoadGeneration.current === generation) activeLoad.current = null;
@@ -190,6 +198,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	useEffect(() => () => {
 			latestLoadGeneration.current += 1;
 			activeLoad.current?.abort(new DOMException("Session provider unmounted", "AbortError"));
+			setConsoleAnalyticsSession(null);
 			activeLoad.current = null;
 			scopeAttempt.current = null;
 			sessionCSRF.current = null;
@@ -204,6 +213,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	  }, [getScopeStaleGeneration, getSessionInvalidationGeneration, loadSession]);
 	useEffect(() => {
 		if (sessionExpiry === 0) return;
+		setConsoleAnalyticsSession(null);
 		latestLoadGeneration.current += 1;
 		activeLoad.current?.abort(new DOMException("Session invalidated", "AbortError"));
 		activeLoad.current = null;
@@ -226,6 +236,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (result.response.status !== 204) throw new APITransportError("invalid_response", "API did not acknowledge session revocation");
     latestLoadGeneration.current += 1;
     activeLoad.current?.abort(new DOMException("Session signed out", "AbortError"));
+    setConsoleAnalyticsSession(null);
     activeLoad.current = null;
     scopeAttempt.current = null;
     setScopeSwitch({ status: "idle" });

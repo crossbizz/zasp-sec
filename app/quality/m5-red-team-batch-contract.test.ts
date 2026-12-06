@@ -25,17 +25,21 @@ describe("M5 red-team and safe Attack Lab batch", () => {
 
   it("mounts the production Red Team list, wizard, runs, evidence, and bounded verification affordance", () => {
     const app = read("app/components/ZaspProductionApp.tsx");
+    const routes = read("app/domain/production-routes.ts");
     const source = read("app/features/redteam/ProductionRedTeamView.tsx");
-    for (const text of ["/red-team/results", "red-team.read", "red-team.write", "ProductionRedTeamView"]) expect(app).toContain(text);
+    for (const text of ["/red-team/results", "red-team.read"]) expect(routes).toContain(text);
+    for (const text of ["red-team.write", "ProductionRedTeamView"]) expect(app).toContain(text);
     for (const text of ["Create Red Team test", "Curated categories", "Immutable evidence", "Cancel run", "/test/attack-lab"]) expect(source).toContain(text);
     for (const forbidden of ["custom_prompt", "target_url", "shell_command", "production_write"]) expect(source).not.toContain(forbidden);
   });
 
   it("mounts tenant-scoped Attack Lab preflight, approval, lifecycle, evidence, and cleanup authority", () => {
     const app = read("app/components/ZaspProductionApp.tsx");
+    const routes = read("app/domain/production-routes.ts");
     const source = read("app/features/redteam/ProductionAttackLabView.tsx");
     const api = read("app/features/redteam/api.ts");
-    for (const text of ["/test/attack-lab", "ProductionAttackLabView", "red-team.read", "red-team.write"]) expect(app).toContain(text);
+    for (const text of ["/test/attack-lab", "red-team.read"]) expect(routes).toContain(text);
+    for (const text of ["ProductionAttackLabView", "red-team.write"]) expect(app).toContain(text);
     for (const text of ["Review safety decision", "Approve exact safety decision", "decision_expires_at", "decision_digest", "Run Attack Lab", "mandatory cleanup", "Immutable evidence", "evidence_version_id", "evidence_checksum", "evidence_size", "Re-run safely", "Cancel run"]) expect(source).toContain(text);
     for (const operation of ["preflightAttackLab", "listAttackLabRuns", "getAttackLabRun", "createAttackLabRun", "cancelAttackLabRun", "rerunAttackLabRun"]) expect(api).toContain(operation);
     for (const forbidden of ["custom_prompt", "target_url", "shell_command", "production_write"]) expect(source).not.toContain(forbidden);

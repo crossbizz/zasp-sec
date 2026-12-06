@@ -64,15 +64,17 @@ type captureProperties struct {
 }
 
 type postHogCapture struct {
-	ProjectKey string            `json:"api_key"`
-	Event      EventName         `json:"event"`
-	Properties captureProperties `json:"properties"`
+	ProjectKey string    `json:"api_key"`
+	Event      EventName `json:"event"`
+	Properties any       `json:"properties"`
 }
 
 type PostHog struct {
+	host       string
 	captureURL string
 	projectKey string
 	client     *http.Client
+	options    PostHogOptions
 	mu         sync.Mutex
 	inFlight   int
 	closed     bool
@@ -96,6 +98,7 @@ func NewPostHog(endpoint, projectKey string) (*PostHog, error) {
 		return nil, err
 	}
 	return &PostHog{
+		host:       strings.TrimSuffix(endpoint, "/"),
 		captureURL: strings.TrimSuffix(endpoint, "/") + "/i/v0/e/",
 		projectKey: projectKey,
 		client: &http.Client{
@@ -119,6 +122,24 @@ func (p *PostHog) TryTrack(scope domain.Scope, event Event) {
 		return
 	}
 
+	p.trySend(func() {
+		mac := hmac.New(sha256.New, []byte(p.projectKey))
+		mac.Write([]byte(scope.OrganizationID().String()))
+		p.send(postHogCapture{
+			ProjectKey: p.projectKey,
+			Event:      kind,
+			Properties: captureProperties{
+				DistinctID:   hex.EncodeToString(mac.Sum(nil)),
+				Source:       source,
+				Success:      success,
+				GeoIPDisable: true,
+			},
+		})
+	})
+}
+
+// trySend bounds concurrent sends across all event families.
+func (p *PostHog) trySend(send func()) {
 	p.mu.Lock()
 	if p.closed || p.inFlight >= postHogMaxInFlight {
 		p.mu.Unlock()
@@ -128,29 +149,18 @@ func (p *PostHog) TryTrack(scope domain.Scope, event Event) {
 	p.sends.Add(1)
 	p.mu.Unlock()
 
-	// Pass validated values across the async boundary, never the caller's fields.
-	go p.send(scope.OrganizationID().String(), kind, source, success)
+	go func() {
+		defer func() {
+			p.mu.Lock()
+			p.inFlight--
+			p.mu.Unlock()
+			p.sends.Done()
+		}()
+		send()
+	}()
 }
 
-func (p *PostHog) send(organization string, kind EventName, source string, success bool) {
-	defer func() {
-		p.mu.Lock()
-		p.inFlight--
-		p.mu.Unlock()
-		p.sends.Done()
-	}()
-	mac := hmac.New(sha256.New, []byte(p.projectKey))
-	mac.Write([]byte(organization))
-	capture := postHogCapture{
-		ProjectKey: p.projectKey,
-		Event:      kind,
-		Properties: captureProperties{
-			DistinctID:   hex.EncodeToString(mac.Sum(nil)),
-			Source:       source,
-			Success:      success,
-			GeoIPDisable: true,
-		},
-	}
+func (p *PostHog) send(capture postHogCapture) {
 	body, err := json.Marshal(capture)
 	if err != nil {
 		return

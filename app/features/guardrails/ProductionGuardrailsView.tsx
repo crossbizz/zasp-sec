@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { GuardrailMode, GuardrailPolicy, GuardrailPolicyRule } from "../../../apps/web/api/decoders";
+import { captureConsoleInteraction } from "../../analytics/browser";
 import { useAPI } from "../../api/APIProvider";
 import { useOptionalSession } from "../../auth/SessionProvider";
 import { Badge, Button, Card, LoadingState, PageHeader, Select, Tabs } from "../../components/ui";
@@ -88,7 +89,10 @@ export function ProductionGuardrailsView({ canWrite, api: providedAPI, gatewayAP
     <PageHeader title="Guardrails" eyebrow="Protect" description="Manage gateway rules, review recorded decisions and calibrate optional model checks." />
     {error && <div className="error-banner" role="alert">{error}</div>}
     {notice && <div className="success-banner" role="status">{notice}</div>}
-    <div className="page-tabs"><Tabs active={section} onChange={setSection} tabs={[{ id: "rules", label: "Rules" }, { id: "calibration", label: "Calibration" }, ...(gatewayAPI ? [{ id: "gateway", label: "Hosted gateway" }, { id: "activity", label: "Activity" }] : []), ...(onNavigate ? [{ id: "suggestions", label: "Suggestions" }] : []), { id: "setup", label: "Set up" }]} /></div>
+    <div className="page-tabs"><Tabs active={section} onChange={id => {
+      if (id !== section) captureConsoleInteraction("guardrails_section_viewed", id);
+      setSection(id);
+    }} tabs={[{ id: "rules", label: "Rules" }, { id: "calibration", label: "Calibration" }, ...(gatewayAPI ? [{ id: "gateway", label: "Hosted gateway" }, { id: "activity", label: "Activity" }] : []), ...(onNavigate ? [{ id: "suggestions", label: "Suggestions" }] : []), { id: "setup", label: "Set up" }]} /></div>
     {section === "calibration" && <CalibrationPanel canWrite={canWrite} ruleIDs={policy?.rules.map(rule => rule.id) ?? []} />}
     {onNavigate && <div role="tabpanel" aria-label="Suggestions" hidden={section !== "suggestions"}><Card title="Agent purpose and runtime policy"><p>Review observed tool access against an agent’s intended tools. An authorized reviewer can save a draft rule and replay it against scoped runtime history.</p><Button onClick={() => onNavigate("/policies")}>Open runtime policies</Button></Card></div>}
     <div role="tabpanel" aria-label="Rules" hidden={section !== "rules"}>

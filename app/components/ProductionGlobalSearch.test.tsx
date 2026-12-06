@@ -9,6 +9,11 @@ import { APIProvider, useAPI } from "../api/APIProvider";
 import { activityLink } from "../domain/activity-links";
 import { ProductionGlobalSearch } from "./ProductionGlobalSearch";
 
+const captureConsoleInteraction = vi.hoisted(() => vi.fn());
+vi.mock("../analytics/browser", async importOriginal => ({
+  ...await importOriginal<typeof import("../analytics/browser")>(), captureConsoleInteraction,
+}));
+
 const id = (n: number) => `pid_0000000${n}-0000-4000-8000-00000000000${n}`;
 const scope = { organizationID: id(1), workspaceID: id(2), environmentID: id(3) };
 const row = (type: SearchResult["type"]) => ({ type, id: id(4), name: "Example result" });
@@ -34,6 +39,16 @@ function mount(get: ReturnType<typeof vi.fn>, routes = allRoutes) {
 }
 
 describe("Production global search", () => {
+  it("records a search outcome and result type without the query or record", async () => {
+    captureConsoleInteraction.mockClear();
+    const { user, input } = mount(vi.fn().mockResolvedValue(ok([row("finding")])));
+    await user.type(input, "Private invoice{enter}");
+    await user.click(await screen.findByRole("link", { name: "Open Example result" }));
+    expect(captureConsoleInteraction.mock.calls).toEqual([
+      ["search_completed", "results"], ["search_result_opened", "finding"],
+    ]);
+  });
+
   it.each([
     ["agent", "/discovery/assets"], ["tool", "/inventory/tools"],
     ["identity", "/identities"], ["runtime", "/inventory/runtimes"], ["finding", "/violations"],

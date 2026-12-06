@@ -4,6 +4,11 @@ import type { APIClient } from "../../../apps/web/api/client";
 import { APIProvider } from "../../api/APIProvider";
 import { GettingStarted } from "./GettingStarted";
 
+const captureConsoleInteraction = vi.hoisted(() => vi.fn());
+vi.mock("../../analytics/browser", async importOriginal => ({
+  ...await importOriginal<typeof import("../../analytics/browser")>(), captureConsoleInteraction,
+}));
+
 const admin = { read: true, write: true };
 const viewer = { read: true, write: false };
 const hidden = { read: false, write: false };
@@ -32,10 +37,14 @@ function setup({ integrations = admin, sensors = admin, environmentVisible = tru
 
 describe("getting started in the active environment", () => {
   it("opens the catalog and sensor enrollment from an empty environment", async () => {
+    captureConsoleInteraction.mockClear();
     const { navigate } = setup();
     fireEvent.click(await screen.findByRole("button", { name: "Connect an integration" }));
     fireEvent.click(await screen.findByRole("button", { name: "Enroll a sensor" }));
     expect(navigate.mock.calls).toEqual([["/connectors#add-source"], ["/integrations/sensors?enroll=1"]]);
+    expect(captureConsoleInteraction.mock.calls).toEqual([
+      ["onboarding_action", "integration_connect"], ["onboarding_action", "sensor_enroll"],
+    ]);
   });
   it("continues configured sources without prompting to create duplicates", async () => {
     const { navigate } = setup({ rows: { "/api/v1/integrations": [integration], "/api/v1/integration-catalog": [slackCatalogEntry], "/api/v1/sensors": [sensor] } });

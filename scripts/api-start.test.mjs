@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { readFile, mkdtemp, realpath, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { EventEmitter } from "node:events";
 import { spawn } from "node:child_process";
-import { apiEnvironment } from "./api-start.mjs";
+import * as launcher from "./api-start.mjs";
+const { apiEnvironment } = launcher;
 const keys = ["PROJECT_ID", "SECRET", "PUBLIC_TOKEN"];
 const fixture = () => Object.fromEntries(keys.map((key, i) => [`STYTCH_${key}`, `sample-${i}`]));
 
@@ -31,8 +32,48 @@ test("conflicts and invalid provided values refuse before launch without disclos
     }
   }
 });
+test("local API launch imports only PostHog settings from dotenv and prefers exported values", async t => {
+  const { localPostHogEnvironment } = launcher;
+  assert.equal(typeof localPostHogEnvironment, "function");
+  const directory = await mkdtemp(path.join(os.tmpdir(), "zasp-posthog-env-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, ".env");
+  const environment = { ZASP_POSTHOG_BROWSER_ENABLED: "false", PATH: "fixture" };
+  await writeFile(file, [
+    "POSTHOG_API_KEY=phc_test_project_token",
+    "POSTHOG_HOST=https://eu.posthog.com",
+    "ZASP_POSTHOG_ENABLED = true",
+    "ZASP_POSTHOG_BROWSER_ENABLED=true",
+    "ZASP_POSTHOG_REPLAY_SAMPLE_RATE=0.15",
+    "STYTCH_SECRET=ignore-other-credentials",
+    "NODE_OPTIONS=ignore-runtime-settings",
+  ].join("\n"));
+  assert.deepEqual(await localPostHogEnvironment(environment, file), {
+    ...environment,
+    POSTHOG_API_KEY: "phc_test_project_token",
+    POSTHOG_HOST: "https://eu.posthog.com",
+    ZASP_POSTHOG_ENABLED: "true",
+    ZASP_POSTHOG_REPLAY_SAMPLE_RATE: "0.15",
+  });
+  assert.deepEqual(await localPostHogEnvironment(environment, path.join(directory, "missing")), environment);
+});
+test("PostHog aliases require opt-in and preserve canonical configuration", () => {
+  const aliases = { POSTHOG_API_KEY: "phc_test_project_token", POSTHOG_HOST: "https://eu.posthog.com/" };
+  assert.equal(apiEnvironment(aliases).ZASP_POSTHOG_PROJECT_KEY, undefined);
+  const enabled = { ...aliases, ZASP_POSTHOG_ENABLED: "true" };
+  const mapped = apiEnvironment(enabled);
+  assert.equal(mapped.ZASP_POSTHOG_PROJECT_KEY, aliases.POSTHOG_API_KEY);
+  assert.equal(mapped.ZASP_POSTHOG_HOST, "https://eu.i.posthog.com");
+  for (const host of ["https://us.posthog.com", "https://app.posthog.com", undefined]) {
+    assert.equal(apiEnvironment({ ...enabled, POSTHOG_HOST: host }).ZASP_POSTHOG_HOST, "https://us.i.posthog.com");
+  }
+  const explicit = { ZASP_POSTHOG_HOST: "https://analytics.example.test", ZASP_POSTHOG_PROJECT_KEY: "phc_other_project" };
+  assert.deepEqual(apiEnvironment({ ...enabled, ...explicit }), { ...enabled, ...explicit, GOTOOLCHAIN: "local" });
+  const projectKeyFile = apiEnvironment({ ...enabled, ZASP_POSTHOG_PROJECT_KEY_FILE: "/private/project-key" });
+  assert.equal(projectKeyFile.ZASP_POSTHOG_PROJECT_KEY, undefined);
+});
 async function instrument(body) {
-  const directory=await mkdtemp(path.join(os.tmpdir(),"api-launch-test-"));
+  const directory=await mkdtemp(path.join(await realpath(os.tmpdir()),"api-launch-test-"));
   let source=await readFile(new URL("./api-start.mjs",import.meta.url),"utf8");
   source=source.replace('import { spawnOwnedCommand } from "./owned-command.mjs";', 'const spawnOwnedCommand = globalThis.__apiTestSpawn;');
   await writeFile(path.join(directory,"api-start.mjs"),source);

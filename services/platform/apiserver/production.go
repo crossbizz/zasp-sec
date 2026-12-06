@@ -394,6 +394,9 @@ func (handler *sessionHTTPHandler) ServeHTTP(writer http.ResponseWriter, request
 		if err == nil {
 			payload, err = postLoginBootstrap(request.Context(), payload, identity, handler.installation)
 		}
+		if err == nil {
+			setBrowserAnalyticsHeader(writer, identity, handler.cookie.WorkflowTelemetry)
+		}
 		writeProductionResponse(writer, request, http.StatusOK, payload, err)
 	case "/api/v1/session/callback":
 		var input struct {

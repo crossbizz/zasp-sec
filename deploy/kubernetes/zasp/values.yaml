@@ -38,6 +38,10 @@ posthog:
   enabled: false
   host: ""           # HTTPS ingestion origin, e.g. https://us.i.posthog.com
   existingSecret: "" # Secret with the PostHog project key under "project-key"
+  browserEnabled: false
+  replaySampleRate: 0.10 # Fraction of browser sessions to record. Use 0 to disable replay.
+  errorTracking: true
+  featureFlags: true
 
 images:
   # REQUIRED. The three product images, built from deploy/production/*.Dockerfile
