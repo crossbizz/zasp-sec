@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { ZaspProductionApp } from "./ZaspProductionApp";
@@ -179,22 +179,45 @@ it("automatically reloads the session after the transport times out", async () =
   expect(reads).toBe(2);
 });
 
-it("stops after eight automatic session retries and offers a manual retry", async () => {
+it.each([
+  { code: "authorization_pending", status: 409, delaysMs: [200, 500, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000] },
+  { code: "provider_unavailable", status: 503, delaysMs: Array<number>(8).fill(2_000) },
+])("uses the retry schedule for $code and stops after eight attempts", async ({ code, status, delaysMs }) => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let reads = 0;
   vi.stubGlobal("fetch", async (request: Request) => {
     expect(new URL(request.url).pathname).toBe("/api/v1/session/bootstrap");
     reads++;
-    return json({ code: "provider_unavailable", message: "Try again", correlation_id: principal, retryable: true }, 503);
+    return json({ code, message: "Try again", correlation_id: principal, retryable: true }, status);
   });
   await act(async () => { render(<ZaspProductionApp />); });
-  for (let attempt = 0; attempt < 8; attempt++) {
-    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  for (const [attempt, delayMs] of delaysMs.entries()) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(delayMs - 1); });
+    expect(reads).toBe(attempt + 1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(reads).toBe(attempt + 2);
   }
   expect(screen.getByRole("status")).toHaveTextContent("Automatic retries have stopped");
-  expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(40_000); });
   expect(reads).toBe(9);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+  expect(reads).toBe(10);
+});
+
+it("clears a scheduled authorization retry when a manual retry succeeds", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let reads = 0;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    expect(new URL(request.url).pathname).toBe("/api/v1/session/bootstrap");
+    if (++reads === 1) return json({ code: "authorization_pending", message: "Try again", correlation_id: principal, retryable: true }, 409);
+    return json(bootstrap([]));
+  });
+  await act(async () => { render(<ZaspProductionApp />); });
+  expect(screen.getByRole("heading", { name: "Authorization pending" })).toBeVisible();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+  expect(screen.getByRole("heading", { name: "No product capabilities" })).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  expect(reads).toBe(2);
 });
 
 it.each([

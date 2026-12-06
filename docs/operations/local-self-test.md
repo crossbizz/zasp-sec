@@ -85,7 +85,7 @@ Which address to give `bootstrap`: the Stytch test project sends its magic link 
 
 `start` launches the API, seven workers (scheduler, discovery, outbox, the graph, search and risk projection workers, and the Security Agent action worker), the permission projector and the web application. Run `status` and check that every line is up before testing. Two of them matter more than they look:
 
-- **The permission projector** (`projector` in `status`, or `stack.sh project` in its own terminal) applies permissions for everything new: a session, an integration, a policy, a run. It runs a pass every 5 seconds. Without it nothing new can be read.
+- **The permission projector** (`projector` in `status`, or `stack.sh project` in its own terminal) applies permissions for new sessions, integrations, policies and runs. A committed change wakes it up. It also checks the pending queue every five seconds by default.
 - **The projection workers** turn a finished sync into the graph, the search index, findings and attack paths.
 
 The same three steps are one command through the repository's entry point, once the Stytch values and the first Organization are in `zasp.env`: `./zasp doctor`, then `./zasp up`. See [the administrator guide](../getting-started/administrator.md#quick-start-local). The walk-through below was done with `stack.sh` directly.

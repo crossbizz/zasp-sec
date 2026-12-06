@@ -32,6 +32,14 @@ host and DSNs. To use the embedded product database, set `database.provider:
 postgres` and leave `database.external.host` empty. The embedded database
 continues to serve OpenFGA, Nango and the console in the evaluation chart.
 
+# Permission projector
+
+The projector watches for committed PostgreSQL permission changes and applies
+pending revisions to OpenFGA. It also checks the durable queue every five
+seconds, or at the interval in seconds supplied through the projector
+container's `ZASP_PROJECT_INTERVAL` environment variable. A missed notification
+is picked up by polling. Requests still require the current applied revision.
+
 # OpenSearch storage
 
 The chart starts with an embedded OpenSearch node. With `persistence.enabled: true` (the default), that node stores its indexes in the `opensearch` subdirectory of the application's existing `data` claim. Helm upgrades and pod replacements reuse this directory. Setting `persistence.enabled: false` uses temporary storage that lasts for the lifetime of the pod.

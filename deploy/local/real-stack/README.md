@@ -159,7 +159,12 @@ The script checks `/etc/hosts` for the host name and prints the line to add. It 
 deploy/local/real-stack/stack.sh project
 ```
 
-Runs `zasp-authorization-reconcile -mode reconcile -limit 20` every 5 seconds (`ZASP_REAL_STACK_PROJECT_INTERVAL`), the command the production CronJob runs once a minute. Without it a new member, session or resource answers `authorization_pending` or `authorization_unavailable` until someone runs a pass, so it must keep running while the product is used. On 2026-11-13 a new browser session answered `authorization_pending` for a few seconds until the next pass. On 2026-11-14, with the projector running, the read that follows a change in the browser answered `503 authorization_unavailable` or `409 authorization_changed` for 5 to 15 seconds; the web application repeats such a request and shows "Applying recent changes…" meanwhile.
+Runs `zasp-authorization-reconcile --mode watch --limit 20` in the foreground.
+The projector applies pending permission changes when PostgreSQL notifies it
+and checks the durable queue every five seconds by default. Set
+`ZASP_REAL_STACK_PROJECT_INTERVAL` in seconds to change the polling interval.
+Requests for new or changed permissions wait for the current revision to be
+applied. The web application shows "Applying recent changes…" while it retries.
 
 ## Use
 

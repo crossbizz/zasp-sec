@@ -27,9 +27,11 @@ const precedingRelationshipGraphArtifact = "a7fd56e2ed123586dd053adf329f23c8b110
 
 const precedingV7Artifact = "85d6ceb51dfe678dcba876940f69e77c517605bab28f8b349b609e09fc84c4a7"
 
+const precedingV8Artifact = "d2cda4946d776a8567a5f13bf9a84c76265daab0cca3ea545d4d24b62aa99d24"
+
 func supportedPredecessor(artifact string) bool {
 	switch artifact {
-	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact, precedingRelationshipGraphArtifact, precedingV7Artifact:
+	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact, precedingRelationshipGraphArtifact, precedingV7Artifact, precedingV8Artifact:
 		return true
 	}
 	return false
@@ -87,6 +89,9 @@ var v7Order string
 
 //go:embed feature_v8.order
 var v8Order string
+
+//go:embed feature_v8_patch.order
+var v8PatchOrder string
 
 //go:embed feature_v3_*.sql feature_v8_*.sql
 var orderedSources embed.FS
@@ -227,6 +232,11 @@ func UpgradeToV8(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 			fallthrough
 		case precedingV7Artifact:
 			if updates, err = appendOrderedDDL(updates, v8Order); err != nil {
+				return err
+			}
+			fallthrough
+		case precedingV8Artifact:
+			if updates, err = appendOrderedDDL(updates, v8PatchOrder); err != nil {
 				return err
 			}
 		}

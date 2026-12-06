@@ -1,5 +1,5 @@
-// zasp-authorization-reconcile performs one bounded, restartable queue pass.
-// It neither installs a model nor changes active product configuration.
+// zasp-authorization-reconcile applies pending permission revisions in bounded
+// passes. Watch mode wakes on committed PostgreSQL work and polls as a fallback.
 package main
 
 import (
@@ -8,17 +8,20 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 	"github.com/zasp-ai/zasp-sec/services/platform/internal/siteworker"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimepostgres"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimeservices"
-	"os"
-	"os/signal"
-	"syscall"
-	"time"
 )
+
+const listenForPendingProjections = "LISTEN zasp_authorization_pending"
 
 func main() {
 	if err := run(); err != nil {
@@ -27,16 +30,21 @@ func main() {
 	}
 }
 func run() error {
-	mode := flag.String("mode", "reconcile", "configure or reconcile")
+	mode := flag.String("mode", "reconcile", "configure, reconcile, or watch")
 	org := flag.String("organization", "", "canonical product organization ID; required for configure")
 	repair := flag.Bool("repair", false, "mark configured organization pending for a full replay")
 	limit := flag.Int("limit", 20, "maximum pending organizations in this pass (1..100)")
 	timeout := flag.Duration("timeout", 2*time.Minute, "total pass deadline (1s..10m)")
+	interval := flag.Duration("poll-interval", 5*time.Second, "fallback polling interval in watch mode")
 	flag.Parse()
-	if siteworker.Enabled && (*mode != "reconcile" || *org != "" || *repair) {
+	watch := *mode == "watch"
+	if siteworker.Enabled && (*mode == "configure" || *org != "" || *repair) {
 		return authorization.ErrInvalid
 	}
-	if flag.NArg() != 0 || (*mode != "configure" && *mode != "reconcile") || *limit < 1 || *limit > 100 || *timeout < time.Second || *timeout > 10*time.Minute || (*repair && *mode != "configure") {
+	if watch && *org != "" {
+		return authorization.ErrInvalid
+	}
+	if flag.NArg() != 0 || (*mode != "configure" && *mode != "reconcile" && !watch) || *limit < 1 || *limit > 100 || *timeout < time.Second || *timeout > 10*time.Minute || *interval <= 0 || (*repair && *mode != "configure") {
 		return authorization.ErrInvalid
 	}
 	if *org != "" {
@@ -76,27 +84,57 @@ func run() error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(data)
 	}
+	pass := func(passCtx context.Context) error {
+		return reconcilePass(passCtx, pool, config, *limit, *org, watch)
+	}
+	if !watch {
+		return pass(ctx)
+	}
+	cancel()
+	wake := make(chan struct{}, 1)
+	listenerDone := make(chan struct{})
+	go func() {
+		defer close(listenerDone)
+		listenForWork(signalCtx, pool, *interval, wake)
+	}()
+	defer func() {
+		stop()
+		<-listenerDone
+	}()
+	watchQueue(signalCtx, *interval, wake, func(ctx context.Context) error {
+		passCtx, cancelPass := context.WithTimeout(ctx, *timeout)
+		defer cancelPass()
+		return pass(passCtx)
+	})
+	return nil
+}
+
+func reconcilePass(ctx context.Context, pool *pgxpool.Pool, config runtimeservices.Config, limit int, organization string, watch bool) error {
+	repository, err := authorization.NewCurrentProjectionRepository(ctx, pool, config.ApprovalMaintenanceProfileChecksum)
+	if err != nil {
+		return err
+	}
+	pending, err := repository.Pending(ctx, limit)
+	if err != nil {
+		return err
+	}
+	if watch && len(pending) == 0 {
+		return nil
+	}
+	// Reload service credentials each time there is work to apply.
 	clients, err := runtimeservices.Connect(ctx, config)
 	if err != nil {
 		return err
 	}
 	defer clients.Close()
-	repository, err := authorization.NewCurrentProjectionRepository(ctx, pool, config.ApprovalMaintenanceProfileChecksum)
-	if err != nil {
-		return err
-	}
 	writer, err := authorization.NewOpenFGATupleWriter(clients.FGA, config)
 	if err != nil {
 		return err
 	}
-	pending, err := repository.Pending(ctx, *limit)
-	if err != nil {
-		return err
-	}
-	if *org != "" {
-		selected := authorization.PendingProjection{Revision: authorization.Revision{OrganizationID: *org}}
+	if organization != "" {
+		selected := authorization.PendingProjection{Revision: authorization.Revision{OrganizationID: organization}}
 		for _, item := range pending {
-			if item.OrganizationID == *org {
+			if item.OrganizationID == organization {
 				selected = item
 				break
 			}
@@ -144,4 +182,64 @@ func run() error {
 		return authorization.ErrPending
 	}
 	return nil
+}
+
+func listenForWork(ctx context.Context, pool *pgxpool.Pool, interval time.Duration, wake chan<- struct{}) {
+	for ctx.Err() == nil {
+		listen(ctx, pool, interval, wake)
+		waitForWork(ctx, interval, nil)
+	}
+}
+
+func listen(ctx context.Context, pool *pgxpool.Pool, interval time.Duration, wake chan<- struct{}) {
+	connectCtx, cancel := context.WithTimeout(ctx, interval)
+	defer cancel()
+	connection, err := pool.Acquire(connectCtx)
+	if err != nil {
+		return
+	}
+	defer connection.Release()
+	defer func() {
+		// A subscribed connection must never return to the shared pool.
+		closeCtx, cancelClose := context.WithTimeout(context.Background(), time.Second)
+		defer cancelClose()
+		_ = connection.Conn().Close(closeCtx)
+	}()
+	if _, err := connection.Exec(connectCtx, listenForPendingProjections); err != nil {
+		return
+	}
+	cancel()
+	for {
+		// Run a pass after LISTEN, including after reconnect, to collect
+		// committed rows created before the subscription started.
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+		if _, err := connection.Conn().WaitForNotification(ctx); err != nil {
+			return
+		}
+	}
+}
+
+func watchQueue(ctx context.Context, interval time.Duration, wake <-chan struct{}, pass func(context.Context) error) {
+	for ctx.Err() == nil {
+		passWake := wake
+		if err := pass(ctx); err != nil && ctx.Err() == nil {
+			fmt.Fprintln(os.Stderr, "permission projection pass failed", err)
+			// Back off on failure even when work is still being queued.
+			passWake = nil
+		}
+		waitForWork(ctx, interval, passWake)
+	}
+}
+
+func waitForWork(ctx context.Context, interval time.Duration, wake <-chan struct{}) {
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	case <-wake:
+	}
 }

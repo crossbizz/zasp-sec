@@ -21,6 +21,8 @@ func TestSiteProjectorOnlyReconcilesThePendingQueue(t *testing.T) {
 		want error
 	}{
 		{[]string{"-mode", "reconcile", "-limit", "20", "-timeout", "1m"}, runtimeservices.ErrConfiguration},
+		{[]string{"-mode", "watch", "-limit", "20", "-poll-interval", "5s"}, runtimeservices.ErrConfiguration},
+		{[]string{"-mode", "watch", "-organization", "pid_80000001-0000-4000-8000-000000000001"}, authorization.ErrInvalid},
 		{[]string{"-mode", "configure"}, authorization.ErrInvalid},
 		{[]string{"-mode", "configure", "-organization", "pid_80000001-0000-4000-8000-000000000001", "-repair"}, authorization.ErrInvalid},
 		{[]string{"-mode", "reconcile", "-organization", "pid_80000001-0000-4000-8000-000000000001"}, authorization.ErrInvalid},

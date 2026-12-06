@@ -167,6 +167,10 @@ check_skill_predecessor() {
   "$pg_bin/createdb" -O zasp_operator -T template0 "$database"
   "${connection[@]}" "$tree/migrate" install-baseline
   "${connection[@]}" "$tree/migrate" verify-baseline
+  if [[ "$release" == v8_production ]]; then
+    ZASP_V8_UPGRADE_TEST_DSN="$dsn" go test -C "$repo_dir/services/platform" -count=1 -v \
+      -run '^TestV8PatchUpgradeRollsBack$' ./migrations/baseline
+  fi
   "$pg_bin/psql" -X -v ON_ERROR_STOP=1 -v origin="$origin" -v ruleset="$ruleset" -d "$database" <<'SQL'
 INSERT INTO public.zasp_addon_versions
  (organization_id,workspace_id,environment_id,id,manifest_digest,origin,origin_credential,ruleset,findings,review_state)
@@ -179,6 +183,10 @@ SQL
     [[ "$("$pg_bin/psql" -XAt "$dsn" -c 'SELECT zasp_baseline.content()')" == "$fresh_catalog" ]]
     [[ "$("$pg_bin/psql" -XAt -d "$database" -c "SELECT review_state FROM public.zasp_addon_versions WHERE origin_credential='staging-credential'")" == approved ]]
   done
+  if [[ "$release" == v8_production ]]; then
+    ZASP_AUTHORIZATION_WAKEUP_TEST_DSN="$dsn" go test -C "$repo_dir/services/platform" -count=1 -v \
+      -run '^TestAuthorizationWakeupOnInstalledBaseline$' ./migrations/baseline
+  fi
 }
 check_skill_predecessor v5_skill 299c429062f360148da0f9d79d1bbc4a00c386c8 local zasp-static.v1
 check_skill_predecessor v6_skill 168624a82590029639dc024f9d7ebd713501e553 endpoint zasp-static.v2
@@ -186,6 +194,13 @@ check_skill_predecessor v6_skill 168624a82590029639dc024f9d7ebd713501e553 endpoi
 check_skill_predecessor v7_graph afbcb82fb9e8b466d7de8acb2dbbc856365d9b06 endpoint zasp-static.v2 upgrade-feature-v7
 check_skill_predecessor v7_production 90b1c97daf0ac5cfc156108229e41ca6640cca7a endpoint zasp-static.v2 upgrade-feature-v8
 check_skill_predecessor supabase_main 56670add2db4ed9601ad0db9638622f90e235c39 endpoint zasp-static.v2 upgrade-feature-v8 supabase
+check_skill_predecessor v8_production eed559f2edf06219c07d2f4e267aac775828fa4a endpoint zasp-static.v2 upgrade-feature-v8 supabase
+
+"$pg_bin/createdb" -O zasp_operator -T template0 wakeup_fresh
+export ZASP_AUTHORIZATION_WAKEUP_TEST_DSN="postgres://zasp_operator@/wakeup_fresh?host=$socket_dir&sslmode=disable"
+ZASP_POSTGRES_DSN="$ZASP_AUTHORIZATION_WAKEUP_TEST_DSN" "$fixture_dir/current-migrate" ensure-baseline
+go test -C "$repo_dir/services/platform" -count=1 -v -run '^TestAuthorizationWakeupOnInstalledBaseline$' ./migrations/baseline
+unset ZASP_AUTHORIZATION_WAKEUP_TEST_DSN
 
 if [[ "$upgrade_only" == true ]]; then exit 0; fi
 

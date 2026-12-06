@@ -43,6 +43,8 @@ import { applicationInventoryPath, deviceFleetLocation, enrollSensorLocation, pa
 import { parseCatalogLink } from "../domain/coverage-links";
 import { parseComplianceLink } from "../domain/compliance-links";
 
+const authorizationPendingRetryDelaysMs = [200, 500, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000];
+
 // The sidebar follows the order a security team works in: see what exists,
 // see what is wrong with it, test it, protect it, investigate, then the
 // plumbing (sources and settings).
@@ -283,7 +285,8 @@ function ProductionAppContent() {
     (session.scopeSwitch.status === "idle" || reconcileScope);
   const retrySession = session.retry;
   const [sessionRetryAttempts, setSessionRetryAttempts] = useState(0);
-  const retryAutomatically = retryEligible && sessionRetryAttempts < 8;
+  const retryAutomatically = retryEligible && sessionRetryAttempts < authorizationPendingRetryDelaysMs.length;
+  const retryDelayMs = retryReason === "pending" ? authorizationPendingRetryDelaysMs[sessionRetryAttempts] : 2_000;
   useEffect(() => {
     if (session.status !== "authenticated" && session.status !== "unauthenticated") return;
     let active = true;
@@ -295,9 +298,9 @@ function ProductionAppContent() {
     const timer = window.setTimeout(() => {
       setSessionRetryAttempts((attempts) => attempts + 1);
       void retrySession();
-    }, 2_000);
+    }, retryDelayMs);
     return () => window.clearTimeout(timer);
-  }, [retryAutomatically, retrySession, sessionRetryAttempts]);
+  }, [retryAutomatically, retryDelayMs, retrySession, sessionRetryAttempts]);
   if (session.status === "loading") return <AuthPage><h1>Loading Zasp</h1><p role="status">{sessionRetryAttempts ? "Retrying the authenticated session…" : "Loading authenticated session…"}</p></AuthPage>;
   if (session.status === "unauthenticated") return <AuthPage><h1>Sign in to Zasp</h1><Button onClick={() => session.signIn(location)}>Sign in</Button><p><DeploymentSignInLink /></p></AuthPage>;
   if (session.status === "forbidden") return <AuthPage><h1>Scope unavailable</h1><p role="alert">Authorization rejected</p></AuthPage>;
