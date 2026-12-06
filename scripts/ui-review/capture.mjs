@@ -17,7 +17,7 @@ await mkdir(path.join(output, 'screenshots'), { recursive: true });
 const { chromium } = await import(process.env.ZASP_PLAYWRIGHT_MODULE || 'playwright-core');
 const browser = await chromium.launch({ executablePath: process.env.ZASP_CHROMIUM || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
 const origin = process.env.ZASP_UI_REVIEW_ORIGIN || 'http://localhost:3000';
-const source = await readFile(path.join(root, 'app/components/ZaspProductionApp.tsx'), 'utf8');
+const source = await readFile(path.join(root, 'app/domain/production-routes.ts'), 'utf8');
 const linkedPaths = { fixPath: '/risk/fix', repositoryInventoryPath: '/inventory/repositories', applicationInventoryPath: '/inventory/applications' };
 const routes = [...source.matchAll(/\{ path: (?:"([^"]+)"|([a-zA-Z]+)), label: "([^"]+)"/g)].map(([, literal, reference, title]) => {
   const route = literal ?? linkedPaths[reference];
