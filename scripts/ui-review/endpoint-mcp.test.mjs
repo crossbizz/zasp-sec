@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bootstrap, id, pageOf } from "./fixtures.mjs";
+import { bootstrap, fixture, id, pageOf } from "./fixtures.mjs";
 
 const origin = new URL(process.env.ZASP_UI_REVIEW_ORIGIN || "http://localhost:3077").origin;
 const cohort = "jamf-pilot";
@@ -11,6 +11,29 @@ const coverage_digest = "a".repeat(64);
 const at = "2026-12-05T19:00:00Z";
 const intentPath = `/api/v1/endpoint-mcp/cohorts/${cohort}/tool-policy`;
 const selector = { client: "claude_code", adapter, tool };
+
+test("the visual review fixtures serve scoped managed endpoint reads", () => {
+  const fallbacks = [];
+  const read = path => fixture(new URL(path, origin), fallback => fallbacks.push(fallback));
+  const usage = read("/api/v1/endpoint-mcp/usage?limit=50");
+  const legacyDevice = read(`/api/v1/devices/${device}/mcp-usage?limit=50`);
+  const managedDevice = read(`/api/v1/devices/${id(703)}/mcp-usage?limit=50`);
+  const deployments = read("/api/v1/device-enrollments/managed/deployments");
+  const policy = read("/api/v1/endpoint-mcp/cohorts/Jamf-pilot/tool-policy");
+  assert.deepEqual(fallbacks, []);
+  assert.equal(usage.next_after, null);
+  assert.equal(usage.items[0].used, 1);
+  assert.equal(usage.coverage.expected, 2);
+  assert.equal(legacyDevice.device_id, device);
+  assert.equal(legacyDevice.mcp_policy, null);
+  assert.equal(legacyDevice.health, null);
+  assert.equal(managedDevice.items[0].tool, usage.items[0].tool);
+  assert.equal(managedDevice.mcp_policy.state, "applied");
+  assert.equal(managedDevice.health.client_status, "active");
+  assert.equal(deployments.items[0].provider, "jamf");
+  assert.equal(deployments.items[0].roster_status, "fresh");
+  assert.equal(policy.devices[0].device_id, managedDevice.device_id);
+});
 
 test("managed MCP console shows scoped use, conflicts, refreshed acknowledgment and exact removal in Chromium", { timeout: 120_000 }, async () => {
   assert(["127.0.0.1", "localhost"].includes(new URL(origin).hostname), "Browser fixture requires a loopback web app");
