@@ -20,7 +20,7 @@ func TestEd25519TransitPinsApprovedKeyVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const key = "09e6ea35-7fd2-40a0-bf7d-8f41c1716587"
+	const key = "00000000-0000-4000-8000-000000000001"
 	const data = "device policy snapshot"
 	metadata := `{"data":{"name":"` + key + `","type":"ed25519","latest_version":2,"min_encryption_version":0,"supports_signing":true,"exportable":false,"allow_plaintext_backup":false,"deletion_allowed":false}}`
 	version := "1"
