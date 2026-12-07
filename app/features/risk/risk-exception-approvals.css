@@ -1,0 +1,20 @@
+.risk-requests.data-table { table-layout: fixed; white-space: normal; }
+.risk-requests th:nth-child(1) { width: 40%; }
+.risk-requests th:nth-child(2) { width: 35%; }
+.risk-requests td { vertical-align: top; padding-block: 12px; overflow-wrap: anywhere; }
+.risk-requests td > strong { font-weight: 600; }
+.risk-requests .badge { justify-content: flex-start; text-align: start; white-space: normal; line-height: 1.25; }
+.risk-requests td > a { display: block; width: fit-content; margin-top: 6px; }
+.risk-requests__location { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.risk-requests__disclosure { margin-top: 6px; }
+.risk-requests__disclosure summary { color: var(--blue-text); cursor: pointer; font-size: var(--text-meta); }
+.risk-requests__disclosure p { margin: 6px 0; }
+.risk-requests__preview { color: var(--text); }
+.risk-requests__reason-label { display: block; margin-block: 3px 6px; }
+.risk-requests__disclosure[open] .risk-requests__preview { display: none; }
+
+@media (max-width: 520px) {
+  .risk-requests :is(td, th) { padding-inline: 8px; }
+  .risk-requests th:nth-child(1) { width: 38%; }
+  .risk-requests th:nth-child(2) { width: 32%; }
+}

@@ -26,7 +26,7 @@ export function createAdminOperationsAPI(client: APIClient): AdminOperationsAPI 
 
 export function AdminOperationsView({ surface, api, client, auditAPI, auditBoundary, auditExport }: { surface: Surface; api?: AdminOperationsAPI; client?: APIClient; auditAPI?: AuditLogAPI; auditBoundary?: AuditReadBoundary; auditExport?: AuditExportPanelProps }) {
   const audit = useMemo(() => auditAPI ?? (client ? createAuditLogAPI(client) : null), [auditAPI, client]);
-  if (surface === "audit") return <div className="page"><PageHeader title="Audit log" description="Durable product-owned mutation evidence across the organization." /><AuditLogPanel api={audit} boundary={auditBoundary} />{auditExport ? <AuditExportPanel {...auditExport} /> : <Card title="Audit exports unavailable"><p>Export is unavailable for this session or installation.</p></Card>}</div>;
+  if (surface === "audit") return <div className="page"><PageHeader title="Audit log" description="Review who made changes across the organization and whether they succeeded." /><AuditLogPanel api={audit} boundary={auditBoundary} />{auditExport ? <AuditExportPanel {...auditExport} /> : <Card title="Audit exports unavailable"><p>Export is unavailable for this session or installation.</p></Card>}</div>;
   return <AdminStatusView key={surface} surface={surface} api={api} client={client} />;
 }
 
@@ -63,12 +63,12 @@ function AdminStatusView({ surface, api: suppliedAPI, client }: { surface: "heal
         {health.status.optional_degraded && <p role="status">Optional components need attention.</p>}
         <p>Version {health.version} · Checked <Time value={health.status.fresh_at} /></p>
       </Card>
-      <Card title="Components"><table className="data-table"><thead><tr><th scope="col">Component</th><th scope="col">Availability</th><th scope="col">Health</th><th scope="col">Checked</th></tr></thead><tbody>
+      <Card title="Components"><table className="data-table admin-status-table"><thead><tr><th scope="col">Component</th><th scope="col">Availability</th><th scope="col">Health</th><th scope="col">Checked</th></tr></thead><tbody>
         {health.components.map(component => <tr key={component.id}><td>{component.id}</td><td>{component.required ? "Required" : "Optional"}</td><td><Badge tone={component.state === "healthy" ? "success" : "warning"}>{component.state}</Badge></td><td><Time value={component.fresh_at} /></td></tr>)}
       </tbody></table></Card>
       <ReleaseCoverage version={health.version} />
     </> : surface === "external" && (flows.length === 0 ? <EmptyState title="No external adapters registered" description="Registered adapters for this environment appear here." /> :
-      <Card title="Registered adapters"><table className="data-table"><thead><tr><th scope="col">Adapter</th><th scope="col">Availability</th><th scope="col">Enabled</th><th scope="col">Health</th><th scope="col">Data categories</th></tr></thead><tbody>
+      <Card title="Registered adapters"><table className="data-table admin-status-table"><thead><tr><th scope="col">Adapter</th><th scope="col">Availability</th><th scope="col">Enabled</th><th scope="col">Health</th><th scope="col">Data categories</th></tr></thead><tbody>
         {flows.map(flow => <tr key={flow.id}><td>{flow.id}</td><td>{flow.required ? "Required" : "Optional"}</td><td>{flow.enabled ? "Yes" : "No"}</td><td><Badge tone={flow.health === "healthy" ? "success" : "neutral"}>{flow.health}</Badge></td><td>{flow.categories.join(" · ") || "None"}</td></tr>)}
       </tbody></table></Card>)}
   </div>;

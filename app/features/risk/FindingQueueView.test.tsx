@@ -193,6 +193,7 @@ describe("production findings queue", () => {
     fixture();
     await screen.findByText("5 groups · 11 occurrences");
     await user.click(screen.getByRole("button", { name: "All findings" }));
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Finding type" }), "dependencies");
     await user.click(screen.getByRole("textbox", { name: "Team" }));
     await user.paste("Support Platform");
@@ -208,6 +209,28 @@ describe("production findings queue", () => {
     expect(screen.getByRole("textbox", { name: "Team" })).toHaveValue("Support Platform");
     expect(screen.getByRole("searchbox", { name: "Filter findings" })).toHaveValue("Advisory");
   }, 25_000);
+
+  it("keeps long finding titles and locations available in a compact default queue", async () => {
+    const user = userEvent.setup();
+    const finding = groups[0];
+    const title = "The production support workload uses an image with an outdated dependency across its regional deployments";
+    const shortDigest = "sha256:0123456789ab…abcdef";
+    const digest = "sha256:" + "0123456789abcdef".repeat(4);
+    const location = `registry.example.com/platform/support-api@${digest}`;
+    fixture([{ ...finding, title, occurrences: [{ ...finding.occurrences![0], location }] }]);
+    const opener = await screen.findByRole("button", { name: `Open ${title}` });
+    const table = screen.getByRole("table");
+    expect(opener).toHaveAttribute("title", title);
+    expect(within(table).getByTitle(location)).toHaveTextContent(shortDigest);
+    expect(within(table).getAllByRole("columnheader").map(header => header.textContent)).toEqual(["Finding", "Priority", "Status", "Owner"]);
+    expect(screen.queryByRole("combobox", { name: "Finding type" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Columns" }));
+    expect(within(table).getByRole("columnheader", { name: "First discovered" })).toBeVisible();
+    await user.click(opener);
+    const drawer = await screen.findByRole("dialog", { name: title });
+    await user.click(within(drawer).getByRole("tab", { name: "Evidence" }));
+    expect(within(drawer).getByText(location, { selector: "summary span" })).toBeVisible();
+  });
 
   it("T-F04 offers to clear filters when the current scope has no matches", async () => {
     const user = userEvent.setup();
@@ -292,6 +315,7 @@ describe("production findings queue", () => {
   it("T-G08 preserves the exact advisory filter when the queue lens changes", async () => {
     const fetch = fixture();
     await screen.findByText("5 groups · 11 occurrences");
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
     await act(async () => {
       fireEvent.change(screen.getByRole("textbox", { name: "Advisory ID" }), { target: { value: "ZADV-026" } });
     });
@@ -318,6 +342,7 @@ describe("production findings queue", () => {
   it("T-G08-b retains a human source association and keeps workload exposure unknown", async () => {
     const fetch = fixture(groups, vi.fn(), undefined, () => true, true);
     await screen.findByText("5 groups · 11 occurrences");
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
     await act(async () => {
       fireEvent.change(screen.getByRole("textbox", { name: "Advisory ID" }), { target: { value: "ZADV-026" } });
     });

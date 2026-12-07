@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Columns3, ListFilter } from "lucide-react";
 
 import { useAPIQuery } from "../../api/query";
 import { Time, formatTime } from "../../components/time";
@@ -52,6 +53,7 @@ const breakdown = [
 ] as const;
 
 const statuses = { open: "Open", under_review: "Under review", resolved: "Resolved", accepted: "Accepted" } as const;
+const dispositions = { active: "Active", auto_ignored: "Auto-ignored", accepted_exception: "Accepted exception", verified: "Verified" } as const;
 
 function plural(count: number, singular: string, multiple = `${singular}s`) {
   return `${count} ${count === 1 ? singular : multiple}`;
@@ -77,6 +79,9 @@ export function FindingQueueView({ list, readAdvisoryInventory, reviewAdvisorySo
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>(restore?.cursors ?? [undefined]);
   const [unit, setUnit] = useState<TableUnit>(restore?.unit ?? "group");
   const [why, setWhy] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [showColumns, setShowColumns] = useState(false);
+  const filtersID = useId();
   const restored = useRef(false);
   const cursor = cursors.at(-1);
   const scopeKey = filterScope(filters);
@@ -123,27 +128,29 @@ export function FindingQueueView({ list, readAdvisoryInventory, reviewAdvisorySo
   const reportingWindow = summary && `${formatTime(summary.window_start)} to ${formatTime(summary.window_end)} (end excluded)`;
   const reserveFilters = Boolean(filters.q || filters.advisory || filters.team || filters.application || filters.type || filters.surface || filters.priority || filters.queue || filters.recent || filters.verified_recent);
   return <>
-    {summary && <MetricGrid metrics={[
-      { label: "Open groups", value: summary.open_groups, note: "Groups across all discovery dates", onClick: () => drill({ view: "all", queue: "open" }) },
-      { label: "Auto-ignored", value: summary.auto_ignored_groups, note: "Groups with an active automatic decision", onClick: () => drill({ view: "all", queue: "auto_ignored" }) },
-      { label: "New groups", value: summary.new_groups, note: `Groups first discovered ${reportingWindow}`, onClick: () => drill({ view: "all", recent: true }) },
-      { label: "Verified", value: summary.recently_verified_groups, note: `Groups verified ${reportingWindow}`, onClick: () => drill({ view: "all", queue: "verified", verified_recent: true }) },
-    ]} />}
+    {summary && <div className="finding-queue-summary"><MetricGrid metrics={[
+      { label: "Open groups", value: summary.open_groups, onClick: () => drill({ view: "all", queue: "open" }) },
+      { label: "Auto-ignored", value: summary.auto_ignored_groups, onClick: () => drill({ view: "all", queue: "auto_ignored" }) },
+      { label: "New groups", value: summary.new_groups, onClick: () => drill({ view: "all", recent: true }) },
+      { label: "Verified", value: summary.recently_verified_groups, onClick: () => drill({ view: "all", queue: "verified", verified_recent: true }) },
+    ]} /></div>}
     <Card className="finding-queue">
       <div className="finding-queue__toolbar">
         <div role="group" aria-label="Findings view" className="button-row">
-          <Button type="button" aria-pressed={filters.view === "refined"} onClick={() => change("view", "refined")}>Zasp refined</Button>
-          <Button type="button" aria-pressed={filters.view === "all"} onClick={() => change("view", "all")}>All findings</Button>
+          <Button type="button" variant={filters.view === "refined" ? "secondary" : "ghost"} aria-pressed={filters.view === "refined"} onClick={() => change("view", "refined")}>Zasp refined</Button>
+          <Button type="button" variant={filters.view === "all" ? "secondary" : "ghost"} aria-pressed={filters.view === "all"} onClick={() => change("view", "all")}>All findings</Button>
         </div>
-        <Button type="button" aria-haspopup="dialog" disabled={!summary} onClick={() => setWhy(true)}>Why refined?</Button>
-        <Button type="button" aria-pressed={Boolean(filters.recent)} onClick={() => change("recent", !filters.recent)}>Recently discovered</Button>
+        <Button type="button" variant="ghost" aria-haspopup="dialog" disabled={!summary} onClick={() => setWhy(true)}>Why refined?</Button>
       </div>
-      <div className="finding-queue__filters">
-        <div className="field">
-          <span>Search</span>
-          <SearchBox aria-label="Filter findings" placeholder="Title, ID, application, repository or resource" maxLength={128}
-            value={filters.q ?? ""} onChange={event => change("q", event.target.value)} />
-        </div>
+      <div className="finding-queue__search">
+        <SearchBox aria-label="Filter findings" placeholder="Search findings" maxLength={128}
+          value={filters.q ?? ""} onChange={event => change("q", event.target.value)} />
+        <Button type="button" icon={<ListFilter size={16} aria-hidden="true" />} aria-expanded={filtersOpen} aria-controls={filtersID}
+          onClick={() => setFiltersOpen(!filtersOpen)}>Filters</Button>
+        <Button type="button" variant={filters.recent ? "secondary" : "ghost"} aria-pressed={Boolean(filters.recent)}
+          onClick={() => change("recent", !filters.recent)}>Recently discovered</Button>
+      </div>
+      <div id={filtersID} hidden={!filtersOpen} className="finding-queue__filters">
         <Field label="Team" value={filters.team ?? ""} maxLength={128} onChange={event => change("team", event.target.value)} />
         <Field label="Application" value={filters.application ?? ""} maxLength={128} onChange={event => change("application", event.target.value)} />
         <Field label="Advisory ID" value={filters.advisory ?? ""} maxLength={64} onChange={event => {
@@ -173,17 +180,21 @@ export function FindingQueueView({ list, readAdvisoryInventory, reviewAdvisorySo
           <Button type="button" aria-pressed={unit === "group"} onClick={() => setUnit("group")}>Grouped</Button>
           <Button type="button" aria-pressed={unit === "occurrence"} onClick={() => setUnit("occurrence")}>Occurrences</Button>
         </div>
-        <span role="status">
-          {data && `${plural(data.summary.filtered_groups, "group")} · ${plural(data.summary.filtered_occurrences, "occurrence")}`}
-          {!data && request.status !== "error" && request.status !== "stale" && "Loading authorized findings…"}
-        </span>
+        <div className="finding-queue__table-options">
+          <span role="status">
+            {data && `${plural(data.summary.filtered_groups, "group")} · ${plural(data.summary.filtered_occurrences, "occurrence")}`}
+            {!data && request.status !== "error" && request.status !== "stale" && "Loading authorized findings…"}
+          </span>
+          {!!data?.items.length && <Button type="button" variant="ghost" icon={<Columns3 size={16} aria-hidden="true" />} aria-pressed={showColumns}
+            onClick={() => setShowColumns(!showColumns)}>Columns</Button>}
+        </div>
       </div>
       {(request.status === "error" || request.status === "stale") && <div role="alert" className="finding-queue__message">
         <p>{data ? "Showing stale findings. Reload to check current evidence." : "Findings are unavailable."}</p>
         <Button type="button" onClick={() => void request.retry()}>Retry</Button>
         {cursors.length > 1 && <Button type="button" onClick={() => setCursors([undefined])}>Return to first page</Button>}
       </div>}
-      {data && data.items.length > 0 && <FindingQueueTable items={data.items} unit={unit} describeFinding={describeFinding} onOpen={openFinding} />}
+      {data && data.items.length > 0 && <FindingQueueTable items={data.items} unit={unit} showColumns={showColumns} describeFinding={describeFinding} onOpen={openFinding} />}
       {data && data.items.length === 0 && (reserveFilters || data.summary.total_groups > 0) && <div className="finding-queue__message">
         {reserveFilters ? <><p>Nothing matches the current filters.</p><Button type="button" onClick={() => filter({ view: filters.view })}>Clear filters</Button></>
           : <p>{filters.view === "refined" ? "No groups are prioritized in this scope." : "No finding groups in this scope."}</p>}
@@ -202,6 +213,7 @@ export function FindingQueueView({ list, readAdvisoryInventory, reviewAdvisorySo
       <CaptureGettingStarted kind="findings" onNavigate={onNavigate} />}
     {summary && <Modal title="Why refined?" open={why} onClose={() => setWhy(false)}>
       <p>Each group in this scope is counted once. Open a group to review its decision and supporting evidence.</p>
+      <p>New and verified groups use the reporting window {reportingWindow}.</p>
       <ul className="finding-queue__breakdown">
         <li><Button type="button" onClick={() => explain()}>All finding groups · {summary.total_groups}</Button></li>
         {breakdown.map(([bucket, count, description]) => <li key={bucket}>
@@ -234,41 +246,75 @@ function FilterChip({ label, value, active, remove }: { label: string; value?: s
   return <Button type="button" variant="ghost" aria-label={`Remove ${label} filter`} onClick={remove}>{text} ×</Button>;
 }
 
-function FindingQueueTable({ items, unit, describeFinding, onOpen }: {
+function compactLocation(location: string): string {
+  const preview = location.replace(/\b(sha(?:1|256|384|512):)([a-f0-9]{20,})/gi,
+    (_, algorithm: string, digest: string) => `${algorithm}${digest.slice(0, 12)}…${digest.slice(-6)}`);
+  if (preview.length <= 62) return preview;
+  const parts = preview.replace(/^[a-z][a-z\d+.-]*:\/\//i, "").split("/").filter(Boolean);
+  const path = parts.length > 2 ? `${preview.startsWith("/") ? "/" : ""}${parts[0]}/…/${parts.at(-1)}` : preview;
+  return path.length > 62 ? `${path.slice(0, 36)}…${path.slice(-24)}` : path;
+}
+
+function FindingQueueTable({ items, unit, showColumns, describeFinding, onOpen }: {
   items: readonly GroupedFinding[];
   unit: TableUnit;
+  showColumns: boolean;
   describeFinding: DisplayFinding;
   onOpen: OpenFinding;
 }) {
   const row = (finding: GroupedFinding, occurrence?: FindingOccurrence) => {
     const display = describeFinding(finding);
     const firstLocation = occurrence ?? finding.occurrences?.[0];
+    const location = firstLocation?.location || display.location;
     const locations = finding.occurrences?.length ?? 0;
-    return <tr key={occurrence ? `${finding.id}/${occurrence.id}` : finding.id}>
-      <td>
-        <button type="button" className="row-title" data-finding-queue-row={occurrence?.id ?? finding.id} aria-label={occurrence ? `Open ${display.title} at ${occurrence.location}` : `Open ${display.title}`}
-          onClick={() => onOpen(finding.id, occurrence?.id)}>{display.title}</button>
-        <small>{findingTypes[finding.finding_type]}</small>
+    return <tr role="row" key={occurrence ? `${finding.id}/${occurrence.id}` : finding.id}>
+      <td className="finding-queue__finding">
+        <button type="button" className="row-title finding-queue__title" data-finding-queue-row={occurrence?.id ?? finding.id}
+          aria-label={occurrence ? `Open ${display.title} at ${occurrence.location}` : `Open ${display.title}`} title={display.title}
+          onClick={() => onOpen(finding.id, occurrence?.id)}><span>{display.title}</span></button>
+        {location && <div className="finding-queue__location">
+          <span className="finding-queue__location-text" title={location}>
+            <span className="finding-queue__full-location">{location}</span>
+            <span aria-hidden="true">{compactLocation(location)}</span>
+          </span>
+          {!occurrence && locations > 1 && <span className="finding-queue__more" title={plural(locations, "occurrence")}>+{locations - 1} more</span>}
+        </div>}
       </td>
-      <td>{firstLocation?.location || display.location || "Unknown"}
-        <small>{firstLocation && findingSurfaces[firstLocation.surface]}{!occurrence && locations > 1 && ` · ${locations - 1} more`}</small>
+      <td><Badge tone={finding.priority}>{findingPriorities[finding.priority]}</Badge>
+        {showColumns && occurrence && <small>Source severity {occurrence.original_severity ?? occurrence.severity}</small>}
       </td>
-      <td>{display.owner || "No owner"}{finding.application && <small>{finding.application}</small>}</td>
-      <td><Badge tone={finding.priority}>{findingPriorities[finding.priority]}</Badge>{occurrence && <small>Source severity {occurrence.original_severity ?? occurrence.severity}</small>}</td>
-      <td>{occurrence ? occurrence.disposition.replaceAll("_", " ") : statuses[finding.status]}
-        {!occurrence && <small>{findingBuckets[finding.refinement.bucket]}</small>}
+      <td>{occurrence ? dispositions[occurrence.disposition] : statuses[finding.status]}
+        {showColumns && !occurrence && <small>{findingBuckets[finding.refinement.bucket]}</small>}
       </td>
-      {unit === "group" && <td>{locations}</td>}
-      <td>Unknown</td>
-      <td><Time value={finding.sla_due} /></td>
-      <td><Time value={occurrence?.first_seen ?? finding.first_seen} /></td>
+      <td className="finding-queue__owner"><span title={display.owner}>{display.owner || "No owner"}</span>
+        {showColumns && finding.application && <small title={finding.application}>{finding.application}</small>}
+      </td>
+      {showColumns && <>
+        <td className="finding-queue__extra"><span className="finding-queue__mobile-label" aria-hidden="true">Category</span>
+          {findingTypes[finding.finding_type]}
+          {firstLocation && <small>{findingSurfaces[firstLocation.surface]}</small>}
+          {!occurrence && locations > 0 && <small>{plural(locations, "occurrence")}</small>}
+        </td>
+        <td className="finding-queue__extra"><span className="finding-queue__mobile-label" aria-hidden="true">Discovered</span>
+          <Time value={occurrence?.first_seen ?? finding.first_seen} />
+        </td>
+        <td className="finding-queue__extra"><span className="finding-queue__mobile-label" aria-hidden="true">SLA due</span>
+          <Time value={finding.sla_due} />
+        </td>
+      </>}
     </tr>;
   };
-  // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users need to scroll wide findings tables.
-  return <div className="table-scroll" tabIndex={0} role="region" aria-label="Findings table">
-    <table className="data-table"><thead><tr>
-      <th scope="col">Finding</th><th scope="col">Location</th><th scope="col">Owner</th><th scope="col">Priority</th><th scope="col">Status</th>
-      {unit === "group" && <th scope="col">Occurrences</th>}<th scope="col">Effort</th><th scope="col">SLA due</th><th scope="col">First discovered</th>
+  return <div className="table-scroll" role="region" aria-label="Findings table">
+    <table role="table" className={`data-table finding-queue__table${showColumns ? " finding-queue__table--expanded" : ""}`}><thead><tr role="row">
+      <th role="columnheader" scope="col">Finding</th>
+      <th role="columnheader" scope="col">Priority</th>
+      <th role="columnheader" scope="col">Status</th>
+      <th role="columnheader" scope="col">Owner</th>
+      {showColumns && <>
+        <th role="columnheader" scope="col">Category</th>
+        <th role="columnheader" scope="col">First discovered</th>
+        <th role="columnheader" scope="col">SLA due</th>
+      </>}
     </tr></thead><tbody>{unit === "group"
       ? items.map(finding => row(finding))
       : items.flatMap(finding => (finding.occurrences ?? []).map(occurrence => row(finding, occurrence)))}</tbody></table>

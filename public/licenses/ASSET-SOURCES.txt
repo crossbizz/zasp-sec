@@ -1,5 +1,6 @@
 Zasp UI asset sources
 
+Inter-Latin-Variable.woff2: inter-latin-wght-normal.woff2 from @fontsource-variable/inter 5.2.8; https://github.com/rsms/inter ; Inter-OFL-1.1.txt.
 Roboto-400/500/700.woff2: supplied Aegis design kit; Roboto-Apache-2.0.txt.
 Base AWS, Azure, GCP, GitHub, MCP, OpenAI, Anthropic SVGs: supplied kit; included Devicon/LobeHub license notices.
 Dark AWS, GitHub, MCP and OpenAI SVGs: explicit monochrome variants of the kit's currentColor paths.

@@ -218,7 +218,7 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
               void open(group, selectedOccurrence, "evidence");
             },
           } : undefined} />}
-          <FindingEvidence finding={detail.value} />
+          <FindingEvidence finding={detail.value} location={detail.value.location || (detailAgent && locationLabel(detailAgent))} />
           {group && activityScope && <div className="risk-detail-section-actions">
             <Button variant="secondary" disabled={locked} onClick={() => void open(group, selectedOccurrence, "evidence")}>Reload finding evidence</Button>
             <a href={activityLink({ kind: "finding", id: group.id }, activityScope)}>Finding link</a>
@@ -326,9 +326,10 @@ function FindingOverview({ finding, agent, loadingAgent, onNavigate, activitySco
   </>;
 }
 
-function FindingEvidence({ finding }: { finding: Finding }) {
+function FindingEvidence({ finding, location }: { finding: Finding; location?: string }) {
   return <section className="risk-detail-section" aria-label="Finding evidence">
     <h3>Evidence references</h3>
+    {location && !finding.occurrences?.length && <p><span className="label">Location</span> {location}</p>}
     {finding.rule && <p><span className="label">Rule</span> <code>{finding.rule}</code></p>}
     {finding.path_id && <p><span className="label">Path</span> <code>{finding.path_id}</code></p>}
     {finding.risk_factors.length > 0 && <dl className="detail-facts">{finding.risk_factors.map((factor) => <div key={`${factor.name}/${factor.evidence_id}`}>

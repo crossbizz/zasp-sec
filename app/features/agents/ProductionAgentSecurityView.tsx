@@ -484,26 +484,33 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
           : <>
             {!pageView?.browsing && <TableFilter paged={paged} label={`Filter ${title}`} placeholder="Filter by name, source or owner" />}
             <div className="table-scroll">
-              <table className={isAgentInventory ? "data-table agent-inventory-table" : "data-table"}>
+              <table className="data-table inventory-list-table">
                 <thead><tr>
                   <th scope="col">Name</th>
                   <th scope="col">Source</th>
                   {showLocation && <th scope="col">Location</th>}
-                  {isAgentInventory && <><th scope="col">Found by</th><th scope="col">Status</th><th scope="col">Activity</th></>}
+                  {isAgentInventory && <><th scope="col">Found by</th><th scope="col" className="inventory-status-cell">Status</th><th scope="col">Activity</th></>}
                   <th scope="col">Owner</th>
                   <th scope="col">Freshness</th>
                   <th scope="col">Last seen</th>
                 </tr></thead>
                 <tbody>{displayedRows.map((item) => <tr key={item.id}>
-                  <td><button type="button" className="row-title" title={item.name} aria-label={`Open ${item.name}`} onClick={() => open(item)}>{item.name}</button></td>
+                  <td>
+                    <button type="button" className="row-title" title={item.name} aria-label={`Open ${item.name}`} onClick={() => open(item)}>{item.name}</button>
+                    {isAgentInventory && <small className="inventory-name-status">{managementStateLabels[item.management_state]}</small>}
+                  </td>
                   <td><span className="provider-cell"><ProviderLogo provider={item.provider} /><span className="cell-copy" title={sourceLabel(item)}>{sourceLabel(item)}</span></span></td>
-                  {showLocation && <td className="inventory-location-cell">{locationLabel(item) || "—"}</td>}
+                  {showLocation && <td className="inventory-location-cell">
+                    <span className="inventory-cell-preview" title={locationLabel(item) || undefined}>{locationLabel(item) || "—"}</span>
+                  </td>}
                   {isAgentInventory && <>
                     <td>{discoveryMethodLabels[item.discovery.method]}</td>
-                    <td>{managementStateLabels[item.management_state]}</td>
+                    <td className="inventory-status-cell">{managementStateLabels[item.management_state]}</td>
                     <td className="inventory-activity-cell">{activityLabel(item)}</td>
                   </>}
-                  <td className="inventory-owner-cell">{inventoryOwner(item.owner)}</td>
+                  <td className="inventory-owner-cell">
+                    <span className="inventory-cell-preview" title={item.owner || undefined}>{inventoryOwner(item.owner)}</span>
+                  </td>
                   <td>{item.freshness_state}</td>
                   <td><Time value={item.last_seen} /></td>
                 </tr>)}</tbody>
@@ -790,7 +797,7 @@ function AgentRelationshipEvidence({ value, agentID, onNavigate }: { value: Agen
           <small>Evidence <code>{relationship.evidence_id}</code></small>
         </li>)}
       </ul>}
-    {value.relationships.length > 0 && <details className="inventory-disclosure">
+    {value.relationships.length > 0 && <details className="inventory-disclosure inventory-evidence-records">
       <summary>Recorded relationships ({value.relationships.length})</summary>
       <PagedTable items={value.relationships} pageSize={8} label="recorded relationships" placeholder="Source, target, or relationship"
         text={(relationship) => `${relationship.from?.name ?? relationship.from_id} ${relationship.type} ${relationship.to?.name ?? relationship.to_id}`}
@@ -808,7 +815,7 @@ function AgentCapabilityEvidence({ value }: { value: AgentContext }) {
   return <section aria-label="Effective capabilities">
     <h3 className="inventory-section-title">Effective capabilities</h3>
     {value.capabilities.length === 0 ? <p>No capability evidence recorded.</p> :
-      <details className="inventory-disclosure">
+      <details className="inventory-disclosure inventory-evidence-records">
         <summary>Capability records ({value.capabilities.length})</summary>
         <PagedTable items={value.capabilities} pageSize={8} label="capabilities" placeholder="Capability, state, or target"
           text={(capability) => `${capability.category} ${capability.state} ${capability.outcome} ${capability.target_id}`}
@@ -827,7 +834,7 @@ function AgentCapabilityEvidence({ value }: { value: AgentContext }) {
 function AgentSessionEvidence({ sessions }: { sessions: AgentContext["sessions"] }) {
   return <section aria-label="Sessions">
     <h3 className="inventory-section-title">Sessions</h3>
-    <Card><PagedTable items={sessions} pageSize={8} label="sessions" placeholder="Session ID" text={(session) => session.id}
+    <Card className="inventory-evidence-records"><PagedTable items={sessions} pageSize={8} label="sessions" placeholder="Session ID" text={(session) => session.id}
       head={<tr><th scope="col">Session</th><th scope="col">Started</th></tr>}
       row={(session) => <tr key={session.id}><td><code>{session.id}</code></td><td><Time value={session.started_at} /></td></tr>} />
     </Card>

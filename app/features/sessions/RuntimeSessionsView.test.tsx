@@ -99,10 +99,12 @@ describe("production runtime Sessions list", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next session page" }));
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     expect(list.mock.calls[1][1]).toBe("cursor_one");
+    await userEvent.click(screen.getByText("More filters"));
     await userEvent.type(screen.getByLabelText("Tool"), "read_file");
     await userEvent.click(screen.getByRole("button", { name: "Search sessions" }));
     await waitFor(() => expect(list).toHaveBeenCalledTimes(3));
     expect(list.mock.calls[2].slice(0, 2)).toEqual([{ tool: "read_file" }, null]);
+    expect(screen.getByText("1 applied", { exact: false })).toBeVisible();
   });
 
   it("discards a late response when the scoped API changes", async () => {

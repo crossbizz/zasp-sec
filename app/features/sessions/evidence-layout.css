@@ -126,6 +126,7 @@
 .compliance-empty, .compliance-empty-value { color: var(--muted); font-size: 14px; }
 .compliance-empty { padding: 16px 20px; margin: 0; }
 .compliance-export-panel > :not(.compliance-section-heading) { margin: 0 20px 20px; }
+.compliance-export-panel > .page-actions { width: auto; }
 .compliance-export-panel > .page-actions { justify-content: flex-start; }
 .compliance-export-job { display: grid; gap: 14px; padding: 16px; border-radius: 8px; background: var(--surface2); }
 .compliance-export-job dl, .compliance-export-status { margin: 0; }

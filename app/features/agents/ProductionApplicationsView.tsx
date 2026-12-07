@@ -59,11 +59,12 @@ export function ProductionApplicationsView({ scope, selectedID, canReadFindings,
           <p>Applications could not be loaded.</p><Button type="button" onClick={() => void list.retry()}>Retry</Button>
         </div>
           : list.data.length === 0 ? <Card><p>No applications are visible in this scope.</p></Card>
-            : <Card>
+            : <Card className="inventory-application-list">
               <PagedTable items={list.data} text={application => `${application.name} ${application.owner}`} label="applications" placeholder="Application or owner"
-                head={<tr><th scope="col">Application</th><th scope="col">Owner</th><th scope="col">Authorized assets</th><th scope="col">Updated</th></tr>}
-                row={application => <tr key={application.id}><td><button type="button" className="row-title" onClick={() => open(application.id)}>{application.name}</button></td>
-                  <td>{application.owner || "Unassigned"}</td><td>{application.asset_count}</td><td><Time value={application.updated_at} /></td></tr>} />
+                head={<tr><th scope="col">Application</th><th scope="col">Owner</th><th scope="col" className="numeric">Authorized assets</th><th scope="col">Updated</th></tr>}
+                row={application => <tr key={application.id}><td><button type="button" className="row-title" title={application.name} onClick={() => open(application.id)}>{application.name}</button></td>
+                  <td className="inventory-owner-cell"><span className="inventory-cell-preview" title={application.owner || undefined}>{application.owner || "Unassigned"}</span></td>
+                  <td className="numeric">{application.asset_count}</td><td><Time value={application.updated_at} /></td></tr>} />
             </Card>}
   </div>;
 }
@@ -120,11 +121,13 @@ function ApplicationMembers({ detail, onNavigate }: { detail: CodeCloudApplicati
     {detail.members.length > 0 && <Card>
       <PagedTable items={detail.members} pageSize={8} label="application assets" placeholder="Asset name or type"
         text={member => `${member.name} ${memberLabels[member.kind]}`}
-        head={<tr><th scope="col">Asset</th><th scope="col">Type</th><th scope="col">Observed</th><th scope="col">Evidence</th></tr>}
+        head={<tr><th scope="col">Asset</th><th scope="col">Observed</th><th scope="col">Evidence</th></tr>}
         row={member => <tr key={member.id}>
-          <td className="inventory-asset-cell"><button type="button" className="row-title" onClick={event => openMember(member, event.currentTarget)}>{member.name}</button></td>
-          <td>{memberLabels[member.kind]}</td>
-          <td><Time value={member.observed_at} /></td>
+          <td className="inventory-asset-cell">
+            <button type="button" className="row-title" onClick={event => openMember(member, event.currentTarget)}>{member.name}</button>
+            <small>{memberLabels[member.kind]}</small>
+          </td>
+          <td className="inventory-observed-cell"><Time value={member.observed_at} /></td>
           <td className="inventory-evidence-cell"><details><summary>View evidence</summary><code>{member.evidence_id}</code></details></td>
         </tr>} />
     </Card>}
@@ -142,17 +145,19 @@ function ApplicationBuildLineage({ detail }: { detail: CodeCloudApplicationDetai
     {lineage.items.length > 0 && <Card>
       <PagedTable items={lineage.items} pageSize={8} label="verified builds" placeholder="Repository, workload, or commit"
         text={link => `${names.get(link.repository_id)} ${names.get(link.workload_id)} ${link.commit}`}
-        head={<tr><th scope="col">Build path</th><th scope="col">Build evidence</th></tr>}
+        head={<tr><th scope="col">Build path</th></tr>}
         row={link => <tr key={link.receipt}>
-          <td>{names.get(link.repository_id)} → {names.get(link.workload_id)}</td>
-          <td className="inventory-lineage-cell"><details>
-            <summary>View build evidence</summary>
-            <dl>
-              <div><dt>Commit</dt><dd><code>{link.commit}</code></dd></div>
-              <div><dt>Image digest</dt><dd><code>{link.image_digest}</code></dd></div>
-              <div><dt>Build receipt</dt><dd><code>{link.receipt}</code></dd></div>
-            </dl>
-          </details></td>
+          <td className="inventory-lineage-cell">
+            <span className="inventory-build-path">{names.get(link.repository_id)} → {names.get(link.workload_id)}</span>
+            <details>
+              <summary>View build evidence</summary>
+              <dl>
+                <div><dt>Commit</dt><dd><code>{link.commit}</code></dd></div>
+                <div><dt>Image digest</dt><dd><code>{link.image_digest}</code></dd></div>
+                <div><dt>Build receipt</dt><dd><code>{link.receipt}</code></dd></div>
+              </dl>
+            </details>
+          </td>
         </tr>} />
     </Card>}
   </section>;

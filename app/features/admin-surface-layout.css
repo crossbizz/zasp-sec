@@ -9,6 +9,8 @@
 .release-checks-table caption { padding: 8px 16px 12px; text-align: start; }
 .release-checks-table :is(th, td) { overflow-wrap: anywhere; vertical-align: top; }
 .release-checks-table th[scope="col"]:first-child { width: 25%; }
+.admin-status-table.data-table { white-space: normal; }
+.admin-status-table :is(th, td) { overflow-wrap: anywhere; }
 
 .identity-grid .member-directory { grid-column: 1 / -1; min-width: 0; }
 .member-directory .card__header { align-items: center; gap: 12px; flex-wrap: wrap; }

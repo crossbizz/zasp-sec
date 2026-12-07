@@ -6,6 +6,7 @@ import { APIProductError } from "../../../apps/web/api/client";
 import type { AuditEventPage } from "../../../apps/web/api/generated";
 import { Badge, Button, Card, EmptyState, Field, LoadingState, Select } from "../../components/ui";
 import { Time } from "../../components/time";
+import "./audit-log-layout.css";
 
 export type AuditReadBoundary = {
   identityKey: string | null;
@@ -68,9 +69,9 @@ function AuditLogBrowser({ api, boundary }: { api: AuditLogAPI | null; boundary:
   const change = (key: "actor_id" | "action" | "from" | "to", value: string) => setDraft({ ...draft, [key]: value || undefined });
 
   return <>
-    <Card title="Audit filters">
+    <Card title="Audit filters" className="audit-filters">
       <form onSubmit={event => { event.preventDefault(); apply(); }}>
-        <div className="dashboard-grid">
+        <div className="audit-filters__fields">
           <Field label="Actor ID (exact)" value={draft.actor_id ?? ""} onChange={event => change("actor_id", event.target.value)} />
           <Field label="Action (exact)" value={draft.action ?? ""} onChange={event => change("action", event.target.value)} />
           <Select label="Outcome" value={draft.outcome ?? ""} onChange={event => {
@@ -82,25 +83,48 @@ function AuditLogBrowser({ api, boundary }: { api: AuditLogAPI | null; boundary:
         </div>
         <p>All filters must match. Actor and action are exact values, with case preserved. Use UTC timestamps ending Z, with up to six fractional digits. Blank filters include all retained organization audit records.</p>
         {filterError && <p role="alert">{filterError}</p>}
-        <Button type="submit">Apply filters</Button>
-        <Button type="button" onClick={() => { setDraft({}); setFilterError(null); setRetained(null); read({ filters: {} }); }}>Clear filters</Button>
+        <div className="button-row audit-actions">
+          <Button type="submit" variant="primary">Apply filters</Button>
+          <Button type="button" onClick={() => { setDraft({}); setFilterError(null); setRetained(null); read({ filters: {} }); }}>Clear filters</Button>
+        </div>
       </form>
     </Card>
-    <p aria-label="Applied audit filters">Applied filters: {Object.entries(query.filters).map(([key, value]) => `${key}=${value}`).join(" · ") || "All retained organization audit records"}</p>
+    <p className="audit-applied-filters" aria-label="Applied audit filters">Applied filters: {Object.entries(query.filters).map(([key, value]) => `${key}=${value}`).join(" · ") || "All retained organization audit records"}</p>
     <p>Live source, not a snapshot. Later pages can change as records are added, updated or removed. Refresh starts at the newest matching records. The selected scope binds your access and cursor; it does not limit records to one workspace.</p>
     {loading && <LoadingState label="Loading matching audit events…" />}
     {error && <div role="alert"><p>Matching audit events could not be loaded. {page ? "The last successful page is still shown." : "Results are unavailable, not empty."} Refresh starts a new browse if the cursor is no longer valid.</p><Button onClick={() => read({ ...query })}>{query.cursor ? "Retry next page" : "Retry page"}</Button></div>}
     {page && <>
       <p role="status">Showing {page.items.length} matching audit events</p>
-      {page.items.length === 0 ? <EmptyState title="No matching audit events" /> : page.items.map(event => <Card key={event.id} id={`audit-event-${event.id}`} title={event.action}>
-        <p>Actor {event.actor_id} · Target {event.target_id}</p>
-        <p><Badge tone={event.outcome === "succeeded" ? "success" : "warning"}>{event.outcome}</Badge> · <Time value={event.occurred_at} /></p>
-        <Button onClick={() => change("action", event.action)}>Use this action</Button>
-        <Button onClick={() => change("actor_id", event.actor_id)}>Use this actor</Button>
-      </Card>)}
+      {page.items.length === 0 ? <EmptyState title="No matching audit events" /> : <ol className="audit-activity" aria-label="Audit activity">
+        {page.items.map(event => <li key={event.id} id={`audit-event-${event.id}`} className="audit-event">
+          <div className="audit-event__summary">
+            <strong>{event.action}</strong>
+            <p className="audit-event__status">
+              <Badge tone={event.outcome === "succeeded" ? "success" : "warning"}>{event.outcome}</Badge>
+              <Time value={event.occurred_at} />
+            </p>
+          </div>
+          <details className="audit-event__details">
+            <summary>
+              <span className="audit-event__references">
+                <span>Actor <code>{event.actor_id}</code></span>
+                <span>Target <code>{event.target_id}</code></span>
+              </span>
+            </summary>
+            <dl>
+              <div><dt>Event ID</dt><dd><code>{event.id}</code></dd></div>
+              <div><dt>Recorded at (UTC)</dt><dd><time dateTime={event.occurred_at}>{event.occurred_at}</time></dd></div>
+            </dl>
+          </details>
+          <div className="button-row audit-actions audit-event__actions">
+            <Button type="button" variant="ghost" onClick={() => change("action", event.action)}>Use this action</Button>
+            <Button type="button" variant="ghost" onClick={() => change("actor_id", event.actor_id)}>Use this actor</Button>
+          </div>
+        </li>)}
+      </ol>}
       <p>{page.page_info.has_more ? "More matching events" : "No older matching events"}</p>
     </>}
-    <nav aria-label="Audit pages">
+    <nav className="button-row audit-actions" aria-label="Audit pages">
       <Button disabled={loading || !query.cursor} onClick={() => { setRetained(null); read({ filters: query.filters }); }}>First</Button>
       <Button disabled={loading || !page?.page_info.has_more || Boolean(error)} onClick={() => { if (page?.page_info.next_cursor) read({ filters: query.filters, cursor: page.page_info.next_cursor }); }}>Next</Button>
       <Button onClick={() => { setRetained(null); read({ filters: query.filters }); }}>Refresh</Button>

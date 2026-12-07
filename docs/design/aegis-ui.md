@@ -4,7 +4,7 @@ This redesign applies the supplied Aegis demo specifications to Zasp. The kit is
 
 ## Shared implementation
 
-- `app/design-tokens.css` contains the light and dark palettes, self-hosted Roboto 400/500/700, component measurements and compatibility aliases for existing features.
+- `app/design-tokens.css` contains the light and dark palettes, self-hosted Inter Variable, component measurements and compatibility aliases for existing features. Body copy is 15 px, table rows and controls are 14 px, and secondary metadata is 13 px at the default browser font size.
 - `app/globals.css` consumes those tokens in the existing component rules. Cards are flat; overlays retain elevation. Provider artwork has independent sizing from stroked UI icons.
 - `ThemeControl` uses `zasp.theme` in local storage, initializes before paint, follows the system preference until a choice is saved, and synchronizes other tabs. Storage failures still permit a change in the current tab.
 - `ZaspProductionApp` preserves the 24 capability-filtered destinations. It adds icons, a skip link and a mobile navigation drawer using the existing focus trapping, Escape and restoration behavior.
@@ -12,6 +12,7 @@ This redesign applies the supplied Aegis demo specifications to Zasp. The kit is
 - `BrandLogo` uses the neural mesh shield and vector ZASP wordmark. Headers use the horizontal SVG. Sign-in and session screens use the stacked SVG with the “AI AGENT SECURITY” tagline. Both appear in blue (`#0254EC`) in the light theme and white in the dark theme. The favicon uses the shield alone.
 - Shared tabs support arrow, Home and End keys. Direct table children of a `Card` receive an internal scrolling container. Session and audit filters use a shared responsive grid.
 - Detail drawers keep titles, section tabs, and important actions within reach as the body scrolls. Start with a short summary, then expose evidence and related activity on demand. The AWS Security Hub finding panel separates its Overview and History in a similar way. [AWS Security Hub](https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-findings-viewing.html)
+- Queues prioritize the record title and decision fields. Filters and optional columns open on demand. Activity feeds show the action, status, and time first, with full identifiers available in the record details.
 - The relationship explorer uses React Flow and Dagre for directed layouts, with Graph and List views, zoom and fit controls, and one status summary for the selected object. [React Flow](https://reactflow.dev/) · [Dagre](https://github.com/dagrejs/dagre)
 
 ## Browser review

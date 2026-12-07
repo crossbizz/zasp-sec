@@ -78,6 +78,7 @@ describe("production scoped activity navigation", () => {
     const view = render(<ZaspProductionApp />);
     expect(await screen.findByRole("heading", { name: "Risk exception approvals" })).toBeVisible();
     const row = await screen.findByRole("row", { name: /Scoped dependency finding.*Pending independent review/ });
+    await userEvent.click(within(row).getByText("Evidence and occurrence"));
     expect(within(row).getByText(evidenceID)).toBeVisible();
     expect(detailRequests).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Next requests" }));
