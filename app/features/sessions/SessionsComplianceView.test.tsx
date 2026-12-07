@@ -77,7 +77,17 @@ describe("Sessions, compliance, and data controls", () => {
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ retention_days: 3650 }));
   });
 
-  it("updates versioned metadata-only production controls", async () => { const update = vi.fn(api().updateDataControls); render(<SessionsComplianceView surface="data-controls" api={api({ updateDataControls: update })} canMutate />); expect(await screen.findByDisplayValue("30")).toBeVisible(); await userEvent.clear(screen.getByLabelText("Retention days")); await userEvent.type(screen.getByLabelText("Retention days"), "60"); await userEvent.click(screen.getByRole("button", { name: "Save data controls" })); expect(update).toHaveBeenCalledWith(expect.objectContaining({ retention_days: 60, version: 1 })); });
+  it("updates versioned metadata-only production controls", async () => {
+    const update = vi.fn(api().updateDataControls);
+    render(<SessionsComplianceView surface="data-controls" api={api({ updateDataControls: update })} canMutate />);
+    expect(await screen.findByDisplayValue("30")).toBeVisible();
+    expect(screen.getByText("Data deletion unavailable")).toBeVisible();
+    expect(screen.getByText("Your environment policy permits deletion once request processing is available.")).toBeVisible();
+    await userEvent.clear(screen.getByLabelText("Retention days"));
+    await userEvent.type(screen.getByLabelText("Retention days"), "60");
+    await userEvent.click(screen.getByRole("button", { name: "Save data controls" }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ retention_days: 60, version: 1 }));
+  });
 });
 
 function awaitableSession() { return { id: "session-live", agent_id: "product-console", principal_id: principal, workspace_id: workspace, environment_id: environment, state: "active" as const, authenticated_at: "2026-08-19T00:00:00Z", expires_at: "2026-08-20T00:00:00Z", version: 1, events: [] }; }

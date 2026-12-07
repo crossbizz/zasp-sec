@@ -146,11 +146,12 @@ function SessionsAdministrationView({ surface, api: suppliedAPI, client, canMuta
           aria-describedby="retention-days-hint" aria-invalid={!validDays}
           disabled={!canMutate || !fresh || savingControls} onChange={event => setRetentionInput(event.target.value)} />
         <p id="retention-days-hint">Enter a whole number from 1 to 3650.</p>
-        <p>{dataControls.deletion_enabled ? "Deletion enabled" : "Deletion disabled"}</p>
         {canMutate && <Button disabled={!fresh || !validDays || savingControls || Boolean(error) || days === dataControls.retention_days} onClick={() => void saveControls()}>Save data controls</Button>}
       </Card>
       <Card title="AI content permissions"><p>{dataControls.collection_mode === "metadata_only" ? "Metadata-only collection blocks private code snippets and add-on contents. Redacted summaries require explicit consent." : "Extended collection permits private content only when both organization and environment AI controls allow it."}</p><p><a href={aiControlsRoute} onClick={event => { if (onNavigate && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onNavigate(aiControlsRoute); } }}>Review AI &amp; Models</a></p></Card>
-      <Card title="Data deletion unavailable"><p>Deletion requests remain disabled until the durable job and artifact lifecycle is installed.</p></Card>
+      <Card title="Data deletion unavailable">
+        <p>{dataControls.deletion_enabled ? "Your environment policy permits deletion once request processing is available." : "Your environment policy disables deletion requests."}</p>
+      </Card>
     </div>
   );
 }
