@@ -49,10 +49,11 @@ If your administrator sent an invitation, use that invitation to enter the organ
    to the identity provider your administrator configured and returned to the
    product.
 
-Right after the first sign-in, or after a role change, you may see
-**Authorization pending**. The page retries on its own for a few seconds. If you
-see **No product capabilities**, your account has no role in this scope: ask an
-Organization administrator to give you one under **Identity & Access**.
+After you sign in or your role changes, you may see **Logging in** while the page
+loads your session and retries automatically. If **Session unavailable** appears
+after those retries, choose **Retry**. If you see **No product capabilities**, ask
+an Organization administrator to give you a role in this scope under
+**Identity & Access**.
 
 ### Organization, Workspace, Environment
 
@@ -1263,7 +1264,8 @@ The messages below are the ones the product shows.
 
 | You see | What it means | What to do |
 | --- | --- | --- |
-| **Authorization pending** | Your access is being applied after sign-in or a role change | The page retries quickly at first, then backs off for just over a minute. Choose **Retry** to check immediately. |
+| **Logging in** | Your session is loading or the page is retrying automatically | Wait for sign-in to finish. If your access is still being applied, automatic retries can run for just over a minute. |
+| **Session unavailable** | The page could not load your session | Choose **Retry** to try again. |
 | **No product capabilities** | Your account has no role in this scope | Ask an Organization administrator for a role, or choose another scope |
 | **Scope unavailable** | The scope was refused | Sign out and in again; if it persists, your membership was removed |
 | "This activity link belongs to a different organization, workspace or environment." | A link was made in another scope | Select that scope in **Authorized scope**, then open the link again |
