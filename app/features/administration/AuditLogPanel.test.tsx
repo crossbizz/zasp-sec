@@ -20,10 +20,10 @@ describe("bounded audit browsing", () => {
     let requests = 0;
     const client = createAPIClient({ fetch: async () => ++requests === 1 ? json(page("audit.sensitive", "next-denied")) : json({ code: "request_forbidden", message: "Request forbidden", correlation_id: id, retryable: false }, 403) });
     render(<AdminOperationsView surface="audit" client={client} />);
-    await screen.findByText("audit.sensitive");
+    await screen.findByText("Audit sensitive");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByRole("alert");
-    expect(screen.queryByText("audit.sensitive")).not.toBeInTheDocument();
+    expect(screen.queryByText("Audit sensitive")).not.toBeInTheDocument();
     expect(document.getElementById(`audit-event-${id}`)).toBeNull();
     expect(screen.getByText(/Results are unavailable, not empty/)).toBeVisible();
     expect(screen.getByText("Audit exports unavailable")).toBeVisible();
@@ -34,10 +34,16 @@ describe("bounded audit browsing", () => {
       ? { items: [{ ...event("policy.create"), id: nextID, outcome: "succeeded" }], page_info: { has_more: false, next_cursor: null } }
       : page("identity_provider.createSSOConnection", "next") };
     const view = render(<AdminOperationsView surface="audit" auditAPI={api} />);
-    await screen.findByText("identity_provider.createSSOConnection");
-    expect(document.getElementById(`audit-event-${id}`)).toHaveTextContent(`Actor ${id}`);
+    const action = await screen.findByText("Create SSO connection");
+    const row = document.getElementById(`audit-event-${id}`);
+    expect(row?.querySelector("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("identity_provider.createSSOConnection")).not.toBeVisible();
+    await userEvent.click(action);
+    expect(row?.querySelector("details")).toHaveAttribute("open");
+    expect(screen.getByText("Actor", { selector: "dt" }).nextElementSibling).toHaveTextContent(id);
+    expect(screen.getByText("identity_provider.createSSOConnection")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    await screen.findByText("policy.create");
+    await screen.findByText("Create policy");
     expect(document.getElementById(`audit-event-${nextID}`)).toHaveTextContent("policy.create");
     expect(document.getElementById(`audit-event-${id}`)).toBeNull();
     view.rerender(<AdminOperationsView surface="audit" auditAPI={api} auditBoundary={{ identityKey: null }} />);
@@ -52,13 +58,13 @@ describe("bounded audit browsing", () => {
     await waitFor(() => expect(signals).toHaveLength(1));
     generation++;
     await act(async () => old.resolve(page("audit.forbidden-late")));
-    expect(screen.queryByText("audit.forbidden-late")).not.toBeInTheDocument();
+    expect(screen.queryByText("Audit forbidden late")).not.toBeInTheDocument();
     view.rerender(<AdminOperationsView surface="audit" auditAPI={api} auditBoundary={{ ...boundary, identityKey: null }} />);
     expect(signals[0].aborted).toBe(true);
     expect(screen.getByText("Revalidating audit access…")).toBeVisible();
     expect(signals).toHaveLength(1);
     view.rerender(<AdminOperationsView surface="audit" auditAPI={api} auditBoundary={{ ...boundary, identityKey: "principal/new-scope/1" }} />);
-    expect(await screen.findByText("audit.current")).toBeVisible();
+    expect(await screen.findByText("Audit current")).toBeVisible();
   });
 
   it("aborts an unmounted page read and never paints its late result", async () => {
@@ -68,7 +74,7 @@ describe("bounded audit browsing", () => {
     view.unmount();
     expect(signal?.aborted).toBe(true);
     await act(async () => old.resolve(page("audit.unmounted")));
-    expect(screen.queryByText("audit.unmounted")).not.toBeInTheDocument();
+    expect(screen.queryByText("Audit unmounted")).not.toBeInTheDocument();
   });
 
   it("keeps drafts separate and resends all five normalized filters on every continuation", async () => {
@@ -77,9 +83,15 @@ describe("bounded audit browsing", () => {
       requests.push(new URL(request.url)); return json(page("identity_provider.createSSOConnection", `next-${requests.length}`));
     } });
     render(<AdminOperationsView surface="audit" client={client} />);
-    await screen.findByText("identity_provider.createSSOConnection");
+    const action = await screen.findByText("Create SSO connection");
+    expect(screen.getByText("0 active")).toBeVisible();
+    expect(screen.getByLabelText("Action (exact)")).not.toBeVisible();
+    expect(screen.getByText("Use this action")).not.toBeVisible();
+    await userEvent.click(action);
     await userEvent.click(screen.getByRole("button", { name: "Use this action" }));
+    expect(screen.getByLabelText("Action (exact)")).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Use this actor" }));
+    expect(screen.getByLabelText("Actor ID (exact)")).toHaveFocus();
     expect(screen.getByLabelText("Action (exact)")).toHaveValue("identity_provider.createSSOConnection");
     expect(screen.getByLabelText("Actor ID (exact)")).toHaveValue(id);
     await userEvent.selectOptions(screen.getByLabelText("Outcome"), "denied");
@@ -88,6 +100,7 @@ describe("bounded audit browsing", () => {
     expect(requests).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "Apply filters" }));
     await waitFor(() => expect(requests).toHaveLength(2));
+    expect(screen.getByText("5 active")).toBeVisible();
     const expected = { limit: "50", actor_id: id, action: "identity_provider.createSSOConnection", outcome: "denied", from: "2026-09-12T00:00:00.123455Z", to: "2026-09-12T00:00:00.123456Z" };
     expect(Object.fromEntries(requests[1].searchParams)).toEqual(expected);
     fireEvent.change(screen.getByLabelText("Action (exact)"), { target: { value: "draft.change" } });
@@ -110,19 +123,20 @@ describe("bounded audit browsing", () => {
       return json(page(`audit.page-${n}`, n === 22 ? null : String(n + 1)));
     } });
     render(<AdminOperationsView surface="audit" client={client} />);
-    await screen.findByText("audit.page-0");
+    await screen.findByText("Audit page 0");
     for (let n = 1; n <= 22; n++) {
       await userEvent.click(screen.getByRole("button", { name: "Next" }));
-      expect(await screen.findByText(`audit.page-${n}`)).toBeVisible();
-      expect(screen.queryByText(`audit.page-${n - 1}`)).not.toBeInTheDocument();
-      expect(screen.getAllByRole("button", { name: "Use this action" })).toHaveLength(1);
+      const action = await screen.findByText(`Audit page ${n}`);
+      expect(action).toBeVisible();
+      expect(screen.queryByText(`Audit page ${n - 1}`)).not.toBeInTheDocument();
+      expect(screen.getByText("Use this action")).not.toBeVisible();
     }
     expect(requests).toHaveLength(23);
     expect(screen.getByText("Showing 1 matching audit events")).toBeVisible();
     expect(screen.getByText("No older matching events")).toBeVisible();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "First" }));
-    await screen.findByText("audit.page-0");
+    await screen.findByText("Audit page 0");
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(requests).toHaveLength(25));
     expect(requests.slice(-2).every(url => !url.searchParams.has("cursor"))).toBe(true);
@@ -138,18 +152,18 @@ describe("bounded audit browsing", () => {
       return json(page("audit.second"));
     } });
     render(<AdminOperationsView surface="audit" client={client} />);
-    await screen.findByText("audit.first");
+    await screen.findByText("Audit first");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("could not be loaded");
-    expect(screen.getByText("audit.first")).toBeVisible();
+    expect(screen.getByText("Audit first")).toBeVisible();
     expect(screen.queryByText("No matching audit events")).not.toBeInTheDocument();
     expect(screen.getByText("Audit exports unavailable")).toBeVisible();
     expect(screen.queryByRole("button", { name: /export/i })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Retry next page" }));
-    expect(await screen.findByText("audit.second")).toBeVisible();
+    expect(await screen.findByText("Audit second")).toBeVisible();
     expect(requests[2].search).toBe(requests[1].search);
     expect(requests[2].searchParams.get("cursor")).toBe("exact-next");
-    expect(screen.queryByText("audit.first")).not.toBeInTheDocument();
+    expect(screen.queryByText("Audit first")).not.toBeInTheDocument();
   });
 
   it("clears old results on Apply, aborts the old read, and ignores a late response", async () => {
@@ -160,16 +174,17 @@ describe("bounded audit browsing", () => {
       return requests.length === 2 ? old.promise : next.promise;
     } });
     render(<AdminOperationsView surface="audit" client={client} />);
-    await screen.findByText("audit.old");
+    await screen.findByText("Audit old");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByText("Filters"));
     fireEvent.change(screen.getByLabelText("Action (exact)"), { target: { value: "audit.new" } });
     await userEvent.click(screen.getByRole("button", { name: "Apply filters" }));
     expect(requests[1].signal.aborted).toBe(true);
-    expect(screen.queryByText("audit.old")).not.toBeInTheDocument();
+    expect(screen.queryByText("Audit old")).not.toBeInTheDocument();
     await act(async () => old.resolve(json(page("audit.late"))));
-    expect(screen.queryByText("audit.late")).not.toBeInTheDocument();
+    expect(screen.queryByText("Audit late")).not.toBeInTheDocument();
     await act(async () => next.resolve(json(page("audit.new"))));
-    expect(await screen.findByText("audit.new")).toBeVisible();
+    expect(await screen.findByText("Audit new")).toBeVisible();
   });
 
   it("shows a genuine empty terminal match separately from a first-page error", async () => {
@@ -191,11 +206,12 @@ describe("bounded audit browsing", () => {
     let calls = 0;
     const client = createAPIClient({ fetch: async () => { calls++; return json(page()); } });
     render(<AdminOperationsView surface="audit" client={client} />);
-    await screen.findByText("member.role.update");
+    await screen.findByText("Update member role");
+    await userEvent.click(screen.getByText("Filters"));
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
     await userEvent.click(screen.getByRole("button", { name: "Apply filters" }));
     expect(screen.getByRole("alert")).toBeVisible();
     expect(calls).toBe(1);
-    expect(screen.getByText("member.role.update")).toBeVisible();
+    expect(screen.getByText("Update member role")).toBeVisible();
   });
 });

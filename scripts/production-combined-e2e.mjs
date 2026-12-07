@@ -1213,10 +1213,10 @@ try {
 	await waitForBrowserAction(browser.cdp, `document.querySelector('select[aria-label="Authorized scope"]')?.value === "pid_10000002-0000-4000-8000-000000000002/pid_10000003-0000-4000-8000-000000000003"`);
 	const auditSelectedScope = await browserSelectedOptionValue(browser.cdp, "Authorized scope");
 	assert.equal(auditSelectedScope, "pid_10000002-0000-4000-8000-000000000002/pid_10000003-0000-4000-8000-000000000003", "audit target retained stale scope after server reconciliation");
-  const auditLog = await waitForBrowserText(browser.cdp, /session\.revoke/);
-  assert.match(auditLog, /member\.role\.update/);
-  assert.match(auditLog, /api_token\.create/);
-  assert.match(auditLog, /api_token\.rotate/);
+  const auditLog = await waitForBrowserText(browser.cdp, /Revoke session/);
+  assert.match(auditLog, /Update member role/);
+  assert.match(auditLog, /Create API token/);
+  assert.match(auditLog, /Rotate API token/);
   assert.match(auditLog, /Audit exports unavailable/);
   assert.equal(await browserHasInteractiveText(browser.cdp, /^Export$/i), false);
   await navigateBrowser(browser.cdp, `${publicOrigin}/compliance/evidence`);
@@ -1305,7 +1305,7 @@ try {
   assert.equal(await browserHasInteractiveText(browser.cdp, /^(?:Simulate plan|Start supervised run)$/i), true);
   assert.equal(await browserHasInteractiveText(browser.cdp, /^(?:Approve|Reject|Cancel run)$/i), false);
   await navigateBrowser(browser.cdp, `${publicOrigin}/administration/audit-log`);
-  assert.match(await waitForBrowserText(browser.cdp, /session\.revoke/), /api_token\.rotate/);
+  assert.match(await waitForBrowserText(browser.cdp, /Revoke session/), /Rotate API token/);
   await navigateBrowser(browser.cdp, `${publicOrigin}/compliance/evidence`);
   await waitForBrowserText(browser.cdp, /Legacy evidence \(current freshness unavailable\)/);
   console.log("combined E2E: API restart, browser reload, and durable local workflows proven");
@@ -3219,7 +3219,20 @@ VALUES('${organizationID}','${workspaceID}','${environmentID}','${integrationID}
       SELECT '${organizationID}','${workspaceID}','${environmentID}','pid_53000000-0000-4000-8000-'||lpad(n::text,12,'0'),'${actorID}','integration.webhook','large-owned-browser-fixture','succeeded','${JSON.stringify(auditExportVolumeMetadata())}'::jsonb||jsonb_build_object('counter',n),'2026-09-15T00:00:00Z'::timestamptz FROM generate_series(1,100001)n`);
   }
   await navigateBrowser(cdp,`${publicOrigin}/administration/audit-log`);await waitForBrowserText(cdp,/Export organization audit log/);
-  await waitForBrowserAction(cdp,`(${JSON.stringify(witnesses)}).every(w=>{const row=document.getElementById('audit-event-'+w.id);return row&&row.innerText.includes(w.action)&&row.innerText.includes(w.target_id)&&row.innerText.includes(${JSON.stringify(actorID)});})`);
+  await waitForBrowserAction(cdp, `(${JSON.stringify(witnesses)}).every(witness => {
+    const row = document.getElementById('audit-event-' + witness.id);
+    const details = row?.querySelector('details');
+    if (!details) return false;
+    const wasOpen = details.open;
+    details.open = true;
+    try {
+      const text = row.innerText;
+      return text.includes(witness.action) && text.includes(witness.target_id) && text.includes(${JSON.stringify(actorID)});
+    } finally {
+      details.open = wasOpen;
+    }
+  })`);
+  await openAuditFilters(cdp);
   await fillBrowserLabel(cdp,"Action (exact)","policy.create");await clickBrowserText(cdp,"Apply filters");await waitForBrowserText(cdp,/Applied filters: action=policy.create/);
   await clickBrowserText(cdp,"Create export");
   await waitForBrowserAction(cdp,`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Retry create export'&&!b.disabled)`);
@@ -5527,14 +5540,33 @@ async function exerciseAuditBrowserAcceptance(cdp, dsn, publicOrigin) {
     replacePrincipal: principalSession.replace,
     restorePrincipal: principalSession.restore,
     navigate: url => navigateBrowser(cdp, url),
-    fillLabel: (label, value) => fillBrowserLabel(cdp, label, value),
+    fillLabel: async (label, value) => {
+      await openAuditFilters(cdp);
+      await fillBrowserLabel(cdp, label, value);
+    },
     selectOption: (label, value) => selectBrowserOption(cdp, label, value),
     clickText: value => clickBrowserText(cdp, value),
     waitForText: expression => waitForBrowserText(cdp, expression),
     waitForRead: sequence => waitFor(() => { const record = auditRequestTrace.read().at(-1); return record?.sequence > sequence ? record : undefined; }),
     waitForRows: ids => waitForBrowserAction(cdp, `!document.body.innerText.includes('Loading matching audit events') && JSON.stringify(Array.from(document.querySelectorAll('[id^="audit-event-pid_"]')).map(row=>row.id.slice(12)))===${JSON.stringify(JSON.stringify(ids))}`),
     snapshot: async () => {
-      const result = await cdp.send("Runtime.evaluate", { expression: `({rows:Array.from(document.querySelectorAll('[id^="audit-event-pid_"]')).map(row=>({id:row.id.slice(12),text:row.innerText})),applied:document.querySelector('[aria-label="Applied audit filters"]')?.textContent??'',text:document.body.innerText,interactiveExport:Array.from(document.querySelectorAll('button,a')).some(item=>item.textContent.trim()==='Export'&&!item.disabled)})`, returnByValue: true });
+      const result = await cdp.send("Runtime.evaluate", { expression: `(() => {
+        const records = Array.from(document.querySelectorAll('[id^="audit-event-pid_"]'));
+        const closed = records.map(row => row.querySelector('details:not([open])')).filter(Boolean);
+        let rows;
+        try {
+          closed.forEach(details => { details.open = true; });
+          rows = records.map(row => ({ id: row.id.slice(12), text: row.innerText }));
+        } finally {
+          closed.forEach(details => { details.open = false; });
+        }
+        return {
+          rows,
+          applied: document.querySelector('[aria-label="Applied audit filters"]')?.textContent ?? '',
+          text: document.body.innerText,
+          interactiveExport: Array.from(document.querySelectorAll('button,a')).some(item => item.textContent.trim() === 'Export' && !item.disabled),
+        };
+      })()`, returnByValue: true });
       assert.ok(result.result?.value, "audit DOM snapshot unavailable");
       const snapshot = result.result.value;
       assert.ok(snapshot.rows.length <= 50 && JSON.stringify(snapshot).length <= 100_000, "audit DOM projection exceeded bound");
@@ -7299,6 +7331,15 @@ async function clickBrowserTextContains(cdp, text) {
 
 async function clickBrowserAria(cdp, label) {
   await waitForBrowserAction(cdp, `(() => { const element = document.querySelector(${JSON.stringify(`[aria-label="${label}"]`)}); if (!element) return false; element.click(); return true; })()`);
+}
+
+async function openAuditFilters(cdp) {
+  await waitForBrowserAction(cdp, `(() => {
+    const summary = document.querySelector('details.audit-filters > summary');
+    if (!summary) return false;
+    if (!summary.parentElement.open) summary.click();
+    return summary.parentElement.open;
+  })()`);
 }
 
 async function fillBrowserLabel(cdp, label, value) {
