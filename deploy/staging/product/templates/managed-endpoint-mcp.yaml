@@ -1,0 +1,161 @@
+{{- $mcp := .Values.managedEndpointMCP -}}
+{{- if $mcp.enabled -}}
+{{- if not (eq .Values.global.environment "staging") -}}
+{{- fail "managed endpoint MCP requires a staging deployment" -}}
+{{- end -}}
+{{- if or (eq .Values.profile "customer_edge") (ne .Values.schema.install "baseline") -}}
+{{- fail "managed endpoint MCP requires the product API and sealed baseline" -}}
+{{- end -}}
+{{- if not (regexMatch "@sha256:[0-9a-f]{64}$" $mcp.image) -}}
+{{- fail "managedEndpointMCP.image must be pinned to a digest" -}}
+{{- end -}}
+{{- if or (not (regexMatch "^[a-z]([-a-z0-9]*[a-z0-9])?$" $mcp.openbaoNamespace)) (eq $mcp.openbaoNamespace .Release.Namespace) -}}
+{{- fail "managed endpoint MCP requires a separate OpenBao namespace" -}}
+{{- end -}}
+{{- if or (not $mcp.databaseCIDRs) (not (has (int $mcp.databasePort) (list 5432 6543))) -}}
+{{- fail "managed endpoint MCP requires scoped database egress" -}}
+{{- end -}}
+{{- if eq $mcp.enrollmentSecret $mcp.issuer.databaseSecret -}}
+{{- fail "managed endpoint MCP requires distinct API and issuer secrets" -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: endpoint-mcp-issuer
+spec:
+  replicas: 1
+  selector: { matchLabels: { app.kubernetes.io/name: endpoint-mcp-issuer } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: endpoint-mcp-issuer, app.kubernetes.io/part-of: zasp, zasp.io/openbao-client: "true" }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      initContainers:
+        {{- include "zasp.openbao.init" (dict "image" $mcp.image) | nindent 8 }}
+      containers:
+        - name: issuer
+          image: {{ $mcp.image | quote }}
+          command: ["/app/endpoint-mcp-issuer"]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { cpu: 250m, memory: 128Mi } }
+          env:
+            {{- include "zasp.postgres.transportEnv" . | nindent 12 }}
+            - name: ZASP_ENDPOINT_MCP_ISSUER_DSN
+              valueFrom: { secretKeyRef: { name: {{ required "managedEndpointMCP.issuer.databaseSecret is required" $mcp.issuer.databaseSecret | quote }}, key: postgres-dsn } }
+            - { name: ZASP_ENDPOINT_MCP_ISSUER_ORGANIZATION, value: {{ required "issuer.organization is required" $mcp.issuer.organization | quote }} }
+            - { name: ZASP_ENDPOINT_MCP_ISSUER_WORKSPACE, value: {{ required "issuer.workspace is required" $mcp.issuer.workspace | quote }} }
+            - { name: ZASP_ENDPOINT_MCP_ISSUER_ENVIRONMENT, value: {{ required "issuer.environment is required" $mcp.issuer.environment | quote }} }
+            - { name: ZASP_ENDPOINT_MCP_ISSUER_COHORT, value: {{ required "issuer.cohort is required" $mcp.issuer.cohort | quote }} }
+            - { name: ZASP_ENDPOINT_MCP_ISSUER_PUBLIC_KEY, value: {{ required "issuer.publicKey is required" $mcp.issuer.publicKey | quote }} }
+            - { name: ZASP_ENDPOINT_MCP_TRANSIT_KEY, value: {{ required "issuer.transitKey is required" $mcp.issuer.transitKey | quote }} }
+            - { name: ZASP_ENDPOINT_MCP_TRANSIT_VERSION, value: {{ $mcp.issuer.transitVersion | quote }} }
+            - { name: ZASP_OPENBAO_ADDR, value: {{ printf "https://openbao.%s.svc:8200" $mcp.openbaoNamespace | quote }} }
+            - { name: ZASP_OPENBAO_CA_FILE, value: /run/zasp-openbao/ca.crt }
+            - { name: ZASP_OPENBAO_TOKEN_FILE, value: /run/zasp-openbao/token }
+          volumeMounts:
+            {{- include "zasp.database.caMount" . | nindent 12 }}
+            {{- include "zasp.openbao.mount" . | nindent 12 }}
+      volumes:
+        {{- include "zasp.database.caVolume" . | nindent 8 }}
+        {{- include "zasp.openbao.volumes" (dict "role" "endpoint-mcp-issuer") | nindent 8 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: endpoint-mcp-issuer-egress }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: endpoint-mcp-issuer }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $mcp.openbaoNamespace | quote }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: openbao }
+      ports: [{ port: 8200, protocol: TCP }]
+    - to:
+        {{- range $mcp.databaseCIDRs }}
+        - ipBlock: { cidr: {{ . | quote }} }
+        {{- end }}
+      ports: [{ port: {{ $mcp.databasePort }}, protocol: TCP }]
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+{{- if $mcp.roster.enabled }}
+{{- if or (not $mcp.roster.providerCIDRs) (eq $mcp.roster.secret $mcp.issuer.databaseSecret) (eq $mcp.roster.secret $mcp.enrollmentSecret) }}
+{{- fail "managed endpoint roster requires scoped provider egress and its own credential secret" }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: endpoint-mdm-roster }
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 200
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: { app.kubernetes.io/name: endpoint-mdm-roster, app.kubernetes.io/part-of: zasp }
+        spec:
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          restartPolicy: Never
+          securityContext: { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+          containers:
+            - name: roster
+              image: {{ $mcp.image | quote }}
+              command: ["/app/endpoint-mdm-roster"]
+              securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { cpu: 250m, memory: 128Mi } }
+              env:
+                {{- include "zasp.postgres.transportEnv" . | nindent 16 }}
+                - name: ZASP_ENDPOINT_MDM_ROSTER_DSN
+                  valueFrom: { secretKeyRef: { name: {{ required "roster.secret is required" $mcp.roster.secret | quote }}, key: postgres-dsn } }
+                - name: ZASP_ENDPOINT_MDM_ROSTER_CLIENT_SECRET
+                  valueFrom: { secretKeyRef: { name: {{ $mcp.roster.secret | quote }}, key: oauth-client-secret } }
+                - { name: ZASP_ENDPOINT_MDM_ROSTER_DEPLOYMENT, value: {{ required "roster.deployment is required" $mcp.roster.deployment | quote }} }
+                - { name: ZASP_ENDPOINT_MDM_ROSTER_PROVIDER, value: {{ required "roster.provider is required" $mcp.roster.provider | quote }} }
+                - { name: ZASP_ENDPOINT_MDM_ROSTER_TENANT, value: {{ required "roster.tenant is required" $mcp.roster.tenant | quote }} }
+                - { name: ZASP_ENDPOINT_MDM_ROSTER_GROUP, value: {{ required "roster.group is required" $mcp.roster.group | quote }} }
+                - { name: ZASP_ENDPOINT_MDM_ROSTER_CLIENT_ID, value: {{ required "roster.clientID is required" $mcp.roster.clientID | quote }} }
+              {{- if .Values.database.caSecretName }}
+              volumeMounts:
+                {{- include "zasp.database.caMount" . | nindent 16 }}
+              {{- end }}
+          {{- if .Values.database.caSecretName }}
+          volumes:
+            {{- include "zasp.database.caVolume" . | nindent 12 }}
+          {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: endpoint-mdm-roster-egress }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: endpoint-mdm-roster }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        {{- range $mcp.databaseCIDRs }}
+        - ipBlock: { cidr: {{ . | quote }} }
+        {{- end }}
+      ports: [{ port: {{ $mcp.databasePort }}, protocol: TCP }]
+    - to:
+        {{- range $mcp.roster.providerCIDRs }}
+        - ipBlock: { cidr: {{ . | quote }} }
+        {{- end }}
+      ports: [{ port: 443, protocol: TCP }]
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+{{- end }}
+{{- end }}

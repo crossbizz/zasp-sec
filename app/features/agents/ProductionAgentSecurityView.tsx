@@ -21,6 +21,7 @@ import { APIProductError, APITransportError, createAPIClient, requireAPIData } f
 import { NOT_AN_AGENT_TAG, decodeAgentEvidencePackResponse, decodeAgentMutation, decodeAgentSessionPage, decodeCapabilityPage, decodeHomeSummary, decodeInventoryDetail, decodeInventoryPage, decodeRelationshipPage } from "../../../apps/web/api/decoders";
 import type { AgentEvidencePackResponse, ComplianceDownloadFormat, ComplianceExport, AgentMutation, AgentOwnershipInput, AgentSession, Capability, HomeSummary, InventoryDetail, InventorySummary, Relationship } from "../../../apps/web/api/generated";
 import { loadAllCursorPages } from "../../../apps/web/api/pagination";
+import { createEndpointMCPAPI } from "../../../apps/web/api/endpoint-mcp";
 import { createComplianceAPI } from "../sessions/compliance-api";
 import { useOptionalSession } from "../../auth/SessionProvider";
 import { activityLink, repositoryInventoryPath } from "../../domain/activity-links";
@@ -34,6 +35,7 @@ import { scopedAddonFromSearch } from "../../domain/addon-links";
 import { AddonReviews, LocalScanHelp, addonFromSearch } from "../tools/AddonReviews";
 import { SkillScannerPanel } from "../tools/SkillScannerPanel";
 import { AgentAccessPanel, MCPServersPanel, createMCPInventoryAPI } from "../tools/MCPServersView";
+import { EndpointMCPUsage } from "../tools/EndpointMCPUsage";
 import { createGatewayAPI, type GatewayAPI } from "../gateway/gateway-api";
 import { GatewayServersPanel } from "../gateway/GatewayViews";
 import { Time, formatTime } from "../../components/time";
@@ -175,7 +177,10 @@ function ConnectedDataView({ current, data, api, mcpAPI, initialDetailID, onNavi
 function ToolSections({ search, inventory, count, mcpAPI, gatewayAPI, initialDetailID, canWrite, onNavigate }: {
   search: string; inventory: ReactNode; count?: number; mcpAPI: MCPInventoryAPI | null; gatewayAPI: GatewayAPI | null; initialDetailID: string; canWrite: boolean; onNavigate(path: string): void;
 }) {
+  const { client, queryScopeKey, queryGeneration } = useAPI();
   const purposeSession = useOptionalSession();
+  const endpointMCP = useMemo(() => createEndpointMCPAPI(client), [client]);
+  const endpointAccess = purposeSession?.status === "authenticated" && purposeSession.permissions.includes("view") ? purposeSession : null;
   const environment = purposeSession?.status === "authenticated" ? purposeSession.environmentID : "";
   const target = scopedAddonFromSearch(search, environment);
   const scanTarget = target?.state === "version" ? undefined : target;
@@ -187,6 +192,10 @@ function ToolSections({ search, inventory, count, mcpAPI, gatewayAPI, initialDet
       setToolSection(id);
     }} sections={[
       mcpAPI && { id: "mcp", label: "MCP servers", content: <MCPServersPanel api={mcpAPI} canWrite={canWrite} onNavigate={onNavigate} /> },
+      endpointAccess && { id: "endpoint-mcp", label: "Endpoint usage", content: toolSection === "endpoint-mcp" &&
+        <EndpointMCPUsage key={`${endpointAccess.principal.id}/${queryScopeKey}/${queryGeneration}`} api={endpointMCP}
+          canManage={endpointAccess.permissions.includes("manage_workflows")} fresh={endpointAccess.isFreshAuthenticated}
+          canViewDevices={endpointAccess.hasCapability("sensors.read")} onReauthenticate={endpointAccess.reauthenticate} /> },
       gatewayAPI && { id: "gateway", label: "Gateway servers", content: <GatewayServersPanel api={gatewayAPI} canWrite={canWrite} /> },
       { id: "tools", label: "Tools", count, content: inventory },
       { id: "addons", label: "Add-ons", content: toolSection === "addons" && <AddonReviews initialID={addonID} initialScan={scanTarget} environment={environment} canReview={canWrite} /> },

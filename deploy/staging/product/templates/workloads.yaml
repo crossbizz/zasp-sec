@@ -1,6 +1,7 @@
 {{- if ne .Values.profile "customer_edge" }}
 {{- $root := . -}}
 {{- $bao := .Values.openbaoClients | default dict -}}
+{{- $managedMCP := .Values.managedEndpointMCP -}}
 {{- $connectorBao := eq $bao.connectorSecretsProvider "openbao" -}}
 {{- $githubNangoSlug := .Values.nango.githubAppSlug -}}
 {{- $githubWebhookSecret := .Values.connectors.githubInstallationWebhookSecret -}}
@@ -39,6 +40,7 @@
 -}}
 {{- range $workloads }}
 {{- $apiBao := and (eq .name "agentsec-api") $connectorBao }}
+{{- $apiManagedEnrollment := and (eq .name "agentsec-api") $managedMCP.enabled }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -68,13 +70,24 @@ spec:
         runAsGroup: 65532
         fsGroup: 65532
         seccompProfile: { type: RuntimeDefault }
-      {{- if and (eq .name "agentsec-api") (or $apiBao (include "zasp.schema.baseline" $root)) }}
+      {{- if and (eq .name "agentsec-api") (or $apiBao $apiManagedEnrollment (include "zasp.schema.baseline" $root)) }}
       initContainers:
         {{- if $apiBao }}
         {{- include "zasp.openbao.init" (dict "image" $root.Values.global.productImages.agentsecApi) | nindent 8 }}
         {{- end }}
         {{- if include "zasp.schema.baseline" $root }}
         {{- include "zasp.approvalMaintenance.keyInit" (dict "image" $root.Values.global.productImages.agentsecApi "uid" 65532) | nindent 8 }}
+        {{- end }}
+        {{- if $apiManagedEnrollment }}
+        - name: prepare-managed-enrollment-key
+          image: {{ $root.Values.global.productImages.agentsecApi | quote }}
+          command: ["/bin/sh", "-ec"]
+          args: ['umask 077; cp /source/key /staging/key; chmod 0400 /staging/key']
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { cpu: 50m, memory: 32Mi } }
+          volumeMounts:
+            - { name: managed-enrollment-source, mountPath: /source, readOnly: true }
+            - { name: managed-enrollment-key, mountPath: /staging }
         {{- end }}
       {{- end }}
       topologySpreadConstraints:
@@ -169,6 +182,9 @@ spec:
             {{- end }}
             - { name: ZASP_EXPECTED_SCHEMA_VERSION, value: {{ $root.Values.schema.expectedVersion | quote }} }
             - { name: ZASP_DATABASE_AUTHORITY, value: "zasp_discovery_api" }
+            {{- if $apiManagedEnrollment }}
+            - { name: ZASP_MANAGED_ENROLLMENT_KEY_FILE, value: /var/run/zasp-managed-enrollment/key }
+            {{- end }}
             {{- if and $root.Values.attackLabReconciler.enabled (has (toString $root.Values.schema.expectedVersion) (list "57" "58")) }}
             - { name: ZASP_SECURITY_AGENT_ATTACK_LAB_WORKFLOW, value: "enabled" }
             {{- end }}
@@ -268,6 +284,9 @@ spec:
             {{- if $apiBao }}
             {{- include "zasp.openbao.mount" . | nindent 12 }}
             {{- end }}
+            {{- if $apiManagedEnrollment }}
+            - { name: managed-enrollment-key, mountPath: /var/run/zasp-managed-enrollment, readOnly: true }
+            {{- end }}
             {{- include "zasp.runtimeServices.mount" $root | nindent 12 }}
             {{- if include "zasp.schema.baseline" $root }}
             {{- include "zasp.approvalMaintenance.keyMount" $root | nindent 12 }}
@@ -302,6 +321,15 @@ spec:
         {{- end }}
         {{- if $apiBao }}
         {{- include "zasp.openbao.volumes" (dict "role" "api") | nindent 8 }}
+        {{- end }}
+        {{- if $apiManagedEnrollment }}
+        - name: managed-enrollment-source
+          secret:
+            secretName: {{ required "managedEndpointMCP.enrollmentSecret is required" $managedMCP.enrollmentSecret | quote }}
+            defaultMode: 288
+            items: [{ key: key, path: key }]
+        - name: managed-enrollment-key
+          emptyDir: { medium: Memory, sizeLimit: 64Ki }
         {{- end }}
         {{- include "zasp.runtimeServices.volume" $root | nindent 8 }}
         {{- if include "zasp.schema.baseline" $root }}

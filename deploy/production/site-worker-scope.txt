@@ -259,6 +259,8 @@ source worker services/platform/apiserver/discovery_public_repository.go
 source worker services/platform/apiserver/discovery_repository.go
 source worker services/platform/apiserver/discovery_temporal_capability.go
 source worker services/platform/apiserver/endpoint_fleet.go
+source worker services/platform/apiserver/endpoint_mcp_policy.go
+source worker services/platform/apiserver/endpoint_mcp_usage.go
 source worker services/platform/apiserver/finding_fix.go
 source worker services/platform/apiserver/finding_fix_delivery.go
 source worker services/platform/apiserver/finding_queue.go
@@ -275,6 +277,7 @@ source worker services/platform/apiserver/intent_flow.go
 source worker services/platform/apiserver/inventory_attribution.go
 source worker services/platform/apiserver/inventory_repository.go
 source worker services/platform/apiserver/inventory_semantic_review.go
+source worker services/platform/apiserver/managed_endpoint_enrollment.go
 source worker services/platform/apiserver/mcp_inventory.go
 source worker services/platform/apiserver/middleware.go
 source worker services/platform/apiserver/oauth_secret_store.go
@@ -457,6 +460,8 @@ source worker,reconciler services/platform/domain/ids.go
 source worker services/platform/domain/product_error.go
 source worker,reconciler services/platform/domain/scope.go
 source worker services/platform/endpointprotocol/endpoint.go
+source worker services/platform/endpointprotocol/managed_enrollment.go
+source worker services/platform/endpointprotocol/mcp.go
 source worker services/platform/endpointprotocol/pretool.go
 source worker services/platform/evidencepack/evidencepack.go
 source worker services/platform/fixplan/npm.go

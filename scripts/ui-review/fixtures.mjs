@@ -56,6 +56,16 @@ const reviewDevice = {
   last_seen: at, connection: 'stale', policy_revision: 3, reported_policy_revision: 3,
   acknowledged: true, queued_receipts: 0, dropped_receipts: 0,
 };
+const managedReviewDevice = { ...reviewDevice, id: id(703), cohort: 'Jamf-pilot', connection: 'online',
+  policy_revision: 0, reported_policy_revision: 0, acknowledged: false };
+const reviewMCPSelector = { client: 'claude_code', adapter: 'macos_claude_mcp', tool: 'mcp__support__ReadTicket' };
+const reviewMCPCall = { ...reviewMCPSelector, call_id: 'a'.repeat(64), credential_generation: 1,
+  attempted_at: at, completed_at: at, outcome: 'succeeded', verdict: 'continue', policy_revision: 3,
+  destination_effect: 'unknown', source_class: 'client_reported', transport: 'stdio', server_alias: 'support' };
+const reviewMCPDevicePolicy = { device_id: managedReviewDevice.id, desired_revision: 2, delivered_revision: 3,
+  delivered_intent_revision: 2, delivered_at: at, acknowledged_revision: 3, acknowledged_intent_revision: 2,
+  acknowledged_at: at, expires_at: '2026-11-16T12:00:00Z', state: 'applied', last_attempt_at: at,
+  next_retry_at: null, last_error_code: null };
 const workloadToken = {
   id: id(710), name: 'Support tooling workload', principal_id: id(4), workspace_id: id(2), environment_id: id(3),
   permissions: ['decide_actions'], created_at: at, expires_at: '2099-01-01T00:00:00Z',
@@ -231,7 +241,24 @@ export function fixture(url, fallback) {
   if (path === 'gateway/policy') return { environment_id: id(3), unapproved_servers: 'refuse', denied_tool_risks: [], requests_per_minute: 60, version: 1, updated_at: at, gateway_enabled: true };
   if (path === 'gateway/activity') return { items: [], next_cursor: null };
   if (['security-actions','security-agent-templates','gateway/activity','mcp-registry'].includes(path)) return { items: [] };
-  if (path === 'devices') return { items: [reviewDevice], next_after_id: null, counts: { expected: 1, enrolled: 1, online: 0, acknowledged: 1 } };
+  if (path === 'devices') return { items: [reviewDevice, managedReviewDevice], next_after_id: null, counts: { expected: 2, enrolled: 2, online: 1, acknowledged: 1 } };
+  if (path === 'devices/' + managedReviewDevice.id) return { ...managedReviewDevice, reported_adapter: 'macos_claude_pretool_v2', inventory_partitions: 0, observation_count: 0, partition_summaries: [], recent_observations: [] };
+  if (path === 'device-enrollments/managed/deployments') return { items: [{ id: id(704), cohort: managedReviewDevice.cohort,
+    provider: 'jamf', provider_tenant: 'review-tenant', provider_group: '42', roster_status: 'fresh', roster_version: 1,
+    roster_refreshed_at: at, assigned_count: 1, retired_count: 0 }] };
+  if (path === 'endpoint-mcp/usage') return { items: [{ ...reviewMCPSelector, selector_id: 'b'.repeat(64), cohort: managedReviewDevice.cohort,
+    origin_scope: 'all_matching_aliases', configured: 0, attempts: 1, used: 1, succeeded: 1, failed: 0, unknown: 0, denied: 0,
+    would_block: 0, device_count: 1, device_ids: [managedReviewDevice.id], last_observed_at: at,
+    source_classes: ['client_reported'], transports: ['stdio'], server_aliases: ['support'] }], next_after: null,
+    coverage: { expected: 2, online: 1, stale: 1, active: 1, client_pending: 1, unsupported: 0, degraded: 0, queued_events: 0, dropped_receipts: 0 } };
+  if (path === 'devices/' + reviewDevice.id + '/mcp-usage') return { device_id: reviewDevice.id, cohort: reviewDevice.cohort,
+    items: [], next_after: null, mcp_policy: null, health: null };
+  if (path === 'devices/' + managedReviewDevice.id + '/mcp-usage') return { device_id: managedReviewDevice.id, cohort: managedReviewDevice.cohort,
+    items: [reviewMCPCall], next_after: null, mcp_policy: reviewMCPDevicePolicy, health: { client: reviewMCPSelector.client,
+      adapter: reviewMCPSelector.adapter, client_status: 'active', bundle_revision: 3, queued_events: 0, dropped_events: 0, reported_at: at } };
+  if (path === 'endpoint-mcp/cohorts/' + managedReviewDevice.cohort + '/tool-policy') return { cohort: managedReviewDevice.cohort,
+    adapter: reviewMCPSelector.adapter, revision: 2, rules: [], devices: [reviewMCPDevicePolicy], device_count: 1, unsupported_device_count: 0,
+    offline_device_count: 0, coverage_digest: 'c'.repeat(64) };
   if (path === `devices/${reviewDevice.id}`) return { ...reviewDevice, reported_adapter: 'macos_claude_ticket', inventory_partitions: 0, observation_count: 0, partition_summaries: [], recent_observations: [] };
   if (path === 'sensors') return pageOf([{ id: id(700), name: 'production-runtime', kind: 'tetragon', mode: 'metadata_only', state: 'active', version: 1, token_expires_at: '2099-01-01T00:00:00Z', last_heartbeat_at: at, created_at: at, updated_at: at }]);
   if (['security-agent-runs', 'security-agent-approvals', 'tests', 'test-runs', 'attack-lab/runs'].includes(path)) return { items: [] };

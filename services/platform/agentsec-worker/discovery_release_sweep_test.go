@@ -71,6 +71,38 @@ func TestScheduleProcessorQueuesRedTeamRetestsOnATimer(t *testing.T) {
 	}
 }
 
+func TestScheduleProcessorPrunesEndpointMCPOnItsOwnTimer(t *testing.T) {
+	at := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	calls := 0
+	removed := 8
+	var failure error
+	p := &temporalDiscoveryScheduleProcessor{limit: 25, now: func() time.Time { return at },
+		pruneEndpointMCP: func(_ context.Context, limit int) (int, error) {
+			calls++
+			if limit != 250 {
+				t.Fatalf("unexpected retention batch bound: %d", limit)
+			}
+			return removed, failure
+		}}
+	if err := p.pruneEndpointMCPDue(context.Background()); err != nil || calls != 1 {
+		t.Fatalf("first retention pass: %d calls, %v", calls, err)
+	}
+	if err := p.pruneEndpointMCPDue(context.Background()); err != nil || calls != 1 {
+		t.Fatalf("retention ran again inside the interval: %d calls, %v", calls, err)
+	}
+	at = at.Add(time.Minute)
+	failure = errors.New("retention unavailable")
+	if err := p.pruneEndpointMCPDue(context.Background()); err == nil || calls != 2 {
+		t.Fatalf("retention failure: %d calls, %v", calls, err)
+	}
+	removed, failure = 250, nil
+	for _, expected := range []int{3, 4} {
+		if err := p.pruneEndpointMCPDue(context.Background()); err != nil || calls != expected {
+			t.Fatalf("retention did not resume a bounded backlog: %d calls, %v", calls, err)
+		}
+	}
+}
+
 // The scheduler looks after the hosted gateway's records on its own timer:
 // with the configured retention (90 days when none is set) and the
 // processor's batch bound, again at once after a pass that reached its bound

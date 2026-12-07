@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/endpoint-agent/internal/managedmcp"
 	"github.com/zasp-ai/zasp-sec/services/endpoint-agent/internal/windowsinventory"
 	"github.com/zasp-ai/zasp-sec/services/platform/delegation/testfixture"
 	"github.com/zasp-ai/zasp-sec/services/platform/endpointprotocol"
@@ -138,6 +139,7 @@ func TestNativeManagedPretoolPipe(t *testing.T) {
 		if _, err = exchangePipe(name, []byte(probeRequest)); err == nil {
 			t.Fatal("employee obtained SYSTEM-only health attestation")
 		}
+		assertAssignedMCPHook(t, name+"-mcp")
 		ptr, _ := windows.UTF16PtrFromString(name + "-unassigned")
 		h, e := windows.CreateFile(ptr, pipeAccess, 0, nil, windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
 		if e == nil {
@@ -206,6 +208,13 @@ func TestNativeManagedPretoolPipe(t *testing.T) {
 	defer windows.CloseHandle(restricted)
 	serverExited := make(chan error, 1)
 	go func() { serverExited <- servePretool(root, c, cfg, key, name) }()
+	writeNativeMCPPolicy(t, root, c.Binding, issuer, key)
+	assigned, _ := windows.StringToSid(c.AssignedSID)
+	go func() {
+		serverExited <- serveAssignedPipe(name+"-mcp", assigned, managedmcp.MaxHookBytes, mcpProbe, func() []byte {
+			return mcpBrokerIdentity(c, issuerPub, key)
+		}, func(raw []byte) []byte { return decideMCP(root, c, issuerPub, key, raw) })
+	}()
 	failAt := time.Now().Add(55 * time.Second)
 	for {
 		select {
@@ -249,6 +258,7 @@ func TestNativeManagedPretoolPipe(t *testing.T) {
 		expiredOpen = expiredOpen || (o.Verdict == "continue" && o.Reason == "policy_expired")
 	}
 	checkNativePolicySync(t, root, c, issuer, key)
+	assertNativeMCPSpool(t, root, c, devicePub)
 	if !ruleDenials || !expiredClosed || !expiredOpen {
 		t.Fatal("missing signed case")
 	}

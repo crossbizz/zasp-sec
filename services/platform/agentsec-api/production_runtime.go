@@ -584,6 +584,7 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	}
 	catalog := apiserver.NangoCatalogCapabilities{CombinedConnectorCapabilities: capabilities, AllowEmulatedAWSSetup: localcloud.Current().Enabled()}
 	cookie := apiserver.CookiePolicy{Secure: config.CookieSecure, WorkflowSigningKey: []byte(config.WorkflowSigningKey), TokenRevealKey: config.TokenRevealKey, Clock: func() time.Time { return time.Now().UTC().Truncate(time.Second) }, BuildVersion: buildVersion, DeploymentMode: config.DeploymentMode, OrganizationID: config.OrganizationID, DiscoveryParserVersion: config.DiscoveryParserVersion, DiscoveryToolVersion: config.DiscoveryToolVersion, ConnectorCapabilities: catalog, FindingTickets: ticketService, IntegrationWebhookTests: webhookTestService}
+	cookie.ManagedEnrollmentKey = config.ManagedEnrollmentKey
 	if config.GitHubFixAppID != "" {
 		cookie.FindingFixReadOnly = config.GitHubFixMode == "reconcile"
 		cookie.FindingFixWriter, err = newRuntimeGitHubFix(ctx, config, providerHTTP, providerSecrets)

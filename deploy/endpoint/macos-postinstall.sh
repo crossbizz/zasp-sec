@@ -1,8 +1,17 @@
 #!/bin/bash
 set -eu
+[[ "${3:-/}" == "/" ]] || exit 0
+zasp='/Library/Application Support/Zasp'
+if [[ -f "$zasp/managed-enrollment.json" && ! -e "$zasp/endpoint.json" ]]; then
+  if /bin/launchctl print system/ai.zasp.endpoint >/dev/null 2>&1; then
+    /bin/launchctl kickstart -k system/ai.zasp.endpoint
+  else
+    /bin/launchctl bootstrap system /Library/LaunchDaemons/ai.zasp.endpoint.plist
+  fi
+fi
+
 # The system LaunchAgents directory handles future logins. Load the watcher in
 # the current employee session as well when MDM installs during the workday.
-[[ "${3:-/}" == "/" ]] || exit 0
 uid=$(/usr/bin/stat -f %u /dev/console)
 [[ "$uid" =~ ^[1-9][0-9]*$ ]] || exit 0
 domain="gui/$uid"

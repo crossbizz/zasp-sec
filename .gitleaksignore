@@ -1944,3 +1944,6 @@ f3b7ecac6368e64de784b96b239107ff2b50f24b:services/platform/apiserver/security_ag
 # Fixed PostgreSQL fixture identifiers for a period report and npm occurrence.
 c1b8480b0bd8895fa5c8aa977c535eb1991a3921:services/platform/apiserver/remediation_reliability_postgres_test.go:generic-api-key:191
 c1b8480b0bd8895fa5c8aa977c535eb1991a3921:services/platform/migrations/baseline/github_npm_fix_test.go:generic-api-key:109
+
+# Public Transit key name used in a fake signer's HTTP request path.
+3ff0cbf1cf3fd5909c0dd84f370595d8cf33db62:services/platform/recovery/transit/ed25519_test.go:generic-api-key:23

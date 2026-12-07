@@ -5,6 +5,8 @@ $ErrorActionPreference='Stop'
 $folder=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Zasp Inventory Device'
 $cli=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Zasp\CLI\zaspctl.exe'
 $assignmentFile=Join-Path $folder 'device.json'
+$managedAssignment=Join-Path $folder 'intune-enrollment.json'
+if ([IO.File]::Exists($managedAssignment)) { $assignmentFile=$managedAssignment }
 . (Join-Path $PSScriptRoot 'Watch-Inventory.ps1')
 # Enrollment can finish while the assigned employee is already signed in.
 Watch-ZaspPaths -Files @($assignmentFile,$cli) -Until { [IO.File]::Exists($assignmentFile) -and [IO.File]::Exists($cli) }

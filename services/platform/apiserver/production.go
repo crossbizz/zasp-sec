@@ -74,6 +74,7 @@ type CookiePolicy struct {
 	Secure                  bool
 	WorkflowSigningKey      []byte
 	TokenRevealKey          []byte
+	ManagedEnrollmentKey    []byte
 	Clock                   func() time.Time
 	BuildVersion            string
 	DeploymentMode          string
@@ -310,7 +311,7 @@ func newProductionHandlers(repository, securityAgentRepository *PostgresReposito
 	return Dependencies{
 		WorkflowTelemetry: cookie.WorkflowTelemetry,
 		Session:           session,
-		Identity:          &identityHTTPHandler{repository: repository, administration: &administration, provider: provider, identityAdministration: identityAdministration, tokenPolicy: &apiTokenPolicyHTTPHandler{database: repository.database, newProductID: newWorkflowProductID}, auditPublicPages: cookie.AuditPublicPages, postHogEnabled: !nilInterface(cookie.WorkflowTelemetry), signingKey: append([]byte(nil), cookie.WorkflowSigningKey...), tokenRevealKey: append([]byte(nil), cookie.TokenRevealKey...), now: cookie.Clock, version: version},
+		Identity:          &identityHTTPHandler{repository: repository, administration: &administration, provider: provider, identityAdministration: identityAdministration, tokenPolicy: &apiTokenPolicyHTTPHandler{database: repository.database, newProductID: newWorkflowProductID}, auditPublicPages: cookie.AuditPublicPages, postHogEnabled: !nilInterface(cookie.WorkflowTelemetry), signingKey: append([]byte(nil), cookie.WorkflowSigningKey...), tokenRevealKey: append([]byte(nil), cookie.TokenRevealKey...), managedEnrollmentKey: append([]byte(nil), cookie.ManagedEnrollmentKey...), now: cookie.Clock, version: version},
 		Inventory:         inventorySurface,
 		Risk:              risk,
 		Workflow:          workflowSurface,
@@ -581,13 +582,14 @@ type identityHTTPHandler struct {
 	provider               CallbackProvider
 	identityAdministration *identityAdministrationCoordinator
 	// tokenPolicy serves the API token lifetime setting of an Environment.
-	tokenPolicy      *apiTokenPolicyHTTPHandler
-	auditPublicPages *AuditPublicPageRepository
-	postHogEnabled   bool
-	signingKey       []byte
-	tokenRevealKey   []byte
-	now              func() time.Time
-	version          string
+	tokenPolicy          *apiTokenPolicyHTTPHandler
+	auditPublicPages     *AuditPublicPageRepository
+	postHogEnabled       bool
+	signingKey           []byte
+	tokenRevealKey       []byte
+	managedEnrollmentKey []byte
+	now                  func() time.Time
+	version              string
 }
 
 func (handler *identityHTTPHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -602,6 +604,19 @@ func (handler *identityHTTPHandler) ServeHTTP(writer http.ResponseWriter, reques
 			return
 		}
 		handler.serveCLILogin(writer, request, route.OperationID, repository)
+		return
+	}
+	if route, ok := RoutedOperationFromRequest(request); ok && stringIn(route.OperationID, "challengeManagedEndpointEnrollment", "exchangeManagedEndpointEnrollment", "listManagedEndpointDeployments", "createManagedEndpointDeployment", "replaceManagedEndpointRoster") {
+		repository, supported := handler.repository.(*PostgresRepository)
+		if !supported {
+			writeProductionError(writer, request, ErrRepositoryUnavailable)
+			return
+		}
+		if stringIn(route.OperationID, "challengeManagedEndpointEnrollment", "exchangeManagedEndpointEnrollment") {
+			handler.serveManagedEndpointBootstrap(writer, request, route.OperationID, repository)
+		} else {
+			handler.serveManagedEndpointAdmin(writer, request, route, repository)
+		}
 		return
 	}
 	bound := *handler
