@@ -32,7 +32,7 @@ describe("production sensor management", () => {
     const createSensor = vi.fn(sensorAPI().createSensor);
     render(<ProductionSensorView api={sensorAPI({ listSensors: async () => [], createSensor })} canWrite fresh onReauthenticate={() => undefined} />);
     expect(await screen.findByRole("heading", { name: "Set up your first runtime sensor" })).toBeVisible();
-    expect(screen.getByText(/customer-edge Helm chart/)).toBeVisible();
+    expect(screen.getByText(/installer bundle/)).toBeVisible();
     await user.selectOptions(screen.getByLabelText("Collector to set up"), "otlp");
     expect(screen.getByText(/Zasp-compatible semantic collector/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Enroll sensor" }));
@@ -102,7 +102,8 @@ describe("production sensor management", () => {
     await user.type(screen.getByLabelText("Sensor name"), paired.name);
     await user.click(screen.getByRole("button", { name: "Create enrollment" }));
     expect(await screen.findByText(token)).toBeVisible();
-    expect(screen.queryByText("Helm setup instructions")).not.toBeInTheDocument();
+    expect(screen.queryByText("Kubernetes setup instructions")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy deployment command" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Runtime sensor pairing")).not.toBeInTheDocument();
     await user.click(screen.getByText("OTLP setup instructions"));
     expect(screen.getByLabelText("OTLP enrollment binding")).toHaveTextContent(`enrollment_binding=${enrollment.enrollment_binding}`);
@@ -144,34 +145,59 @@ describe("production sensor management", () => {
     expect(writeText).toHaveBeenNthCalledWith(1, token);
     expect(await within(dialog).findByText("Token copied to clipboard.")).toBeVisible();
 
-    const instructions = within(dialog).getByText("Helm setup instructions");
+    const instructions = within(dialog).getByText("Kubernetes setup instructions");
     expect(instructions.closest("details")).not.toHaveAttribute("open");
     await user.click(instructions);
-    const command = within(dialog).getByLabelText("Helm deployment command").textContent;
-    expect(command).toContain("helm upgrade --install zasp-tetragon deploy/staging/tetragon");
-    expect(command).toContain("helm upgrade --install zasp deploy/staging/product");
-    const settings = command?.split("\n").filter((line) => line.includes("sensorAgent."));
-    expect(settings).toHaveLength(3);
-    expect(settings).toEqual(expect.arrayContaining([
-      expect.stringContaining("sensorAgent.enabled=true"),
-      expect.stringContaining("sensorAgent.tokenSecretName=<pre-created-secret-name>"),
-      expect.stringContaining(`sensorAgent.enrollmentBinding=${enrollment.enrollment_binding}`),
-    ]));
+    expect(within(dialog).getByText(/prompts for the token and saves it in a Kubernetes Secret/)).toBeVisible();
+    const command = within(dialog).getByLabelText("Kubernetes install command").textContent;
+    expect(command).toBe(`./zasp sensor install --binding ${enrollment.enrollment_binding}`);
     expect(command).not.toContain(token);
-    expect(command).not.toContain("sensorAgent.token=");
     const preview = within(dialog).getByText("View command");
     expect(preview.closest("details")).not.toHaveAttribute("open");
     await user.click(within(dialog).getByRole("button", { name: "Copy deployment command" }));
     expect(writeText).toHaveBeenNthCalledWith(2, command);
     expect(await within(dialog).findByText("Deployment command copied to clipboard.")).toBeVisible();
     await user.click(preview);
-    expect(within(dialog).getByLabelText("Helm deployment command")).toBeVisible();
+    expect(within(dialog).getByLabelText("Kubernetes install command")).toBeVisible();
+    const manualSetup = within(dialog).getByText("Manual Helm setup");
+    expect(manualSetup.closest("details")).not.toHaveAttribute("open");
+    await user.click(manualSetup);
+    expect(within(dialog).getByText("values-sensor-only.yaml")).toBeVisible();
+    expect(within(dialog).getByText("sensorAgent.controlPlaneURL")).toBeVisible();
+    const settings = within(dialog).getByLabelText("Manual Helm sensor settings");
+    expect(settings).toBeVisible();
+    expect(settings.textContent?.split("\n")).toEqual([
+      "sensorAgent.tokenSecretName=<pre-created-secret-name>",
+      `sensorAgent.enrollmentBinding=${enrollment.enrollment_binding}`,
+    ]);
+    expect(settings).not.toHaveTextContent(token);
+    expect(within(dialog).queryByText("values-customer-edge.yaml")).not.toBeInTheDocument();
     expect(createSensor).toHaveBeenCalledWith({ name: "production-runtime", kind: "tetragon", mode: "metadata_only" }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) }));
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText(token)).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain(token);
+  });
+
+  it.each([undefined, "invalid-binding"])("withholds the install command for an invalid enrollment binding (%s)", async (binding) => {
+    const user = userEvent.setup();
+    const api = sensorAPI({
+      listSensors: async () => [],
+      createSensor: async () => ({ value: { ...enrollment, enrollment_binding: binding }, version: '"1"' }),
+    });
+    render(<ProductionSensorView api={api} canWrite fresh onReauthenticate={() => undefined} />);
+
+    await user.click(await screen.findByRole("button", { name: "Enroll sensor" }));
+    await user.type(screen.getByLabelText("Sensor name"), "sensor-without-binding");
+    await user.click(screen.getByRole("button", { name: "Create enrollment" }));
+
+    expect(await screen.findByText(token)).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("The enrollment binding is unavailable.");
+    await user.click(screen.getByText("Kubernetes setup instructions"));
+    expect(screen.queryByRole("button", { name: "Copy deployment command" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Kubernetes install command")).not.toBeInTheDocument();
+    expect(screen.queryByText("Manual Helm setup")).not.toBeInTheDocument();
   });
 
   it("keeps management available for a pending sensor when coverage fails", async () => {
@@ -253,6 +279,10 @@ describe("production sensor management", () => {
     expect(await screen.findByText(token)).toBeVisible();
     expect(rotateSensorToken).toHaveBeenCalledWith(sensorID, '"5"', expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) }));
     const receipt = screen.getByRole("dialog", { name: "Enrollment token rotated" });
+    await user.click(within(receipt).getByText("Update the existing Kubernetes Secret"));
+    expect(within(receipt).getByText(/keep the existing enrollment binding/)).toBeVisible();
+    expect(within(receipt).queryByRole("button", { name: "Copy deployment command" })).not.toBeInTheDocument();
+    expect(within(receipt).queryByLabelText("Kubernetes install command")).not.toBeInTheDocument();
     expect(within(receipt).queryByRole("button", { name: "Delete sensor" })).not.toBeInTheDocument();
     await user.click(within(receipt).getByRole("button", { name: "Done" }));
     expect(screen.queryByText(token)).not.toBeInTheDocument();

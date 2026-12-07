@@ -21,7 +21,7 @@
   {{- if or (not .Values.recovery.canaryEnabled) (not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" $c.transitKey)) -}}{{ fail "OpenBao Transit requires enabled recovery and a lowercase UUIDv4 key" }}{{- end -}}
 {{- end -}}
 {{- if or $kv $c.transitKey -}}
-  {{- if or (eq .Values.profile "customer_edge") (gt (len $c.namespace) 63) (eq $c.namespace .Release.Namespace) (not (regexMatch "^[a-z]([-a-z0-9]*[a-z0-9])?$" $c.namespace)) -}}{{ fail "OpenBao clients require a separate OpenBao Kubernetes namespace" }}{{- end -}}
+  {{- if or (has .Values.profile (list "customer_edge" "sensor_only")) (gt (len $c.namespace) 63) (eq $c.namespace .Release.Namespace) (not (regexMatch "^[a-z]([-a-z0-9]*[a-z0-9])?$" $c.namespace)) -}}{{ fail "OpenBao clients require a separate OpenBao Kubernetes namespace" }}{{- end -}}
 {{- else if $c.namespace -}}{{ fail "OpenBao namespace requires at least one OpenBao client" }}{{- end -}}
 {{- end -}}
 

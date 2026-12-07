@@ -1,4 +1,4 @@
-{{- if ne .Values.profile "customer_edge" }}
+{{- if not (has .Values.profile (list "customer_edge" "sensor_only")) }}
 {{- range $name := list "web" "agentsec-api" "agentsec-discovery-scheduler" "agentsec-discovery-worker" "agentsec-security-agent" "agentsec-security-agent-action" "agentsec-policy-deployment" "agentsec-projection-risk" "agentsec-projection-graph" "agentsec-projection-search" "agentsec-outbox-publisher" }}
 {{- if or (ne $name "agentsec-discovery-scheduler") (ne $.Values.rollout.discoveryScheduleReplayPhase "maintenance") }}
 ---
@@ -10,7 +10,7 @@ spec:
   selector: { matchLabels: { app.kubernetes.io/name: {{ $name }} } }
 {{- end }}
 {{- end }}
-{{- if ne .Values.profile "customer_edge" }}
+{{- if not (has .Values.profile (list "customer_edge" "sensor_only")) }}
 {{- range $name := (include "zasp.runtimeNames" . | fromJsonArray) }}
 ---
 apiVersion: policy/v1

@@ -6930,26 +6930,29 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   await clickBrowserText(cdp, "Create enrollment");
   let firstCredential = await waitForBrowserTextMatch(cdp, sensorCredentialPattern);
   assert.equal(firstCredential.length, 81, "sensor enrollment token did not use the exact v1 wire shape");
-  const helmSetup = await cdp.send("Runtime.evaluate", {
+  const installation = await cdp.send("Runtime.evaluate", {
     expression: String.raw`(() => {
       const dialog = document.querySelector('[role="dialog"][aria-label="Sensor enrollment created"]');
-      const setup = [...(dialog?.querySelectorAll('summary') ?? [])].find((summary) => summary.textContent?.trim() === "Helm setup instructions");
+      const summaries = Array.from(dialog?.querySelectorAll('summary') ?? []);
+      const setup = summaries.find((summary) => summary.textContent?.trim() === "Kubernetes setup instructions");
       if (!setup) return null;
       if (!setup.parentElement.open) setup.click();
-      const command = dialog.querySelector('[aria-label="Helm deployment command"]')?.textContent ?? "";
+      const command = dialog.querySelector('[aria-label="Kubernetes install command"]')?.textContent?.trim() ?? "";
+      const manual = summaries.find((summary) => summary.textContent?.trim() === "Manual Helm setup");
       const actions = Array.from(dialog.querySelectorAll('button'), (button) => button.textContent?.trim());
       return {
+        tokenReminder: dialog.textContent.includes("Copy this token now"),
         tokenCopy: actions.includes("Copy token"),
         commandCopy: actions.includes("Copy deployment command"),
-        enabled: /sensorAgent\.enabled=true/.test(command),
-        secretName: /sensorAgent\.tokenSecretName=/.test(command),
-        binding: /sensorAgent\.enrollmentBinding=[0-9a-f]{64}/.test(command),
-        rawCredential: /zasp_sensor_v1\.|--set(?:-string)? sensorAgent\.token=/.test(command),
+        installBinding: /^\.\/zasp sensor install --binding [0-9a-f]{64}$/.test(command),
+        tokenPrompt: setup.parentElement.textContent.includes("prompts for the token and saves it in a Kubernetes Secret"),
+        manualValues: manual?.parentElement.textContent.includes("values-sensor-only.yaml") ?? false,
+        rawCredential: /zasp_sensor_v1\.|--set(?:-string)?\s+['"]?sensorAgent\.token=/.test(setup.parentElement.textContent),
       };
     })()`,
     returnByValue: true,
   });
-  assert.deepEqual(helmSetup.result?.value, { tokenCopy: true, commandCopy: true, enabled: true, secretName: true, binding: true, rawCredential: false });
+  assert.deepEqual(installation.result?.value, { tokenReminder: true, tokenCopy: true, commandCopy: true, installBinding: true, tokenPrompt: true, manualValues: true, rawCredential: false });
 
   const createdWitness = await command(path.join(postgresBin, "psql"), [dsn, "-At", "-c", `SELECT concat_ws('|',sensor_row.id,sensor_row.state,sensor_row.version,sensor_row.mode,count(token_row.id),min(token_row.token_generation),min(octet_length(token_row.locator_digest)),min(octet_length(token_row.salt)),min(octet_length(token_row.token_hash)),(SELECT count(*) FROM zasp_runtime_sensor_mutations mutation WHERE mutation.sensor_id=sensor_row.id AND mutation.result::text LIKE '%zasp_sensor_v1.%')) FROM zasp_sensors sensor_row JOIN zasp_sensor_tokens token_row ON (token_row.organization_id,token_row.workspace_id,token_row.environment_id,token_row.sensor_id)=(sensor_row.organization_id,sensor_row.workspace_id,sensor_row.environment_id,sensor_row.id) WHERE ${scopePredicate} AND sensor_row.name='Production E2E sensor' GROUP BY sensor_row.organization_id,sensor_row.workspace_id,sensor_row.environment_id,sensor_row.id,sensor_row.state,sensor_row.version,sensor_row.mode;`]);
   const [sensorID, ...createdAuthority] = createdWitness.stdout.trim().split("|");
@@ -6988,9 +6991,16 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   await clickBrowserText(cdp, "Save sensor");
   await waitForBrowserText(cdp, /Sensor settings saved\./);
   await clickBrowserText(cdp, "Rotate enrollment token");
-  await waitForBrowserText(cdp, /Enrollment token rotated/);
-  await waitForBrowserText(cdp, /Copy this token now/);
   let secondCredential = await waitForBrowserTextMatch(cdp, sensorCredentialPattern);
+  const rotationInstructions = await cdp.send("Runtime.evaluate", {
+    expression: `(() => {
+      const dialog = document.querySelector('[role="dialog"][aria-label="Enrollment token rotated"]');
+      const text = dialog?.textContent ?? "";
+      return { updatesExistingSecret: text.includes("Update the existing Kubernetes Secret"), installsSensor: text.includes("./zasp sensor install") };
+    })()`,
+    returnByValue: true,
+  });
+  assert.deepEqual(rotationInstructions.result?.value, { updatesExistingSecret: true, installsSensor: false });
   assert.notEqual(secondCredential, firstCredential, "sensor rotation repeated the prior enrollment credential");
   const rotatedWitness = await command(path.join(postgresBin, "psql"), [dsn, "-At", "-c", `SELECT concat_ws('|',sensor_row.name,sensor_row.mode,sensor_row.state,sensor_row.version,count(token_row.id),count(*) FILTER(WHERE token_row.revoked_at IS NULL),count(*) FILTER(WHERE token_row.revoked_at IS NOT NULL),max(token_row.token_generation),max(token_row.sensor_version_at_issue) FILTER(WHERE token_row.revoked_at IS NULL)) FROM zasp_sensors sensor_row JOIN zasp_sensor_tokens token_row ON (token_row.organization_id,token_row.workspace_id,token_row.environment_id,token_row.sensor_id)=(sensor_row.organization_id,sensor_row.workspace_id,sensor_row.environment_id,sensor_row.id) WHERE ${scopePredicate} AND sensor_row.id='${sensorID}' GROUP BY sensor_row.name,sensor_row.mode,sensor_row.state,sensor_row.version;`]);
   assert.equal(rotatedWitness.stdout.trim(), "Production E2E sensor renamed|full|active|2|2|1|1|2|2", "sensor update/rotation authority was not exact");

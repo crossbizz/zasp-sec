@@ -1,10 +1,38 @@
-{{- if eq .Values.profile "customer_edge" }}
+{{- $gateway := eq .Values.profile "customer_edge" -}}
+{{- $sensorOnly := eq .Values.profile "sensor_only" -}}
+{{- if or $gateway $sensorOnly }}
+{{- $sensor := .Values.sensorAgent | default dict -}}
+{{- $egress := $sensor.egressDiscovery | default dict -}}
+{{- $sensorURL := "" -}}
+{{- $kubeAPIPorts := list 443 -}}
+{{- if $sensorOnly -}}
+  {{- if not $sensor.enabled -}}{{ fail "sensor_only requires sensorAgent.enabled" }}{{- end -}}
+  {{- $sensorURL = required "sensorAgent.controlPlaneURL is required" $sensor.controlPlaneURL -}}
+  {{- range $name := list "controlPlaneCIDRs" "kubernetesAPICIDRs" "nodeCIDRs" -}}
+    {{- if empty (index $.Values.network $name) -}}{{ fail (printf "network.%s is required" $name) }}{{- end -}}
+  {{- end -}}
+  {{- if hasKey .Values.network "kubernetesAPIPorts" -}}
+    {{- $kubeAPIPorts = .Values.network.kubernetesAPIPorts -}}
+    {{- if or (not (kindIs "slice" $kubeAPIPorts)) (empty $kubeAPIPorts) -}}
+      {{- fail "network.kubernetesAPIPorts must be a nonempty list of port numbers" -}}
+    {{- end -}}
+    {{- range $port := $kubeAPIPorts -}}
+      {{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $port))) (gt (int $port) 65535) -}}
+        {{- fail "network.kubernetesAPIPorts must be between 1 and 65535" -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- else -}}
+  {{- $sensorURL = .Values.runtimeGateway.controlPlaneURL -}}
+{{- end }}
+{{- if $gateway }}
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata: { name: runtime-gateway, labels: { app.kubernetes.io/name: runtime-gateway, app.kubernetes.io/part-of: zasp } }
 automountServiceAccountToken: false
-{{- if .Values.sensorAgent.enabled }}
+{{- end }}
+{{- if $sensor.enabled }}
 {{- if not (has .Values.sensorAgent.sourceProfile (list "tetragon-local-stream-v2" "tetragon-local-stream-v3")) }}
 {{- fail "sensorAgent.sourceProfile must select a supported immutable stream format" }}
 {{- end }}
@@ -52,6 +80,7 @@ metadata: { name: sensor-lineage-identity, labels: { app.kubernetes.io/part-of: 
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: sensor-lineage-identity }
 subjects: [{ kind: ServiceAccount, name: sensor-agent, namespace: {{ .Release.Namespace | quote }} }]
 {{- end }}
+{{- if $gateway }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -138,7 +167,8 @@ spec:
           emptyDir: { sizeLimit: 1Mi }
         - name: policy-cache
           persistentVolumeClaim: { claimName: runtime-gateway-cache }
-{{- if .Values.sensorAgent.enabled }}
+{{- end }}
+{{- if $sensor.enabled }}
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -155,6 +185,9 @@ spec:
       enableServiceLinks: false
       hostNetwork: false
       terminationGracePeriodSeconds: 30
+{{- if $sensorOnly }}
+      nodeSelector: { kubernetes.io/os: linux }
+{{- end }}
       tolerations: [{ operator: Exists }]
       securityContext: { fsGroup: 65532, fsGroupChangePolicy: OnRootMismatch, seccompProfile: { type: RuntimeDefault } }
       initContainers:
@@ -185,7 +218,7 @@ spec:
             - { name: GOMEMLIMIT, value: "128MiB" }
             - { name: ZASP_SENSOR_ROLE, value: lineage-consumer }
             - { name: ZASP_SENSOR_ENROLLMENT_BINDING, value: {{ .Values.sensorAgent.enrollmentBinding | quote }} }
-            - { name: ZASP_SENSOR_CONTROL_PLANE_URL, value: {{ required "runtimeGateway.controlPlaneURL is required" .Values.runtimeGateway.controlPlaneURL | quote }} }
+            - { name: ZASP_SENSOR_CONTROL_PLANE_URL, value: {{ $sensorURL | quote }} }
             - { name: ZASP_SENSOR_TOKEN_FILE, value: /var/run/secrets/zasp-sensor/token }
             - { name: ZASP_SENSOR_TOKEN_SOURCE, value: kubernetes-projected }
             - { name: ZASP_LINEAGE_SPOOL_DIRECTORY, value: /var/lib/zasp-lineage/producer }
@@ -232,7 +265,7 @@ spec:
             - { name: ZASP_SENSOR_ROLE, value: lineage-producer }
             - { name: ZASP_LINEAGE_SOURCE_PROFILE, value: {{ .Values.sensorAgent.sourceProfile | quote }} }
             - { name: ZASP_SENSOR_ENROLLMENT_BINDING, value: {{ .Values.sensorAgent.enrollmentBinding | quote }} }
-            - { name: ZASP_SENSOR_CONTROL_PLANE_URL, value: {{ .Values.runtimeGateway.controlPlaneURL | quote }} }
+            - { name: ZASP_SENSOR_CONTROL_PLANE_URL, value: {{ $sensorURL | quote }} }
             - { name: ZASP_LINEAGE_CONSUMER_UID, value: "65532" }
             - { name: ZASP_LINEAGE_SPOOL_DIRECTORY, value: /var/lib/zasp-lineage/producer }
             - { name: ZASP_LINEAGE_ACK_DIRECTORY, value: /var/lib/zasp-lineage/acks }
@@ -274,6 +307,7 @@ spec:
         - name: kernel-sys
           hostPath: { path: /sys/kernel, type: Directory }
 {{- end }}
+{{- if $gateway }}
 ---
 apiVersion: v1
 kind: Service
@@ -282,7 +316,8 @@ spec:
   type: ClusterIP
   selector: { app.kubernetes.io/name: runtime-gateway }
   ports: [{ name: product, port: 8080, targetPort: product, protocol: TCP }, { name: internal, port: 8081, targetPort: internal, protocol: TCP }]
-{{- if .Values.sensorAgent.enabled }}
+{{- end }}
+{{- if $sensor.enabled }}
 ---
 apiVersion: v1
 kind: Service
@@ -296,7 +331,15 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: default-deny, labels: { app.kubernetes.io/part-of: zasp } }
+{{- if $sensorOnly }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [sensor-agent, tetragon{{ if $egress.enabled }}, sensor-egress{{ end }}] }
+  policyTypes: [Ingress, Egress]
+{{- else }}
 spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -304,11 +347,12 @@ metadata: { name: dns-egress, labels: { app.kubernetes.io/part-of: zasp } }
 spec:
   podSelector:
     matchExpressions:
-      - { key: app.kubernetes.io/name, operator: In, values: [runtime-gateway, sensor-agent] }
+      - { key: app.kubernetes.io/name, operator: In, values: [{{ if $gateway }}runtime-gateway, {{ end }}sensor-agent] }
   policyTypes: [Egress]
   egress:
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
       ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+{{- if $gateway }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -335,7 +379,8 @@ spec:
         - ipBlock: { cidr: {{ $cidr | quote }} }
       {{- end }}
       ports: [{ protocol: TCP, port: 443 }]
-{{- if .Values.sensorAgent.enabled }}
+{{- end }}
+{{- if $sensor.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -361,7 +406,7 @@ spec:
       {{- range $cidr := required "network.kubernetesAPICIDRs is required" .Values.network.kubernetesAPICIDRs }}
         - ipBlock: { cidr: {{ $cidr | quote }} }
       {{- end }}
-      ports: [{ protocol: TCP, port: 443 }]
+      ports: [{{ range $i, $port := $kubeAPIPorts }}{{ if $i }}, {{ end }}{ protocol: TCP, port: {{ int $port }} }{{ end }}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -387,7 +432,7 @@ spec:
       {{- range $cidr := required "network.kubernetesAPICIDRs is required" .Values.network.kubernetesAPICIDRs }}
         - ipBlock: { cidr: {{ $cidr | quote }} }
       {{- end }}
-      ports: [{ protocol: TCP, port: 443 }]
+      ports: [{{ range $i, $port := $kubeAPIPorts }}{{ if $i }}, {{ end }}{ protocol: TCP, port: {{ int $port }} }{{ end }}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -399,6 +444,7 @@ spec:
     - from: [{ podSelector: { matchLabels: { app.kubernetes.io/name: sensor-agent } } }]
       ports: [{ protocol: TCP, port: 2112 }]
 {{- end }}
+{{- if $gateway }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -409,7 +455,8 @@ spec:
   ingress:
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.monitoring.namespace }} } } }]
       ports: [{ protocol: TCP, port: 8081 }]
-{{- if .Values.sensorAgent.enabled }}
+{{- end }}
+{{- if and $sensor.enabled (or $gateway .Values.monitoring.enabled) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -421,6 +468,7 @@ spec:
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.monitoring.namespace }} } } }]
       ports: [{ protocol: TCP, port: 8081 }]
 {{- end }}
+{{- if $gateway }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -431,7 +479,9 @@ spec:
   ingress:
     - from: [{ podSelector: {} }]
       ports: [{ protocol: TCP, port: 8080 }]
+{{- end }}
 {{- if .Values.monitoring.enabled }}
+{{- if $gateway }}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -440,7 +490,8 @@ spec:
   selector: { matchLabels: { app.kubernetes.io/name: runtime-gateway, app.kubernetes.io/part-of: zasp } }
   namespaceSelector: { matchNames: [{{ .Release.Namespace | quote }}] }
   endpoints: [{ port: internal, path: /metrics, interval: 30s, scrapeTimeout: 5s }]
-{{- if .Values.sensorAgent.enabled }}
+{{- end }}
+{{- if $sensor.enabled }}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -453,11 +504,12 @@ spec:
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
-metadata: { name: zasp-customer-edge, labels: { app.kubernetes.io/part-of: zasp } }
+metadata: { name: {{ ternary "zasp-customer-edge" "zasp-sensor" $gateway }}, labels: { app.kubernetes.io/part-of: zasp } }
 spec:
   groups:
-    - name: zasp.customer-edge
+    - name: {{ ternary "zasp.customer-edge" "zasp.sensor" $gateway }}
       rules:
+{{- if $gateway }}
         - alert: ZaspRuntimeGatewayNotReady
           expr: agentsec_ready{namespace="{{ .Release.Namespace }}",service="runtime-gateway"} == 0 or absent(agentsec_ready{namespace="{{ .Release.Namespace }}",service="runtime-gateway"})
           for: 5m
@@ -488,7 +540,8 @@ spec:
           for: 1m
           labels: { severity: page }
           annotations: { summary: "The runtime gateway has quarantined decision evidence" }
-{{- if .Values.sensorAgent.enabled }}
+{{- end }}
+{{- if $sensor.enabled }}
         - alert: ZaspSensorAgentNotReady
           expr: agentsec_ready{namespace="{{ .Release.Namespace }}",service="sensor-agent"} == 0 or absent(agentsec_ready{namespace="{{ .Release.Namespace }}",service="sensor-agent"})
           for: 5m
@@ -501,7 +554,7 @@ spec:
           annotations: { summary: "A customer-edge sensor DaemonSet is unavailable" }
 {{- end }}
 {{- end }}
-{{- if .Values.sensorAgent.enabled }}
+{{- if $sensor.enabled }}
 ---
 apiVersion: cilium.io/v1alpha1
 kind: TracingPolicy
@@ -537,8 +590,7 @@ spec:
       args:
         - { index: 0, type: sock }
 {{- end }}
-{{- $egress := .Values.sensorAgent.egressDiscovery | default dict }}
-{{- if and .Values.sensorAgent.enabled $egress.enabled }}
+{{- if and $sensor.enabled $egress.enabled }}
 {{- /*
   Runtime agent discovery. One pod per node, in the host network namespace,
   captures DNS answers (CAP_NET_RAW) and reads Tetragon's tcp_connect events.
@@ -581,6 +633,9 @@ spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       terminationGracePeriodSeconds: 30
+{{- if $sensorOnly }}
+      nodeSelector: { kubernetes.io/os: linux }
+{{- end }}
       tolerations: [{ operator: Exists }]
       securityContext: { seccompProfile: { type: RuntimeDefault } }
       containers:

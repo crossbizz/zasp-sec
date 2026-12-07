@@ -1,4 +1,4 @@
-{{- if ne .Values.profile "customer_edge" }}
+{{- if not (has .Values.profile (list "customer_edge" "sensor_only")) }}
 {{- $root := . -}}
 {{- if or (not (kindIs "bool" .Values.global.discoverySignInEnabled)) (not (kindIs "bool" .Values.global.publicSignupEnabled)) -}}
 {{- fail "global Discovery release switches must be booleans" -}}

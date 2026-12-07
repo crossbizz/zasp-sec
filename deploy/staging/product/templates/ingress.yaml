@@ -33,7 +33,7 @@ spec:
             pathType: Exact
             backend: { service: { name: agentsec-api, port: { number: 8080 } } }
 {{- end -}}
-{{- if and (ne .Values.profile "customer_edge") .Values.ingress.enabled }}
+{{- if and (not (has .Values.profile (list "customer_edge" "sensor_only"))) .Values.ingress.enabled }}
 {{- $host := required "ingress.host is required" .Values.ingress.host -}}
 {{- if ne .Values.global.publicOrigin (printf "https://%s" $host) -}}
 {{- fail "global.publicOrigin must exactly match ingress TLS origin" -}}
