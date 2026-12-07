@@ -1,0 +1,45 @@
+---
+title: Review and control endpoint MCP usage
+description: Enroll a managed device cohort, review Claude Code MCP activity, and publish or remove an exact tool rule.
+---
+
+Managed endpoint MCP is a staging pilot. Employees keep their existing Claude Code settings, MCP servers and server credentials. The client sends allowed calls directly to its configured destination. Zasp receives signed endpoint metadata and distributes policy overlays.
+
+## Set up a managed cohort
+
+1. In the target Environment, open **Sources → Sensors → Devices → Managed deployments**. Create a deployment for the approved Jamf or Intune group, with its dedicated issuing CA and current revocation list. Use a separate staging cohort for the first rollout.
+2. Connect a read-only roster refresh or import the complete approved roster. Check its version, freshness and assigned-device count. A roster older than 24 hours stops new enrollment and renewal.
+3. In Jamf or Intune, assign the signed package, certificate profile and managed hook configuration to the group. Supply the deployment ID and public trust settings. The device generates its own key and scoped transport credential. It proves possession of the local key and its approved device certificate during enrollment.
+4. Return to **Sensors → Devices** after an employee launches Claude Code. Open the enrolled device and check MCP adapter coverage. A device awaiting its first managed hook can still report enrollment and health. Coverage shows degraded after 24 hours without a callback. Policy acknowledgment remains the device's confirmation that it saved the signed bundle.
+
+## Review a tool before applying policy
+
+Open **Inventory → Tools & MCP → Endpoint usage**, then filter by cohort and adapter. A configured report requires an adapter with an authoritative tool list. The pilot Claude Code hooks report activity. Use the MCP server inventory for configured connections. An attempt records a pre-tool callback, and **Used** counts client-reported completions and errors. If a proceeding call lacks usable completion evidence, its outcome stays unknown. Use independent destination evidence to confirm external effects.
+
+Select **Review policy** on the tool row. Review the exact tool name, adapter, cohort, matching aliases and eligible devices. Matching uses the client-emitted name, including its case. The policy applies to every origin represented by that alias in the selected client adapter and cohort. If different MCP servers expose the same name through that adapter, a rule for the alias covers them all.
+
+With workflow-management permission and a fresh sign-in, set **Policy mode** to **Monitor** and choose **Publish block** to see matches that would be blocked. For a qualified staging cohort, set **Policy mode** to **Enforce** and publish again. The console shows the desired revision and which devices acknowledged its signed bundle. A matching, later device-signed denial records that the local hook denied the call before dispatch. Device acknowledgments and denials have separate timestamps and evidence.
+
+## Restore a tool or retire a device
+
+Use **Review policy → Remove block** on the same row and confirm the exact selector. The removal publishes a higher revision. Check the device acknowledgment before concluding that the change reached it. An offline device can use its previous valid bundle until it reconnects or the bundle expires. Existing endpoint controls can still independently deny a call.
+
+To remove a device from the rollout, update the approved roster or retire it in **Sensors → Devices**. Use MDM to remove the managed hook and package. Keep the roster refresh running for the rest of the group.
+
+## Coverage for this pilot
+
+The reference candidates are Claude Code 2.1.337 on macOS Tahoe 26.7.3 and Windows 11 Enterprise 25H2. Each lane needs its own signed Jamf or Intune acceptance. The isolated Linux client harness provides development evidence. Codex on macOS is a compatibility milestone. Unmanaged clients and MCP calls outside the managed hooks have no coverage in this workflow.
+
+## API operations
+
+| Task | API |
+| --- | --- |
+| Create or list managed deployments | `POST` or `GET /api/v1/device-enrollments/managed/deployments` |
+| Replace the approved roster | `PUT /api/v1/device-enrollments/managed/deployments/{id}/roster` |
+| Obtain an enrollment challenge and enroll | `POST /api/v1/device-enrollments/managed/challenge` and `POST /api/v1/device-enrollments/managed` |
+| Read usage and device evidence | `GET /api/v1/endpoint-mcp/usage` and `GET /api/v1/devices/{id}/mcp-usage` |
+| Review or save policy intent | `GET` or `PUT /api/v1/endpoint-mcp/cohorts/{cohort}/tool-policy` |
+| Sync endpoint health and observations | `POST /api/v1/devices/{id}/mcp-health` and `POST /api/v1/devices/{id}/mcp-observations` |
+| Deliver and acknowledge the signed overlay | `GET /api/v1/devices/{id}/mcp-policy-bundle` and `POST /api/v1/devices/{id}/mcp-policy-ack` |
+
+Browser reads require Environment access. Browser writes additionally require a fresh sign-in, CSRF and an idempotency key. Device sync requires the scoped `sync_endpoint` credential and a request signature for the current device generation. Review the endpoint schemas and response codes in the API reference. [API overview](/api/overview)

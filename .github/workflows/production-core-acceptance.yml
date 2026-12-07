@@ -165,6 +165,7 @@ jobs:
       - name: Render the production core release and verify resource ownership
         run: |
           test "$(helm version --template '{{.Version}}')" = v4.3.2
+          node --test deploy/endpoint/control-plane.test.mjs
           /usr/bin/python3 -c 'import yaml'
           /usr/bin/python3 -m unittest discover -s deploy/kubernetes/zasp-core/tests -v
           /usr/bin/python3 -m unittest -v \

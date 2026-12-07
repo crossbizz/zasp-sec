@@ -12,7 +12,7 @@ import (
 )
 
 func TestSiteDiscoveryMaintenanceRunsInventoryAndGatewaySweeps(t *testing.T) {
-	var releases, gatewayPasses int
+	var releases, gatewayPasses, mcpPasses int
 	p := &temporalDiscoveryScheduleProcessor{
 		limit: 25,
 		release: func(_ context.Context, limit int) (int, error) {
@@ -29,6 +29,13 @@ func TestSiteDiscoveryMaintenanceRunsInventoryAndGatewaySweeps(t *testing.T) {
 			gatewayPasses++
 			return gatewayMaintenance{}, nil
 		},
+		pruneEndpointMCP: func(_ context.Context, limit int) (int, error) {
+			if limit != 250 {
+				t.Fatalf("unexpected MCP retention batch %d", limit)
+			}
+			mcpPasses++
+			return 0, nil
+		},
 		retest: func(context.Context, int) (int, error) {
 			t.Fatal("site scheduler reached the automatic retest queue")
 			return 0, nil
@@ -39,8 +46,8 @@ func TestSiteDiscoveryMaintenanceRunsInventoryAndGatewaySweeps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if releases != 1 || gatewayPasses != 1 {
-		t.Fatalf("expected one inventory release and gateway sweep, got %d and %d", releases, gatewayPasses)
+	if releases != 1 || gatewayPasses != 1 || mcpPasses != 1 {
+		t.Fatalf("expected one inventory release, gateway sweep and MCP retention pass, got %d, %d and %d", releases, gatewayPasses, mcpPasses)
 	}
 }
 

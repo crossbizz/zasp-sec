@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [{
+      "matcher": "^mcp__.*$",
+      "hooks": [{ "type": "command", "command": "/usr/local/libexec/zasp-endpoint claude-mcp-pre-tool", "timeout": 3 }]
+    }],
+    "PostToolUse": [{
+      "matcher": "^mcp__.*$",
+      "hooks": [{ "type": "command", "command": "/usr/local/libexec/zasp-endpoint claude-post-tool", "timeout": 3 }]
+    }],
+    "PostToolUseFailure": [{
+      "matcher": "^mcp__.*$",
+      "hooks": [{ "type": "command", "command": "/usr/local/libexec/zasp-endpoint claude-post-tool", "timeout": 3 }]
+    }]
+  }
+}

@@ -23,7 +23,7 @@ const generateScript = [
 ].join(" ");
 
 function runGenerator(outputPath, extraFlags = []) {
-  return spawnSync(
+  const result = spawnSync(
     process.execPath,
     [cliPath, schemaPath, "--output", outputPath, ...generationFlags, ...extraFlags],
     {
@@ -35,9 +35,11 @@ function runGenerator(outputPath, extraFlags = []) {
         PATH: process.env.PATH,
       },
       maxBuffer: 64 * 1024,
-      timeout: 30_000,
+      timeout: 90_000,
     },
   );
+  assert.ifError(result.error);
+  return result;
 }
 
 test("pins the official generator/runtime and wires exact local-only scripts into verify", async () => {

@@ -84,7 +84,15 @@ func (p *releaseProbe) stop() error {
 }
 
 func TestV8PatchUpgradeRollsBack(t *testing.T) {
-	dsn := os.Getenv("ZASP_V8_UPGRADE_TEST_DSN")
+	testInstalledUpgradeRollback(t, os.Getenv("ZASP_V8_UPGRADE_TEST_DSN"), precedingV8Artifact)
+}
+
+func TestV9UpgradeRollsBack(t *testing.T) {
+	testInstalledUpgradeRollback(t, os.Getenv("ZASP_V9_UPGRADE_TEST_DSN"), precedingV8PatchArtifact)
+}
+
+func testInstalledUpgradeRollback(t *testing.T, dsn, predecessor string) {
+	t.Helper()
 	if dsn == "" {
 		t.Skip("run scripts/test-feature-v2-upgrade.sh against its disposable cluster")
 	}
@@ -96,10 +104,10 @@ func TestV8PatchUpgradeRollsBack(t *testing.T) {
 	}
 	defer conn.Close(context.Background())
 	before, err := Verify(ctx, conn)
-	if err != nil || !before.Sealed || !before.Intact || before.Artifact != precedingV8Artifact || before.Current {
-		t.Fatalf("expected the intact V8 predecessor: %+v, %v", before, err)
+	if err != nil || !before.Sealed || !before.Intact || before.Artifact != predecessor || before.Current {
+		t.Fatalf("expected the intact predecessor: %+v, %v", before, err)
 	}
-	const injected = "injected V8 patch readiness failure"
+	const injected = "injected upgrade readiness failure"
 	err = Ensure(ctx, conn, Check{Name: injected, SQL: "SELECT false"})
 	var failure *StageError
 	if !errors.As(err, &failure) || failure.Stage != StageVerification || failure.Reason != injected || failure.Err != nil {
@@ -107,7 +115,14 @@ func TestV8PatchUpgradeRollsBack(t *testing.T) {
 	}
 	after, err := Verify(ctx, conn)
 	if err != nil || after != before {
-		t.Fatalf("expected the original V8 seal after rollback: %+v, %v", after, err)
+		t.Fatalf("expected the original seal after rollback: %+v, %v", after, err)
+	}
+}
+
+func TestV9UsesThePatchedV8AsAnInstalledPredecessor(t *testing.T) {
+	const deployed = "4f53c4f4bdddead836d985d17aac8e24ce9717ebb11c1f9af363440c3b6c3643"
+	if !supportedPredecessor(deployed) {
+		t.Fatal("the sealed authorization-wakeup release must be upgradable")
 	}
 }
 

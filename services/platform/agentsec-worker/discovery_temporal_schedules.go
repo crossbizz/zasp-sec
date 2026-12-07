@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/zasp-ai/zasp-sec/services/platform/runtimepostgres"
 	"strings"
 	"sync"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zasp-ai/zasp-sec/services/platform/orchestration"
+	"github.com/zasp-ai/zasp-sec/services/platform/runtimepostgres"
 )
 
 // Each reconciliation owns a bounded dedicated session. No SQL transaction
@@ -243,6 +243,23 @@ func (s *temporalDiscoveryScheduleSource) maintainGateway(ctx context.Context, r
 	return
 }
 
+func (s *temporalDiscoveryScheduleSource) pruneMCP(ctx context.Context, limit int) (removed int, result error) {
+	result = s.withConnection(ctx, func(ctx context.Context, c *pgx.Conn) error {
+		var installed bool
+		if err := c.QueryRow(ctx, `SELECT pg_catalog.to_regprocedure('public.zasp_endpoint_mcp_retention(integer)') IS NOT NULL`).Scan(&installed); err != nil {
+			return errWorkerExecution
+		}
+		if !installed {
+			return nil
+		}
+		if err := c.QueryRow(ctx, `SELECT public.zasp_endpoint_mcp_retention($1)`, limit).Scan(&removed); err != nil || removed < 0 || removed > limit {
+			return errWorkerExecution
+		}
+		return nil
+	})
+	return
+}
+
 // This scans desired changes, never due work. One startup pass also repairs
 // deleted or missing Temporal Schedules through the same reconciliation path.
 // Timed maintenance releases abandoned discovery runs and maintains gateway
@@ -268,10 +285,33 @@ type temporalDiscoveryScheduleProcessor struct {
 	gatewayRetentionDays int
 	maintain             func(context.Context, int, int) (gatewayMaintenance, error)
 	lastMaintain         time.Time
+	pruneEndpointMCP     func(context.Context, int) (int, error)
+	lastMCPPrune         time.Time
 	analyze              func(context.Context, int) (int, error)
 	lastAnalysis         time.Time
 	classifier           *privateIntentClassifier
 	lastIntent           time.Time
+}
+
+func (p *temporalDiscoveryScheduleProcessor) pruneEndpointMCPDue(ctx context.Context) error {
+	now := time.Now
+	if p.now != nil {
+		now = p.now
+	}
+	at := now()
+	if !p.lastMCPPrune.IsZero() && at.Sub(p.lastMCPPrune) < time.Minute {
+		return nil
+	}
+	prune := p.pruneEndpointMCP
+	if prune == nil {
+		prune = p.source.pruneMCP
+	}
+	limit := p.limit * 10
+	removed, err := prune(ctx, limit)
+	if err == nil && removed < limit {
+		p.lastMCPPrune = at
+	}
+	return err
 }
 
 // maintainDue looks after the hosted gateway's records when its interval has
@@ -354,7 +394,7 @@ func (p *temporalDiscoveryScheduleProcessor) runScheduledMaintenance(ctx context
 	if !siteWorkerBuild {
 		retestErr = p.retestDue(ctx)
 	}
-	return errors.Join(releaseErr, retestErr, p.maintainDue(ctx))
+	return errors.Join(releaseErr, retestErr, p.maintainDue(ctx), p.pruneEndpointMCPDue(ctx))
 }
 
 func (p *temporalDiscoveryScheduleProcessor) RunOnce(ctx context.Context) error {
