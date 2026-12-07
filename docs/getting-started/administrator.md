@@ -397,7 +397,7 @@ Details: [first organization bootstrap](../operations/first-organization-bootstr
 
 ## First administrator
 
-A new installation has no organization and no member, and there is no self-signup. `bootstrap-admin` is the only way in. It creates the organization in Stytch and in the product, a default workspace with Production, Staging and Development environments, and the first administrator, who receives an invitation by email. It prints no credential.
+A new installation starts with no organization or member. For a self-managed or invitation-only deployment, run `bootstrap-admin` to create the organization in Stytch and in Zasp, a default workspace with Production, Staging and Development environments, and the first administrator. That administrator receives an invitation by email.
 
 `./zasp up` runs it for you when the three settings are in `zasp.env`. To run it by hand, or to add a second administrator later:
 
@@ -415,6 +415,28 @@ Every step is safe to repeat. A second run with the same values changes nothing 
 4. Later sign-ins start from the sign-in page and go through the OAuth provider.
 
 A sign-in could not be completed in the authoring environment, which has no Stytch project. What was observed there: the sign-in page loads, and sign-in start answers with a redirect to the identity provider.
+
+## Signup on shared SaaS
+
+Keep `ZASP_DISCOVERY_SIGNIN_ENABLED` and `ZASP_PUBLIC_SIGNUP_ENABLED` off in the API and web by default. Qualify Google Discovery in a Stytch Test project and rehearse the sealed database upgrade before enabling Discovery sign-in and then new signup on a shared SaaS canary. Keep the existing organization-pinned sign-in and invitation redirects registered. To pause new signup, turn off `ZASP_PUBLIC_SIGNUP_ENABLED` and keep `ZASP_DISCOVERY_SIGNIN_ENABLED` on for returning members. Corporate SSO requires a separate live connection and callback qualification. [Bootstrap and provider setup](../operations/first-organization-bootstrap.md) · [Signup experience](../../fern/docs/pages/getting-started/sign-up.mdx)
+
+## Assign or renew an organization plan
+
+Run `/app/zasp-plan` from the approved operator environment after installing or upgrading the sealed schema. Use the existing `zasp_operator` connection through `ZASP_POSTGRES_DSN`, or `SUPABASE_MIGRATION_DATABASE_URL` for the configured Supabase provider. The API and workers use their own restricted connections.
+
+Run `show` first and use the latest revision, including a queued future term, as `revision`. Use revision `0` if the organization has no grant. For an immediate conversion of an existing open term in a disposable test tenant, set `organization_id` to its product ID and `starts_at` and `ends_at` to the approved UTC RFC 3339 term boundaries. The term must already have started for `--replace-current`.
+
+```sh
+/app/zasp-plan show --organization-id "$organization_id"
+/app/zasp-plan set --organization-id "$organization_id" --tier startup \
+  --starts-at "$starts_at" --ends-at "$ends_at" --reference 'test-order-001' \
+  --reason 'Verify Startup grant in staging' --expected-revision "$revision" --replace-current
+/app/zasp-plan show --organization-id "$organization_id"
+```
+
+Compare the effective plan and usage with **Plan & usage** while signed in to that organization. Record the actual order or invoice reference for a paid customer term. A future renewal starts at the previous term’s end and omits `--replace-current`. When a revision conflict occurs, read `show` again and reconcile the order before retrying. The audit record captures the database operator, term, reason, and reference.
+
+Move existing organizations from **Existing agreement** after reviewing their agreement, active usage, pending reservations, and enforcement policies. An approved Enterprise grant can include named overrides. Use `--transition-until` only for a contracted paid expiry transition. Keep previously authorized reads and cleanup available during a downgrade, and transition existing enforcement through the approved operator procedure. [Organization plans](../../fern/docs/pages/concepts/organization-plans.mdx)
 
 ## Demo data
 

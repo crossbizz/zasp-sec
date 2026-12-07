@@ -85,6 +85,52 @@ func TestProductRouterTracksAuthenticatedOperationOutcomes(t *testing.T) {
 	}
 }
 
+func TestProductRouterExcludesDiscoverySessionsFromAnalytics(t *testing.T) {
+	recorder := &operationTelemetryRecorder{}
+	deps := auditExportCompositionDependencies()
+	deps.WorkflowTelemetry = recorder
+	deps.Session = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	router, err := NewComposition(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := fixtureRequestIdentity(t)
+	server := newTestMiddleware(t, router, func(context.Context, Credential) (RequestIdentity, error) { return identity, nil })
+	for _, test := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/v1/session/discovery/start"},
+		{http.MethodPost, "/api/v1/session/discovery/verify"},
+		{http.MethodGet, "/api/v1/session/discovery"},
+		{http.MethodPost, "/api/v1/session/discovery/complete"},
+		{http.MethodPost, "/api/v1/session/organization-switch/start"},
+	} {
+		var body *strings.Reader
+		if test.method == http.MethodPost {
+			body = strings.NewReader(`{}`)
+		} else {
+			body = strings.NewReader("")
+		}
+		r := httptest.NewRequest(test.method, "https://app.zasp.test"+test.path, body)
+		r.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: "fixture-session"})
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "https://app.zasp.test")
+		r.Header.Set("X-CSRF-Token", identity.CSRFToken)
+		r.Header.Set(expectedScopeHeader, expectedScopeValue(identity.Scope))
+		w := httptest.NewRecorder()
+		server.ServeHTTP(w, r)
+		if w.Code != http.StatusNoContent || w.Header().Get("X-Zasp-Analytics") != "" {
+			t.Fatalf("%s %s returned status %d, wanted 204 without analytics configuration", test.method, test.path, w.Code)
+		}
+	}
+	if len(recorder.operations) > 0 {
+		t.Fatalf("tracked Discovery operation: %s", recorder.operations[0].Name)
+	}
+}
+
 func TestSessionBootstrapReturnsBrowserAnalyticsOnlyAfterAuthentication(t *testing.T) {
 	repository, err := NewPostgresRepository(newPersistentJSONDatabase(t))
 	if err != nil {

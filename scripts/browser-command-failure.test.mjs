@@ -75,8 +75,11 @@ test('actual fatal catch preserves both failures and disposes after attempting c
  });
  assert.deepEqual(h.events,['cleanup','dispose']);assert.equal(h.annotations.length,1);
 });
-const migrationDeclaration=mainTry.tryBlock.statements.find(n=>ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(parsed)==='migrationResult'));
-const migrationBranch=mainTry.tryBlock.statements.find(n=>ts.isIfStatement(n)&&n.expression.getText(parsed)==='migrationResult.status !== 0');
+const signupDispatch = mainTry.tryBlock.statements.find(node => ts.isIfStatement(node) && node.expression.getText(parsed) === 'signupBrowserMode');
+const legacyDispatch = signupDispatch ? signupDispatch.elseStatement : mainTry.tryBlock;
+assert.ok(legacyDispatch && ts.isBlock(legacyDispatch));
+const migrationDeclaration=legacyDispatch.statements.find(n=>ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(parsed)==='migrationResult'));
+const migrationBranch=legacyDispatch.statements.find(n=>ts.isIfStatement(n)&&n.expression.getText(parsed)==='migrationResult.status !== 0');
 assert.ok(migrationDeclaration&&migrationBranch);
 test('actual handled migration branch annotates nonzero only without changing status/diagnostic/throw',async()=>{
  for(const [status,mode,emitterFails]of [[0,true,false],[37,true,false],[37,false,false],[37,true,true]]){

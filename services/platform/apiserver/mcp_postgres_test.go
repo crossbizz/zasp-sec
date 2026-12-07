@@ -223,6 +223,7 @@ func TestMCPSectionsOnTheInstalledBaselinePostgres(t *testing.T) {
 	// The AWS collection, applied by the function the worker calls.
 	identity := fixtureRequestIdentity(t)
 	organizationID, workspaceID, environmentID := identity.Scope.OrganizationID().String(), identity.Scope.WorkspaceID().String(), identity.Scope.EnvironmentID().String()
+	seedLegacyConnectorPlan(t, ctx, connection, organizationID)
 	scope := []any{organizationID, workspaceID, environmentID}
 	const integrationID, syncID, snapshotID = "pid_7b000001-0000-4000-8000-000000000001", "pid_7b000002-0000-4000-8000-000000000002", "pid_7b000003-0000-4000-8000-000000000003"
 	if _, err := connection.Exec(ctx, postgresDiscoveryCreateIntegrationSQL, organizationID, workspaceID, environmentID, integrationID, "aws", "1.0.0", "AWS", `{"external_id_reference":"ref:aws/external-id/customer-0001","region":"us-east-1","role_arn":"arn:aws:iam::123456789012:role/zasp-discovery"}`, ""); err != nil {

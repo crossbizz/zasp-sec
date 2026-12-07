@@ -17,6 +17,73 @@ const formats = fromSchema("ajv-formats");
 
 const root = resolve(import.meta.dirname, "..");
 
+test("Discovery completion accepts only a selected organization or a valid Free creation", async () => {
+  const validate = await auditExportValidator("DiscoveryCompleteInput");
+  const organization_id = auditExportID(1);
+  for (const value of [{ organization_id }, { create: { kind: "personal" } }, { create: { kind: "team", name: "Northstar" } }]) {
+    assert.equal(validate(value), true, JSON.stringify(validate.errors));
+  }
+  for (const value of [{}, { organization_id, create: { kind: "personal" } }, { create: { kind: "team" } }, { create: { kind: "team", name: "  " } }, { create: { kind: "personal", tier: "startup" } }, { create: { kind: "team", name: "Northstar", plan: "enterprise" } }]) {
+    assert.equal(validate(value), false, `accepted ${JSON.stringify(value)}`);
+  }
+});
+
+test("Discovery state exposes application organization identifiers and safe provisioning status", async () => {
+  const validate = await auditExportValidator("DiscoveryFlow");
+  const organizations = [{ id: auditExportID(1), name: "Northstar" }];
+  const selection = { status: "choose_organization", organizations, can_create: true };
+  assert.equal(validate(selection), true, JSON.stringify(validate.errors));
+  assert.equal(validate({ status: "provisioning", organizations: [], can_create: false, retry_after_seconds: 2 }), true);
+  for (const value of [{ ...selection, token: "private" }, { ...selection, organizations: [{ ...organizations[0], provider_member: "private" }] }, { ...selection, status: "provisioning" }]) {
+    assert.equal(validate(value), false, `accepted ${JSON.stringify(value)}`);
+  }
+});
+
+test("plan errors expose only the facts associated with their stable codes", async () => {
+  const validate = await auditExportValidator("ProductError");
+  const common = { message: "Try again later.", correlation_id: auditExportID(1), retryable: true };
+  const capacity = { code: "plan_limit_reached", resource: "discovery_connections", limit: 5, use: 5 };
+  const cooldown = { code: "plan_sync_cooldown", next_eligible_at: "2026-12-06T15:30:00Z" };
+  for (const value of [{ code: "plan_required" }, capacity, cooldown]) {
+    assert.equal(validate({ ...common, ...value }), true, JSON.stringify(validate.errors));
+  }
+  for (const value of [{ code: "plan_limit_reached" }, { ...capacity, resource: "user" }, { ...capacity, use: -1 }, { code: "plan_sync_cooldown" }, { ...cooldown, next_eligible_at: "today" }, { ...capacity, ...cooldown }, { ...cooldown, code: "discovery_invalid" }]) {
+    assert.equal(validate({ ...common, ...value }), false, `accepted ${JSON.stringify(value)}`);
+  }
+});
+
+test("Organization plan captures usage, capability reasons, and compatibility state", async () => {
+  const validate = await auditExportValidator("OrganizationPlan");
+  const enabled = { enabled: true };
+  const planRequired = { enabled: false, reason: "plan_required" };
+  const plan = {
+    organization_id: auditExportID(1),
+    tier: "startup",
+    status: "active",
+    starts_at: "2026-12-01T00:00:00Z",
+    ends_at: "2027-12-01T00:00:00Z",
+    limits: { discovery_connections: 5, workspaces: 1, environments: 3, sync_interval_seconds: 86400, sync_history_days: 30 },
+    usage: { active_connections: 4, reserved_connections: 1, workspaces: 1, environments: 3 },
+    capabilities: {
+      discovery: enabled, posture: enabled, outbound_invitations: enabled,
+      corporate_sso: planRequired, generated_evidence_packs: planRequired, framework_views: planRequired,
+      audit_views: planRequired, managed_endpoints: planRequired, hosted_runtime: planRequired,
+      scheduled_testing: planRequired, hosted_code_assessment: planRequired,
+    },
+  };
+  assert.equal(validate(plan), true, JSON.stringify(validate.errors));
+  assert.equal(validate({ ...plan, status: "legacy", tier: null, starts_at: null, ends_at: null }), true);
+  assert.equal(validate({ ...plan, status: "missing", tier: null, starts_at: null, ends_at: null }), true);
+  for (const value of [
+    { ...plan, tier: null },
+    { ...plan, status: "legacy", tier: "startup" },
+    { ...plan, usage: { ...plan.usage, reserved_connections: -1 } },
+    { ...plan, capabilities: { ...plan.capabilities, corporate_sso: { enabled: false } } },
+    { ...plan, capabilities: { ...plan.capabilities, corporate_sso: { enabled: true, reason: "release_unavailable" } } },
+    { ...plan, member_role: "organization_admin" },
+  ]) assert.equal(validate(value), false, `accepted ${JSON.stringify(value)}`);
+});
+
 test("export execution controls retain the closed public mutation contract", async () => {
   const keys = ["create_evidence_export", "create_temporary_policy", "isolate_session", "rerun_test", "revoke_integration_connection", "run_test", "start_attack_lab", "update_finding_response"];
   const validate = await auditExportValidator("SecurityAgentExecutionControls");

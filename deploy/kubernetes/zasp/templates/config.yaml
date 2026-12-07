@@ -33,6 +33,8 @@ metadata:
 data:
   ZASP_PUBLIC_ORIGIN: {{ include "zasp.origin" . | quote }}
   ZASP_STYTCH_BASE_URL: {{ required "identity.stytchBaseUrl is required" .Values.identity.stytchBaseUrl | quote }}
+  ZASP_DISCOVERY_SIGNIN_ENABLED: "false"
+  ZASP_PUBLIC_SIGNUP_ENABLED: "false"
   ZASP_OAUTH_PROVIDER: {{ .Values.identity.oauthProvider | quote }}
   DATABASE_PROVIDER: {{ $provider | quote }}
   ZASP_DATABASE_MODE: {{ $mode | quote }}

@@ -63,6 +63,7 @@ type SessionGrant struct {
 }
 
 type CookiePolicy struct {
+	DiscoverySessions               *DiscoverySessions
 	Delegation                      *issuer.Authority
 	SecurityAgentOrderedHTTPEnabled bool
 	SingleTestRecoveryReady         func(context.Context) (bool, error)
@@ -88,6 +89,7 @@ type CookiePolicy struct {
 	IntegrationWebhookTests IntegrationWebhookTester
 	AuditPublicPages        *AuditPublicPageRepository
 	WorkflowTelemetry       WorkflowTelemetry
+	OrganizationPlans       bool
 }
 
 type sessionRepository interface {
@@ -308,7 +310,12 @@ func newProductionHandlers(repository, securityAgentRepository *PostgresReposito
 			return Dependencies{}, nil, ErrRepositoryConfiguration
 		}
 	}
+	var organizationPlans JSONDatabase
+	if cookie.OrganizationPlans {
+		organizationPlans = repository.database
+	}
 	return Dependencies{
+		organizationPlans: organizationPlans,
 		WorkflowTelemetry: cookie.WorkflowTelemetry,
 		Session:           session,
 		Identity:          &identityHTTPHandler{repository: repository, administration: &administration, provider: provider, identityAdministration: identityAdministration, tokenPolicy: &apiTokenPolicyHTTPHandler{database: repository.database, newProductID: newWorkflowProductID}, auditPublicPages: cookie.AuditPublicPages, postHogEnabled: !nilInterface(cookie.WorkflowTelemetry), signingKey: append([]byte(nil), cookie.WorkflowSigningKey...), tokenRevealKey: append([]byte(nil), cookie.TokenRevealKey...), managedEnrollmentKey: append([]byte(nil), cookie.ManagedEnrollmentKey...), now: cookie.Clock, version: version},
@@ -372,6 +379,9 @@ type sessionHTTPHandler struct {
 
 func (handler *sessionHTTPHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	switch request.URL.Path {
+	case "/api/v1/session/discovery/start", "/api/v1/session/discovery/verify", "/api/v1/session/discovery",
+		"/api/v1/session/discovery/complete", "/api/v1/session/organization-switch/start":
+		handler.cookie.DiscoverySessions.ServeHTTP(writer, request)
 	case "/api/v1/session/start":
 		starter, ok := handler.provider.(IdentityStarter)
 		returnTo := request.URL.Query().Get("return_to")
@@ -660,7 +670,7 @@ type administrationCursor struct {
 }
 
 func (handler *identityHTTPHandler) serveAdministration(writer http.ResponseWriter, request *http.Request, identity RequestIdentity, routed RoutedOperation) {
-	if stringIn(routed.OperationID, "getOrganizationAIControls", "getEnvironmentAIControls", "listModelQualifications", "updateEnvironmentAIControls", "updateOrganizationAIControls") {
+	if stringIn(routed.OperationID, "getOrganizationPlan", "getOrganizationAIControls", "getEnvironmentAIControls", "listModelQualifications", "updateEnvironmentAIControls", "updateOrganizationAIControls") {
 		writer.Header().Set("Cache-Control", "no-store")
 		if request.URL.RawQuery != "" {
 			writeProductionError(writer, request, ErrRepositoryOperation)
@@ -1567,6 +1577,9 @@ func writeProductionResponse(writer http.ResponseWriter, request *http.Request, 
 }
 
 func writeProductionError(writer http.ResponseWriter, request *http.Request, err error) {
+	if writeOrganizationPlanProblem(writer, request, err) {
+		return
+	}
 	if request != nil {
 		if _, ok := request.Context().Value(postLoginContextKey{}).(postLoginAuthorization); ok && (authorization.RetryableConflict(err) || errors.Is(err, authorization.ErrUnavailable)) {
 			writePostLoginError(writer, request, err)

@@ -25,3 +25,15 @@ type Decision struct {
 type Checker interface {
 	Check(context.Context, CheckRequest) (Decision, error)
 }
+
+// BatchChecker returns one decision per request in input order. An error
+// invalidates the whole batch, including decisions that already completed.
+type BatchChecker interface {
+	CheckBatch(context.Context, []CheckRequest) ([]Decision, error)
+}
+
+// ViewCollectionChecker checks a collection in input order. The caller pins
+// and revalidates its authorization revision as it does for individual checks.
+type ViewCollectionChecker interface {
+	CheckViewCollection(context.Context, []CheckRequest) ([]Decision, error)
+}

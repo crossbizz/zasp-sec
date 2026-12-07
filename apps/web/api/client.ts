@@ -10,6 +10,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAXIMUM_RESPONSE_BYTES = 1024 * 1024;
 const MAXIMUM_COMPLIANCE_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 const PRODUCT_ID = /^pid_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const API_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const EXPECTED_SCOPE_HEADER = "X-Zasp-Expected-Scope";
 const SCOPE_STALE_MESSAGE = "Session scope changed; rebootstrap required";
 const FRESH_AUTH_MESSAGE = "Fresh authentication required";
@@ -368,12 +369,25 @@ async function readBounded(response: Response, maximumBytes: number): Promise<Ui
   return result;
 }
 
-function isProductError(value: unknown): value is { code: string; message: string; correlation_id: string; retryable: boolean } {
+function isProductError(value: unknown): value is ProductError {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
-  return Object.keys(record).length === 4 &&
-    typeof record.code === "string" && /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(record.code) &&
-    typeof record.message === "string" && record.message.length > 0 &&
-    typeof record.correlation_id === "string" && PRODUCT_ID.test(record.correlation_id) &&
-    typeof record.retryable === "boolean";
+  if (typeof record.code !== "string" || !/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(record.code) ||
+    typeof record.message !== "string" || !record.message ||
+    typeof record.correlation_id !== "string" || !PRODUCT_ID.test(record.correlation_id) ||
+    typeof record.retryable !== "boolean") return false;
+
+  const fieldCount = Object.keys(record).length;
+  switch (record.code) {
+    case "plan_limit_reached":
+      return fieldCount === 7 &&
+        (record.resource === "discovery_connections" || record.resource === "workspaces" || record.resource === "environments") &&
+        typeof record.limit === "number" && Number.isSafeInteger(record.limit) && record.limit >= 0 &&
+        typeof record.use === "number" && Number.isSafeInteger(record.use) && record.use >= 0;
+    case "plan_sync_cooldown":
+      return fieldCount === 5 && typeof record.next_eligible_at === "string" &&
+        API_TIMESTAMP.test(record.next_eligible_at) && Number.isFinite(Date.parse(record.next_eligible_at));
+    default:
+      return fieldCount === 4;
+  }
 }

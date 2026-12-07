@@ -945,6 +945,36 @@ test("Grafana and New Relic Collector overlays bound remote failure with one exa
   }
 });
 
+test("hosted Discovery stages signup separately and mounts the key only for the API", async () => {
+  const { set } = hostedReleaseInputs(release);
+  const chart = new URL("../staging/product/", import.meta.url).pathname;
+  const values = set.flatMap(([key, value]) => ["--set-string", `${key}=${value.replaceAll("\\", "\\\\").replaceAll(",", "\\,")}`]);
+  const render = async (...args) => {
+    const { stdout } = await exec("helm", ["template", "zasp", chart, "--namespace", "agentsec", ...values, ...args], { maxBuffer: 4 * 1024 * 1024 });
+    return loadAll(stdout).filter(Boolean);
+  };
+
+  await assert.rejects(render("--set", "global.publicSignupEnabled=true"), /public signup requires Discovery sign-in/);
+  await assert.rejects(render("--set", "global.discoverySignInEnabled=true"), /discoverySessionKeyObjectName is required/);
+  await assert.rejects(render("--set", "global.discoverySignInEnabled=true", "--set-string", "global.deploymentMode=single_tenant"), /Discovery sign-in requires shared SaaS/);
+  const staged = await render("--set", "global.discoverySignInEnabled=true", "--set-string", "secrets.discoverySessionKeyObjectName=fixture-discovery-key");
+  const api = one(staged, "Deployment", "agentsec-api");
+  const web = one(staged, "Deployment", "web");
+  for (const workload of [api, web]) {
+    const env = envOf(workload);
+    assert.equal(env.ZASP_DISCOVERY_SIGNIN_ENABLED, "true");
+    assert.equal(env.ZASP_PUBLIC_SIGNUP_ENABLED, "false");
+  }
+  assert.match(JSON.stringify(api.spec.template.spec.containers[0].args), /discovery-session-key/);
+  assert.doesNotMatch(JSON.stringify(web), /discovery-session-key|ZASP_DISCOVERY_SESSION_KEY/);
+  const csi = staged.find(resource => resource.kind === "SecretProviderClass" && JSON.stringify(resource).includes("fixture-discovery-key"));
+  assert.ok(csi);
+  assert.match(csi.spec.parameters.objects, /objectAlias: discovery-session-key/);
+  const enabled = await render("--set", "global.discoverySignInEnabled=true,global.publicSignupEnabled=true", "--set-string", "secrets.discoverySessionKeyObjectName=fixture-discovery-key");
+  assert.equal(envOf(one(enabled, "Deployment", "agentsec-api")).ZASP_PUBLIC_SIGNUP_ENABLED, "true");
+  assert.equal(envOf(one(enabled, "Deployment", "web")).ZASP_PUBLIC_SIGNUP_ENABLED, "true");
+});
+
 test("release renders one TLS origin, split ports, private internals, and migration/schema gates", async () => {
   const resources = await renderRelease(release);
   const ingress = one(resources, "Ingress", "zasp-product");
@@ -956,6 +986,17 @@ test("release renders one TLS origin, split ports, private internals, and migrat
     ["/", "Prefix", "web", 3000],
   ]);
   assert.equal(ingress.metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"], "16k");
+  const callbackIngress = one(resources, "Ingress", "zasp-discovery-callback");
+  assert.deepEqual(callbackIngress.spec.tls, ingress.spec.tls);
+  assert.equal(callbackIngress.metadata.annotations["nginx.ingress.kubernetes.io/enable-access-log"], "false");
+  assert.deepEqual(callbackIngress.spec.rules[0].http.paths.map(({ path, pathType, backend }) => [path, pathType, backend.service.name]), [
+    ["/auth/discovery/callback", "Exact", "web"],
+  ]);
+  for (const component of ["agentsec-api", "web"]) {
+    const env = envOf(one(resources, "Deployment", component));
+    assert.equal(env.ZASP_DISCOVERY_SIGNIN_ENABLED, "false");
+    assert.equal(env.ZASP_PUBLIC_SIGNUP_ENABLED, "false");
+  }
   const assessmentIngress = one(resources, "Ingress", "zasp-assessment-reports");
   assert.equal(assessmentIngress.spec.ingressClassName, ingress.spec.ingressClassName);
   assert.deepEqual(assessmentIngress.spec.tls, ingress.spec.tls);
@@ -981,7 +1022,7 @@ test("release renders one TLS origin, split ports, private internals, and migrat
     assert.match(annotations["nginx.ingress.kubernetes.io/configuration-snippet"], new RegExp(value));
   }
   assert.deepEqual(one(resources, "Service", "agentsec-api").spec.ports.map(({ name, port }) => [name, port]), [["product", 8080], ["internal", 8081]]);
-  assert.deepEqual(resources.filter(({ kind }) => kind === "Ingress").map(({ metadata }) => metadata.name).sort(), ["zasp-assessment-reports", "zasp-product", "zasp-runtime"]);
+  assert.deepEqual(resources.filter(({ kind }) => kind === "Ingress").map(({ metadata }) => metadata.name).sort(), ["zasp-assessment-reports", "zasp-discovery-callback", "zasp-product", "zasp-runtime"]);
   assert.equal(resources.some(({ kind, metadata }) => kind === "Service" && ["neo4j", "nango", "otel-collector"].includes(metadata.name) && metadata.annotations?.["service.beta.kubernetes.io/aws-load-balancer-type"]), false);
   assert.equal(one(resources, "Job", "agentsec-schema-v49").metadata.annotations["helm.sh/hook"], "pre-install,pre-upgrade");
   assert.match(one(resources, "Job", "agentsec-schema-v49").spec.template.spec.containers[0].args[0], /exec \/app\/agentsec-migrate up/);

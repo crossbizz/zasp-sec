@@ -4,8 +4,9 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 
 import type { Principal, SessionBootstrap, SessionScope } from "../../apps/web/api/generated";
 import { APIProductError, APITransportError, requireAPIData } from "../../apps/web/api/client";
-import { decodeSessionBootstrap, decodeSessionScopePage } from "../../apps/web/api/decoders";
-import { safeReturnPath } from "./browser-flow";
+import { decodeDiscoveryStart, decodeSessionBootstrap, decodeSessionScopePage } from "../../apps/web/api/decoders";
+import { discoveryReturnPath, discoverySessionChannel } from "./discovery-flow";
+import { safeReturnPath, signInPath } from "./browser-flow";
 import { useAPI } from "../api/APIProvider";
 import { captureConsoleInteraction, setConsoleAnalyticsSession } from "../analytics/browser";
 import { ANALYTICS_SESSION_HEADER } from "../analytics/privacy";
@@ -66,6 +67,7 @@ export type SessionContextValue = SessionState & {
   signIn(returnTo?: string): void;
   signOut(): Promise<void>;
   retry(): Promise<void>;
+  startOrganizationSwitch(): Promise<void>;
 	 switchScope(workspaceID: string, environmentID: string): Promise<void>;
 	 scopeSwitch: {
 		 status: "idle" | "pending" | "error";
@@ -304,6 +306,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     scopeAttempt.current = attempt;
     await submitScopeSwitch(attempt);
   }, [state, submitScopeSwitch]);
+  const startOrganizationSwitch = useCallback(async () => {
+    const csrf = sessionCSRF.current;
+    if (state.status !== "authenticated" || !csrf || scopeAttempt.current) throw new Error("An authenticated session is required");
+    const result = await client.POST("/api/v1/session/organization-switch/start", {
+      params: { header: { "X-CSRF-Token": csrf } },
+      headers: { "X-Zasp-Expected-Scope": scopeCacheKey(state) },
+      body: { return_to: discoveryReturnPath },
+      cache: "no-store",
+    });
+    const target = requireAPIData(result, decodeDiscoveryStart);
+    if (csrf !== sessionCSRF.current || scopeAttempt.current) throw new Error("The active scope changed");
+    suspendQueryCache();
+    window.location.assign(target.redirect_url);
+  }, [client, state, suspendQueryCache]);
+  useEffect(() => {
+    const refresh = () => {
+      scopeAttempt.current = null;
+      setScopeSwitch({ status: "idle" });
+      sessionCSRF.current = null;
+      setCSRFToken(null);
+      setRequestScope(null);
+      suspendQueryCache();
+      void loadSession(getSessionInvalidationGeneration(), getScopeStaleGeneration(), true);
+    };
+    const pageshow = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
+    window.addEventListener("pageshow", pageshow);
+    const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(discoverySessionChannel);
+    channel?.addEventListener("message", (event) => { if (event.data === "rotated") refresh(); });
+    return () => { window.removeEventListener("pageshow", pageshow); channel?.close(); };
+  }, [getSessionInvalidationGeneration, getScopeStaleGeneration, loadSession, setCSRFToken, setRequestScope, suspendQueryCache]);
+
   const retryScopeSwitch = useCallback(async () => {
     const attempt = scopeAttempt.current;
     if (!attempt) throw new Error("Scope retry is unavailable");
@@ -325,11 +358,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			reauthenticate,
 			signIn,
 			signOut,
+      startOrganizationSwitch,
 			switchScope,
 			scopeSwitch: { ...scopeSwitch, retry: retryScopeSwitch },
 			retry,
 		};
-	}, [sessionExpiry, stateSessionExpiry, scopeStale, stateScopeStale, state, freshAuthRequired, freshClock, reauthenticate, signIn, signOut, switchScope, scopeSwitch, retryScopeSwitch, retry]);
+	}, [sessionExpiry, stateSessionExpiry, scopeStale, stateScopeStale, state, freshAuthRequired, freshClock, reauthenticate, signIn, signOut, startOrganizationSwitch, switchScope, scopeSwitch, retryScopeSwitch, retry]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
@@ -344,7 +378,7 @@ export function useOptionalSession(): SessionContextValue | null {
 }
 
 export function buildSignInURL(returnTo: string): string {
-  return `/sign-in?return_to=${encodeURIComponent(safeReturnPath(returnTo))}`;
+  return `${signInPath}?return_to=${encodeURIComponent(safeReturnPath(returnTo))}`;
 }
 
 function authenticatedState(value: SessionBootstrap, scopes: readonly SessionScope[]): AuthenticatedSession {

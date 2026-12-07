@@ -1,6 +1,9 @@
 import { fixPath } from "../features/risk/fix-links";
 import { applicationInventoryPath, repositoryInventoryPath } from "./activity-links";
 
+export const planPath = "/administration/plan";
+export const samplePath = "/sample";
+
 // The sidebar follows the order a security team works in: see what exists,
 // see what is wrong with it, test it, protect it, investigate, then the
 // plumbing (sources and settings).
@@ -26,6 +29,8 @@ export const productionRoutes = [
   { path: "/administration/audit-log", label: "Audit Log", capability: "audit.read", group: "Investigate" },
   { path: "/connectors", label: "Integrations", capability: "integrations.read", group: "Sources" },
   { path: "/integrations/sensors", label: "Sensors", capability: "sensors.read", group: "Sources" },
+  { path: planPath, label: "Plan & usage", capability: "organization.plan.read", group: "Settings" },
+  { path: samplePath, label: "Sample data", capability: "organization.plan.read", group: "Settings" },
   { path: "/administration/identity-access", label: "Identity & Access", capability: "identity.manage", group: "Settings" },
   { path: "/administration/api-access", label: "API Access", capability: "api-access.manage", group: "Settings" },
   { path: "/administration/data-retention", label: "Data & Retention", capability: "compliance.read", group: "Settings" },

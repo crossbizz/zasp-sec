@@ -125,7 +125,12 @@ func TestSaaSConnectionReleaseOnInstalledBaselinePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	oauthRegistry := connectorHandler.(*connectorHTTPHandler).registry
-	workflows, err := newWorkflowHTTPHandler(repository, bytes.Repeat([]byte{0x31}, 32), nil, CombinedConnectorCapabilities{OAuth: oauthRegistry, Reference: referenceRegistry})
+	workflows, err := newWorkflowHTTPHandler(repository, bytes.Repeat([]byte{0x31}, 32), nil, CombinedConnectorCapabilities{
+		OAuth: oauthRegistry, Reference: referenceRegistry, SaaSSignInEnabled: true,
+		ListNangoIntegrations: func(context.Context) (map[string]string, error) {
+			return map[string]string{"servicenow": "servicenow"}, nil
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

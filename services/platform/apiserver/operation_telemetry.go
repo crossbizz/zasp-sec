@@ -27,6 +27,10 @@ func newOperationCapture(writer http.ResponseWriter, request *http.Request, oper
 	if tracker == nil || len(operation.security) == 0 || request.Context().Value(productRouterContextKey{}) != nil || prefetchedWorkflow(request) {
 		return nil
 	}
+	if discoveryPreAuthRoute(operation.method, operation.pattern) || operation.operationID == "startOrganizationSwitch" {
+		// Identity verification and pre-auth organization selection use operational metrics.
+		return nil
+	}
 	switch operation.permission {
 	case PermissionDecideGuardrails, PermissionUseGateway, "decide_actions", "sync_endpoint", "report_browser_usage", "submit_addon_scans":
 		// Machine ingestion and real-time security decisions have their own

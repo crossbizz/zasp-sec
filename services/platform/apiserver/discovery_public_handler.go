@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -151,6 +152,18 @@ func (handler *discoveryPublicHTTPHandler) syncIntegration(writer http.ResponseW
 		AuditID: ids[3], CorrelationID: correlationID, ReceiptID: receiptID,
 	})
 	if err != nil {
+		var cooldown *planSyncCooldown
+		if errors.As(err, &cooldown) {
+			writer.Header().Set("Retry-After", strconv.Itoa(cooldown.RetryAfter))
+			writeJSONValue(writer, request, http.StatusTooManyRequests, map[string]any{
+				"code":             "plan_sync_cooldown",
+				"message":          "This connection has already used its sync allowance. Try again when the next sync becomes available.",
+				"correlation_id":   correlationID,
+				"retryable":        true,
+				"next_eligible_at": cooldown.NextEligibleAt.UTC(),
+			}, nil)
+			return
+		}
 		writeProductionError(writer, request, err)
 		return
 	}

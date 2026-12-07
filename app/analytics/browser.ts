@@ -30,6 +30,12 @@ const replayBlockSelector = [
   "iframe, canvas, img, video, audio, input, textarea, select, [contenteditable], [data-dialog-layer], a[download]",
 ].join(", ");
 
+function onAuthenticationPage() {
+  if (typeof window === "undefined") return false;
+  const pathname = window.location.pathname.replace(/\/$/, "");
+  return pathname === "/sign-in" || pathname === "/sign-up" || pathname === "/auth" || pathname.startsWith("/auth/");
+}
+
 function setFlagValue(value: boolean | undefined) {
   if (flagValue === value) return;
   flagValue = value;
@@ -46,7 +52,7 @@ export function getConsoleFlag(key: ConsoleFeatureFlag): boolean | undefined {
 }
 
 export function recordConsoleFlagExposure(key: ConsoleFeatureFlag) {
-  if (active?.featureFlags && getConsoleFlag(key) !== undefined) sdk?.getFeatureFlag(key);
+  if (active?.featureFlags && !onAuthenticationPage() && getConsoleFlag(key) !== undefined) sdk?.getFeatureFlag(key);
 }
 
 function sdkConfig(settings: AnalyticsConfig): Partial<PostHogConfig> {
@@ -79,7 +85,7 @@ function sdkConfig(settings: AnalyticsConfig): Partial<PostHogConfig> {
     disable_session_recording: settings.replaySampleRate === 0,
     request_batching: false,
     get_current_url: () => feature ? "https://zasp.invalid" + feature : "https://zasp.invalid",
-    before_send: (event) => active && feature ? filterCapture(event, active) : null,
+    before_send: (event) => active && feature && !onAuthenticationPage() ? filterCapture(event, active) : null,
     session_recording: {
       sampleRate: settings.replaySampleRate,
       blockSelector: replayBlockSelector,
@@ -98,6 +104,7 @@ function sdkConfig(settings: AnalyticsConfig): Partial<PostHogConfig> {
       recordBody: false,
       compress_events: false,
       maskCapturedNetworkRequestFn: (request) => {
+        if (onAuthenticationPage()) return null;
         const result = maskReplayRequest(request, window.location.origin);
         return result ? { duration: 0, entryType: "", startTime: 0, ...result } : null;
       },
@@ -106,7 +113,7 @@ function sdkConfig(settings: AnalyticsConfig): Partial<PostHogConfig> {
 }
 
 function recordException(source: ExceptionSource, reason: unknown) {
-  if (!active?.errorTracking || !feature || !sdk) return;
+  if (!active?.errorTracking || !feature || !sdk || onAuthenticationPage()) return;
   const error = safeException(source, reason, window.location.origin);
   const sanitized = new Error("Console error");
   sanitized.name = error.type;
@@ -146,7 +153,7 @@ async function activate(settings: AnalyticsConfig) {
   try {
     if (settings.replaySampleRate > 0) await import("posthog-js/dist/posthog-recorder");
     const { default: posthog } = await import("posthog-js/dist/module.no-external");
-    if (pending !== settings || config !== settings || !feature) return;
+    if (pending !== settings || config !== settings || !feature || onAuthenticationPage()) return;
     // The server cannot retarget the existing SDK instance to another project
     // while this document is open. A new document starts with fresh settings.
     if (initializedProject && (initializedProject.host !== settings.host || initializedProject.token !== settings.token)) return;
@@ -181,7 +188,7 @@ async function activate(settings: AnalyticsConfig) {
 }
 
 function startIfReady() {
-  if (config && feature && !active && !pending) void activate(config);
+  if (config && feature && !active && !pending && !onAuthenticationPage()) void activate(config);
 }
 
 export function setConsoleAnalyticsSession(header: string | null) {
@@ -196,6 +203,11 @@ export function setConsoleAnalyticsSession(header: string | null) {
 }
 
 export function setConsoleFeature(next: ConsoleFeature | null) {
+  if (onAuthenticationPage()) {
+    feature = null;
+    if (active || pending) deactivate();
+    return;
+  }
   feature = next;
   if (!next) return;
   startIfReady();
@@ -203,5 +215,5 @@ export function setConsoleFeature(next: ConsoleFeature | null) {
 }
 
 export function captureConsoleInteraction(interaction: ConsoleInteraction, detail: string) {
-  if (active && feature) sdk?.capture("console_interaction", { feature, interaction, detail });
+  if (active && feature && !onAuthenticationPage()) sdk?.capture("console_interaction", { feature, interaction, detail });
 }

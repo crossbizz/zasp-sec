@@ -186,6 +186,32 @@ describe("integration discovery for existing records", () => {
     expect(await screen.findByText(/Last good inventory/)).toBeVisible();
   });
 
+  it("shows the shared plan sync window without hiding existing sync history", async () => {
+    const user = userEvent.setup();
+    const error = { code: "plan_sync_cooldown", message: "request rejected", correlation_id: integrationID, retryable: true, next_eligible_at: "2026-08-20T00:00:00Z" };
+    const POST = vi.fn(async () => ({ error, response: new Response(JSON.stringify(error), { status: 429, headers: { "Retry-After": "120" } }) }));
+    renderSurface(discoveryClient({ POST }));
+    await user.click(await screen.findByRole("button", { name: "Open GitHub" }));
+    await user.click(await screen.findByRole("button", { name: "Sync inventory now" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Next eligible sync: 20 Aug 2026, 00:00 UTC");
+    expect(screen.getByRole("button", { name: "Open succeeded sync" })).toBeVisible();
+    expect(POST).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses organization capacity metadata when a connection request reaches the plan cap", async () => {
+    const user = userEvent.setup();
+    const creation = { code: "plan_limit_reached", message: "request rejected", correlation_id: integrationID, retryable: false, resource: "discovery_connections", limit: 5, use: 5 };
+    const POST = vi.fn(async () => ({ error: creation, response: new Response(JSON.stringify(creation), { status: 409 }) }));
+    renderSurface(discoveryClient({ POST }));
+    await user.click(await screen.findByRole("button", { name: "Configure GitHub" }));
+    const dialog = screen.getByRole("dialog", { name: "Configure GitHub" });
+    await user.type(within(dialog).getByRole("textbox", { name: /^Installation reference/ }), "ref:github/installation/test");
+    await user.click(within(dialog).getByRole("button", { name: "Save integration" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This organization uses 5 of 5 connections");
+    expect(screen.getByRole("alert")).toHaveTextContent("Disable a connection or cancel a pending setup");
+    expect(POST).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a sync 409 locked until the authoritative integration refetch succeeds", async () => {
     const user = userEvent.setup();
     const changed = { ...integration, name: "GitHub current", updated_at: "2026-08-19T00:02:00Z" };

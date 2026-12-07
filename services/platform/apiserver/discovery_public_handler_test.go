@@ -322,3 +322,27 @@ func TestDiscoveryPublicHandlerRejectsMutationHeaderAndBodyDrift(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanSyncCooldownWireContract(t *testing.T) {
+	const integration = "pid_82000001-0000-4000-8000-000000000001"
+	database := &discoveryCallDatabase{responses: map[string]json.RawMessage{
+		postgresExecutionPublicRequestSyncSQL: json.RawMessage(`{"outcome":"plan_sync_cooldown","retry_after_seconds":120,"next_eligible_at":"2026-12-06T18:02:00Z"}`),
+	}}
+	handler, err := NewDiscoveryPublicHTTPHandler(newTestDiscoveryPublicRepository(t, database), []byte(strings.Repeat("s", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := discoveryPublicRequest(t, fixtureRequestIdentity(t), http.MethodPost, "/api/v1/integrations/"+integration+"/sync", "syncIntegration", map[string]string{"id": integration})
+	request.Body = io.NopCloser(strings.NewReader("{}"))
+	request.ContentLength = 2
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "sync-public-idempotency")
+	request.Header.Set("If-Match", `"1"`)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusTooManyRequests || response.Header().Get("Retry-After") != "120" || response.Header().Get("Cache-Control") != "no-store" ||
+		!exactJSONFields(response.Body.Bytes(), "code", "message", "correlation_id", "retryable", "next_eligible_at") ||
+		!strings.Contains(response.Body.String(), `"code":"plan_sync_cooldown"`) || !strings.Contains(response.Body.String(), `"next_eligible_at":"2026-12-06T18:02:00Z"`) {
+		t.Fatalf("cooldown status=%d headers=%v body=%s", response.Code, response.Header(), response.Body)
+	}
+}

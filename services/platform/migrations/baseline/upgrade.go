@@ -31,9 +31,11 @@ const precedingV8Artifact = "d2cda4946d776a8567a5f13bf9a84c76265daab0cca3ea545d4
 
 const precedingV8PatchArtifact = "4f53c4f4bdddead836d985d17aac8e24ce9717ebb11c1f9af363440c3b6c3643"
 
+const precedingV9Artifact = "240c6eb1af04169ec286b96453cb46aead871df322da0f941b066b6d6b823201"
+
 func supportedPredecessor(artifact string) bool {
 	switch artifact {
-	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact, precedingRelationshipGraphArtifact, precedingV7Artifact, precedingV8Artifact, precedingV8PatchArtifact:
+	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact, precedingRelationshipGraphArtifact, precedingV7Artifact, precedingV8Artifact, precedingV8PatchArtifact, precedingV9Artifact:
 		return true
 	}
 	return false
@@ -98,7 +100,10 @@ var v8PatchOrder string
 //go:embed feature_v9.order
 var v9Order string
 
-//go:embed feature_v3_*.sql feature_v8_*.sql feature_v9_*.sql
+//go:embed feature_v10.order
+var v10Order string
+
+//go:embed feature_v3_*.sql feature_v8_*.sql feature_v9_*.sql feature_v10_*.sql
 var orderedSources embed.FS
 
 // Ensure installs an empty database or upgrades an existing sealed baseline.
@@ -112,7 +117,7 @@ func Ensure(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 		return refuse(StagePreconditions, "inspect schema", err)
 	}
 	if installed {
-		return UpgradeToV9(ctx, conn, checks...)
+		return UpgradeToV10(ctx, conn, checks...)
 	}
 	return Install(ctx, conn, checks...)
 }
@@ -120,38 +125,43 @@ func Ensure(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 // UpgradeToV2 preserves the original operator API for deployments that
 // update their binary before they update their release command.
 func UpgradeToV2(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
-	return UpgradeToV8(ctx, conn, checks...)
+	return UpgradeToV10(ctx, conn, checks...)
 }
 
 // UpgradeToV3 preserves the preceding release's operator entry point.
 func UpgradeToV3(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
-	return UpgradeToV8(ctx, conn, checks...)
+	return UpgradeToV10(ctx, conn, checks...)
 }
 
 // UpgradeToV5 preserves the preceding release's operator entry point.
 func UpgradeToV5(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
-	return UpgradeToV8(ctx, conn, checks...)
+	return UpgradeToV10(ctx, conn, checks...)
 }
 
 // UpgradeToV6 preserves the preceding release's operator entry point.
 func UpgradeToV6(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
-	return UpgradeToV8(ctx, conn, checks...)
+	return UpgradeToV10(ctx, conn, checks...)
 }
 
 // UpgradeToV7 preserves the preceding release's operator entry point.
 func UpgradeToV7(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
-	return UpgradeToV8(ctx, conn, checks...)
+	return UpgradeToV10(ctx, conn, checks...)
 }
 
 // UpgradeToV8 preserves the preceding release's operator entry point.
 func UpgradeToV8(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
-	return UpgradeToV9(ctx, conn, checks...)
+	return UpgradeToV10(ctx, conn, checks...)
 }
 
-// UpgradeToV9 applies the same DDL used by the fresh-install generator. The
+// UpgradeToV9 preserves the preceding release's operator entry point.
+func UpgradeToV9(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
+	return UpgradeToV10(ctx, conn, checks...)
+}
+
+// UpgradeToV10 applies the same DDL used by the fresh-install generator. The
 // transaction includes temporary privileges, all new objects, the new catalog
 // seal and caller-supplied readiness checks. Preserve preexisting privileges.
-func UpgradeToV9(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
+func UpgradeToV10(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 	if ctx == nil || conn == nil {
 		return refuse(StagePreconditions, "no connection", nil)
 	}
@@ -159,7 +169,7 @@ func UpgradeToV9(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 		return refuse(StageArtifact, "invalid release artifact", err)
 	}
 	if supportedPredecessor(Checksum()) {
-		return refuse(StageArtifact, "V9 artifact required", nil)
+		return refuse(StageArtifact, "V10 artifact required", nil)
 	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
@@ -252,6 +262,11 @@ func UpgradeToV9(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 			fallthrough
 		case precedingV8PatchArtifact:
 			if updates, err = appendOrderedDDL(updates, v9Order); err != nil {
+				return err
+			}
+			fallthrough
+		case precedingV9Artifact:
+			if updates, err = appendOrderedDDL(updates, v10Order); err != nil {
 				return err
 			}
 		}

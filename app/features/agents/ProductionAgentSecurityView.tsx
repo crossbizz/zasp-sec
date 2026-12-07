@@ -1,5 +1,7 @@
 "use client";
 
+import type { OrganizationPlan } from "../../../apps/web/api/generated";
+
 import { CaptureGettingStarted } from "../onboarding/CaptureGettingStarted";
 import { GettingStarted } from "../onboarding/GettingStarted";
 import { captureConsoleInteraction } from "../../analytics/browser";
@@ -19,7 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps,
 import type { APIClient } from "../../../apps/web/api/client";
 import { APIProductError, APITransportError, createAPIClient, requireAPIData } from "../../../apps/web/api/client";
 import { NOT_AN_AGENT_TAG, decodeAgentEvidencePackResponse, decodeAgentMutation, decodeAgentSessionPage, decodeCapabilityPage, decodeHomeSummary, decodeInventoryDetail, decodeInventoryPage, decodeRelationshipPage } from "../../../apps/web/api/decoders";
-import type { AgentEvidencePackResponse, ComplianceDownloadFormat, ComplianceExport, AgentMutation, AgentOwnershipInput, AgentSession, Capability, HomeSummary, InventoryDetail, InventorySummary, Relationship } from "../../../apps/web/api/generated";
+import type { AgentEvidencePackResponse, ComplianceDownloadFormat, ComplianceExport, AgentMutation, AgentOwnershipInput, AgentSession, Capability, HomeSummary, InventoryDetail, InventoryPage, InventorySummary, Relationship } from "../../../apps/web/api/generated";
 import { loadAllCursorPages } from "../../../apps/web/api/pagination";
 import { createEndpointMCPAPI } from "../../../apps/web/api/endpoint-mcp";
 import { createComplianceAPI } from "../sessions/compliance-api";
@@ -77,7 +79,7 @@ export function createProductionAgentSecurityAPI(client: APIClient = createAPICl
     listWorkforce: workforceAPI(client),
     reviewEvidence: reviewAPI(client),
     getPosture: postureAPI(client),
-    async listAgents(signal) { return (await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/agents", { params: { query: { cursor, limit: 100 } }, signal }), decodeInventoryPage), inventoryPageBounds)).items; },
+    async listAgents(signal) { return (await loadAllCursorPages((cursor) => readAgentPage(client, cursor, signal), { ...inventoryPageBounds, signal })).items; },
     async listTools(signal, inventoryClass) { return (await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/tools", { params: { query: { cursor, limit: 100, class: inventoryClass } }, signal }), decodeInventoryPage), inventoryPageBounds)).items; },
     async listIdentities(signal) { return (await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/identities", { params: { query: { cursor, limit: 100 } }, signal }), decodeInventoryPage), inventoryPageBounds)).items; },
     async listRuntimes(signal) { return (await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/runtimes", { params: { query: { cursor, limit: 100 } }, signal }), decodeInventoryPage), inventoryPageBounds)).items; },
@@ -104,6 +106,11 @@ export function createProductionAgentSecurityAPI(client: APIClient = createAPICl
 }
 
 const inventoryPageBounds = { maximumItems: 10_000, maximumPages: 100 } as const;
+const agentInventoryKey = "core:/discovery/assets";
+
+async function readAgentPage(client: APIClient, cursor?: string, signal?: AbortSignal): Promise<InventoryPage> {
+  return requireAPIData(await client.GET("/api/v1/agents", { params: { query: { cursor, limit: 100 } }, signal }), decodeInventoryPage);
+}
 
 type InventoryCategory = "agent" | "tool" | "identity" | "runtime" | "repository";
 
@@ -130,8 +137,12 @@ type AgentContext = {
   sessions: readonly AgentSession[];
 };
 
-export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI, mcpAPI: suppliedMCPAPI, gatewayAPI: suppliedGatewayAPI, canWrite = false }: { path: string; onNavigate(path: string): void; api?: ProductionAgentSecurityAPI; mcpAPI?: MCPInventoryAPI; gatewayAPI?: GatewayAPI; canWrite?: boolean }) {
-  const { client } = useAPI();
+export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI, mcpAPI: suppliedMCPAPI, gatewayAPI: suppliedGatewayAPI, canWrite = false, plan }: { path: string; onNavigate(path: string): void; api?: ProductionAgentSecurityAPI; mcpAPI?: MCPInventoryAPI; gatewayAPI?: GatewayAPI; canWrite?: boolean; plan?: OrganizationPlan }) {
+  const { client, queryScopeKey, queryGeneration } = useAPI();
+  const session = useOptionalSession();
+  const planRequired = session?.hasCapability("organization.plan.read") === true;
+  const evidenceEnabled = plan?.capabilities.generated_evidence_packs.enabled ?? !planRequired;
+  const bomEnabled = plan?.capabilities.posture.enabled ?? !planRequired;
   const api = useMemo(() => suppliedAPI ?? createProductionAgentSecurityAPI(client), [client, suppliedAPI]);
   // The MCP servers, the registry and an agent's access are read beside the
   // inventory. A caller that supplies its own inventory API supplies this one
@@ -142,6 +153,7 @@ export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI
   const search = typeof window === "undefined" ? "" : window.location.search;
   const initialDetailID = inventoryDetailIDFromSearch(search);
   const supported = connectedPaths.has(path);
+  const cursorAgents = path === "/discovery/assets" && suppliedAPI === undefined;
   const load = useCallback(async (signal?: AbortSignal): Promise<ConnectedData> => {
     switch (path) {
     case "/": return { kind: "home", value: await api.getHomeSummary(signal) };
@@ -153,14 +165,19 @@ export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI
     default: throw new Error("Production route unavailable");
     }
   }, [api, path]);
-  const query = useAPIQuery(`core:${path}`, load, supported);
+  const query = useAPIQuery(`core:${path}`, load, supported && !cursorAgents);
+  if (cursorAgents) {
+    if (queryScopeKey === null) return <State title="Agents" status="Revalidating inventory access…" />;
+    return <CursorAgentInventory key={JSON.stringify([queryScopeKey, queryGeneration])} client={client} api={api} mcpAPI={mcpAPI}
+      initialDetailID={initialDetailID} onNavigate={onNavigate} canWrite={canWrite} evidenceEnabled={evidenceEnabled} bomEnabled={bomEnabled} />;
+  }
   if (!supported) return <State title="Unavailable" alert="Product route unavailable" />;
   let content: ReactNode;
   if (query.status === "loading" || query.status === "idle") content = <State title="Loading" status="Loading authorized data…" />;
   else if (query.status === "forbidden") content = <State title="Forbidden" alert="Authorization rejected" />;
   else if (query.status === "error") content = <State title="Unavailable" alert="Product API unavailable" retry={() => void query.retry()} />;
   else if (!query.data) content = <State title="Empty" status="No records in this scope." />;
-  else content = <>{query.status === "stale" && <div role="alert" className="form-error">Showing stale data.</div>}<ConnectedDataView current={query.status === "success"} data={query.data} api={api} mcpAPI={mcpAPI} initialDetailID={initialDetailID} onNavigate={onNavigate} canWrite={canWrite} /></>;
+  else content = <>{query.status === "stale" && <div role="alert" className="form-error">Showing stale data.</div>}<ConnectedDataView current={query.status === "success"} data={query.data} api={api} mcpAPI={mcpAPI} initialDetailID={initialDetailID} onNavigate={onNavigate} canWrite={canWrite} evidenceEnabled={evidenceEnabled} bomEnabled={bomEnabled} /></>;
   if (path === "/inventory/tools") {
     return <ToolSections key={search} search={search} inventory={content} count={query.data?.kind === "inventory" ? query.data.values.length : undefined}
       mcpAPI={mcpAPI} gatewayAPI={gatewayAPI} initialDetailID={initialDetailID} canWrite={canWrite} onNavigate={onNavigate} />;
@@ -170,8 +187,8 @@ export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI
 
 const connectedPaths = new Set(["/", "/discovery/assets", "/inventory/tools", repositoryInventoryPath, "/identities", "/inventory/runtimes"]);
 
-function ConnectedDataView({ current, data, api, mcpAPI, initialDetailID, onNavigate, canWrite }: { current: boolean; data: ConnectedData; api: ProductionAgentSecurityAPI; mcpAPI: MCPInventoryAPI | null; initialDetailID: string; onNavigate(path: string): void; canWrite: boolean }) {
-  return data.kind === "home" ? <ConnectedHome current={current} value={data.value} onNavigate={onNavigate} /> : <ConnectedInventory key={data.category} current={current} title={data.title} category={data.category} values={data.values} api={api} mcpAPI={mcpAPI} initialDetailID={initialDetailID} canWrite={canWrite} onNavigate={onNavigate} />;
+function ConnectedDataView({ current, data, api, mcpAPI, initialDetailID, onNavigate, canWrite, evidenceEnabled, bomEnabled }: { current: boolean; data: ConnectedData; evidenceEnabled: boolean; bomEnabled: boolean; api: ProductionAgentSecurityAPI; mcpAPI: MCPInventoryAPI | null; initialDetailID: string; onNavigate(path: string): void; canWrite: boolean }) {
+  return data.kind === "home" ? <ConnectedHome current={current} value={data.value} onNavigate={onNavigate} /> : <ConnectedInventory key={data.category} current={current} title={data.title} category={data.category} values={data.values} api={api} mcpAPI={mcpAPI} initialDetailID={initialDetailID} canWrite={canWrite} onNavigate={onNavigate} evidenceEnabled={evidenceEnabled} bomEnabled={bomEnabled} />;
 }
 
 function ToolSections({ search, inventory, count, mcpAPI, gatewayAPI, initialDetailID, canWrite, onNavigate }: {
@@ -244,9 +261,73 @@ function OverviewSetupGuide(props: ComponentProps<typeof GettingStarted>) {
   return enabled ? <GettingStarted {...props} /> : null;
 }
 
+type AgentPageView = {
+  actions: ReactNode;
+  message: ReactNode;
+  showRows: boolean;
+  browsing: boolean;
+  allowSetup: boolean;
+  navigation: ReactNode;
+};
+
+type ConnectedInventoryProps = {
+  current: boolean;
+  title: string;
+  category: InventoryCategory;
+  evidenceEnabled: boolean;
+  bomEnabled: boolean;
+  values: readonly InventorySummary[];
+  api: ProductionAgentSecurityAPI;
+  mcpAPI: MCPInventoryAPI | null;
+  initialDetailID: string;
+  canWrite: boolean;
+  onNavigate(path: string): void;
+  pageView?: AgentPageView;
+};
+
+function CursorAgentInventory({ client, ...props }: Omit<ConnectedInventoryProps, "current" | "title" | "category" | "values" | "pageView"> & { client: APIClient }) {
+  const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
+  const [fullScope, setFullScope] = useState(false);
+  const cursor = cursors.at(-1);
+  const read = useCallback(async (signal?: AbortSignal) => ({ cursor, page: await readAgentPage(client, cursor, signal) }), [client, cursor]);
+  const pageRequest = useAPIQuery(agentInventoryKey, read, !fullScope);
+  const fullRequest = useAPIQuery(agentInventoryKey, props.api.listAgents, fullScope);
+  const cursorRejected = !fullScope && cursor !== undefined && pageRequest.error instanceof APIProductError && pageRequest.error.status === 404;
+  const page = !cursorRejected && pageRequest.data?.cursor === cursor ? pageRequest.data?.page : undefined;
+  const activeRequest = fullScope ? fullRequest : pageRequest;
+  const values = fullScope ? fullRequest.data : page?.items;
+  const next = page?.page_info.next_cursor;
+  const nextCursor = next && !cursors.includes(next) ? next : undefined;
+  const firstPage = cursors.length === 1;
+  const current = activeRequest.status === "success" || activeRequest.status === "empty";
+
+  const navigation = !fullScope && !cursorRejected && (!firstPage || nextCursor) && <nav aria-label="Agents pages" className="table-pagination">
+    <span aria-current="page">Page {cursors.length}</span>
+    <span className="table-pagination__controls">
+      <Button type="button" disabled={firstPage} onClick={() => setCursors((items) => items.length > 1 ? items.slice(0, -1) : items)}>Previous</Button>
+      <Button type="button" disabled={!nextCursor} onClick={() => { if (nextCursor) setCursors((items) => items.includes(nextCursor) ? items : [...items, nextCursor]); }}>Next</Button>
+    </span>
+  </nav>;
+
+  let message: ReactNode;
+  if (cursorRejected) {
+    message = <p role="alert">This inventory page has expired. <Button onClick={() => setCursors([undefined])}>Return to first page</Button></p>;
+  } else if (activeRequest.status === "forbidden") {
+    message = <p role="alert">Inventory is unavailable in this scope.</p>;
+  } else if (activeRequest.status === "error" || activeRequest.status === "stale") {
+    message = <p role="alert">{values ? "Showing stale inventory." : "Inventory could not be loaded."} <Button onClick={() => void activeRequest.retry()}>Retry</Button></p>;
+  } else if (!values) {
+    message = <p role="status">{fullScope ? "Loading all authorized agents for search and filters…" : "Loading authorized agents…"}</p>;
+  }
+
+  const actions = <Button onClick={() => setFullScope(!fullScope)}>{fullScope ? "Browse agent pages" : "Search and filter all agents"}</Button>;
+  return <ConnectedInventory {...props} current={current} title="Agents" category="agent" values={values ?? []}
+    pageView={{ actions, navigation, message, showRows: Boolean(values), browsing: !fullScope, allowSetup: fullScope || firstPage && !next }} />;
+}
+
 const inventoryGuide = { agent: "agents", identity: "identities", runtime: "runtimes", tool: "tools" } as const;
 
-function ConnectedInventory({ current, title, category, values, api, mcpAPI, initialDetailID, canWrite, onNavigate }: { current: boolean; title: string; category: InventoryCategory; values: readonly InventorySummary[]; api: ProductionAgentSecurityAPI; mcpAPI: MCPInventoryAPI | null; initialDetailID: string; canWrite: boolean; onNavigate(path: string): void }) {
+function ConnectedInventory({ current, title, category, values, api, mcpAPI, initialDetailID, canWrite, onNavigate, evidenceEnabled, bomEnabled, pageView }: ConnectedInventoryProps) {
   const purposeSession = useOptionalSession();
   const [mutatedRows, setMutatedRows] = useState<Record<string, InventorySummary>>({});
   const rows = values.map((value) => mutatedRows[value.id] && mutatedRows[value.id].version >= value.version ? mutatedRows[value.id] : value);
@@ -257,11 +338,12 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
   // source is unknown and is not counted here.
   const inactiveCount = rows.filter((row) => row.activity_state === "inactive" && row.management_state !== "dismissed").length;
   // The Dismissed filter exists only while something is dismissed.
-  const filter = requestedFilter === "dismissed" && dismissedCount === 0 ? "all" : requestedFilter;
+  const filter = pageView?.browsing || requestedFilter === "dismissed" && dismissedCount === 0 ? "all" : requestedFilter;
   // A dismissed agent is a recorded false positive: it leaves the agent list
   // and stays reachable under its own filter.
   const visibleRows = category !== "agent" ? rows : filter === "all" ? rows.filter((row) => row.management_state !== "dismissed") : filter === "inactive" ? rows.filter((row) => row.activity_state === "inactive" && row.management_state !== "dismissed") : rows.filter((row) => row.management_state === filter);
   const paged = usePagedRows(visibleRows, inventoryRowText);
+  const displayedRows = pageView?.browsing ? visibleRows : paged.rows;
   const [selected, setSelected] = useState<InventoryDetail | null>(null);
   const repositoryIntegration = category === "repository"
     ? selected?.sources.find(source => source.provider === "github" && source.winning)?.integration_id
@@ -389,13 +471,15 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
       } else setMutationError("The response was interrupted. Retry reuses the exact ownership change.");
     } finally { setSaving(false); }
   };
-  const inventoryTable = current && rows.length === 0 && !initialDetailID && category !== "repository"
+  const inventoryTable = pageView?.showRows === false ? null
+    : current && pageView?.allowSetup !== false && rows.length === 0 && !initialDetailID && category !== "repository"
     ? <CaptureGettingStarted kind={inventoryGuide[category]} onNavigate={onNavigate} />
-    : <Card>{rows.length === 0 ? <p>No records in this scope.</p> : visibleRows.length === 0 ? <p>{filter === "unmanaged" ? "No unmanaged agents in this scope." : filter === "inactive" ? "No inactive agents in this scope. An agent with no activity source is reported as unknown, not inactive." : "Every agent found in this scope was dismissed."}</p> : <><TableFilter paged={paged} label={`Filter ${title}`} placeholder="Filter by name, source or owner" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Name</th><th>Source</th><th>Location</th>{category === "agent" && <th>Found by</th>}{category === "agent" && <th>Status</th>}{category === "agent" && <th>Activity</th>}<th>Owner</th><th>Freshness</th><th>Last seen</th></tr></thead><tbody>{paged.rows.map((item) => <tr key={item.id}><td><button className="row-title" title={item.name} aria-label={`Open ${item.name}`} onClick={() => open(item)}>{item.name}</button></td><td><span className="provider-cell"><ProviderLogo provider={item.provider} /><span className="cell-copy" title={sourceLabel(item)}>{sourceLabel(item)}</span></span></td><td>{locationLabel(item)}</td>{category === "agent" && <td>{discoveryMethodLabels[item.discovery.method]}</td>}{category === "agent" && <td>{managementStateLabels[item.management_state]}</td>}{category === "agent" && <td>{activityLabel(item)}</td>}<td>{item.owner || "Unowned"}</td><td>{item.freshness_state}</td><td><Time value={item.last_seen} /></td></tr>)}</tbody></table></div><TablePagination paged={paged} label={title} /></>}</Card>;
-  return <div className={category === "tool" ? undefined : "page"}>{category !== "tool" && <PageHeader title={title} description="Authorized canonical inventory." />}{detailError && <div role="alert">Inventory detail unavailable</div>}{category === "agent" && rows.length > 0 && <div role="group" aria-label="Agent filter" className="page-actions"><Button aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All agents ({rows.length - dismissedCount})</Button><Button aria-pressed={filter === "unmanaged"} onClick={() => setFilter("unmanaged")}>Unmanaged ({unmanagedCount})</Button><Button aria-pressed={filter === "inactive"} onClick={() => setFilter("inactive")}>Inactive ({inactiveCount})</Button>{dismissedCount > 0 && <Button aria-pressed={filter === "dismissed"} onClick={() => setFilter("dismissed")}>Dismissed ({dismissedCount})</Button>}</div>}{category === "agent" && api.listWorkforce ? <SectionTabs sections={[{id:"discovered",label:"Discovered agents",content:inventoryTable},{id:"workforce",label:"Security workforce",content:<WorkforceInventory list={api.listWorkforce} onViewSecurityAgents={purposeSession?.hasCapability("security-agents.read") ? () => onNavigate("/protect/security-agents") : undefined} />}]}/> : inventoryTable}{selected && <Drawer open title={selected.summary.name} closeDisabled={saving} onClose={close}><div className="detail-content">{category === "agent" && agentContext && api.getPosture && <AgentPosture key={selected.summary.id} agent={selected.summary.id} capabilities={agentContext.capabilities} getPosture={api.getPosture} />}{category === "agent" && api.reviewEvidence && <InventoryReview key={selected.summary.id} id={selected.summary.id} purposes={["agent_discovery_verify","agent_purpose_draft"]} review={api.reviewEvidence} />}<h3>Canonical record</h3><code>{selected.summary.id}</code><h3>Ownership</h3><p>{selected.summary.owner || "Unowned"} · {selected.summary.team || "No team"}</p>{repositoryIntegration && purposeSession?.status === "authenticated" && purposeSession.hasCapability("integrations.read") &&
+    : <Card>{pageView?.browsing && visibleRows.length === 0 ? <p>No agents to display on this page.</p> : rows.length === 0 ? <p>No records in this scope.</p> : visibleRows.length === 0 ? <p>{filter === "unmanaged" ? "No unmanaged agents in this scope." : filter === "inactive" ? "No inactive agents in this scope. An agent with no activity source is reported as unknown, not inactive." : "Every agent found in this scope was dismissed."}</p> : <>{!pageView?.browsing && <TableFilter paged={paged} label={`Filter ${title}`} placeholder="Filter by name, source or owner" />}<div className="table-scroll"><table className="data-table"><thead><tr><th>Name</th><th>Source</th><th>Location</th>{category === "agent" && <th>Found by</th>}{category === "agent" && <th>Status</th>}{category === "agent" && <th>Activity</th>}<th>Owner</th><th>Freshness</th><th>Last seen</th></tr></thead><tbody>{displayedRows.map((item) => <tr key={item.id}><td><button className="row-title" title={item.name} aria-label={`Open ${item.name}`} onClick={() => open(item)}>{item.name}</button></td><td><span className="provider-cell"><ProviderLogo provider={item.provider} /><span className="cell-copy" title={sourceLabel(item)}>{sourceLabel(item)}</span></span></td><td>{locationLabel(item)}</td>{category === "agent" && <td>{discoveryMethodLabels[item.discovery.method]}</td>}{category === "agent" && <td>{managementStateLabels[item.management_state]}</td>}{category === "agent" && <td>{activityLabel(item)}</td>}<td>{item.owner || "Unowned"}</td><td>{item.freshness_state}</td><td><Time value={item.last_seen} /></td></tr>)}</tbody></table></div>{!pageView?.browsing && <TablePagination paged={paged} label={title} />}</>}</Card>;
+  const discoveredInventory = <>{pageView?.message}{inventoryTable}{pageView?.navigation}</>;
+  return <div className={category === "tool" ? undefined : "page"}>{category !== "tool" && <PageHeader title={title} description="Authorized canonical inventory." actions={pageView?.actions} />}{detailError && <div role="alert">Inventory detail unavailable</div>}{category === "agent" && !pageView?.browsing && rows.length > 0 && <div role="group" aria-label="Agent filter" className="page-actions"><Button aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All agents ({rows.length - dismissedCount})</Button><Button aria-pressed={filter === "unmanaged"} onClick={() => setFilter("unmanaged")}>Unmanaged ({unmanagedCount})</Button><Button aria-pressed={filter === "inactive"} onClick={() => setFilter("inactive")}>Inactive ({inactiveCount})</Button>{dismissedCount > 0 && <Button aria-pressed={filter === "dismissed"} onClick={() => setFilter("dismissed")}>Dismissed ({dismissedCount})</Button>}</div>}{category === "agent" && api.listWorkforce ? <SectionTabs sections={[{id:"discovered",label:"Discovered agents",content:discoveredInventory},{id:"workforce",label:"Security workforce",content:<WorkforceInventory list={api.listWorkforce} onViewSecurityAgents={purposeSession?.hasCapability("security-agents.read") ? () => onNavigate("/protect/security-agents") : undefined} />}]}/> : discoveredInventory}{selected && <Drawer open title={selected.summary.name} closeDisabled={saving} onClose={close}><div className="detail-content">{category === "agent" && agentContext && api.getPosture && <AgentPosture key={"posture-" + selected.summary.id} agent={selected.summary.id} capabilities={agentContext.capabilities} getPosture={api.getPosture} />}{category === "agent" && api.reviewEvidence && <InventoryReview key={"review-" + selected.summary.id} id={selected.summary.id} purposes={["agent_discovery_verify","agent_purpose_draft"]} review={api.reviewEvidence} />}<h3>Canonical record</h3><code>{selected.summary.id}</code><h3>Ownership</h3><p>{selected.summary.owner || "Unowned"} · {selected.summary.team || "No team"}</p>{repositoryIntegration && purposeSession?.status === "authenticated" && purposeSession.hasCapability("integrations.read") &&
   <GitHubRepositoryCoverage key={selected.summary.id} integrationID={repositoryIntegration} repositoryID={selected.summary.id} scope={purposeSession}
     canWrite={purposeSession.hasCapability("integrations.write")} onNavigate={onNavigate} />}
-<AttributionSection item={selected.summary} disabled={saving || pending !== null} onAssign={canWrite && category === "agent" ? (suggestedOwner, suggestedTeam) => { setOwner(suggestedOwner); if (suggestedTeam !== null) setTeam(suggestedTeam); } : undefined} />{canWrite && category === "agent" && <section aria-label="Agent ownership controls"><Field label="Owner" value={owner} disabled={saving || pending !== null} maxLength={128} onChange={(event) => setOwner(event.target.value)} /><Field label="Team" value={team} disabled={saving || pending !== null} maxLength={128} onChange={(event) => setTeam(event.target.value)} /><Field label="Tags" hint="Comma-separated, up to 32 tags." value={tags} disabled={saving || pending !== null} maxLength={2078} onChange={(event) => setTags(event.target.value)} />{selected.summary.discovery.method !== "declared" && <div className="checkbox-field"><label><input type="checkbox" checked={notAnAgent} disabled={saving || pending !== null} onChange={(event) => setNotAnAgent(event.target.checked)} /> Not an agent</label><small>Marks this as a false positive and removes it from the agent list. An owner and team are needed so the decision has a name on it.</small></div>}<Button disabled={saving} onClick={() => void save()}>{pending ? "Retry ownership change" : "Save ownership"}</Button></section>}{mutationError && <p role="alert">{mutationError}</p>}<h3>Evidence and freshness</h3><p>{selected.summary.evidence_id} · observed <Time value={selected.summary.observed_at} /> · {selected.summary.freshness_state}</p><h3>How it was found</h3><p>{sourceLabel(selected.summary)} · {discoveryMethodLabels[selected.summary.discovery.method]}{category === "agent" ? ` · ${selected.summary.management_state === "dismissed" ? "Dismissed: marked as not an agent" : selected.summary.management_state === "unmanaged" ? "Unmanaged: no owner has claimed this agent" : "Managed"}` : ""}</p>{category === "agent" && <>{purposeSession?.status === "authenticated" && purposeSession.hasCapability("policies.write") && <Button onClick={() => onNavigate(activityLink({ kind: "purpose", id: selected.summary.id }, purposeSession))}>Review agent purpose</Button>}<h3>Activity</h3><p>{activityLabel(selected.summary)}{selected.summary.activity_state === "unknown" ? ". No runtime session or provider log names this agent, so whether it is in use is not known." : selected.summary.activity_state === "inactive" && selected.summary.last_activity_at === null ? ". The provider reports its execution role unused for 90 days." : ""}</p></>}{selected.summary.discovery.signals.length > 0 && <ul aria-label="Discovery signals">{selected.summary.discovery.signals.map((signal) => <li key={signal}><code>{signal}</code>{signal.startsWith("egress:") ? " — seen at run time: this workload resolved the service's name and connected to it" : signal.startsWith("invoke:") ? " — seen in the provider's audit log: this identity invoked a model" : signal.startsWith("surface:") ? " — the platform's own API lists this under one of its AI features" : signal.startsWith("iam:") ? " — the roles or policies of the identity it runs as allow model calls" : signal.startsWith("model:") ? " — the platform's API names the model provider this serves or calls" : ""}</li>)}</ul>}{category === "agent" && selected.summary.discovery.signals.length > 0 && <p><Button onClick={() => downloadAIBillOfMaterials(selected.summary)}>Download AI bill of materials</Button></p>}{category === "agent" && api.getAgentEvidencePack && <section aria-label="Evidence pack"><h3>Evidence pack</h3><p>One document for an auditor: how this agent was found, its findings with framework references, Security Agent actions with approvals, and red team results. It holds what you can read.</p><Button disabled={packState.busy} onClick={() => void downloadEvidencePack(selected.summary)}>{packState.busy && packState.agent === selected.summary.id ? "Generating evidence pack…" : "Download evidence pack"}</Button>{packState.agent === selected.summary.id && packState.error && <p role="alert">{packState.error}</p>}{packState.agent === selected.summary.id && packState.notice && <p role="status">{packState.notice}</p>}{api.requestRetainedEvidencePack && <div aria-label="Retained evidence pack"><p>A retained pack is stored as a compliance export: it is captured once, kept until it expires and can be downloaded again. It needs fresh authentication and the compliance permissions. Security Agent runs owned by the workflow executor are only in the pack generated above.</p><Button disabled={retained.busy} onClick={() => void requestRetainedPack(selected.summary)}>Request retained evidence pack</Button>{retained.agent === selected.summary.id && retained.job && <div aria-label="Retained evidence pack status"><p><code>{retained.job.id}</code> · {retained.job.status === "pending" ? "queued for the export worker" : retained.job.status === "completed" ? "stored" : `failed: ${retained.job.failure_code ?? "unavailable"}`} · expires <Time value={retained.job.expires_at} /></p><Button disabled={retained.busy} onClick={() => void refreshRetainedPack()}>Refresh retained pack status</Button>{retained.job.status === "completed" && <><Button disabled={retained.busy} onClick={() => void downloadRetainedPack(selected.summary, "json")}>Download retained JSON</Button><Button disabled={retained.busy} onClick={() => void downloadRetainedPack(selected.summary, "human")}>Download retained Markdown</Button><Button disabled={retained.busy} onClick={() => void downloadRetainedPack(selected.summary, "csv")}>Download retained CSV</Button></>}</div>}{retained.agent === selected.summary.id && retained.error && <p role="alert">{retained.error}</p>}{retained.agent === selected.summary.id && retained.notice && <p role="status">{retained.notice}</p>}</div>}</section>}<InventoryRelationships key={selected.summary.id} item={selected.summary} onNavigate={onNavigate} /><h3>Source authority</h3><p>{selected.sources.length} source observation{selected.sources.length === 1 ? "" : "s"} · confidence {selected.summary.confidence_basis_points / 100}%</p>{category === "agent" && mcpAPI && <AgentAccessPanel key={selected.summary.id} api={mcpAPI} agentID={selected.summary.id} />}{category === "agent" && agentContext && <AgentContextDetail value={agentContext} agentID={selected.summary.id} onNavigate={onNavigate} />}</div></Drawer>}</div>;
+<AttributionSection item={selected.summary} disabled={saving || pending !== null} onAssign={canWrite && category === "agent" ? (suggestedOwner, suggestedTeam) => { setOwner(suggestedOwner); if (suggestedTeam !== null) setTeam(suggestedTeam); } : undefined} />{canWrite && category === "agent" && <section aria-label="Agent ownership controls"><Field label="Owner" value={owner} disabled={saving || pending !== null} maxLength={128} onChange={(event) => setOwner(event.target.value)} /><Field label="Team" value={team} disabled={saving || pending !== null} maxLength={128} onChange={(event) => setTeam(event.target.value)} /><Field label="Tags" hint="Comma-separated, up to 32 tags." value={tags} disabled={saving || pending !== null} maxLength={2078} onChange={(event) => setTags(event.target.value)} />{selected.summary.discovery.method !== "declared" && <div className="checkbox-field"><label><input type="checkbox" checked={notAnAgent} disabled={saving || pending !== null} onChange={(event) => setNotAnAgent(event.target.checked)} /> Not an agent</label><small>Marks this as a false positive and removes it from the agent list. An owner and team are needed so the decision has a name on it.</small></div>}<Button disabled={saving} onClick={() => void save()}>{pending ? "Retry ownership change" : "Save ownership"}</Button></section>}{mutationError && <p role="alert">{mutationError}</p>}<h3>Evidence and freshness</h3><p>{selected.summary.evidence_id} · observed <Time value={selected.summary.observed_at} /> · {selected.summary.freshness_state}</p><h3>How it was found</h3><p>{sourceLabel(selected.summary)} · {discoveryMethodLabels[selected.summary.discovery.method]}{category === "agent" ? ` · ${selected.summary.management_state === "dismissed" ? "Dismissed: marked as not an agent" : selected.summary.management_state === "unmanaged" ? "Unmanaged: no owner has claimed this agent" : "Managed"}` : ""}</p>{category === "agent" && <>{purposeSession?.status === "authenticated" && purposeSession.hasCapability("policies.write") && <Button onClick={() => onNavigate(activityLink({ kind: "purpose", id: selected.summary.id }, purposeSession))}>Review agent purpose</Button>}<h3>Activity</h3><p>{activityLabel(selected.summary)}{selected.summary.activity_state === "unknown" ? ". No runtime session or provider log names this agent, so whether it is in use is not known." : selected.summary.activity_state === "inactive" && selected.summary.last_activity_at === null ? ". The provider reports its execution role unused for 90 days." : ""}</p></>}{selected.summary.discovery.signals.length > 0 && <ul aria-label="Discovery signals">{selected.summary.discovery.signals.map((signal) => <li key={signal}><code>{signal}</code>{signal.startsWith("egress:") ? " — seen at run time: this workload resolved the service's name and connected to it" : signal.startsWith("invoke:") ? " — seen in the provider's audit log: this identity invoked a model" : signal.startsWith("surface:") ? " — the platform's own API lists this under one of its AI features" : signal.startsWith("iam:") ? " — the roles or policies of the identity it runs as allow model calls" : signal.startsWith("model:") ? " — the platform's API names the model provider this serves or calls" : ""}</li>)}</ul>}{category === "agent" && bomEnabled && selected.summary.discovery.signals.length > 0 && <p><Button onClick={() => downloadAIBillOfMaterials(selected.summary)}>Download AI bill of materials</Button></p>}{category === "agent" && api.getAgentEvidencePack && <section aria-label="Evidence pack"><h3>Evidence pack</h3>{!evidenceEnabled && <p>Generating new evidence packs is unavailable on this organization’s plan.</p>}<p>One document for an auditor: how this agent was found, its findings with framework references, Security Agent actions with approvals, and red team results. It holds what you can read.</p><Button disabled={!evidenceEnabled || packState.busy} onClick={() => void downloadEvidencePack(selected.summary)}>{packState.busy && packState.agent === selected.summary.id ? "Generating evidence pack…" : "Download evidence pack"}</Button>{packState.agent === selected.summary.id && packState.error && <p role="alert">{packState.error}</p>}{packState.agent === selected.summary.id && packState.notice && <p role="status">{packState.notice}</p>}{api.requestRetainedEvidencePack && <div aria-label="Retained evidence pack"><p>A retained pack is stored as a compliance export: it is captured once, kept until it expires and can be downloaded again. It needs fresh authentication and the compliance permissions. Security Agent runs owned by the workflow executor are only in the pack generated above.</p><Button disabled={!evidenceEnabled || retained.busy} onClick={() => void requestRetainedPack(selected.summary)}>Request retained evidence pack</Button>{retained.agent === selected.summary.id && retained.job && <div aria-label="Retained evidence pack status"><p><code>{retained.job.id}</code> · {retained.job.status === "pending" ? "queued for the export worker" : retained.job.status === "completed" ? "stored" : `failed: ${retained.job.failure_code ?? "unavailable"}`} · expires <Time value={retained.job.expires_at} /></p><Button disabled={retained.busy} onClick={() => void refreshRetainedPack()}>Refresh retained pack status</Button>{retained.job.status === "completed" && <><Button disabled={retained.busy} onClick={() => void downloadRetainedPack(selected.summary, "json")}>Download retained JSON</Button><Button disabled={retained.busy} onClick={() => void downloadRetainedPack(selected.summary, "human")}>Download retained Markdown</Button><Button disabled={retained.busy} onClick={() => void downloadRetainedPack(selected.summary, "csv")}>Download retained CSV</Button></>}</div>}{retained.agent === selected.summary.id && retained.error && <p role="alert">{retained.error}</p>}{retained.agent === selected.summary.id && retained.notice && <p role="status">{retained.notice}</p>}</div>}</section>}<InventoryRelationships key={"relationships-" + selected.summary.id} item={selected.summary} onNavigate={onNavigate} /><h3>Source authority</h3><p>{selected.sources.length} source observation{selected.sources.length === 1 ? "" : "s"} · confidence {selected.summary.confidence_basis_points / 100}%</p>{category === "agent" && mcpAPI && <AgentAccessPanel key={"access-" + selected.summary.id} api={mcpAPI} agentID={selected.summary.id} />}{category === "agent" && agentContext && <AgentContextDetail value={agentContext} agentID={selected.summary.id} onNavigate={onNavigate} />}</div></Drawer>}</div>;
 }
 
 const evidencePackStatusLabels = { complete: "complete", truncated: "more records than the pack holds", not_permitted: "not readable with your access", browser_session_required: "needs a browser session", unavailable: "could not be read" } as const;

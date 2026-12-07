@@ -1,0 +1,37 @@
+---
+title: Organization plans
+description: Compare shared SaaS plans, check usage, and understand how discovery and sync limits apply.
+---
+
+**Plan & usage** shows the current organization’s plan, terms, limits, and usage where organization plans are enabled. Your membership role determines the actions you can take in that organization. When you switch organizations, Zasp checks the new organization’s plan and your permissions there.
+
+## Plan limits
+
+Prices are in USD per organization per year. An operator applies the agreed paid plan to the organization.
+
+| Allowance | Free | Startup | Enterprise starting allowance |
+| --- | --- | --- | --- |
+| Annual price | $0 | $5,000 | From $20,000 |
+| Discovery connections | 0 | 5 | 20 |
+| Workspaces | 1 | 1 | 3 |
+| Environments | 3 | 3 | 9 |
+| Hosted syncs | 0 | 1 per source per rolling 24 hours | 1 per source per rolling 24 hours |
+| Visible sync history | None | 30 days | 90 days |
+
+Use Free to run the local `zaspctl` scanner and explore synthetic examples. The local scanner works without sign-in and writes reports to your device. **Run a local scan** gives build instructions. New hosted customer-data processing and outbound invitations require a paid entitlement. Existing invitations to join another organization work from any plan. [Local scanner and signed releases](/sign-up#run-a-local-scan)
+
+Startup includes live inventory, ownership, evidence-backed findings, supported attack paths, and per-agent CycloneDX JSON. Enterprise adds framework and audit views and generated per-agent evidence packs in JSON and Markdown. Managed endpoints, hosted runtime, hosted code assessments, and scheduled testing remain gated for new Enterprise grants until Zasp can enforce the contracted scope. Corporate single sign-on remains unavailable pending a separate provider release check. [Integrations](/integrations/overview) · [Compliance](/concepts/compliance)
+
+## Connection and sync usage
+
+A discovery integration counts once in the environment it reads. Connecting the same AWS account, GitHub organization, or Kubernetes cluster in a second environment uses a second slot. Pending authorizations reserve slots while they are open. Reconnecting an existing integration uses its original slot. Disconnect an unneeded integration to make room for another. Pricing has no per-agent or per-employee charge.
+
+Initial, manual, and scheduled syncs share the same rolling per-source allowance. If a sync is already within its cooldown window, the API gives the next eligible time. An agreed Enterprise grant may set a shorter sync interval within the supported collector bounds.
+
+The history window controls which sync records and details you can open. The current inventory, open findings, and freshness from the last good sync remain available to authorized readers. The existing data retention controls govern deletion. [Inventory model](/concepts/inventory-model) · [API errors](/api/overview#errors)
+
+## Existing agreements and term changes
+
+An organization still on its previous terms shows **Existing agreement** until an operator assigns the agreed plan. If a new allowance is smaller than your existing usage, you can view authorized history and disconnect or remove resources. New capacity is available once usage falls below the allowance or an authorized operator applies a larger entitlement.
+
+An expired paid term normally falls back to Free capacity, with historical reads and cleanup still available to authorized members. An operator can record a contracted transition. Existing live enforcement follows its approved operating policy until the operator completes its transition.

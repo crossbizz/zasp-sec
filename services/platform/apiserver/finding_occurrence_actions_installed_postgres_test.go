@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
 )
 
@@ -24,6 +25,49 @@ func TestV8TF06TF07FindingDispositionOnInstalledBaseline(t *testing.T) {
 	approvalViewer := b.member("read_only_viewer", "view")
 	finding, first, sibling, e1, e2, siblingSubject := b.id(), b.id(), b.id(), b.id(), b.id(), b.id()
 	hiddenFinding, hiddenOccurrence, hiddenRequest := "pid_00000000-0000-4000-8000-000000000001", b.id(), b.id()
+	posture, deniedPosture := b.id(), b.id()
+	b.seed(func() {
+		b.exec(`INSERT INTO public.zasp_risk_findings(organization_id,workspace_id,environment_id,id,source,title,severity,status)
+VALUES($1,$2,$3,$4,'posture','Visible posture finding','high','open'),($1,$2,$3,$5,'posture','Restricted posture finding','high','open'),
+ ($1,$2,$3,'pid_00000000-0000-4000-8000-000000000002','prowler','Unattached finding','high','open')`, b.o, b.w, b.e, posture, deniedPosture)
+		b.exec(`INSERT INTO public.zasp_risk_finding_evidence VALUES($1,$2,$3,$4,1,$6),($1,$2,$3,$5,1,$6)`, b.o, b.w, b.e, posture, deniedPosture, e1)
+	})
+	pageTargets := func(after string) json.RawMessage {
+		t.Helper()
+		var value json.RawMessage
+		if err := b.login("zasp_svc_api").QueryRow(b.ctx, `SELECT zasp_authorization80.finding_page_targets($1,$2,$3,NULLIF($4,''),1)`, b.o, b.w, b.e, after).Scan(&value); err != nil {
+			t.Fatalf("resolve bounded finding page: %v", err)
+		}
+		return value
+	}
+	firstLegacy, secondLegacy := min(posture, deniedPosture), max(posture, deniedPosture)
+	for after, expected := range map[string]string{"": firstLegacy, firstLegacy: secondLegacy} {
+		var targets []struct {
+			ID      string `json:"id"`
+			Kind    string `json:"kind"`
+			Version int64  `json:"version"`
+		}
+		if err := json.Unmarshal(pageTargets(after), &targets); err != nil || len(targets) != 1 || targets[0].ID != expected || targets[0].Kind != "finding" || targets[0].Version != 1 {
+			t.Fatalf("ordered bounded page must skip unattached Prowler records: %+v, %v", targets, err)
+		}
+	}
+	if got := pageTargets(secondLegacy); string(got) != "[]" {
+		t.Fatalf("bounded page did not end after the last legacy finding: %s", got)
+	}
+	checked, err := b.checked(approvalViewer, RoutedOperation{OperationID: "listFindings"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundedGrant, _ := requestAuthorizationFromContext(checked)
+	boundedGrant.boundedFindingPage = true
+	boundedGrant, err = attestAuthorization(boundedGrant, b.authorizer.AttestationKey, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundedProof, err := authorizationProofJSON(boundedGrant)
+	if err != nil {
+		t.Fatal(err)
+	}
 	b.seed(func() {
 		b.exec(`INSERT INTO public.zasp_inventory_entities(organization_id,workspace_id,environment_id,id,kind,display_name,state,first_seen_at,last_seen_at,product_kind)
 VALUES($1,$2,$3,$4,'repository','Restricted repository','active',now(),now(),'asset')`, b.o, b.w, b.e, siblingSubject)
@@ -53,9 +97,28 @@ VALUES($1,$2,$3,$5,$4,'visible-without-request','environment',$3,'high','high','
 		b.exec(`INSERT INTO zasp_code_cloud.finding_exception_requests(organization_id,workspace_id,environment_id,request_id,finding_id,occurrence_id,requester_id,reason,evidence_id,expires_at,state)
 VALUES($1,$2,$3,$4,$5,$6,$7,'Hidden reason',$8,now()+interval '1 hour','pending')`, b.o, b.w, b.e, hiddenRequest, hiddenFinding, hiddenOccurrence, requester.identity.PrincipalID.String(), e2)
 	})
+	if got := pageTargets(""); string(got) != "null" {
+		t.Fatalf("Code Cloud scope must resolve the full authorization graph: %s", got)
+	}
+	func() {
+		tx, err := b.login("zasp_svc_api").Begin(b.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(b.ctx)
+		if _, err := tx.Exec(b.ctx, `SELECT zasp_authorization80.fence($1::text)`, string(boundedProof)); err != nil {
+			t.Fatalf("establish bounded fence: %v", err)
+		}
+		var payload json.RawMessage
+		err = tx.QueryRow(b.ctx, `SELECT zasp_authorization80.risk_page('finding',$1,$2,$3,NULL,1)`, b.o, b.w, b.e).Scan(&payload)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "40001" {
+			t.Fatalf("bounded page must restart when Code Cloud appeared after resolution: %v", err)
+		}
+	}()
 	checker := b.authorizer.Checker
 	b.authorizer.Checker = authorizationDecisionFunc(func(ctx context.Context, request authorization.CheckRequest) (authorization.Decision, error) {
-		if request.ResourceID == siblingSubject && (request.Permission != "view" || request.PrincipalID == approvalViewer.identity.PrincipalID.String()) {
+		if request.ResourceID == deniedPosture || request.ResourceID == siblingSubject && (request.Permission != "view" || request.PrincipalID == approvalViewer.identity.PrincipalID.String()) {
 			return authorization.Decision{Allowed: false, ModelID: installedModel}, nil
 		}
 		return checker.Check(ctx, request)
@@ -150,6 +213,28 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'Hidden reason',$8,now()+interval '1 hour','pending'
 	ordinary := b.serve(handler, approvalViewer, "listFindings", http.MethodGet, "/api/v1/findings?limit=25", nil, "", nil)
 	if ordinary.Code != http.StatusOK || !bytes.Contains(ordinary.Body.Bytes(), []byte(hiddenFinding)) || bytes.Contains(ordinary.Body.Bytes(), []byte("exception_request")) {
 		t.Fatalf("ordinary list unexpectedly projected exception data: %d %s", ordinary.Code, ordinary.Body)
+	}
+	queue := b.serve(handler, approvalViewer, "listFindings", http.MethodGet, "/api/v1/findings?view=all&limit=25", nil, "", nil)
+	var queuePage struct {
+		Items   []RiskFinding       `json:"items"`
+		Summary findingQueueSummary `json:"summary"`
+	}
+	if queue.Code != http.StatusOK || json.Unmarshal(queue.Body.Bytes(), &queuePage) != nil ||
+		len(queuePage.Items) != 3 || queuePage.Summary.TotalGroups != 3 || queuePage.Summary.FilteredOccurrences != 2 ||
+		!bytes.Contains(queue.Body.Bytes(), []byte(posture)) || bytes.Contains(queue.Body.Bytes(), []byte(deniedPosture)) ||
+		bytes.Contains(queue.Body.Bytes(), []byte(sibling)) || bytes.Contains(queue.Body.Bytes(), []byte(hiddenOccurrence)) ||
+		bytes.Contains(queue.Body.Bytes(), []byte("exception_request")) {
+		t.Fatalf("queue must summarize only visible findings and occurrences: %d %s", queue.Code, queue.Body)
+	}
+	var native *pgconn.PgError
+	var payload json.RawMessage
+	err = b.login("zasp_svc_api").QueryRow(b.ctx, currentFindingQueueSQL, b.o, b.w, b.e).Scan(&payload)
+	if !errors.As(err, &native) || native.Code != "42501" {
+		t.Fatalf("native findings queue ran without a signed fence: %v", err)
+	}
+	_, err = b.fenced("zasp_svc_api", approvalViewer, RoutedOperation{OperationID: "listFindings"}, currentFindingQueueSQL, b.id(), b.w, b.e)
+	if !errors.As(err, &native) || native.Code != "42501" {
+		t.Fatalf("native findings queue accepted a fence for a different organization: %v", err)
 	}
 	mixed := b.serve(handler, approvalViewer, "listFindings", http.MethodGet, "/api/v1/findings?risk_exceptions=true&view=all", nil, "", nil)
 	if mixed.Code != http.StatusBadRequest {

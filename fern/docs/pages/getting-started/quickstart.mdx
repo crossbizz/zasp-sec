@@ -1,9 +1,11 @@
 ---
 title: Quickstart
-description: From a first sign-in to a list of agents and findings, with whichever source you connect first, and a first API call.
+description: Start with Free or connect your first discovery source and read its findings.
 ---
 
-This page is the short path. It assumes Zasp is running and you have an invitation. The [User guide](/user-guide) covers every step in full.
+If you see **Create free account**, you can set up a Free organization and try the local scanner and sample walkthrough. Follow [Sign up and sign in](/sign-up).
+
+To connect a live source, start with an invitation to an organization that has discovery enabled. Check your organization’s allowances in [Organization plans](/concepts/organization-plans). The [User guide](/user-guide) covers each step in full.
 
 For repository assessment and workload verification, see the [Code-to-cloud guide](/code-to-cloud).
 
@@ -41,7 +43,7 @@ Choose the setup guide for your source. [AWS](/integrations/aws) · [Google Clou
     Open the integration from **Configured integrations** and choose the authorize button. It names the provider. You may be asked to sign in again.
   </Step>
   <Step title="Sync">
-    Choose **Sync inventory now**. **Sync history** shows the sync and the number of records it discovered.
+    Choose **Sync inventory now**. **Sync history** shows the sync and the number of records it discovered. If the source is still in its sync cooldown, wait until the next eligible time. [Connection and sync usage](/concepts/organization-plans#connection-and-sync-usage)
   </Step>
   <Step title="Read coverage">
     If the integration shows **Agent discovery coverage**, each line names something the sync could not read and what to change. A coverage gap is not a failure.

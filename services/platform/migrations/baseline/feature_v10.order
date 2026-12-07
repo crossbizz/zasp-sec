@@ -1,0 +1,8 @@
+feature_v10_org_plans.sql
+feature_v10_discovery_signup.sql
+feature_v10_signup_provision.sql
+feature_v10_org_plan_capabilities.sql
+feature_v10_plan_capacity.sql
+feature_v10_discovery_sync.sql
+feature_v10_collection_scale.sql
+feature_v10_finding_scale.sql

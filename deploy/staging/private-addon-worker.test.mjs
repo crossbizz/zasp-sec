@@ -19,12 +19,13 @@ test("private upload grants and the ingress allow exactly the configured worker 
   Object.assign(base.ingress, { host: "ui.test.invalid", tlsSecretName: "ui-cert" });
   base.global.publicOrigin = "https://ui.test.invalid";
   const valuesFile = join(chart, "values.json");
-  async function render(worker, posthog = base.posthog) {
+  async function renderIngress(worker, posthog = base.posthog, name = "zasp-product") {
     await writeFile(valuesFile, JSON.stringify({ ...base, privateAddonWorker: worker, posthog }));
     const { stdout } = await promisify(execFile)("helm", ["template", "private-pilot", chart, "-f", valuesFile]);
-    const ingress = loadAll(stdout).find(item => item?.metadata?.name === "zasp-product");
-    return ingress.metadata.annotations["nginx.ingress.kubernetes.io/configuration-snippet"];
+    return loadAll(stdout).find(item => item?.metadata?.name === name);
   }
+  const snippet = "nginx.ingress.kubernetes.io/configuration-snippet";
+  const render = async (worker, posthog) => (await renderIngress(worker, posthog)).metadata.annotations[snippet];
   assert.match(await render(base.privateAddonWorker), /connect-src 'self';/);
   const id = "pid_11111111-2222-4333-8444-555555555555";
   const scope = [id,id,id].join("/");
@@ -37,6 +38,12 @@ test("private upload grants and the ingress allow exactly the configured worker 
   assert.match(csp, /connect-src 'self' https:\/\/worker\.test\.invalid:8443 https:\/\/eu\.i\.posthog\.com https:\/\/eu-assets\.i\.posthog\.com;/);
   assert.doesNotMatch(csp, /worker-src|blob:/);
   assert.doesNotMatch(csp, /script-src[^;]*posthog/);
+  const callback = await renderIngress(cfg, enabled, "zasp-discovery-callback");
+  const callbackHeaders = callback.metadata.annotations;
+  assert.equal(callbackHeaders["nginx.ingress.kubernetes.io/enable-access-log"], "false");
+  assert.match(callbackHeaders[snippet], /connect-src 'self';/);
+  assert.match(callbackHeaders[snippet], /Referrer-Policy "no-referrer" always;/);
+  assert.deepEqual(callback.spec.rules[0].http.paths.map(({ path, pathType }) => [path, pathType]), [["/auth/discovery/callback", "Exact"]]);
   const replayOff = await render(base.privateAddonWorker, {...enabled, replaySampleRate: 0, host: "https://analytics.test.invalid:8443"});
   assert.match(replayOff, /connect-src 'self' https:\/\/analytics\.test\.invalid:8443;/);
   assert.doesNotMatch(replayOff, /worker-src|blob:/);

@@ -1,6 +1,6 @@
 # First Organization bootstrap
 
-A new deployment has no Organization and no member. `zasp-bootstrap` creates the first Organization and invites its first Organization Admin. That administrator can then invite colleagues from **Settings → Identity & Access → Invite member**. Each invitation binds a role and initial environment to the invited provider identity.
+A new deployment has no Organization and no member. `zasp-bootstrap` creates the first Organization and invites its first Organization Admin. An administrator with invitation permission and an eligible plan can invite colleagues from **Settings → Identity & Access → Invite member**. Each invitation binds a role and initial environment to the invited provider identity.
 
 The command ships in the API image at `/app/zasp-bootstrap`, next to `agentsec-migrate`.
 
@@ -14,6 +14,8 @@ Given a customer name, email domain and the first administrator's email address,
 4. Binds the Organization's permission projection to the deployment's authorization store and model, when both are configured, and activates approval-notification delivery for the Organization against that store and model. The projector then applies the permissions; until it has, the administrator sees "Authorization pending".
 
 It prints one JSON object with the product and provider identifiers. It prints no credential.
+
+After bootstrap on V10, apply the organization’s agreed plan with the operator CLI. An organization created through public signup receives its Free grant during provisioning. [Assign or renew an organization plan](../getting-started/administrator.md#assign-or-renew-an-organization-plan)
 
 ## Running it
 
@@ -76,10 +78,18 @@ Stytch redeems invitation links and ordinary email sign-in links through the sam
 
 Returning members use sign-in start, which redirects to the configured OAuth provider.
 
+## Shared SaaS Discovery rollout
+
+Keep the existing pinned OAuth and invitation redirect registrations when adding Google Discovery. For the approved SaaS canary, configure Google Discovery in a Stytch Test project and register the separate `<public origin>/auth/discovery/callback?state={}` redirect with Stytch. Preserve the existing configured Stytch organization for the pinned login and token audience. The shared SaaS Discovery flow can offer an existing membership or provision one Free organization for a verified signup identity. It provisions default resources and waits for the permission projection before establishing a product session.
+
+Enable `ZASP_DISCOVERY_SIGNIN_ENABLED` before `ZASP_PUBLIC_SIGNUP_ENABLED`, with the same settings on the API and web. The public signup switch stays off for single-tenant deployments. Supply `ZASP_DISCOVERY_SESSION_KEY` to the API through the protected deployment secret. It encodes 64 random bytes as unpadded base64url. Preserve the last 32 bytes across deployments so a returning identity keeps the same signup reservation. Redact the Discovery callback query from ingress access logs and exclude that route from analytics. Confirm from synthetic account tests that the callback URL and provider proof stay out of telemetry.
+
+To pause signup, turn off `ZASP_PUBLIC_SIGNUP_ENABLED`. Keep Discovery sign-in available for previously created organizations, and confirm their members can return. The separate legacy and invitation flows remain available. [Plan grant workflow](../getting-started/administrator.md#assign-or-renew-an-organization-plan) · [Release acceptance](../v10-user-tiers/verification.md#release-acceptance)
+
 ## Known limits
 
-- Product-started sign-in is bound to the one Stytch Organization in `ZASP_STYTCH_ORGANIZATION_ID`. In `saas` mode, members of any other Organization can enter through their invitation but have no sign-in start of their own yet.
+- Pinned sign-in is bound to the Stytch Organization in `ZASP_STYTCH_ORGANIZATION_ID`. On shared SaaS, use Discovery sign-in for other eligible organizations when it is enabled.
 - The bootstrap invitation creates the administrator’s membership before first sign-in. Additional members receive their initial grant when their verified identity matches a pending product invitation.
-- Corporate SSO sign-in is not accepted by the callback. SSO connections can be configured, but only OAuth and invitation tokens are exchanged.
+- Corporate SSO requires its own verified provider release before customers can use it to sign in.
 
 These are open launch requirements, tracked in `docs/internal/implementation_status_v1.5.md`.

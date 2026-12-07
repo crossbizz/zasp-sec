@@ -115,7 +115,8 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: bash deploy/production/test-site-worker.sh
-      - name: Install PostgreSQL 18
+      - &install_postgres18
+        name: Install PostgreSQL 18
         run: |
           curl --fail --location --retry 3 --max-time 60 --output "$RUNNER_TEMP/pgdg.asc" https://www.postgresql.org/media/keys/ACCC4CF8.asc
           printf '%s  %s\n' 0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 "$RUNNER_TEMP/pgdg.asc" | sha256sum --check -
@@ -139,6 +140,73 @@ jobs:
           name: core-api-${{ steps.diagnostic.outputs.label }}
           path: ${{ runner.temp }}/core-failures.txt
           retention-days: 7
+
+  organization-plans:
+    name: Installed signup and organization plans
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CORE_COMMIT }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: 1.26.8
+          cache-dependency-path: services/platform/go.sum
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+          cache: npm
+      - *install_postgres18
+      - name: Install pinned local authorization and scheduler tools
+        run: |
+          tools_dir=$(mktemp -d "$RUNNER_TEMP/v10-tools.XXXXXX")
+          curl --fail --silent --show-error --location --retry 3 --max-time 90 \
+            'https://github.com/openfga/openfga/releases/download/v1.21.0/openfga_1.21.0_linux_amd64.tar.gz' -o "$tools_dir/openfga.tgz"
+          curl --fail --silent --show-error --location --retry 3 --max-time 90 \
+            'https://github.com/temporalio/cli/releases/download/v1.10.1/temporal_cli_1.10.1_linux_amd64.tar.gz' -o "$tools_dir/temporal.tgz"
+          printf '%s  %s\n' '0230a0f72c7bcc8ae6aeddd9dbf6d519e52934ab714b2900ce164d165b6df389' "$tools_dir/openfga.tgz" | sha256sum --check -
+          printf '%s  %s\n' '4c1500e2ce2d4de136e5fe8852d9b7f82eb62f19b6b383b3e0c040519a9d20b1' "$tools_dir/temporal.tgz" | sha256sum --check -
+          tar -xzf "$tools_dir/openfga.tgz" -C "$tools_dir" openfga
+          tar -xzf "$tools_dir/temporal.tgz" -C "$tools_dir" temporal
+          echo "$tools_dir" >> "$GITHUB_PATH"
+      - name: Verify sealed plans, tenant authorization, and worker admission
+        env:
+          GOTOOLCHAIN: local
+          ZASP_P7_MODEL_TEST: "1"
+          ZASP_P6_NATIVE_OPENFGA_URL: http://127.0.0.1:18188
+        run: |
+          fixture_dir=$(mktemp -d "$RUNNER_TEMP/v10-fga.XXXXXX")
+          export ZASP_P6_NATIVE_OPENFGA_TOKEN_FILE="$fixture_dir/token"
+          (umask 377; printf '%s' "$(openssl rand -hex 32)" > "$ZASP_P6_NATIVE_OPENFGA_TOKEN_FILE")
+          OPENFGA_AUTHN_PRESHARED_KEYS="$(cat "$ZASP_P6_NATIVE_OPENFGA_TOKEN_FILE")" openfga run \
+            --http-addr 127.0.0.1:18188 --grpc-addr 127.0.0.1:18189 \
+            --authn-method preshared --playground-enabled=false --metrics-enabled=false > "$fixture_dir/service.log" 2>&1 &
+          project_fga_pid=$!
+          trap 'kill "$project_fga_pid" 2>/dev/null || true; wait "$project_fga_pid" 2>/dev/null || true; rm -f "$ZASP_P6_NATIVE_OPENFGA_TOKEN_FILE"' EXIT
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "$ZASP_P6_NATIVE_OPENFGA_URL/healthz" >/dev/null
+          go test -C services/platform -race -count=1 -v ./orgplan ./migrations/baseline ./cmd/zasp-plan
+          go test -C services/platform -race -count=1 -v ./authorization
+          go test -C services/platform -race -count=1 -v ./apiserver ./agentsec-api ./agentsec-worker \
+            -run 'Signup|DiscoveryIdentity|DiscoverySession|OrganizationPlan|PlanCapacity|PlanSync|PlanHistory|PlanCapability|PlanDowngrade|PlanExpiry|Authorization(Agent|Finding)Page|AuthorizerChecksLargeCollections|FindingDispositionOnInstalledBaseline|ManagedEnrollmentInstalledPostgres'
+      - name: Rehearse the sealed predecessor upgrade
+        run: bash scripts/test-feature-v2-upgrade.sh --upgrade-only
+      - name: Verify OpenAPI, application types, and sign-in screens
+        run: |
+          SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm ci --no-audit --no-fund
+          npm run openapi:test && npm run openapi:lint && npm run openapi:check
+          npm run ui-api:check && npm run typecheck
+          npm exec --offline -- vitest run app/auth app/features/identity app/features/agents app/features/risk
+
+      - name: Verify signup in the mounted browser fixture
+        run: |
+          npm run build
+          npm run production:signup-e2e:test
+
+      - name: Verify paid inventory with 5,000 agents and findings
+        run: npm run production:inventory-scale-e2e:test
 
   helm:
     name: Core Helm and release ownership

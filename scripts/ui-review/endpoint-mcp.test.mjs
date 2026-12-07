@@ -75,6 +75,10 @@ test("managed MCP console shows scoped use, conflicts, refreshed acknowledgment 
       if (!url.pathname.startsWith("/api/v1/")) return route.continue();
       const reply = (json, status = 200, headers = {}) => route.fulfill({ json, status, headers: { "Cache-Control": "no-store", ...headers } });
       if (url.pathname === "/api/v1/session/bootstrap") return reply(identity);
+      if (url.pathname === "/api/v1/organization/plan") {
+        assert.equal(request.headers()["x-zasp-expected-scope"], scope);
+        return reply({ ...fixture(url), organization_id: identity.organization_id });
+      }
       if (url.pathname === "/api/v1/workflow-mutation-receipts") return reply({ items: [] });
       if (url.pathname === "/api/v1/endpoint-mcp/usage") {
         assert.equal(request.headers()["x-zasp-expected-scope"], scope);

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+	"net/url"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -61,9 +62,10 @@ type RequestAuthorization struct {
 	PathParameters    map[string]string
 	// EnvironmentView is a separate current Check, never inferred from a
 	// collection's allowed resource keys. It controls scope-wide metadata only.
-	EnvironmentView bool
-	attestation     []byte
-	decisionDigest  [32]byte
+	EnvironmentView    bool
+	boundedFindingPage bool
+	attestation        []byte
+	decisionDigest     [32]byte
 }
 type RequestAuthorizer interface {
 	Authorize(context.Context, RequestIdentity, CredentialBinding, RoutedOperation) (RequestAuthorization, error)
@@ -80,11 +82,12 @@ type authorizationTargetCheck struct {
 }
 
 type OpenFGAAuthorizer struct {
-	Reader           authorization.RevisionReader
-	Checker          authorization.Checker
-	Resolver         AuthorizationTargetResolver
-	StoreID, ModelID string
-	AttestationKey   *authorization.AttestationKey
+	OrganizationPlans bool
+	Reader            authorization.RevisionReader
+	Checker           authorization.Checker
+	Resolver          AuthorizationTargetResolver
+	StoreID, ModelID  string
+	AttestationKey    *authorization.AttestationKey
 }
 
 func (a *OpenFGAAuthorizer) Authorize(ctx context.Context, identity RequestIdentity, credential CredentialBinding, route RoutedOperation) (RequestAuthorization, error) {
@@ -112,6 +115,14 @@ func (a *OpenFGAAuthorizer) Authorize(ctx context.Context, identity RequestIdent
 			return RequestAuthorization{}, ErrAuthorizationDenied
 		}
 		permissions = []string{policy.Relation}
+	}
+	if page, ok := ctx.Value(collectionPageAuthorizationKey{}).(collectionPageAuthorization); ok && (route.OperationID == "listAgents" && page.kind == "agent" || route.OperationID == "listFindings" && page.kind == "finding") {
+		if resolver, ok := a.Resolver.(collectionPageResolver); ok {
+			grant, err := a.authorizeCollectionPage(ctx, identity, credential, route, permissions, page, resolver)
+			if !errors.Is(err, errFindingPageNeedsFullProof) {
+				return grant, err
+			}
+		}
 	}
 	targets, err := a.Resolver.ResolveAuthorization(ctx, identity, route)
 	if err != nil {
@@ -156,10 +167,7 @@ func (a *OpenFGAAuthorizer) Authorize(ctx context.Context, identity RequestIdent
 			checks[n].err = authorization.ErrInvalid
 			return
 		}
-		requests := make([]authorization.CheckRequest, 0, len(permissions))
-		for _, permission := range permissions {
-			requests = append(requests, authorization.CheckRequest{PrincipalKind: "user", PrincipalID: identity.PrincipalID.String(), OrganizationID: target.Scope.OrganizationID().String(), WorkspaceID: target.Scope.WorkspaceID().String(), EnvironmentID: target.Scope.EnvironmentID().String(), ResourceType: target.Kind, ResourceID: target.ID, Permission: permission})
-		}
+		requests := targetCheckRequests(identity, target, permissions)
 		if concurrent {
 			checks[n].decisions, checks[n].err = checkCollectionTarget(ctx, a.Checker, grant.Revision, requests)
 			return
@@ -178,7 +186,11 @@ func (a *OpenFGAAuthorizer) Authorize(ctx context.Context, identity RequestIdent
 			checks[n].decisions = append(checks[n].decisions, checked)
 		}
 	}
-	if concurrent {
+	if batchChecks, usedBatch, err := batchCollectionTargets(ctx, a.Checker, grant, permissions, targets.Targets); err != nil {
+		return RequestAuthorization{}, err
+	} else if usedBatch {
+		checks = batchChecks
+	} else if concurrent {
 		var next atomic.Int64
 		var failed atomic.Bool
 		var readers sync.WaitGroup
@@ -278,6 +290,49 @@ func (a *OpenFGAAuthorizer) Authorize(ctx context.Context, identity RequestIdent
 		return RequestAuthorization{}, authorization.ErrConflict
 	}
 	return attestAuthorization(grant, a.AttestationKey, time.Now().UTC())
+}
+
+func targetCheckRequests(identity RequestIdentity, target AuthorizationTarget, permissions []string) []authorization.CheckRequest {
+	requests := make([]authorization.CheckRequest, 0, len(permissions))
+	for _, permission := range permissions {
+		requests = append(requests, authorization.CheckRequest{PrincipalKind: "user", PrincipalID: identity.PrincipalID.String(), OrganizationID: target.Scope.OrganizationID().String(), WorkspaceID: target.Scope.WorkspaceID().String(), EnvironmentID: target.Scope.EnvironmentID().String(), ResourceType: target.Kind, ResourceID: target.ID, Permission: permission})
+	}
+	return requests
+}
+
+func batchCollectionTargets(ctx context.Context, checker authorization.Checker, grant RequestAuthorization, permissions []string, targets []AuthorizationTarget) ([]authorizationTargetCheck, bool, error) {
+	batcher, ok := checker.(authorization.BatchChecker)
+	if !ok || !grant.Collection || len(targets) <= authorizationCheckConcurrency || (grant.OperationID != "listAgents" && grant.OperationID != "listFindings") {
+		return nil, false, nil
+	}
+	requests := make([]authorization.CheckRequest, 0, len(targets)*len(permissions))
+	for _, target := range targets {
+		if target.Scope.Validate() != nil || target.Scope.OrganizationID().String() != grant.Revision.OrganizationID {
+			return nil, true, authorization.ErrInvalid
+		}
+		requests = append(requests, targetCheckRequests(grant.Identity, target, permissions)...)
+	}
+	check := batcher.CheckBatch
+	query, _ := ctx.Value(authorizationQueryContextKey{}).(url.Values)
+	if collection, ok := checker.(authorization.ViewCollectionChecker); ok && grant.OperationID == "listFindings" && grant.Credential.Kind == CredentialBrowserSession && query.Has("view") {
+		check = collection.CheckViewCollection
+	}
+	decisions, err := check(ctx, requests)
+	if err != nil {
+		return nil, true, err
+	}
+	if len(decisions) != len(requests) || ctx.Err() != nil {
+		return nil, true, authorization.ErrUnavailable
+	}
+	checks := make([]authorizationTargetCheck, len(targets))
+	for index, decision := range decisions {
+		if decision.ModelID != grant.Revision.ModelID {
+			return nil, true, authorization.ErrConflict
+		}
+		check := &checks[index/len(permissions)]
+		check.decisions = append(check.decisions, authorization.CheckedDecision{Request: requests[index], Decision: decision, Revision: grant.Revision})
+	}
+	return checks, true, nil
 }
 
 // The collection authorizer compares its real beginning and ending revisions

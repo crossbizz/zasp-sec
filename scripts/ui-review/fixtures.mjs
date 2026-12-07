@@ -8,8 +8,20 @@ const reviewCatalogs = readdirSync(catalogDirectory).filter(file => file.endsWit
 export const id = n => `pid_${String(n).padStart(8, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const pageOf = items => ({ items, page_info: { has_more: false, next_cursor: null } });
 const at = '2026-11-15T12:00:00Z';
-const capabilities = ['inventory.read','inventory.write','findings.read','attack-paths.read','compliance.read','compliance.exports','red-team.read','policies.read','policies.write','security-agents.read','sessions.read','audit.read','integrations.read','integrations.write','sensors.read','sensors.write','security-agents.catalog.read','security-agents.write','data-controls.manage','identity.manage','api-access.manage','recovery.read','system.read'];
+const capabilities = ['inventory.read','inventory.write','findings.read','attack-paths.read','compliance.read','compliance.exports','red-team.read','policies.read','policies.write','security-agents.read','sessions.read','audit.read','integrations.read','integrations.write','sensors.read','sensors.write','security-agents.catalog.read','security-agents.write','data-controls.manage','identity.manage','api-access.manage','organization.plan.read','recovery.read','system.read'];
 export const bootstrap = { principal: { id: id(4), organization_id: id(1), organization_reference: 'organization-ui-review', member_reference: 'member-ui-review', role: 'security_admin', active: true }, organization_id: id(1), workspace_id: id(2), environment_id: id(3), permissions: ['view','view_audit','view_compliance','manage_workflows','revoke_sessions'], capabilities, csrf_token: 'c'.repeat(32), fresh_auth_expires_at: '2099-01-01T00:00:00Z', correlation_id: id(4) };
+const organizationPlan = {
+  organization_id: bootstrap.organization_id, tier: 'enterprise', status: 'active',
+  starts_at: '2026-11-01T00:00:00Z', ends_at: '2027-11-01T00:00:00Z',
+  limits: { discovery_connections: 20, workspaces: 3, environments: 9, sync_interval_seconds: 86400, sync_history_days: 90 },
+  usage: { active_connections: 3, reserved_connections: 1, workspaces: 2, environments: 6 },
+  capabilities: {
+    discovery: { enabled: true }, posture: { enabled: true }, outbound_invitations: { enabled: true },
+    corporate_sso: { enabled: false, reason: 'release_unavailable' }, generated_evidence_packs: { enabled: true },
+    framework_views: { enabled: true }, audit_views: { enabled: true }, managed_endpoints: { enabled: true },
+    hosted_runtime: { enabled: true }, scheduled_testing: { enabled: true }, hosted_code_assessment: { enabled: true },
+  },
+};
 const names = ['Support agent', 'Repository reviewer', 'Invoice processing assistant', 'Platform knowledge agent', 'Customer success assistant', 'Operations runbook agent', 'Research assistant', 'Release coordinator', 'Workspace agent with an intentionally long name to inspect truncation and full accessible values', 'Incident triage assistant', 'Developer documentation agent', 'Cloud inventory assistant'];
 export const inventory = (kind = 'agent') => names.map((name, index) => ({ id: id((kind === 'tool' ? 1000 : 100) + index), name: kind === 'agent' ? name : `${['Support', 'Platform', 'Cloud', 'Operations'][index % 4]} ${kind} ${index + 1}`, kind, owner: ['security@example.test', 'platform@example.test', ''][index % 3], team: 'Platform', tags: [], evidence_id: id(200), confidence_basis_points: 9500, first_seen: at, last_seen: at, observed_at: at, fresh_until: '2099-01-01T00:00:00Z', freshness_state: 'fresh', version: 1, provider: ['aws','github','gcp','kubernetes'][index % 4], source_kind: kind === 'agent' ? ['bedrock_agent','github_agent_project','vertex_agent','kubernetes_agent'][index % 4] : 'kubernetes_resource', discovery: { method: kind === 'agent' && index % 3 === 0 ? 'declared' : 'provider_api', platform: ['bedrock_agent','github_repository','vertex_ai_agent_engine','kubernetes_workload'][index % 4], signals: [] }, management_state: kind === 'agent' ? index % 3 === 2 ? 'unmanaged' : 'managed' : 'not_applicable', last_activity_at: null, activity_state: kind === 'agent' ? 'unknown' : 'not_applicable' }));
 const finding = { id: id(300), source: 'posture', rule: 'unapproved_tool', title: 'Public tool access', severity: 'high', status: 'open', agent_id: id(100), path_id: id(310), evidence_ids: [id(200)], risk_factors: [{ name: 'Public input', evidence_id: id(200) }], version: 1, created_at: at, updated_at: at };
@@ -175,6 +187,7 @@ export function fixture(url, fallback) {
     }))};
   }
   if (path === 'session/bootstrap') return bootstrap;
+  if (path === 'organization/plan') return organizationPlan;
   if (path === 'applications') return pageOf([{ id: id(330), name: 'Support Assistant', owner: 'Support Platform', version: 1, updated_at: at, asset_count: 1 }]);
   if (/^integrations\/pid_[0-9a-f-]+\/repositories$/.test(path)) return { items: [] };
   if (path === 'workflow-mutation-receipts') return { items: [] };

@@ -66,6 +66,14 @@ type PublicSyncRequest struct {
 	AuditID, CorrelationID, ReceiptID                      string
 }
 
+type planSyncCooldown struct {
+	Outcome        string    `json:"outcome"`
+	RetryAfter     int       `json:"retry_after_seconds"`
+	NextEligibleAt time.Time `json:"next_eligible_at"`
+}
+
+func (*planSyncCooldown) Error() string { return "discovery sync cooldown" }
+
 type PublicSchedulePut struct {
 	IntegrationID, IdempotencyKey     string
 	ExpectedVersion                   int64
@@ -232,6 +240,14 @@ func (repository *DiscoveryRepository) RequestIntegrationSync(ctx context.Contex
 	)
 	if err != nil {
 		return IntegrationSyncMutationResult{}, discoveryProviderError(err)
+	}
+	if exactJSONFields(payload, "outcome", "retry_after_seconds", "next_eligible_at") {
+		var cooldown planSyncCooldown
+		if decodeStrictDiscovery(payload, &cooldown) != nil || cooldown.Outcome != "plan_sync_cooldown" ||
+			cooldown.RetryAfter < 1 || cooldown.RetryAfter > 86400 || cooldown.NextEligibleAt.IsZero() {
+			return IntegrationSyncMutationResult{}, ErrRepositoryUnavailable
+		}
+		return IntegrationSyncMutationResult{}, &cooldown
 	}
 	var envelope integrationSyncMutationEnvelope
 	if !exactJSONFields(payload, "audit_id", "body", "correlation_id", "receipt_id", "replayed", "version") || decodeStrictDiscovery(payload, &envelope) != nil || !exactJSONFields(envelope.Body, publicIntegrationSyncFields...) {

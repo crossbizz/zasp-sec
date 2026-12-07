@@ -61,6 +61,7 @@ func newEdgeSecurityMiddleware(config edgeSecurityConfig, next http.Handler) (ht
 			return
 		}
 		ctx := context.WithValue(request.Context(), verifiedClientContextKey{}, client)
+		ctx = apiserver.WithVerifiedDiscoveryClientAddress(ctx, client)
 		if request.Header.Get("X-Forwarded-Server") != "" {
 			request = request.Clone(ctx)
 			request.Header.Del("X-Forwarded-Server")
@@ -540,6 +541,11 @@ func (logger *operationalLogger) writeAudit(request *http.Request, status int, c
 }
 
 func operationalRoute(value string) string {
+	switch value {
+	case "/api/v1/session/discovery/start", "/api/v1/session/discovery/verify", "/api/v1/session/discovery",
+		"/api/v1/session/discovery/complete", "/api/v1/session/organization-switch/start":
+		return value
+	}
 	segments := strings.Split(strings.Trim(value, "/"), "/")
 	if len(segments) < 3 || segments[0] != "api" || segments[1] != "v1" {
 		return "/unmatched"

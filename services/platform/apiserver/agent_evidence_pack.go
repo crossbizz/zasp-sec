@@ -81,7 +81,8 @@ type AgentEvidencePack struct {
 type productRouterContextKey struct{}
 
 type agentEvidencePackHandler struct {
-	now func() time.Time
+	now   func() time.Time
+	plans JSONDatabase
 }
 
 type evidencePackWriter struct {
@@ -248,6 +249,13 @@ func (handler *agentEvidencePackHandler) ServeHTTP(writer http.ResponseWriter, r
 	if !valid || !stringIn(format, "", "json", agentEvidencePackMarkdownFormat) {
 		writeProductionError(writer, request, ErrRepositoryOperation)
 		return
+	}
+	if handler.plans != nil {
+		scope := identity.Scope
+		if _, err := handler.plans.QueryJSON(request.Context(), currentEvidencePackPlanSQL, scope.OrganizationID().String(), scope.WorkspaceID().String(), scope.EnvironmentID().String(), agentID); err != nil {
+			writeProductionError(writer, request, err)
+			return
+		}
 	}
 	// The agent itself: without it there is no pack.
 	status, agent := handler.read(request, "/api/v1/agents/"+agentID, nil)

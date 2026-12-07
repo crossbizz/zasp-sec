@@ -55,6 +55,24 @@ func installedBaselineConnection(t *testing.T, ctx context.Context) *pgx.Conn {
 	return connection
 }
 
+func seedLegacyConnectorPlan(t *testing.T, ctx context.Context, connection *pgx.Conn, organizationID string) {
+	t.Helper()
+	var hasPlans bool
+	if err := connection.QueryRow(ctx, `SELECT to_regclass('zasp_org_plan.grants') IS NOT NULL`).Scan(&hasPlans); err != nil {
+		t.Fatal(err)
+	}
+	if !hasPlans {
+		return
+	}
+	if _, err := connection.Exec(ctx, `INSERT INTO public.zasp_organizations(id,name,domain) VALUES($1,'Legacy connector fixture','legacy-connector.invalid')`, organizationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := connection.Exec(ctx, `INSERT INTO zasp_org_plan.grants(organization_id,revision,source,effective_at,contract_reference,actor,reason)
+VALUES($1,1,'compatibility','-infinity','','zasp_operator','Fixture for installed connector coverage')`, organizationID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Section X3c of completion.sql (the generic saas provider) against the
 // released baseline: the section applies, a second run of it and of the
 // sections it builds on (X3b, X4) changes nothing, the widened constraints
@@ -233,6 +251,7 @@ func TestSaaSProviderSectionOnTheInstalledBaselinePostgres(t *testing.T) {
 	identity := fixtureRequestIdentity(t)
 	scope := identity.Scope
 	organizationID, workspaceID, environmentID := scope.OrganizationID().String(), scope.WorkspaceID().String(), scope.EnvironmentID().String()
+	seedLegacyConnectorPlan(t, ctx, connection, organizationID)
 	const integrationID, syncID, snapshotID = "pid_7a000001-0000-4000-8000-000000000001", "pid_7a000002-0000-4000-8000-000000000002", "pid_7a000003-0000-4000-8000-000000000003"
 	if _, err := connection.Exec(ctx, postgresDiscoveryCreateIntegrationSQL, organizationID, workspaceID, environmentID, integrationID, "saas", "1.0.0", "Databricks", saasProviderConfiguration, ""); err != nil {
 		t.Fatalf("create the saas integration: %v", err)

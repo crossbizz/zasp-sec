@@ -85,8 +85,24 @@ func TestManagedEnrollmentInstalledPostgres(t *testing.T) {
 		}
 		return response
 	}
+	// Seed the disposable organization's contract as it changes from Free
+	// to the compatibility state of a previously installed V9 customer.
+	setFixtureFree := func(free bool) {
+		b.exec(`INSERT INTO zasp_org_plan.grants(organization_id,revision,tier,source,effective_at,contract_reference,actor,reason)
+		 SELECT $1,1,CASE WHEN $2 THEN 'free' END,CASE WHEN $2 THEN 'operator' ELSE 'compatibility' END,
+		        '-infinity','','fixture','managed endpoint release fixture'
+		 ON CONFLICT(organization_id,revision) DO UPDATE SET tier=EXCLUDED.tier,source=EXCLUDED.source`, b.o, free)
+	}
 	const deployments = endpointprotocol.ManagedEnrollmentPath + "/deployments"
-	created := adminCall("createManagedEndpointDeployment", "POST", deployments, "", "managed-create-"+b.id(), "", deployment, 200)
+	deploymentKey := "managed-create-" + b.id()
+	setFixtureFree(true)
+	denied := adminCall("createManagedEndpointDeployment", "POST", deployments, "", deploymentKey, "", deployment, 403)
+	if !strings.Contains(denied.Body.String(), `"code":"plan_required"`) ||
+		b.text("SELECT count(*)::text FROM public.zasp_managed_endpoint_groups WHERE organization_id=$1", b.o) != "0" {
+		t.Fatal("Free plan admitted a managed deployment")
+	}
+	setFixtureFree(false)
+	created := adminCall("createManagedEndpointDeployment", "POST", deployments, "", deploymentKey, "", deployment, 200)
 	var scope struct {
 		ID string `json:"id"`
 	}
@@ -200,6 +216,16 @@ func TestManagedEnrollmentInstalledPostgres(t *testing.T) {
 
 	nonce = challenge(chain, certKey, endpointKey, credential, 0, 200)
 	initial := sign(chain, certKey, endpointKey, credential, nonce, 0)
+	setFixtureFree(true)
+	denied = machineCall("exchangeManagedEndpointEnrollment", endpointprotocol.ManagedEnrollmentPath, initial, 403)
+	if !strings.Contains(denied.Body.String(), `"code":"plan_required"`) ||
+		b.text("SELECT count(*)::text FROM public.zasp_endpoint_devices WHERE organization_id=$1", b.o) != "0" ||
+		b.text("SELECT count(*)::text FROM public.zasp_product_api_tokens WHERE token_digest=public.digest($1,'sha256')", credential) != "0" {
+		t.Fatal("Free plan admitted a managed device")
+	}
+	setFixtureFree(false)
+	// Reuse the challenge rejected by the plan gate to prove its nonce and
+	// device writes rolled back together.
 	concurrent := sign(chain, certKey, endpointKey, credential, challenge(chain, certKey, endpointKey, credential, 0, 200), 0)
 	secondDB := b.database("zasp_svc_api")
 	if err := secondDB.RequireCurrentAuthorization(); err != nil {
@@ -232,6 +258,11 @@ func TestManagedEnrollmentInstalledPostgres(t *testing.T) {
 
 	if _, err := repo.Authenticate(b.ctx, Credential{Kind: CredentialBearerToken, Value: credential}); err != nil {
 		t.Fatalf("enrolled PAT authentication: %v", err)
+	}
+	setFixtureFree(true)
+	replay := adminCall("createManagedEndpointDeployment", "POST", deployments, "", deploymentKey, "", deployment, 200)
+	if replay.Header().Get("X-Audit-ID") != created.Header().Get("X-Audit-ID") {
+		t.Fatal("downgrade changed the existing deployment receipt")
 	}
 	renewed := claim(sign(chain, certKey, endpointKey, different, challenge(chain, certKey, endpointKey, different, 1, 200), 1), 200)
 	if renewed.Device != grant.Device || renewed.Generation != 2 || renewed.CredentialID == grant.CredentialID {

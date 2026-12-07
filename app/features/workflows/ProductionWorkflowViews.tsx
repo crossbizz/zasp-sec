@@ -4,7 +4,7 @@ import { GitHubRepositoryCoverage } from "./GitHubRepositoryCoverage";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { APIProductError, APITransportError } from "../../../apps/web/api/client";
-import type { IntegrationWebhookTestStatus } from "../../../apps/web/api/generated";
+import type { IntegrationWebhookTestStatus, OrganizationPlan } from "../../../apps/web/api/generated";
 import type { ConnectorManifest, Integration, IntegrationAuthorization, IntegrationFreshness, IntegrationInput, IntegrationSchedule, IntegrationScheduleInput, IntegrationSetupStatus, IntegrationSync, IntegrationUpdateInput, Policy, PolicyRollout, PolicySimulation, RuntimeDecision } from "../../../apps/web/api/generated";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
@@ -20,6 +20,9 @@ import { useRetainedWorkflowMutation } from "./useRetainedWorkflowMutation";
 import { Time } from "../../components/time";
 import { isSaaSCallback } from "./saasSignIn";
 import { ConnectorCatalog } from "./ConnectorCatalog";
+import { organizationPlanQuery, planConnectionUsage } from "../identity/OrganizationPlanView";
+import { organizationPlanMessage } from "../identity/organization-plan-errors";
+import { planPath } from "../../domain/production-routes";
 
 type Feedback = { tone: "status" | "alert"; message: string } | null;
 type PolicyMutationIntent =
@@ -170,7 +173,7 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
   </div>;
 }
 
-type IntegrationsProps = { canWrite: boolean; navigateAuthorization?: (target: string) => void; navigate?: (target: string) => void; location?: string };
+type IntegrationsProps = { canWrite: boolean; plan?: OrganizationPlan; navigateAuthorization?: (target: string) => void; navigate?: (target: string) => void; location?: string };
 export function ProductionIntegrationsView(props: IntegrationsProps) {
   const session = useOptionalSession();
   const {client, queryScopeKey, queryGeneration} = useAPI();
@@ -183,7 +186,7 @@ export function ProductionIntegrationsView(props: IntegrationsProps) {
 
 type InPageSignIn = { authorization: IntegrationAuthorization; integrationID: string; version: string; owner: string; epoch: number; sessionGeneration: number; scopeGeneration: number };
 
-export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWrite, location, navigateAuthorization = defaultNavigateAuthorization, navigate = defaultNavigateProduct }: IntegrationsProps & { api: IntegrationsAPI; requireCatalogMatch?: boolean }) {
+export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWrite, plan, location, navigateAuthorization = defaultNavigateAuthorization, navigate = defaultNavigateProduct }: IntegrationsProps & { api: IntegrationsAPI; requireCatalogMatch?: boolean }) {
   const { invalidate, queryScopeKey, queryGeneration, getSessionInvalidationGeneration, getScopeStaleGeneration } = useAPI();
   const session = useOptionalSession();
   const fresh = session !== null && session.status === "authenticated" && session.isFreshAuthenticated;
@@ -255,7 +258,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         setConfiguration({ ...error.receipt.value.configuration });
         setFeedback({ tone: "status", message: `Provider revocation is pending. Audit ${error.receipt.auditID}` });
       } else {
-        setFeedback({ tone: "alert", message: "The integration operation was not confirmed. Retry the retained operation when offered." });
+        setFeedback({ tone: "alert", message: organizationPlanMessage(error) ?? "The integration operation was not confirmed. Retry the retained operation when offered." });
       }
     } finally { setBusy(false); }
   };
@@ -279,14 +282,14 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
       setSchedule({ status: "success", value: null }); setFeedback({ tone: "status", message: `Automatic sync schedule deleted. Audit ${result.receipt.auditID}` });
       return;
     }
-    invalidate(["workflow:integrations"]);
+    invalidate(["workflow:integrations", organizationPlanQuery]);
     if (result.kind === "deleted") { discoveryGeneration.current += 1; setSelected(null); setFeedback({ tone: "status", message: `Integration deleted. Audit ${result.receipt.auditID}` }); return; }
     setSelected(result.receipt); setName(result.receipt.value.name); setConfiguration({ ...result.receipt.value.configuration });
     loadDiscovery(result.receipt.value);
     setManifest(null); setFeedback({ tone: "status", message: `Integration ${result.kind}. Audit ${result.receipt.auditID}` });
   };
   const runMutation = (operation: () => Promise<IntegrationMutationResult>) => void run(async () => { applyMutation(await operation()); });
-  const choose = (value: ConnectorManifest) => { setManifest(value); setName(value.provider); setConfiguration(Object.fromEntries(value.setup_schema.map((field) => [field.key, ""]))); };
+  const choose = (value: ConnectorManifest) => { setFeedback(null); setManifest(value); setName(value.provider); setConfiguration(Object.fromEntries(value.setup_schema.map((field) => [field.key, ""]))); };
   // An optional setup field left empty is not part of the configuration.
   const create = () => manifest && runMutation(() => mutation.execute({ kind: "create", value: { connector_key: manifestConnectorKey(manifest), name, configuration: manifestConfiguration(manifest, configuration) } }, async (intent, attempt) => { if (intent.kind !== "create") throw new TypeError("Invalid retained integration intent"); return { kind: "created", receipt: await api.createIntegration(intent.value, attempt) }; }));
   const loadDiscovery = (integration: Integration) => {
@@ -546,10 +549,12 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
       {mutation.canRetry && <Button disabled={busy || !revocationRetryReady} onClick={retryMutation}>Retry pending integration deletion</Button>}
     </p>
   );
-  const referenceAuthorizationCandidate = selected !== null && isReferenceAuthorizationCandidate(selected.value);
+  const discoveryPlanEnabled = plan?.capabilities.discovery.enabled ?? true;
+  const referenceAuthorizationCandidate = discoveryPlanEnabled && selected !== null && isReferenceAuthorizationCandidate(selected.value);
   const selectedManifest = selected ? catalog.data?.find((value) => manifestServes(value, selected.value)) : undefined;
-  const oauthAuthorizationCandidate = selected !== null && isOAuthAuthorizationCandidate(selected.value, selectedManifest) && session?.status === "authenticated";
-  const discoveryWriteAllowed = Boolean(canWrite && selected?.value.status === "active" && isFirstPartyConnector(selected.value.connector_key) && selectedManifest?.actions.includes("inventory_read"));
+  const oauthAuthorizationCandidate = discoveryPlanEnabled && selected !== null && isOAuthAuthorizationCandidate(selected.value, selectedManifest) && session?.status === "authenticated";
+  const connectionCount = plan ? planConnectionUsage(plan) : 0;
+  const discoveryWriteAllowed = Boolean(discoveryPlanEnabled && canWrite && selected?.value.status === "active" && isFirstPartyConnector(selected.value.connector_key) && selectedManifest?.actions.includes("inventory_read"));
   const manualSyncAllowed = discoveryWriteAllowed && freshness.status === "success" && syncs.status === "success";
   return (
     <div className="page">
@@ -557,7 +562,13 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         title="Integrations"
         description="Durable connector configuration, provider authorization, and automatic inventory discovery."
       />
-      {!visibleSelected && (revocationPending ? revocationNotice : <FeedbackLine value={feedback} />)}
+      {plan && plan.status !== "legacy" && <Card title="Organization connection capacity">
+        <p><strong>{connectionCount} of {plan.limits.discovery_connections} connections used</strong> ({plan.usage.reserved_connections} reserved)</p>
+        {plan.limits.discovery_connections > 0 && connectionCount >= plan.limits.discovery_connections && <p>Disable a connection or cancel a pending setup to free a slot.</p>}
+        {!discoveryPlanEnabled && <p>Hosted discovery is unavailable on this organization’s plan.</p>}
+        <p><a href={planPath}>Plan &amp; usage</a></p>
+      </Card>}
+      {!visibleSelected && !manifest && (revocationPending ? revocationNotice : <FeedbackLine value={feedback} />)}
       {mutation.canRetry && !visibleSelected && !revocationPending && (
         <p role="alert">
           The response was lost. The exact operation and idempotency key are
@@ -596,7 +607,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         ) : (integrations.status === "empty" || integrations.status === "success") && (!requireCatalogMatch || catalogReady) ? (
           <EmptyState
             title="No integrations"
-            description={canWrite ? "Choose a provider under Add a source to connect this environment." : "Ask an environment administrator to connect a Nango source for this environment."}
+            description={discoveryPlanEnabled && canWrite ? "Choose a provider under Add a source to connect this environment." : discoveryPlanEnabled ? "Ask an environment administrator to connect a Nango source for this environment." : undefined}
           />
         ) : null}
       </Card>
@@ -606,7 +617,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         onRetry={catalog.retry}
         disabled={mutation.isUnresolved}
       />
-      {canWrite && (catalog.status === "success" || catalog.status === "empty") && (
+      {canWrite && discoveryPlanEnabled && (catalog.status === "success" || catalog.status === "empty") && (
         <Card title="Add a source">
           <ConnectorCatalog focusSearch={location === "/connectors#add-source"} manifests={catalog.data ?? []} disabled={busy || mutation.isUnresolved} onChoose={choose} onRefresh={catalog.retry} />
         </Card>
@@ -643,6 +654,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
       >
         {manifest && (
           <div className="form-stack">
+            {!mutation.canRetry && <FeedbackLine value={feedback} />}
             {mutation.canRetry && (
               <p role="alert">
                 The response was lost. The exact operation and idempotency key

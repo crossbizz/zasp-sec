@@ -294,9 +294,13 @@ func (handler *connectorHTTPHandler) authorize(writer http.ResponseWriter, reque
 	}
 	workflow, err := handler.workflows.GetWorkflow(request.Context(), identity.Scope, "integration", integrationID)
 	providerKey, providerConfiguration, ok := authorizedOAuthIntegration(workflow, integrationID)
-	definition, ready := handler.registry.Provider(request.Context(), providerKey)
-	if err != nil || !ok || !ready {
+	if err != nil || !ok {
 		writeProductionError(writer, request, firstError(err, ErrRepositoryNotFound))
+		return
+	}
+	definition, ready := handler.registry.Provider(request.Context(), providerKey)
+	if !ready {
+		writeProductionError(writer, request, ErrRepositoryNotFound)
 		return
 	}
 	provider, err := connectorOAuthProvider(definition, providerConfiguration)

@@ -110,6 +110,10 @@ func TestP7Discovery72RevokedSourceNative(t *testing.T) {
 	discovery72MachineFixture(t, "source-denied")
 }
 
+func TestPlanSyncNativeWorkerRefusesDowngradedRun(t *testing.T) {
+	discovery72MachineFixture(t, "plan-denied")
+}
+
 func discovery72MachineFixture(t *testing.T, mode string) {
 	dsn := os.Getenv("ZASP_P7_DISCOVERY_OWNER_DSN")
 	if dsn == "" {
@@ -241,7 +245,12 @@ func discovery72MachineFixture(t *testing.T, mode string) {
 			t.Fatal("exact discovery startup key/session/catalog", entry.purpose, ready, err)
 		}
 	}
-	if workerProductionProfileReady(ctx, discoveryPool) == nil {
+	profileErr := workerProductionProfileReady(ctx, discoveryPool)
+	if mode == "plan-denied" {
+		if profileErr != nil {
+			t.Fatal("sealed worker runtime is unavailable", profileErr)
+		}
+	} else if profileErr == nil {
 		t.Fatal("partial runtime opened")
 	}
 	closePools, err := bindDiscoveryWorkerAuthorization(ctx, cfg, observed, product)
@@ -250,6 +259,19 @@ func discovery72MachineFixture(t *testing.T, mode string) {
 	}
 	defer closePools()
 	reconcile()
+	if mode == "plan-denied" {
+		if _, err = product.CollectDiscoveryPage(ctx, orchestration.DiscoveryPageCommand{Start: start, Deadline: q.Deadline}); !errors.Is(err, authorization.ErrDenied) {
+			t.Fatal("downgraded run did not receive a plan denial", err)
+		}
+		if observed.calls == 0 || sends.Load() != 0 || len(secrets.calls) != 0 {
+			t.Fatal("expected real authorization followed by zero credentials and provider requests")
+		}
+		var count int
+		if err := owner.QueryRow(ctx, `SELECT count(*) FROM zasp_temporal72.page_effects WHERE (organization_id,workspace_id,environment_id,job_id)=($1,$2,$3,$4)`, q.Organization, q.Workspace, q.Environment, q.Job).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("plan denial prepared %d effects: %v", count, err)
+		}
+		return
+	}
 	if mode == "source-denied" {
 		if _, err = product.CollectDiscoveryPage(ctx, orchestration.DiscoveryPageCommand{Start: start, Deadline: q.Deadline}); !errors.Is(err, authorization.ErrDenied) {
 			t.Fatal("changed source authorized fresh collection", err)

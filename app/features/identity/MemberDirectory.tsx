@@ -11,6 +11,7 @@ type Props = {
   api: IdentityAdminAPI;
   roles: IdentityRole[];
   fresh: boolean;
+  invitationsEnabled?: boolean;
   selfID?: string;
   scopeLabel?: string;
   organizationName?: string;
@@ -33,7 +34,7 @@ function writeError(cause: unknown) {
   return "The change could not be confirmed. Refresh the directory to check its status.";
 }
 
-export function MemberDirectory({ heading, api, roles, fresh, selfID, scopeLabel, organizationName }: Props) {
+export function MemberDirectory({ heading, api, roles, fresh, selfID, scopeLabel, organizationName, invitationsEnabled = true }: Props) {
   const [tab, setTab] = useState("members");
   const [search, setSearch] = useState("");
   const [revision, setRevision] = useState(0);
@@ -83,7 +84,8 @@ export function MemberDirectory({ heading, api, roles, fresh, selfID, scopeLabel
   const isMembers = tab === "members";
 
   return <Card className="member-directory" title={heading}
-    action={<Button variant="primary" disabled={!fresh || roles.length === 0} onClick={() => { setNotice(""); setInviting(true); }}>Invite member</Button>}>
+    action={invitationsEnabled && <Button variant="primary" disabled={!fresh || roles.length === 0} onClick={() => { setNotice(""); setInviting(true); }}>Invite member</Button>}>
+    {!invitationsEnabled && <p>Outbound invitations are unavailable on this organization’s plan.</p>}
     <Tabs active={tab} tabs={[{ id: "members", label: "Directory" }, { id: "invitations", label: "Invitations" }]} onChange={changeTab} />
     <div className="member-toolbar">
       <SearchBox aria-label={isMembers ? "Search members" : "Search invitations"} placeholder="Search by name or email" value={search} onChange={event => setSearch(event.target.value)} />
@@ -106,7 +108,7 @@ export function MemberDirectory({ heading, api, roles, fresh, selfID, scopeLabel
       </table>}
     {readState === "ready" && (isMembers ? !filteredMembers.length : !filteredInvites.length) &&
       <EmptyState title={needle ? "No matches" : isMembers ? "No members" : "No invitations"} description={needle ? "Try another name or email." : "Invite someone to this organization to get started."} />}
-    {inviting && <InviteMemberDialog api={api} roles={roles} fresh={fresh} scopeLabel={scopeLabel} organizationName={organizationName} close={() => setInviting(false)} onInvited={invite => {
+    {invitationsEnabled && inviting && <InviteMemberDialog api={api} roles={roles} fresh={fresh} scopeLabel={scopeLabel} organizationName={organizationName} close={() => setInviting(false)} onInvited={invite => {
       setInviting(false);
       setSearch("");
       setTab("invitations");

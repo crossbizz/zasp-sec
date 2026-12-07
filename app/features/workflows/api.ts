@@ -137,7 +137,7 @@ export function workflowMutationHeaders(attempt: WorkflowMutationAttempt, versio
 
 export function isAmbiguousWorkflowMutationError(error: unknown): boolean {
   return error instanceof TypeError
-    || error instanceof APIProductError && error.product.retryable
+    || error instanceof APIProductError && error.product.retryable && error.product.code !== "plan_sync_cooldown"
     || error instanceof APITransportError && ["timeout", "invalid_response", "invalid_error"].includes(error.kind);
 }
 
@@ -440,7 +440,7 @@ export function createIntegrationsAPI(client: APIClient) {
           requireNextWorkflowVersion(version, receipt.version);
           return receipt;
         } catch (error) {
-          if (error instanceof APIProductError && error.status === 409) throw new ReferenceAuthorizationConflict(id);
+          if (error instanceof APIProductError && error.status === 409 && error.product.code !== "plan_limit_reached") throw new ReferenceAuthorizationConflict(id);
           throw error;
         }
       }, attempt);
@@ -455,7 +455,7 @@ export function createIntegrationsAPI(client: APIClient) {
           }
           return receipt;
         } catch (error) {
-          if (error instanceof APIProductError && error.status === 409) throw new IntegrationDiscoveryConflict(id, "sync");
+          if (error instanceof APIProductError && error.status === 409 && error.product.code !== "plan_limit_reached") throw new IntegrationDiscoveryConflict(id, "sync");
           throw error;
         }
       }, attempt);
@@ -471,7 +471,7 @@ export function createIntegrationsAPI(client: APIClient) {
           requireNextScheduleVersion(version, receipt.version);
           return receipt;
         } catch (error) {
-          if (error instanceof APIProductError && error.status === 409) throw new IntegrationDiscoveryConflict(id, "schedule");
+          if (error instanceof APIProductError && error.status === 409 && error.product.code !== "plan_limit_reached") throw new IntegrationDiscoveryConflict(id, "schedule");
           throw error;
         }
       }, attempt);
@@ -486,7 +486,7 @@ export function createIntegrationsAPI(client: APIClient) {
           requireNextScheduleVersion(version, receipt.version);
           return receipt;
         } catch (error) {
-          if (error instanceof APIProductError && error.status === 409) throw new IntegrationDiscoveryConflict(id, "schedule");
+          if (error instanceof APIProductError && error.status === 409 && error.product.code !== "plan_limit_reached") throw new IntegrationDiscoveryConflict(id, "schedule");
           throw error;
         }
       }, attempt);

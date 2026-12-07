@@ -1,5 +1,14 @@
 {{- if ne .Values.profile "customer_edge" }}
 {{- $root := . -}}
+{{- if or (not (kindIs "bool" .Values.global.discoverySignInEnabled)) (not (kindIs "bool" .Values.global.publicSignupEnabled)) -}}
+{{- fail "global Discovery release switches must be booleans" -}}
+{{- end -}}
+{{- if and .Values.global.publicSignupEnabled (not .Values.global.discoverySignInEnabled) -}}
+{{- fail "public signup requires Discovery sign-in" -}}
+{{- end -}}
+{{- if and .Values.global.discoverySignInEnabled (or (ne .Values.global.deploymentMode "saas") (not .Values.ingress.enabled)) -}}
+{{- fail "Discovery sign-in requires shared SaaS and the protected browser ingress" -}}
+{{- end -}}
 {{- $bao := .Values.openbaoClients | default dict -}}
 {{- $managedMCP := .Values.managedEndpointMCP -}}
 {{- $connectorBao := eq $bao.connectorSecretsProvider "openbao" -}}
@@ -119,6 +128,8 @@ spec:
             - { name: ZASP_ENVIRONMENT, value: {{ $root.Values.global.environment | quote }} }
             - { name: ZASP_DEPLOYMENT_MODE, value: {{ $root.Values.global.deploymentMode | quote }} }
             - { name: ZASP_PUBLIC_ORIGIN, value: {{ required "global.publicOrigin is required" $root.Values.global.publicOrigin | quote }} }
+            - { name: ZASP_DISCOVERY_SIGNIN_ENABLED, value: {{ $root.Values.global.discoverySignInEnabled | quote }} }
+            - { name: ZASP_PUBLIC_SIGNUP_ENABLED, value: {{ $root.Values.global.publicSignupEnabled | quote }} }
             {{- if eq .name "agentsec-api" }}
             {{- if and $root.Values.posthog $root.Values.posthog.enabled }}
             - { name: ZASP_POSTHOG_HOST, value: {{ required "posthog.host is required" $root.Values.posthog.host | quote }} }
@@ -272,6 +283,9 @@ spec:
               export ZASP_STYTCH_ORGANIZATION_ID="$(cat /var/run/secrets/zasp/stytch-organization-id)"
               export ZASP_WORKFLOW_SIGNING_KEY="$(cat /var/run/secrets/zasp/workflow-signing-key)"
               export ZASP_TOKEN_REVEAL_KEY="$(cat /var/run/secrets/zasp/token-reveal-key)"
+              {{- if $root.Values.global.discoverySignInEnabled }}
+              export ZASP_DISCOVERY_SESSION_KEY="$(cat /var/run/secrets/zasp/discovery-session-key)"
+              {{- end }}
               {{- if $root.Values.auditExports.enabled }}
               {{- include "zasp.auditExports.apiSecretLoad" $root | nindent 14 }}
               {{- end }}

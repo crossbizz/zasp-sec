@@ -2731,7 +2731,10 @@ export type paths = {
         /** List integrations in the authorized scope */
         readonly get: operations["listIntegrations"];
         readonly put?: never;
-        /** Create an integration in the authorized scope */
+        /**
+         * Create an integration in the authorized scope
+         * @description Discovery connections reserve one slot in the organization. An authorized request without the entitlement receives plan_required. An organization at capacity receives plan_limit_reached.
+         */
         readonly post: operations["createIntegration"];
         readonly delete?: never;
         readonly options?: never;
@@ -3193,6 +3196,26 @@ export type paths = {
         readonly head?: never;
         /** Update the organization AI policy */
         readonly patch: operations["updateOrganizationAIControls"];
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organization/plan": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Get the current organization's plan and usage
+         * @description Requires permission to view the active organization. The response describes current organization entitlements and contains no member-specific permission grants.
+         */
+        readonly get: operations["getOrganizationPlan"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
         readonly trace?: never;
     };
     readonly "/api/v1/policies": {
@@ -4375,6 +4398,103 @@ export type paths = {
         readonly put?: never;
         /** Exchange an identity-provider callback for a host-only browser session */
         readonly post: operations["completeSessionCallback"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/session/discovery": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Read the browser's current Discovery flow
+         * @description Returns sanitized state. A ready flow allows the original completion request to be repeated to obtain a browser session.
+         */
+        readonly get: operations["getDiscoverySession"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/session/discovery/complete": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Select an existing organization or create an eligible Free organization
+         * @description Requires the verified intent and configured same-origin browser. Repeat an unfinished request with the same input and Idempotency-Key. A switch intent can only select an existing organization.
+         */
+        readonly post: operations["completeDiscoverySession"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/session/discovery/start": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Start browser sign-in or signup with Google Discovery
+         * @description Requires the configured same-origin browser and a shared SaaS deployment with Discovery enabled. Signup has a separate release switch.
+         */
+        readonly post: operations["startDiscoverySession"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/session/discovery/verify": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Verify the provider callback for the browser's Discovery intent
+         * @description Requires the configured same-origin browser. Verification consumes the provider callback token and releases only the authorized product organization choices.
+         */
+        readonly post: operations["verifyDiscoverySession"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/session/organization-switch/start": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Start verified sign-in for another organization */
+        readonly post: operations["startOrganizationSwitch"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -6745,6 +6865,60 @@ export type components = {
             readonly recall: number | null;
             readonly tp: number;
         };
+        readonly DiscoveryCompleteInput: {
+            readonly organization_id: components["schemas"]["ProductID"];
+        } | {
+            readonly create: components["schemas"]["DiscoveryCreateOrganizationInput"];
+        };
+        readonly DiscoveryCompletion: components["schemas"]["DiscoveryReady"] | components["schemas"]["DiscoveryProvisioning"];
+        readonly DiscoveryCreateOrganizationInput: {
+            /** @constant */
+            readonly kind: "personal";
+            readonly name?: string;
+        } | {
+            /** @constant */
+            readonly kind: "team";
+            readonly name: string;
+        };
+        readonly DiscoveryFlow: {
+            readonly can_create: boolean;
+            readonly organizations: readonly {
+                readonly id: components["schemas"]["ProductID"];
+                readonly name: string;
+            }[];
+            readonly retry_after_seconds?: number;
+            /** @enum {string} */
+            readonly status: "verify" | "choose_organization" | "provisioning" | "ready";
+        };
+        /** @enum {string} */
+        readonly DiscoveryMode: "signup" | "signin";
+        readonly DiscoveryProvisioning: {
+            readonly retry_after_seconds: number;
+            /** @constant */
+            readonly status: "provisioning";
+        };
+        readonly DiscoveryReady: {
+            /** @constant */
+            readonly next_path: "/";
+            /** @constant */
+            readonly status: "ready";
+        };
+        readonly DiscoveryStartInput: {
+            readonly mode: components["schemas"]["DiscoveryMode"];
+            /**
+             * @description Uses the product home when omitted.
+             * @constant
+             */
+            readonly return_to?: "/";
+        };
+        readonly DiscoveryStartResult: {
+            /** Format: uri */
+            readonly redirect_url: string;
+        };
+        readonly DiscoveryVerifyInput: {
+            readonly state: string;
+            readonly token: string;
+        };
         readonly EmptyInput: Record<string, never>;
         readonly EndpointBundle: {
             readonly bundle: components["schemas"]["EndpointSigned"] | null;
@@ -8511,6 +8685,56 @@ export type components = {
             /** @constant */
             readonly require_zero_retention?: true;
         };
+        readonly OrganizationPlan: {
+            readonly capabilities: components["schemas"]["OrganizationPlanCapabilities"];
+            /** Format: date-time */
+            readonly ends_at: string | null;
+            readonly limits: components["schemas"]["OrganizationPlanLimits"];
+            readonly organization_id: components["schemas"]["ProductID"];
+            /** Format: date-time */
+            readonly starts_at: string | null;
+            /**
+             * @description Legacy represents a compatibility grant. Missing means an operator must restore the organization plan.
+             * @enum {string}
+             */
+            readonly status: "active" | "legacy" | "expired" | "missing";
+            /** @enum {string|null} */
+            readonly tier: "free" | "startup" | "enterprise" | null;
+            readonly usage: components["schemas"]["OrganizationPlanUsage"];
+        };
+        readonly OrganizationPlanCapabilities: {
+            readonly audit_views: components["schemas"]["PlanCapability"];
+            readonly corporate_sso: components["schemas"]["PlanCapability"];
+            readonly discovery: components["schemas"]["PlanCapability"];
+            readonly framework_views: components["schemas"]["PlanCapability"];
+            readonly generated_evidence_packs: components["schemas"]["PlanCapability"];
+            readonly hosted_code_assessment: components["schemas"]["PlanCapability"];
+            readonly hosted_runtime: components["schemas"]["PlanCapability"];
+            readonly managed_endpoints: components["schemas"]["PlanCapability"];
+            readonly outbound_invitations: components["schemas"]["PlanCapability"];
+            readonly posture: components["schemas"]["PlanCapability"];
+            readonly scheduled_testing: components["schemas"]["PlanCapability"];
+        };
+        readonly OrganizationPlanLimits: {
+            readonly discovery_connections: number;
+            readonly environments: number;
+            readonly sync_history_days: number;
+            readonly sync_interval_seconds: number;
+            readonly workspaces: number;
+        };
+        readonly OrganizationPlanUsage: {
+            readonly active_connections: number;
+            readonly environments: number;
+            readonly reserved_connections: number;
+            readonly workspaces: number;
+        };
+        readonly OrganizationSwitchStartInput: {
+            /**
+             * @description Uses the product home when omitted.
+             * @constant
+             */
+            readonly return_to?: "/";
+        };
         readonly PageInfo: {
             /** @constant */
             readonly has_more: true;
@@ -8522,6 +8746,15 @@ export type components = {
         };
         /** @enum {string} */
         readonly Permission: "view" | "manage_identity" | "manage_findings" | "manage_workflows" | "manage_api_tokens" | "view_audit" | "investigate_sessions" | "revoke_sessions" | "view_compliance" | "manage_data_controls" | "run_tests" | "decide_actions" | "submit_addon_scans" | "submit_assessment_reports" | "sync_endpoint" | "report_browser_usage" | "decide_guardrails" | "use_gateway";
+        readonly PlanCapability: {
+            /** @constant */
+            readonly enabled: true;
+        } | {
+            /** @constant */
+            readonly enabled: false;
+            /** @enum {string} */
+            readonly reason: "plan_required" | "scope_not_configured" | "release_unavailable";
+        };
         readonly Policy: {
             /** @enum {string} */
             readonly action: "monitor" | "block";
@@ -8665,9 +8898,23 @@ export type components = {
         readonly ProductError: {
             readonly code: string;
             readonly correlation_id: components["schemas"]["ProductID"];
+            /** @description Effective organization capacity for plan_limit_reached. */
+            readonly limit?: number;
             readonly message: string;
+            /**
+             * Format: date-time
+             * @description Earliest time a new sync can be admitted for plan_sync_cooldown.
+             */
+            readonly next_eligible_at?: string;
+            /**
+             * @description Organization resource at capacity for plan_limit_reached.
+             * @enum {string}
+             */
+            readonly resource?: "discovery_connections" | "workspaces" | "environments";
             readonly retryable: boolean;
-        };
+            /** @description Current organization use of the resource for plan_limit_reached. */
+            readonly use?: number;
+        } & (unknown & unknown);
         /** @description Canonical product identifier. */
         readonly ProductID: string;
         readonly PutIntegrationScheduleReceiptIntent: {
@@ -10777,6 +11024,38 @@ export type components = {
         };
     };
     responses: {
+        /** @description Sanitized Discovery flow for the current browser. */
+        readonly DiscoveryFlowResponse: {
+            headers: {
+                readonly "Cache-Control"?: "no-store";
+                readonly [name: string]: unknown;
+            };
+            content: {
+                readonly "application/json": components["schemas"]["DiscoveryFlow"];
+            };
+        };
+        /** @description Discovery request throttled. The error code is discovery_rate_limited. Restart sign-in if the intent has reached its attempt limit. */
+        readonly DiscoveryRateLimitedResponse: {
+            headers: {
+                readonly "Retry-After": components["headers"]["PlanRetryAfter"];
+                readonly [name: string]: unknown;
+            };
+            content: {
+                readonly "application/json": components["schemas"]["ProductError"];
+            };
+        };
+        /** @description Browser-bound intent created. Navigate to the approved identity provider redirect. */
+        readonly DiscoveryStartedResponse: {
+            headers: {
+                readonly "Cache-Control"?: "no-store";
+                /** @description Host-only __Host-zasp_discovery cookie; Secure, HttpOnly, Path=/, SameSite=Lax. */
+                readonly "Set-Cookie"?: string;
+                readonly [name: string]: unknown;
+            };
+            content: {
+                readonly "application/json": components["schemas"]["DiscoveryStartResult"];
+            };
+        };
         /** @description Request rejected with a product error. */
         readonly ProductErrorResponse: {
             headers: {
@@ -10821,6 +11100,8 @@ export type components = {
     headers: {
         /** @description Quoted current revision. Zero represents an agent with no declared settings. */
         readonly AgentSettingsETag: string;
+        /** @description Minimum whole seconds before a new attempt is eligible. */
+        readonly PlanRetryAfter: string;
         /** @description Minimum whole seconds before retrying an accepted asynchronous mutation. */
         readonly RetryAfter: string;
         /** @description Durable audit record identifier for this mutation or its exact replay. */
@@ -11017,6 +11298,16 @@ export type DeleteIntegrationScheduleWorkflowMutationReceipt = components['schem
 export type DeploymentApproval = components['schemas']['DeploymentApproval'];
 export type DeploymentApprovalInput = components['schemas']['DeploymentApprovalInput'];
 export type DiscoveryAccuracy = components['schemas']['DiscoveryAccuracy'];
+export type DiscoveryCompleteInput = components['schemas']['DiscoveryCompleteInput'];
+export type DiscoveryCompletion = components['schemas']['DiscoveryCompletion'];
+export type DiscoveryCreateOrganizationInput = components['schemas']['DiscoveryCreateOrganizationInput'];
+export type DiscoveryFlow = components['schemas']['DiscoveryFlow'];
+export type DiscoveryMode = components['schemas']['DiscoveryMode'];
+export type DiscoveryProvisioning = components['schemas']['DiscoveryProvisioning'];
+export type DiscoveryReady = components['schemas']['DiscoveryReady'];
+export type DiscoveryStartInput = components['schemas']['DiscoveryStartInput'];
+export type DiscoveryStartResult = components['schemas']['DiscoveryStartResult'];
+export type DiscoveryVerifyInput = components['schemas']['DiscoveryVerifyInput'];
 export type EmptyInput = components['schemas']['EmptyInput'];
 export type EndpointBundle = components['schemas']['EndpointBundle'];
 export type EndpointDetail = components['schemas']['EndpointDetail'];
@@ -11208,8 +11499,14 @@ export type OfflineAddonObservation = components['schemas']['OfflineAddonObserva
 export type Organization = components['schemas']['Organization'];
 export type OrganizationAiControls = components['schemas']['OrganizationAIControls'];
 export type OrganizationAiControlsInput = components['schemas']['OrganizationAIControlsInput'];
+export type OrganizationPlan = components['schemas']['OrganizationPlan'];
+export type OrganizationPlanCapabilities = components['schemas']['OrganizationPlanCapabilities'];
+export type OrganizationPlanLimits = components['schemas']['OrganizationPlanLimits'];
+export type OrganizationPlanUsage = components['schemas']['OrganizationPlanUsage'];
+export type OrganizationSwitchStartInput = components['schemas']['OrganizationSwitchStartInput'];
 export type PageInfo = components['schemas']['PageInfo'];
 export type Permission = components['schemas']['Permission'];
+export type PlanCapability = components['schemas']['PlanCapability'];
 export type Policy = components['schemas']['Policy'];
 export type PolicyActionContext = components['schemas']['PolicyActionContext'];
 export type PolicyCondition = components['schemas']['PolicyCondition'];
@@ -11452,6 +11749,9 @@ export type WorkloadOutcomeAck = components['schemas']['WorkloadOutcomeAck'];
 export type Workspace = components['schemas']['Workspace'];
 export type WorkspaceMutation = components['schemas']['WorkspaceMutation'];
 export type WorkspacePage = components['schemas']['WorkspacePage'];
+export type ResponseDiscoveryFlowResponse = components['responses']['DiscoveryFlowResponse'];
+export type ResponseDiscoveryRateLimitedResponse = components['responses']['DiscoveryRateLimitedResponse'];
+export type ResponseDiscoveryStartedResponse = components['responses']['DiscoveryStartedResponse'];
 export type ResponseProductErrorResponse = components['responses']['ProductErrorResponse'];
 export type ParameterAgentSettingsVersion = components['parameters']['AgentSettingsVersion'];
 export type ParameterBrowserMutationCsrfToken = components['parameters']['BrowserMutationCSRFToken'];
@@ -11469,6 +11769,7 @@ export type ParameterResourceVersion = components['parameters']['ResourceVersion
 export type ParameterScheduleVersion = components['parameters']['ScheduleVersion'];
 export type ParameterSensorEnrollmentSchema = components['parameters']['SensorEnrollmentSchema'];
 export type HeaderAgentSettingsETag = components['headers']['AgentSettingsETag'];
+export type HeaderPlanRetryAfter = components['headers']['PlanRetryAfter'];
 export type HeaderRetryAfter = components['headers']['RetryAfter'];
 export type HeaderWorkflowAuditId = components['headers']['WorkflowAuditID'];
 export type HeaderWorkflowETag = components['headers']['WorkflowETag'];
@@ -15706,6 +16007,8 @@ export interface operations {
                 };
             };
             readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };
@@ -17097,6 +17400,8 @@ export interface operations {
                 };
             };
             readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };
@@ -17753,6 +18058,16 @@ export interface operations {
             readonly 403: components["responses"]["ProductErrorResponse"];
             readonly 404: components["responses"]["ProductErrorResponse"];
             readonly 409: components["responses"]["ProductErrorResponse"];
+            /** @description The organization has already admitted a sync for this source within its current allowance. The error code is plan_sync_cooldown. */
+            readonly 429: {
+                headers: {
+                    readonly "Retry-After": components["headers"]["PlanRetryAfter"];
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ProductError"];
+                };
+            };
             readonly 503: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
@@ -18129,6 +18444,34 @@ export interface operations {
                 };
             };
             readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly getOrganizationPlan: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Effective plan and organization-wide usage at the time of the request. */
+            readonly 200: {
+                headers: {
+                    readonly "Cache-Control"?: "no-store";
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["OrganizationPlan"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };
@@ -20939,6 +21282,142 @@ export interface operations {
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };
+    readonly getDiscoverySession: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: components["responses"]["DiscoveryFlowResponse"];
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 410: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly completeDiscoverySession: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["DiscoveryCompleteInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Browser session established with the state-bound next path. */
+            readonly 200: {
+                headers: {
+                    readonly "Cache-Control"?: "no-store";
+                    /** @description Host-only __Host-zasp_session cookie; Secure, HttpOnly, Path=/, SameSite=Lax. */
+                    readonly "Set-Cookie"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DiscoveryReady"];
+                };
+            };
+            /** @description Organization provisioning is in progress. */
+            readonly 202: {
+                headers: {
+                    readonly "Cache-Control"?: "no-store";
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DiscoveryProvisioning"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly 410: components["responses"]["ProductErrorResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly startDiscoverySession: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["DiscoveryStartInput"];
+            };
+        };
+        readonly responses: {
+            readonly 200: components["responses"]["DiscoveryStartedResponse"];
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 429: components["responses"]["DiscoveryRateLimitedResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly verifyDiscoverySession: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["DiscoveryVerifyInput"];
+            };
+        };
+        readonly responses: {
+            readonly 200: components["responses"]["DiscoveryFlowResponse"];
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 410: components["responses"]["ProductErrorResponse"];
+            readonly 429: components["responses"]["DiscoveryRateLimitedResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly startOrganizationSwitch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["OrganizationSwitchStartInput"];
+            };
+        };
+        readonly responses: {
+            readonly 200: components["responses"]["DiscoveryStartedResponse"];
+            readonly 400: components["responses"]["ProductErrorResponse"];
+            readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly 429: components["responses"]["DiscoveryRateLimitedResponse"];
+            readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
     readonly switchSessionScope: {
         readonly parameters: {
             readonly query?: never;
@@ -22003,6 +22482,8 @@ export interface operations {
                 };
             };
             readonly 401: components["responses"]["ProductErrorResponse"];
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly 409: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };

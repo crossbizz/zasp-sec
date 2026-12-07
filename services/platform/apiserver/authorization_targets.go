@@ -1,8 +1,9 @@
 package apiserver
 
 import (
-	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
 	"strings"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/authorization"
 )
 
 type authorizationOperationTarget struct{ Mode, Kind, Parameter string }
@@ -12,10 +13,10 @@ type authorizationOperationTarget struct{ Mode, Kind, Parameter string }
 // not fallbacks for a missing resource or an unrecognized target identifier.
 func authorizationTargetPolicy(operation string) (authorizationOperationTarget, error) {
 	for _, group := range []struct{ mode, kind, parameter, operations string }{
-		{"credential", "", "", "startCLILogin exchangeCLILogin challengeManagedEndpointEnrollment exchangeManagedEndpointEnrollment startSession bootstrapSession completeSessionCallback signOutSession listSessionScopes switchSessionScope getCurrentPrincipal"},
+		{"credential", "", "", "startCLILogin exchangeCLILogin challengeManagedEndpointEnrollment exchangeManagedEndpointEnrollment startSession bootstrapSession completeSessionCallback startDiscoverySession verifyDiscoverySession getDiscoverySession completeDiscoverySession startOrganizationSwitch signOutSession listSessionScopes switchSessionScope getCurrentPrincipal"},
 		{"scope", "organization_identity", "", "updateOrganization updateOrganizationAIControls importComplianceEdition listMembers listMemberInvitations inviteMember updateMemberProfile removeMember getMemberAccess listBuiltInRoles updateMemberRole listSSOConnections createSSOConnection deleteSSOConnection testSSOConnection listSCIMConnections createSCIMConnection deleteSCIMConnection"},
 		{"scope", "environment", "", "getOrganizationAIControls getEnvironmentAIControls updateEnvironmentAIControls listModelQualifications listGroupMappings updateGroupMappings listAPITokens createAPIToken rotateAPIToken revokeAPIToken listAPITokenRevealGrants revealAPIToken acknowledgeAPITokenRevealGrant getAPITokenPolicy putAPITokenPolicy getDataControls updateDataControls getExternalDataFlows getSystemStatus listSystemComponents getSystemVersion listMCPRegistry putMCPRegistryEntry getSecurityAgentExecutionControls setSecurityAgentExecutionControl setSecurityAgentPlannerPricing"},
-		{"scope", "organization", "", "getOrganization"},
+		{"scope", "organization", "", "getOrganization getOrganizationPlan"},
 		{"scope", "environment", "", "getBrowserProfile registerBrowserProfile retireBrowserProfile recordBrowserOriginDays"},
 		{"scope", "environment", "", "getEndpointPolicyCohort updateEndpointPolicyCohort getTicketCohort publishTicketCohort registerEndpointDevice listEndpointDevices getEndpointDevice rotateEndpointCredential retireEndpointDevice publishEndpointPolicy exchangeEndpointEnrollment recordEndpointHeartbeat recordEndpointInventory recordEndpointObservations fetchEndpointPolicy"},
 		{"scope", "environment", "", "listManagedEndpointDeployments createManagedEndpointDeployment replaceManagedEndpointRoster"},

@@ -158,6 +158,130 @@ paths:
         '403': { $ref: '#/components/responses/ProductErrorResponse' }
         '404': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/session/discovery/start:
+    post:
+      operationId: startDiscoverySession
+      summary: Start browser sign-in or signup with Google Discovery
+      description: Requires the configured same-origin browser and a shared SaaS deployment with Discovery enabled. Signup has a separate release switch.
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DiscoveryStartInput' } } }
+      responses:
+        '200': { $ref: '#/components/responses/DiscoveryStartedResponse' }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '429': { $ref: '#/components/responses/DiscoveryRateLimitedResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/session/discovery/verify:
+    post:
+      operationId: verifyDiscoverySession
+      summary: Verify the provider callback for the browser's Discovery intent
+      description: Requires the configured same-origin browser. Verification consumes the provider callback token and releases only the authorized product organization choices.
+      security:
+        - DiscoveryIntent: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DiscoveryVerifyInput' } } }
+      responses:
+        '200': { $ref: '#/components/responses/DiscoveryFlowResponse' }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '410': { $ref: '#/components/responses/ProductErrorResponse' }
+        '429': { $ref: '#/components/responses/DiscoveryRateLimitedResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/session/discovery:
+    get:
+      operationId: getDiscoverySession
+      summary: Read the browser's current Discovery flow
+      description: Returns sanitized state. A ready flow allows the original completion request to be repeated to obtain a browser session.
+      security:
+        - DiscoveryIntent: []
+      responses:
+        '200': { $ref: '#/components/responses/DiscoveryFlowResponse' }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '410': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/session/discovery/complete:
+    post:
+      operationId: completeDiscoverySession
+      summary: Select an existing organization or create an eligible Free organization
+      description: Requires the verified intent and configured same-origin browser. Repeat an unfinished request with the same input and Idempotency-Key. A switch intent can only select an existing organization.
+      security:
+        - DiscoveryIntent: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DiscoveryCompleteInput' } } }
+      responses:
+        '200':
+          description: Browser session established with the state-bound next path.
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+            Set-Cookie:
+              schema: { type: string }
+              description: Host-only __Host-zasp_session cookie; Secure, HttpOnly, Path=/, SameSite=Lax.
+          content: { application/json: { schema: { $ref: '#/components/schemas/DiscoveryReady' } } }
+        '202':
+          description: Organization provisioning is in progress.
+          headers: { Cache-Control: { schema: { type: string, const: no-store } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/DiscoveryProvisioning' } } }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '410': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/session/organization-switch/start:
+    post:
+      operationId: startOrganizationSwitch
+      summary: Start verified sign-in for another organization
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/OrganizationSwitchStartInput' } } }
+      responses:
+        '200': { $ref: '#/components/responses/DiscoveryStartedResponse' }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '429': { $ref: '#/components/responses/DiscoveryRateLimitedResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/organization/plan:
+    get:
+      operationId: getOrganizationPlan
+      summary: Get the current organization's plan and usage
+      description: Requires permission to view the active organization. The response describes current organization entitlements and contains no member-specific permission grants.
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      responses:
+        '200':
+          description: Effective plan and organization-wide usage at the time of the request.
+          headers: { Cache-Control: { schema: { type: string, const: no-store } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/OrganizationPlan' } } }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '503': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/organization:
     get:
       operationId: getOrganization
@@ -252,6 +376,8 @@ paths:
                 $ref: '#/components/schemas/WorkspaceMutation'
         '401':
           $ref: '#/components/responses/ProductErrorResponse'
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
         default:
           $ref: '#/components/responses/ProductErrorResponse'
   /api/v1/workspaces/{id}:
@@ -360,6 +486,8 @@ paths:
                 $ref: '#/components/schemas/EnvironmentMutation'
         '401':
           $ref: '#/components/responses/ProductErrorResponse'
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
         default:
           $ref: '#/components/responses/ProductErrorResponse'
   /api/v1/environments/{id}:
@@ -1894,6 +2022,7 @@ paths:
     post:
       operationId: createIntegration
       summary: Create an integration in the authorized scope
+      description: Discovery connections reserve one slot in the organization. An authorized request without the entitlement receives plan_required. An organization at capacity receives plan_limit_reached.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1909,6 +2038,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Integration' }
         '401': { $ref: '#/components/responses/ProductErrorResponse' }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/integrations/oauth/callback:
     get:
@@ -2044,6 +2175,11 @@ paths:
         '403': { $ref: '#/components/responses/ProductErrorResponse' }
         '404': { $ref: '#/components/responses/ProductErrorResponse' }
         '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '429':
+          description: The organization has already admitted a sync for this source within its current allowance. The error code is plan_sync_cooldown.
+          headers:
+            Retry-After: { $ref: '#/components/headers/PlanRetryAfter' }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ProductError' } } }
         '503': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/integrations/{id}/syncs:
@@ -6376,6 +6512,11 @@ components:
       in: cookie
       name: __Host-zasp_session
       description: Secure, HttpOnly, SameSite=Lax host-only human browser session.
+    DiscoveryIntent:
+      type: apiKey
+      in: cookie
+      name: __Host-zasp_discovery
+      description: Short-lived, Secure, HttpOnly, SameSite=Lax host-only intent for the current browser Discovery flow.
     BrowserExpectedScope:
       type: apiKey
       in: header
@@ -6402,6 +6543,9 @@ components:
     RetryAfter:
       description: Minimum whole seconds before retrying an accepted asynchronous mutation.
       schema: { type: string, pattern: '^[1-9][0-9]{0,2}$' }
+    PlanRetryAfter:
+      description: Minimum whole seconds before a new attempt is eligible.
+      schema: { type: string, pattern: '^[1-9][0-9]*$' }
   parameters:
     ComplianceFramework: { name: framework, in: query, description: 'A product evidence framework (soc2_security, hipaa) or an AI security framework. The controls of an AI framework are the framework''s own, and the evidence of one is the findings whose rule maps to it. Listing evidence of an AI framework requires control_id.', schema: { $ref: '#/components/schemas/ComplianceFrameworkID' } }
     ComplianceControlFilter: { name: control_id, in: query, schema: { $ref: '#/components/schemas/ComplianceControlID' } }
@@ -7283,6 +7427,165 @@ components:
       required: [return_to]
       properties:
         return_to: { type: string, minLength: 1, maxLength: 2048, pattern: '^/(?!/)' }
+    DiscoveryMode:
+      type: string
+      enum: [signup, signin]
+    DiscoveryStartInput:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: { $ref: '#/components/schemas/DiscoveryMode' }
+        return_to: { type: string, const: '/', description: Uses the product home when omitted. }
+    OrganizationSwitchStartInput:
+      type: object
+      additionalProperties: false
+      properties:
+        return_to: { type: string, const: '/', description: Uses the product home when omitted. }
+    DiscoveryStartResult:
+      type: object
+      additionalProperties: false
+      required: [redirect_url]
+      properties:
+        redirect_url: { type: string, format: uri, pattern: '^https://' }
+    DiscoveryVerifyInput:
+      type: object
+      additionalProperties: false
+      required: [token, state]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 4096 }
+        state: { type: string, minLength: 32, maxLength: 512 }
+    DiscoveryFlow:
+      type: object
+      additionalProperties: false
+      required: [status, organizations, can_create]
+      properties:
+        status: { type: string, enum: [verify, choose_organization, provisioning, ready] }
+        organizations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id: { $ref: '#/components/schemas/ProductID' }
+              name: { type: string, minLength: 1, maxLength: 256 }
+        can_create: { type: boolean }
+        retry_after_seconds: { type: integer, minimum: 1 }
+      if: { properties: { status: { const: provisioning } } }
+      then: { required: [retry_after_seconds] }
+      else: { properties: { retry_after_seconds: false } }
+    DiscoveryCompleteInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [organization_id]
+          properties:
+            organization_id: { $ref: '#/components/schemas/ProductID' }
+        - type: object
+          additionalProperties: false
+          required: [create]
+          properties:
+            create: { $ref: '#/components/schemas/DiscoveryCreateOrganizationInput' }
+    DiscoveryCreateOrganizationInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: { type: string, const: personal }
+            name: { type: string, minLength: 1, maxLength: 128, pattern: '\S' }
+        - type: object
+          additionalProperties: false
+          required: [kind, name]
+          properties:
+            kind: { type: string, const: team }
+            name: { type: string, minLength: 1, maxLength: 128, pattern: '\S' }
+    DiscoveryCompletion:
+      oneOf:
+        - $ref: '#/components/schemas/DiscoveryReady'
+        - $ref: '#/components/schemas/DiscoveryProvisioning'
+    DiscoveryReady:
+      type: object
+      additionalProperties: false
+      required: [status, next_path]
+      properties:
+        status: { type: string, const: ready }
+        next_path: { type: string, const: '/' }
+    DiscoveryProvisioning:
+      type: object
+      additionalProperties: false
+      required: [status, retry_after_seconds]
+      properties:
+        status: { type: string, const: provisioning }
+        retry_after_seconds: { type: integer, minimum: 1 }
+    OrganizationPlan:
+      type: object
+      additionalProperties: false
+      required: [organization_id, tier, status, starts_at, ends_at, limits, usage, capabilities]
+      properties:
+        organization_id: { $ref: '#/components/schemas/ProductID' }
+        tier: { type: [string, 'null'], enum: [free, startup, enterprise, null] }
+        status:
+          type: string
+          enum: [active, legacy, expired, missing]
+          description: Legacy represents a compatibility grant. Missing means an operator must restore the organization plan.
+        starts_at: { type: [string, 'null'], format: date-time }
+        ends_at: { type: [string, 'null'], format: date-time }
+        limits: { $ref: '#/components/schemas/OrganizationPlanLimits' }
+        usage: { $ref: '#/components/schemas/OrganizationPlanUsage' }
+        capabilities: { $ref: '#/components/schemas/OrganizationPlanCapabilities' }
+      if: { properties: { status: { enum: [legacy, missing] } } }
+      then: { properties: { tier: { type: 'null' }, starts_at: { type: 'null' }, ends_at: { type: 'null' } } }
+      else: { properties: { tier: { type: string } } }
+    OrganizationPlanLimits:
+      type: object
+      additionalProperties: false
+      required: [discovery_connections, workspaces, environments, sync_interval_seconds, sync_history_days]
+      properties:
+        discovery_connections: { type: integer, minimum: 0 }
+        workspaces: { type: integer, minimum: 0 }
+        environments: { type: integer, minimum: 0 }
+        sync_interval_seconds: { type: integer, minimum: 0 }
+        sync_history_days: { type: integer, minimum: 0 }
+    OrganizationPlanUsage:
+      type: object
+      additionalProperties: false
+      required: [active_connections, reserved_connections, workspaces, environments]
+      properties:
+        active_connections: { type: integer, minimum: 0 }
+        reserved_connections: { type: integer, minimum: 0 }
+        workspaces: { type: integer, minimum: 0 }
+        environments: { type: integer, minimum: 0 }
+    OrganizationPlanCapabilities:
+      type: object
+      additionalProperties: false
+      required: [discovery, posture, outbound_invitations, corporate_sso, generated_evidence_packs, framework_views, audit_views, managed_endpoints, hosted_runtime, scheduled_testing, hosted_code_assessment]
+      properties:
+        discovery: { $ref: '#/components/schemas/PlanCapability' }
+        posture: { $ref: '#/components/schemas/PlanCapability' }
+        outbound_invitations: { $ref: '#/components/schemas/PlanCapability' }
+        corporate_sso: { $ref: '#/components/schemas/PlanCapability' }
+        generated_evidence_packs: { $ref: '#/components/schemas/PlanCapability' }
+        framework_views: { $ref: '#/components/schemas/PlanCapability' }
+        audit_views: { $ref: '#/components/schemas/PlanCapability' }
+        managed_endpoints: { $ref: '#/components/schemas/PlanCapability' }
+        hosted_runtime: { $ref: '#/components/schemas/PlanCapability' }
+        scheduled_testing: { $ref: '#/components/schemas/PlanCapability' }
+        hosted_code_assessment: { $ref: '#/components/schemas/PlanCapability' }
+    PlanCapability:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [enabled]
+          properties:
+            enabled: { type: boolean, const: true }
+        - type: object
+          additionalProperties: false
+          required: [enabled, reason]
+          properties:
+            enabled: { type: boolean, const: false }
+            reason: { type: string, enum: [plan_required, scope_not_configured, release_unavailable] }
     SessionBootstrap:
       type: object
       additionalProperties: false
@@ -13744,6 +14047,29 @@ components:
           $ref: '#/components/schemas/ProductID'
         retryable:
           type: boolean
+        next_eligible_at:
+          type: string
+          format: date-time
+          description: Earliest time a new sync can be admitted for plan_sync_cooldown.
+        resource:
+          type: string
+          enum: [discovery_connections, workspaces, environments]
+          description: Organization resource at capacity for plan_limit_reached.
+        limit:
+          type: integer
+          minimum: 0
+          description: Effective organization capacity for plan_limit_reached.
+        use:
+          type: integer
+          minimum: 0
+          description: Current organization use of the resource for plan_limit_reached.
+      allOf:
+        - if: { properties: { code: { const: plan_sync_cooldown } } }
+          then: { required: [next_eligible_at] }
+          else: { properties: { next_eligible_at: false } }
+        - if: { properties: { code: { const: plan_limit_reached } } }
+          then: { required: [resource, limit, use] }
+          else: { properties: { resource: false, limit: false, use: false } }
   responses:
     ProductErrorResponse:
       description: Request rejected with a product error.
@@ -13751,3 +14077,20 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ProductError'
+    DiscoveryStartedResponse:
+      description: Browser-bound intent created. Navigate to the approved identity provider redirect.
+      headers:
+        Cache-Control: { schema: { type: string, const: no-store } }
+        Set-Cookie:
+          schema: { type: string }
+          description: Host-only __Host-zasp_discovery cookie; Secure, HttpOnly, Path=/, SameSite=Lax.
+      content: { application/json: { schema: { $ref: '#/components/schemas/DiscoveryStartResult' } } }
+    DiscoveryFlowResponse:
+      description: Sanitized Discovery flow for the current browser.
+      headers: { Cache-Control: { schema: { type: string, const: no-store } } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/DiscoveryFlow' } } }
+    DiscoveryRateLimitedResponse:
+      description: Discovery request throttled. The error code is discovery_rate_limited. Restart sign-in if the intent has reached its attempt limit.
+      headers:
+        Retry-After: { $ref: '#/components/headers/PlanRetryAfter' }
+      content: { application/json: { schema: { $ref: '#/components/schemas/ProductError' } } }

@@ -282,6 +282,7 @@ source worker services/platform/apiserver/mcp_inventory.go
 source worker services/platform/apiserver/middleware.go
 source worker services/platform/apiserver/oauth_secret_store.go
 source worker services/platform/apiserver/operation_telemetry.go
+source worker services/platform/apiserver/organization_plan_errors.go
 source worker services/platform/apiserver/policy_public_handler.go
 source worker services/platform/apiserver/postgres_database.go
 source worker services/platform/apiserver/pretool_cohort.go

@@ -57,7 +57,11 @@ func authorizationDecisionJSON(grant RequestAuthorization) ([]byte, error) {
 		return result
 	}
 	csrfDigest := sha256.Sum256([]byte(grant.Identity.CSRFToken))
-	return json.Marshal(map[string]any{"operation_id": grant.OperationID, "workspace_selector": grant.WorkspaceSelector, "path_parameters": grant.PathParameters, "permission": policy.Permission, "fresh_auth": policy.FreshAuth, "principal_id": grant.Identity.PrincipalID.String(), "organization_id": grant.Identity.Scope.OrganizationID().String(), "workspace_id": grant.Identity.Scope.WorkspaceID().String(), "environment_id": grant.Identity.Scope.EnvironmentID().String(), "credential_kind": grant.Credential.Kind, "credential_id": grant.Credential.ID, "credential_digest": hex.EncodeToString(grant.Credential.Digest[:]), "csrf_digest": hex.EncodeToString(csrfDigest[:]), "pat_ceiling": grant.Credential.PATCeiling, "revision": grant.Revision, "collection": grant.Collection, "environment_view": grant.EnvironmentView, "targets": targets(grant.Targets), "allowed": targets(grant.Allowed)})
+	claims := map[string]any{"operation_id": grant.OperationID, "workspace_selector": grant.WorkspaceSelector, "path_parameters": grant.PathParameters, "permission": policy.Permission, "fresh_auth": policy.FreshAuth, "principal_id": grant.Identity.PrincipalID.String(), "organization_id": grant.Identity.Scope.OrganizationID().String(), "workspace_id": grant.Identity.Scope.WorkspaceID().String(), "environment_id": grant.Identity.Scope.EnvironmentID().String(), "credential_kind": grant.Credential.Kind, "credential_id": grant.Credential.ID, "credential_digest": hex.EncodeToString(grant.Credential.Digest[:]), "csrf_digest": hex.EncodeToString(csrfDigest[:]), "pat_ceiling": grant.Credential.PATCeiling, "revision": grant.Revision, "collection": grant.Collection, "environment_view": grant.EnvironmentView, "targets": targets(grant.Targets), "allowed": targets(grant.Allowed)}
+	if grant.boundedFindingPage {
+		claims["bounded_finding_page"] = true
+	}
+	return json.Marshal(claims)
 }
 
 func (database *PostgresJSONDatabase) authorizedQueryJSON(ctx context.Context, grant RequestAuthorization, statement string, arguments ...any) (json.RawMessage, error) {

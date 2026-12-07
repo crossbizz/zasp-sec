@@ -33,8 +33,8 @@ const outPath = join(root, "fern", "openapi-overrides.yml");
 // Sections of the API Reference: SDK group -> [tag, description].
 const GROUPS = {
   cliAuth: ["CLI sign-in", "Browser-approved, Environment-scoped findings submission sessions for zaspctl."],
-  browserSession: ["Browser session", "Sign-in, session bootstrap and scope switching of the web application. Browser only."],
-  organization: ["Organization", "The Organization of the caller and the caller's own principal."],
+  browserSession: ["Browser session", "Signup, sign-in, session bootstrap and scope switching of the web application. Browser only."],
+  organization: ["Organization", "The caller’s Organization, plan and usage, and principal."],
   workspaces: ["Workspaces", "Workspaces of the Organization."],
   environments: ["Environments", "Environments of a Workspace. Inventory, findings and policy belong to one Environment."],
   members: ["Members and roles", "Members of the Organization, their roles and the built-in role catalog."],
@@ -85,8 +85,14 @@ const OPERATIONS = {
   signOutSession: ["browserSession", "signOut"],
   listSessionScopes: ["browserSession", "listScopes"],
   switchSessionScope: ["browserSession", "switchScope"],
+  startDiscoverySession: ["browserSession", "startDiscovery"],
+  verifyDiscoverySession: ["browserSession", "verifyDiscovery"],
+  getDiscoverySession: ["browserSession", "getDiscovery"],
+  completeDiscoverySession: ["browserSession", "completeDiscovery"],
+  startOrganizationSwitch: ["browserSession", "startOrganizationSwitch"],
 
   getOrganization: ["organization", "get"],
+  getOrganizationPlan: ["organization", "getPlan"],
   updateOrganization: ["organization", "update"],
   getCurrentPrincipal: ["organization", "getCurrentPrincipal"],
   listWorkspaces: ["workspaces", "list"],
@@ -427,6 +433,10 @@ const OPERATION_AUTH_NOTES = {
   evaluateClaudeEnterpriseHook: "The provider authenticates with a signed webhook delivery.",
   startCLILogin: "Authentication: public start, bound to a CLI PKCE challenge.",
   exchangeCLILogin: "Authentication: approved CLI request and its PKCE verifier.",
+  startDiscoverySession: "Open this operation from the product’s own origin.",
+  verifyDiscoverySession: "Provide the browser’s Discovery intent and single-use identity proof.",
+  getDiscoverySession: "The current browser’s Discovery intent identifies the flow.",
+  completeDiscoverySession: "The current browser’s Discovery intent requires prior verification.",
   challengeManagedEndpointEnrollment: "Authentication: proof of possession of an approved device certificate and the locally generated device key.",
   exchangeManagedEndpointEnrollment: "Authentication: proof of possession of both keys bound to a fresh enrollment challenge.",
 };

@@ -61,6 +61,16 @@ func (a *OpenFGAAuthorizer) preparePostLogin(ctx context.Context, i RequestIdent
 		g.environmentAudit = c.decisions[c.request(environment, "view_audit")]
 		g.environmentCompliance = g.environmentAudit && c.decisions[c.request(environment, "view")] && c.decisions[c.request(environment, "view_compliance")]
 		g.capabilities = append(g.capabilities, "scope.switch")
+		if a.OrganizationPlans && i.CredentialKind == CredentialBrowserSession {
+			organization := AuthorizationTarget{Scope: i.Scope, Kind: "organization", ID: i.Scope.OrganizationID().String()}
+			allowed, err := c.check(ctx, organization, "view")
+			if err != nil {
+				return g, err
+			}
+			if allowed {
+				g.capabilities = append(g.capabilities, "organization.plan.read")
+			}
+		}
 	}
 	current, err := a.Reader.Revision(ctx, i.Scope.OrganizationID().String())
 	if err != nil {

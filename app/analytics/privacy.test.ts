@@ -31,6 +31,21 @@ describe("PostHog data boundary", () => {
     expect(filterCapture({ uuid, event: "$feature_flag_called", properties: { "$feature_flag": "arbitrary_remote_key", "$feature_flag_response": true } }, config)).toBeNull();
   });
 
+  it("reports only canonical plan and sample route names and excludes Discovery authentication", () => {
+    const origin = "https://app.example.test";
+    for (const feature of ["/administration/plan", "/sample"]) {
+      const event = filterCapture({ uuid, event: "feature_viewed", properties: {
+        feature, tier: "enterprise", organization_id: "fixture-org", "$current_url": `${origin}${feature}?scope=fixture`,
+      } }, config);
+      expect(event?.properties).toEqual({ token: config.token, distinct_id: distinctId, "$geoip_disable": true, "$process_person_profile": true, feature });
+      expect(maskReplayRequest({ name: `${origin}${feature}?scope=fixture` }, origin)).toEqual({ name: feature });
+    }
+    for (const feature of ["/sign-up", "/auth/discovery/callback", "/auth/discovery/callback?state=fixture&token=fixture"]) {
+      expect(filterCapture({ uuid, event: "feature_viewed", properties: { feature } }, config)).toBeNull();
+      expect(maskReplayRequest({ name: origin + feature }, origin)).toBeNull();
+    }
+  });
+
   it("removes error messages and redacts replay URLs while discarding captured requests", () => {
     const error = new TypeError("customer API key secret");
     error.stack = "TypeError: secret\n at app (https://app.zasp.test/assets/index-DeAdBeEf.js:205:5)\n at user (https://app.zasp.test/api/v1/resource?key=secret:9:5)";

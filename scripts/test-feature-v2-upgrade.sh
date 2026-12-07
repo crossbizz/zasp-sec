@@ -207,6 +207,37 @@ ZASP_POSTGRES_DSN="$ZASP_AUTHORIZATION_WAKEUP_TEST_DSN" "$fixture_dir/current-mi
 go test -C "$repo_dir/services/platform" -count=1 -v -run '^TestAuthorizationWakeupOnInstalledBaseline$' ./migrations/baseline
 unset ZASP_AUTHORIZATION_WAKEUP_TEST_DSN
 
+# Exercise organization plan grants on the exact installed predecessor and
+# compare the resulting release catalog with a fresh installation.
+v10_previous=e84df7b0fdb7d44791d96ee358ddc79afd334560
+v10_before="$fixture_dir/v10-before"
+mkdir "$v10_before"
+git -C "$repo_dir" archive "$v10_previous" services/platform services/health | tar -x -C "$v10_before"
+go build -C "$v10_before/services/platform" -o "$v10_before/migrate" ./agentsec-migrate
+"$pg_bin/createdb" -O zasp_operator -T template0 v10_upgrade
+v9_dsn="postgres://zasp_operator@/v10_upgrade?host=$socket_dir&sslmode=disable"
+ZASP_POSTGRES_DSN="$v9_dsn" "$v10_before/migrate" install-baseline
+# Prove the exact predecessor seal survives a disposable backup and restore
+# before changing the catalog.
+"$pg_bin/psql" -X -v ON_ERROR_STOP=1 -d v10_upgrade -c \
+  "INSERT INTO public.zasp_organizations(id,name,domain) VALUES('pid_71000000-0000-4000-8000-000000000007','Restore fixture','v10-restore.invalid')"
+"$pg_bin/pg_dump" -Fc -f "$fixture_dir/v10-predecessor.dump" v10_upgrade
+"$pg_bin/createdb" -O zasp_operator -T template0 v10_restore
+"$pg_bin/pg_restore" --exit-on-error --single-transaction -d v10_restore "$fixture_dir/v10-predecessor.dump"
+restore_dsn="postgres://zasp_operator@/v10_restore?host=$socket_dir&sslmode=disable"
+ZASP_POSTGRES_DSN="$restore_dsn" "$v10_before/migrate" verify-baseline
+[[ "$("$pg_bin/psql" -XAt "$restore_dsn" -c "SELECT count(*) FROM public.zasp_organizations WHERE domain='v10-restore.invalid'")" == 1 ]]
+export ZASP_V10_PLAN_PREDECESSOR_DSN="$restore_dsn"
+export ZASP_V10_PLAN_FRESH_DSN="postgres://zasp_operator@/v2_fresh?host=$socket_dir&sslmode=disable"
+export ZASP_V10_PLAN_APP_DSN="postgres://zasp_svc_api@/v2_fresh?host=$socket_dir&sslmode=disable"
+export ZASP_V10_PLAN_SCHEDULER_DSN="postgres://zasp_svc_scheduler@/v2_fresh?host=$socket_dir&sslmode=disable"
+export ZASP_V10_PLAN_RED_TEAM_WORKER_DSN="postgres://zasp_svc_red_team_worker@/v2_fresh?host=$socket_dir&sslmode=disable"
+go test -C "$repo_dir/services/platform" -race -count=1 -v ./migrations/baseline ./cmd/zasp-plan -run '^(TestOrganizationPlan|TestPlanOperator)'
+ZASP_POSTGRES_DSN="$ZASP_V10_PLAN_PREDECESSOR_DSN" "$fixture_dir/current-migrate" upgrade-feature-v10
+[[ "$("$pg_bin/psql" -XAt "$ZASP_V10_PLAN_PREDECESSOR_DSN" -c 'SELECT zasp_baseline.content()')" == "$fresh_catalog" ]]
+[[ "$("$pg_bin/psql" -XAt "$restore_dsn" -c "SELECT status FROM zasp_org_plan.effective('pid_71000000-0000-4000-8000-000000000007')")" == legacy ]]
+unset ZASP_V10_PLAN_PREDECESSOR_DSN ZASP_V10_PLAN_FRESH_DSN ZASP_V10_PLAN_APP_DSN ZASP_V10_PLAN_SCHEDULER_DSN ZASP_V10_PLAN_RED_TEAM_WORKER_DSN
+
 if [[ "$upgrade_only" == true ]]; then exit 0; fi
 
 # Exercise the installed public authorization and data paths, including compiled

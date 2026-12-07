@@ -105,7 +105,7 @@ func buildRuntimeDependenciesWithReadinessTransportDiagnostic(ctx context.Contex
 		_ = database.Close()
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("authorization-readiness", errRuntimeUnavailable)
 	}
-	authorizer := &apiserver.OpenFGAAuthorizer{Reader: revisions, Checker: checker, Resolver: resolver, StoreID: config.RuntimeServices.StoreID, ModelID: config.RuntimeServices.ModelID, AttestationKey: attestationKey}
+	authorizer := &apiserver.OpenFGAAuthorizer{OrganizationPlans: true, Reader: revisions, Checker: checker, Resolver: resolver, StoreID: config.RuntimeServices.StoreID, ModelID: config.RuntimeServices.ModelID, AttestationKey: attestationKey}
 	authenticator, err := apiserver.NewStytchOAuthAuthenticator(config.StytchBaseURL, config.StytchProjectID, config.StytchSecret, config.ProviderTimeout, func() time.Time { return time.Now().UTC().Truncate(time.Millisecond) })
 	if err != nil {
 		_ = securityAgentDatabase.Close()
@@ -584,6 +584,18 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	}
 	catalog := apiserver.NangoCatalogCapabilities{CombinedConnectorCapabilities: capabilities, AllowEmulatedAWSSetup: localcloud.Current().Enabled()}
 	cookie := apiserver.CookiePolicy{Secure: config.CookieSecure, WorkflowSigningKey: []byte(config.WorkflowSigningKey), TokenRevealKey: config.TokenRevealKey, Clock: func() time.Time { return time.Now().UTC().Truncate(time.Second) }, BuildVersion: buildVersion, DeploymentMode: config.DeploymentMode, OrganizationID: config.OrganizationID, DiscoveryParserVersion: config.DiscoveryParserVersion, DiscoveryToolVersion: config.DiscoveryToolVersion, ConnectorCapabilities: catalog, FindingTickets: ticketService, IntegrationWebhookTests: webhookTestService}
+	if config.DiscoverySignInEnabled {
+		identityProvider, ok := provider.(*apiserver.RepositoryIdentityProvider)
+		if !ok {
+			return RuntimeDependencies{}, markRuntimeDependencyFailure("discovery-sign-in", errRuntimeUnavailable)
+		}
+		cookie.DiscoverySessions, err = apiserver.NewProductionDiscoverySessions(identityProvider, config.StytchAuthorizeURL,
+			config.StytchPublicToken, config.PublicOrigin, config.DiscoverySessionKey, config.PublicSignupEnabled,
+			config.RuntimeServices.StoreID, config.RuntimeServices.ModelID)
+		if err != nil {
+			return RuntimeDependencies{}, markRuntimeDependencyFailure("discovery-sign-in", errRuntimeUnavailable)
+		}
+	}
 	cookie.ManagedEnrollmentKey = config.ManagedEnrollmentKey
 	if config.GitHubFixAppID != "" {
 		cookie.FindingFixReadOnly = config.GitHubFixMode == "reconcile"
@@ -622,6 +634,7 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 		connectorResources = append(connectorResources, tracker)
 	}
 	cookie.AuditPublicPages = auditPublicPages
+	cookie.OrganizationPlans = currentRequired(database)
 	if verifier, ok := securityAgentDatabase.(interface {
 		SingleTestRecoveryAvailable(context.Context) (bool, error)
 	}); ok {

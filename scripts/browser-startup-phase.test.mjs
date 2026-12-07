@@ -9,16 +9,20 @@ const tree=ts.createSourceFile('published-runner.mjs',source,ts.ScriptTarget.Lat
 assert.equal(tree.parseDiagnostics.length,0);
 const main=tree.statements.find(ts.isTryStatement);
 const cleanupSource = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "finishBrowserHarness").getText(tree);
-const body=main.tryBlock.statements;
+const signupDispatch = main.tryBlock.statements.find(node => ts.isIfStatement(node) && node.expression.getText(tree) === 'signupBrowserMode');
+const legacyDispatch = signupDispatch ? signupDispatch.elseStatement : main.tryBlock;
+assert.ok(legacyDispatch && ts.isBlock(legacyDispatch));
+const body=legacyDispatch.statements;
 const index=name=>body.findIndex(n=>n.getText(tree).includes(name));
 const start=index('postgres = await startPostgres(');
 const end=index('console.log("combined E2E: disposable PostgreSQL ready")');
+assert.ok(start>0&&end>start);
 // Include the candidate's compliance-only assignment immediately before PG.
 const first=ts.isIfStatement(body[start-1])&&body[start-1].getText(tree).includes('compliancePhase')?start-1:start;
 const initial=body.slice(first,end+1).map(n=>n.getText(tree)).join('\n');
 const mounted=tree.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='exerciseComplianceBrowser');
 const stop=mounted.body.statements.find(n=>n.getText(tree)==='const continuityCheckpoints=[];');
-assert.ok(main.catchClause&&main.finallyBlock&&start>0&&end>start&&stop);
+assert.ok(main.catchClause&&main.finallyBlock&&stop);
 const mountedPrefix=source.slice(mounted.getStart(tree),stop.getStart(tree))+'\n}';
 const labels={postgres:'postgres-startup',instrument:'postgres-instrumentation',principals:'postgres-principal-provisioning','sql-schema':'compliance-fixture-provisioning','sql-fixture':'compliance-fixture-provisioning','historical-http':'compliance-fixture-provisioning','current-runtime':'compliance-fixture-provisioning',storage:'compliance-fixture-provisioning',identity:'controlled-identity-startup',history:'policy-history-startup','api-environment':'api-startup','api-spawn':'api-startup','api-ready':'api-ready','web-spawn':'web-startup','web-ready':'web-ready',tls:'tls-provisioning',proxy:'proxy-startup',browser:'browser-startup'};
 const mountedOrder=['sql-schema','sql-fixture','historical-http','current-runtime','storage','identity','history','api-environment','api-spawn','api-ready','web-spawn','web-ready','tls','proxy','browser'];

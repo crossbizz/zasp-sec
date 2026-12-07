@@ -192,11 +192,18 @@ func (driver *stytchSessionDriver) AuthenticateJWT(ctx context.Context, jwt stri
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.SetBasicAuth(driver.project, driver.secret)
+	check, discovery := ctx.Value(discoverySessionCheckKey{}).(*discoverySessionCheck)
 	response, err := driver.client.Do(request)
 	if err != nil {
+		if discovery {
+			check.Unavailable = true
+		}
 		return platformidentity.DriverSession{}, platformidentity.ErrProvider
 	}
 	defer response.Body.Close()
+	if discovery && (response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError) {
+		check.Unavailable = true
+	}
 	var value struct {
 		StatusCode    int `json:"status_code"`
 		MemberSession struct {
@@ -205,10 +212,16 @@ func (driver *stytchSessionDriver) AuthenticateJWT(ctx context.Context, jwt stri
 			OrganizationReference string `json:"organization_id"`
 			AuthenticatedAt       string `json:"started_at"`
 			ExpiresAt             string `json:"expires_at"`
+			AuthenticationFactors []struct {
+				Type string `json:"type"`
+			} `json:"authentication_factors"`
 		} `json:"member_session"`
 		Member struct {
 			MemberReference       string `json:"member_id"`
 			OrganizationReference string `json:"organization_id"`
+			Email                 string `json:"email_address"`
+			Status                string `json:"status"`
+			EmailVerified         bool   `json:"email_address_verified"`
 			SCIMRegistration      struct {
 				SCIMAttributes struct {
 					Groups []struct {
@@ -220,6 +233,14 @@ func (driver *stytchSessionDriver) AuthenticateJWT(ctx context.Context, jwt stri
 	}
 	if response.StatusCode != http.StatusOK || !jsonResponse(response) || decodeBoundedJSON(response.Body, &value) != nil || value.StatusCode != http.StatusOK || value.Member.MemberReference != value.MemberSession.MemberReference || value.Member.OrganizationReference != value.MemberSession.OrganizationReference {
 		return platformidentity.DriverSession{}, platformidentity.ErrProvider
+	}
+	if discovery {
+		member := value.Member
+		if member.MemberReference != check.Member || member.OrganizationReference != check.Organization ||
+			!member.EmailVerified || member.Status != "active" || check.Email == "" || discoveryEmail(member.Email) != check.Email ||
+			len(value.MemberSession.AuthenticationFactors) == 0 {
+			return platformidentity.DriverSession{}, platformidentity.ErrProvider
+		}
 	}
 	authenticated, authenticatedErr := time.Parse(time.RFC3339, value.MemberSession.AuthenticatedAt)
 	expires, expiresErr := time.Parse(time.RFC3339, value.MemberSession.ExpiresAt)

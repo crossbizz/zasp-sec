@@ -41,12 +41,13 @@ func TestCompletionStatementContracts(t *testing.T) {
 		{currentTestRunPageSQL, "listTestRuns", true, []any{o, w, e, before, "", 25}, nil, -1, false},
 		{currentAttackLabRunPageSQL, "listAttackLabRuns", true, []any{o, w, e, before, "", 25}, nil, -1, false},
 		{currentOrganizationSQL, "getOrganization", false, []any{o, w, e}, []AuthorizationTarget{organization}, -1, true},
+		{currentOrganizationPlanSQL, "getOrganizationPlan", false, []any{o, w, e}, []AuthorizationTarget{organization}, -1, true},
 		{currentMemberPageSQL, "listMembers", false, []any{o, w, e, p, "", 51}, []AuthorizationTarget{identityTarget}, 3, true},
 		{currentGroupMappingPageSQL, "listGroupMappings", false, []any{o, w, e, p, "", 51}, []AuthorizationTarget{environment}, 3, true},
 		{currentIdentityProviderOrganizationSQL, "listSSOConnections", false, []any{o, w, e, p}, []AuthorizationTarget{identityTarget}, 3, true},
 		{currentIdentityProviderOrganizationSQL, "listSCIMConnections", false, []any{o, w, e, p}, []AuthorizationTarget{identityTarget}, 3, true},
 	}
-	operations := []string{"listSecurityAgents", "getSecurityAgentExecutionControls", "listSecurityAgentRuns", "listSecurityAgentApprovals", "listTests", "listTestRuns", "listAttackLabRuns", "getOrganization", "listMembers", "listGroupMappings", "listSSOConnections", "listSCIMConnections", "createSSOConnection", "updateMemberRole", "listAgents", "getHomeSummary"}
+	operations := []string{"listSecurityAgents", "getSecurityAgentExecutionControls", "listSecurityAgentRuns", "listSecurityAgentApprovals", "listTests", "listTestRuns", "listAttackLabRuns", "getOrganization", "getOrganizationPlan", "listMembers", "listGroupMappings", "listSSOConnections", "listSCIMConnections", "createSSOConnection", "updateMemberRole", "listAgents", "getHomeSummary"}
 	for _, c := range contracts {
 		t.Run(c.operation, func(t *testing.T) {
 			grant := func() RequestAuthorization {

@@ -1,5 +1,6 @@
 "use client";
 
+import { signUpPath } from "../auth/browser-flow";
 import { DeploymentSignInLink } from "./DeploymentSignInLink";
 import { isSaaSCallback } from "../features/workflows/saasSignIn";
 import { AuthPage } from "./AuthPage";
@@ -23,6 +24,8 @@ import { APIAccessView } from "../features/identity/APIAccessView";
 import { IdentityAPIProvider } from "../features/identity/IdentityAPIProvider";
 import { IdentityAccessView } from "../features/identity/IdentityAccessView";
 import { ScopeOnboardingView } from "../features/identity/ScopeOnboardingView";
+import { FreeOrganizationHome, OrganizationPlanView, OrganizationSampleView, useOrganizationPlan } from "../features/identity/OrganizationPlanView";
+import { discoveryMessage } from "../auth/DiscoveryFlow";
 import { ProductionRiskView } from "../features/risk/ProductionRiskView";
 import { ProductionFixView } from "../features/risk/ProductionFixView";
 import { fixPath, parseFixLocation } from "../features/risk/fix-links";
@@ -42,7 +45,7 @@ import { ProductionGlobalSearch } from "./ProductionGlobalSearch";
 import { applicationInventoryPath, deviceFleetLocation, enrollSensorLocation, parseActivityLink } from "../domain/activity-links";
 import { parseCatalogLink } from "../domain/coverage-links";
 import { parseComplianceLink } from "../domain/compliance-links";
-import { productionRoutes } from "../domain/production-routes";
+import { planPath, productionRoutes, samplePath } from "../domain/production-routes";
 import { setConsoleFeature } from "../analytics/browser";
 
 const authorizationPendingRetryDelaysMs = [200, 500, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000];
@@ -82,10 +85,18 @@ function ProductionComplianceSurface({ session, location, navigate }: {
     selectedSource={compliance.state === "selected" ? compliance.target : undefined} />;
 }
 
-function ProductionRouteSurface({ path, location, navigate }: { path: string; location: string; navigate(path: string): void }) {
+function ProductionRouteSurface({ path, location, navigate, plan, salesURL }: {
+  path: string; location: string; navigate(path: string): void; plan: ReturnType<typeof useOrganizationPlan>; salesURL?: string;
+}) {
   const session = useSession();
   const { client, auditExports, queryScopeKey, queryGeneration, getSessionInvalidationGeneration, getScopeStaleGeneration } = useAPI();
   if (session.status !== "authenticated") return null;
+  if (path === planPath) return <OrganizationPlanView plan={plan} canReadConnections={session.hasCapability("integrations.read")} salesURL={salesURL} navigate={navigate} />;
+  if (path === samplePath) return <OrganizationSampleView navigate={navigate} />;
+  if (path === "/") {
+    if (session.hasCapability("organization.plan.read") && (plan.status === "idle" || plan.status === "loading")) return <LoadingState label="Loading organization plan…" />;
+    if (showFreeHome(plan.data)) return <FreeOrganizationHome navigate={navigate} />;
+  }
   if (path === "/compliance/evidence") return <ProductionComplianceSurface session={session} location={location} navigate={navigate} />;
   if (path === "/connectors" && isSaaSCallback(location)) return <ProductionIntegrationsView canWrite={false} location={location} />;
   if (path === fixPath) {
@@ -114,7 +125,7 @@ function ProductionRouteSurface({ path, location, navigate }: { path: string; lo
     const initialSection = new URL(location, "https://zasp.invalid").searchParams.get("tab") === "calibration" ? "calibration" : "rules";
     return <ProductionGuardrailsView key={`${session.principal.id}/${session.organizationID}/${session.workspaceID}/${session.environmentID}/${queryGeneration}/${initialSection}`} initialSection={initialSection} canWrite={session.hasCapability("policies.write")} onNavigate={navigate} />;
   }
-  if (path === "/connectors") return <ProductionIntegrationsView location={location} canWrite={session.hasCapability("integrations.write")} navigate={navigate} />;
+  if (path === "/connectors") return <ProductionIntegrationsView location={location} canWrite={session.hasCapability("integrations.write")} navigate={navigate} plan={plan.data} />;
   if (path === "/integrations/sensors") return <ProductionSensorSurface startDeviceFleet={location === deviceFleetLocation} startEnrollment={location === enrollSensorLocation} canManagePolicy={session.permissions.includes("manage_workflows")} canWrite={session.hasCapability("sensors.write")} fresh={session.isFreshAuthenticated} onReauthenticate={session.reauthenticate} />;
   if (path === "/protect/security-agents") return <ProductionSecurityAgentsView environmentID={session.environmentID} selectedID={selected?.id} onNavigate={navigate} />;
   if (path === "/protect/approvals") {
@@ -126,7 +137,7 @@ function ProductionRouteSurface({ path, location, navigate }: { path: string; lo
   }
   if (path === "/administration/identity-access") {
     if (queryScopeKey === null) return <LoadingState label="Checking identity access…" />;
-    return <IdentityAdministration key={`${session.principal.id}/${queryScopeKey}/${queryGeneration}`} client={client} session={session} />;
+    return <IdentityAdministration key={`${session.principal.id}/${queryScopeKey}/${queryGeneration}`} client={client} session={session} plan={plan.data} />;
   }
   if (path === "/administration/api-access") return <APIAccessView client={client} />;
   if (path === "/investigate/sessions") return <ProductionSessionsView enableInvestigation={session.hasCapability("sessions.read")} key={`${session.principal.id}/${session.organizationID}/${session.workspaceID}/${session.environmentID}/${queryGeneration}`} client={client} canRevokeConsole={session.hasCapability("sessions.revoke")} selectedID={selected?.id} onNavigate={navigate} activityScope={session} canReadRuns={session.hasCapability("security-agents.read")} />;
@@ -147,16 +158,16 @@ function ProductionRouteSurface({ path, location, navigate }: { path: string; lo
     getScopeStaleGeneration,
   }} />;
   }
-  return <ProductionAgentSecurityView path={path} onNavigate={navigate} canWrite={session.hasCapability("inventory.write")} />;
+  return <ProductionAgentSecurityView path={path} onNavigate={navigate} canWrite={session.hasCapability("inventory.write")} plan={plan.data} />;
 }
 
-function IdentityAdministration({ client, session }: { client: APIClient; session: SessionContextValue }) {
+function IdentityAdministration({ client, session, plan }: { client: APIClient; session: SessionContextValue; plan: ReturnType<typeof useOrganizationPlan>["data"] }) {
   const [organizationName, setOrganizationName] = useState<string>();
   const manageOrganization = session.hasCapability("identity.manage");
   const readOrganization = manageOrganization || session.hasCapability("identity.scopes.manage");
   return <IdentityAPIProvider client={client}>
     {(manageOrganization || session.hasCapability("identity.groups.manage")) &&
-      <IdentityAccessView organizationName={readOrganization ? organizationName : undefined} />}
+      <IdentityAccessView organizationName={readOrganization ? organizationName : undefined} plan={plan} />}
     {readOrganization && <ScopeOnboardingView client={client} onOrganizationNameChange={setOrganizationName} />}
   </IdentityAPIProvider>;
 }
@@ -167,6 +178,32 @@ function ProductionScopeSelector() {
   if (session.status !== "authenticated" || !session.hasCapability("scope.switch") || session.scopes.length < 2) return null;
   const selectedScope = `${session.workspaceID}/${session.environmentID}`;
   return <><select aria-label="Authorized scope" value={selectedScope} disabled={mutationLocked || session.scopeSwitch.status === "pending"} onChange={(event) => { const scope = session.scopes.find((item) => `${item.workspace_id}/${item.environment_id}` === event.target.value); if (scope) void session.switchScope(scope.workspace_id, scope.environment_id); }}>{session.scopes.map((scope) => <option key={`${scope.workspace_id}/${scope.environment_id}`} value={`${scope.workspace_id}/${scope.environment_id}`}>{scope.label}</option>)}</select>{session.scopeSwitch.status === "pending" && <span role="status">Switching scope…</span>}{session.scopeSwitch.status === "error" && <span role="alert">Scope switch failed <Button onClick={() => void session.scopeSwitch.retry()}>Retry</Button></span>}</>;
+}
+
+function OrganizationSwitchControl() {
+  const session = useSession();
+  const mutationLocked = useWorkflowMutationScopeLock();
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const inFlight = useRef(false);
+  const start = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
+    setProblem(undefined);
+    try {
+      await session.startOrganizationSwitch();
+    } catch (error) {
+      setPending(false);
+      setProblem(discoveryMessage(error));
+      inFlight.current = false;
+    }
+  };
+  return <>
+    <Button className="organization-switch" type="button" disabled={mutationLocked || pending || session.scopeSwitch.status === "pending"} onClick={() => void start()}>Switch organization</Button>
+    {pending && <p role="status">Opening Google…</p>}
+    {problem && <p role="alert">{problem}</p>}
+  </>;
 }
 
 function ProductionSignOutControl() {
@@ -194,7 +231,13 @@ function ProductionSignOutControl() {
   return <><Button disabled={state === "pending"} onClick={() => void signOut()}>{state === "pending" ? "Signing out…" : "Sign out"}</Button>{state === "error" && <p role="alert">Sign out failed. Please try again.</p>}</>;
 }
 
-function ProductionAppContent() {
+type DiscoveryFlags = { signIn: boolean; signup: boolean };
+
+function showFreeHome(plan: ReturnType<typeof useOrganizationPlan>["data"]) {
+  return plan?.status === "active" && plan.tier === "free" && !plan.capabilities.posture.enabled;
+}
+
+function ProductionAppContent({ discovery, salesURL }: { discovery?: DiscoveryFlags; salesURL?: string }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchHost, setSearchHost] = useState<HTMLDivElement | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -216,12 +259,15 @@ function ProductionAppContent() {
   }, []);
   const session = useSession();
   const { client } = useAPI();
+  const plan = useOrganizationPlan(session.status === "authenticated" ? session.organizationID : undefined, session.hasCapability("organization.plan.read"));
+  const isFreeHome = showFreeHome(plan.data);
+  const planPending = plan.status === "idle" || plan.status === "loading";
   const [location, setLocation] = useState(() => { const candidate = typeof window === "undefined" ? "/" : window.location.pathname; return productionRoutes.some((route) => route.path === candidate) ? `${candidate}${typeof window === "undefined" ? "" : window.location.search + window.location.hash}` : "/"; });
   const path = location.split(/[?#]/, 1)[0];
   const lastAuthenticatedIdentity = useRef<AuditExportIdentity | null>(null);
   const routes = useMemo(() => session.status === "authenticated"
     ? productionRoutes.filter(route => hasProductionCapability(session, route.capability) ||
-      route.path === "/protect/approvals" && session.hasCapability("findings.read")) : [], [session]);
+      route.path === "/protect/approvals" && session.hasCapability("findings.read") || route.path === "/" && (isFreeHome || planPending && session.hasCapability("organization.plan.read"))) : [], [session, isFreeHome, planPending]);
   const visiblePath = routes.find((route) => route.path === path)?.path ?? routes[0]?.path;
   const analyticsIdentity = session.status === "authenticated" ? `${session.organizationID}/${session.principal.id}` : null;
   useLayoutEffect(() => {
@@ -275,7 +321,7 @@ function ProductionAppContent() {
     return () => window.clearTimeout(timer);
   }, [retryAutomatically, retryDelayMs, retrySession, sessionRetryAttempts]);
   if (session.status === "loading") return <AuthPage><h1>Loading Zasp</h1><p role="status">{sessionRetryAttempts ? "Retrying the authenticated session…" : "Loading authenticated session…"}</p></AuthPage>;
-  if (session.status === "unauthenticated") return <AuthPage><h1>Sign in to Zasp</h1><Button onClick={() => session.signIn(location)}>Sign in</Button><p><DeploymentSignInLink /></p></AuthPage>;
+  if (session.status === "unauthenticated") return <AuthPage><h1>Sign in to Zasp</h1><Button onClick={() => session.signIn(location)}>Sign in</Button>{discovery?.signup && <a href={signUpPath}>Create free account</a>}<p><DeploymentSignInLink /></p></AuthPage>;
   if (session.status === "forbidden") return <AuthPage><h1>Scope unavailable</h1><p role="alert">Authorization rejected</p></AuthPage>;
   if (session.status === "error") {
     const pending = retryReason === "pending";
@@ -328,8 +374,8 @@ function ProductionAppContent() {
         <ProductionGlobalSearch key={expectedScope + location} client={client} onNavigate={navigate} resultsHost={searchHost} scope={session} routes={routes} />
         <ProductionSignOutControl /><ThemeControl />
       </header>
-      <aside id="product-navigation" className={`sidebar${mobileOpen ? " sidebar--expanded" : ""}`}><div className="scope-control"><ProductionScopeSelector /></div>{navigation}</aside>
-      <main ref={mainContent} className="main-content" id="main-content" tabIndex={-1}><div ref={setSearchHost} id="product-search-results" />{session.scopeSwitch.status === "pending" ? <LoadingState label="Switching authorized scope…" /> : <ProductionRouteSurface key={`${session.organizationID}/${session.workspaceID}/${session.environmentID}`} path={visiblePath} location={visiblePath === path ? location : visiblePath} navigate={navigate} />}</main>
+      <aside id="product-navigation" className={`sidebar${mobileOpen ? " sidebar--expanded" : ""}`}><div className="scope-control">{discovery?.signIn && <OrganizationSwitchControl />}<ProductionScopeSelector /></div>{navigation}</aside>
+      <main ref={mainContent} className="main-content" id="main-content" tabIndex={-1}><div ref={setSearchHost} id="product-search-results" />{session.scopeSwitch.status === "pending" ? <LoadingState label="Switching authorized scope…" /> : <ProductionRouteSurface key={`${session.organizationID}/${session.workspaceID}/${session.environmentID}`} path={visiblePath} location={visiblePath === path ? location : visiblePath} navigate={navigate} plan={plan} salesURL={salesURL} />}</main>
     </div>
   </ProductionWorkflowMutationProvider>;
 }
@@ -338,6 +384,6 @@ function hasProductionCapability(session: SessionContextValue, capability: strin
   return session.hasCapability(capability) || capability === "identity.manage" && (session.hasCapability("identity.groups.manage") || session.hasCapability("identity.scopes.manage"));
 }
 
-export function ZaspProductionApp({ client }: { client?: APIClient } = {}) {
-  return <APIProvider client={client}><SessionProvider><AuditExportSaveNotice /><ProductionAppContent /></SessionProvider></APIProvider>;
+export function ZaspProductionApp({ client, discovery, salesURL }: { client?: APIClient; discovery?: DiscoveryFlags; salesURL?: string } = {}) {
+  return <APIProvider client={client}><SessionProvider><AuditExportSaveNotice /><ProductionAppContent discovery={discovery} salesURL={salesURL} /></SessionProvider></APIProvider>;
 }
