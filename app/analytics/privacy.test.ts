@@ -24,6 +24,7 @@ describe("PostHog data boundary", () => {
     expect(event?.properties).toEqual({
       token: "phc_test", feature: "/inventory/tools", distinct_id: distinctId, "$session_id": "019b2230-1111-7111-8111-111111111111", "$geoip_disable": true, "$process_person_profile": true,
     });
+    expect(filterCapture({ uuid, event: "console_interaction", properties: { feature: "/inventory/tools", interaction: "tools_section_viewed", detail: "endpoint-mcp" } }, config)?.properties.detail).toBe("endpoint-mcp");
     expect(filterCapture({ uuid, event: "$autocapture", properties: {} }, config)).toBeNull();
     expect(filterCapture({ uuid, event: "feature_viewed", properties: { feature: "/unregistered?secret=abc" } }, config)).toBeNull();
     expect(filterCapture({ uuid, event: "console_interaction", properties: { feature: "/", interaction: "search_completed", detail: "customer@example.org" } }, config)).toBeNull();

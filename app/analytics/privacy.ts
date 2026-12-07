@@ -17,7 +17,7 @@ const interactionDetails = {
   onboarding_action: ["integration_connect", "integrations_open", "sensor_enroll", "sensors_open", "agent_open", "tool_open", "identity_open", "runtime_open", "findings_open"],
   search_completed: ["results", "empty", "error", "invalid"],
   search_result_opened: ["asset", "agent", "tool", "identity", "runtime", "finding"],
-  tools_section_viewed: ["mcp", "gateway", "tools", "addons", "scanner"],
+  tools_section_viewed: ["mcp", "gateway", "tools", "addons", "scanner", "endpoint-mcp"],
   guardrails_section_viewed: ["rules", "gateway", "activity", "suggestions", "setup", "calibration"],
   scope_switch_completed: ["success", "error"],
   inventory_detail_opened: ["agent", "tool", "identity", "runtime"],
