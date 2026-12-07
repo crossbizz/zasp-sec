@@ -38,6 +38,8 @@ auditExports:
 global:
   environment: production
   deploymentMode: saas
+  discoverySignInEnabled: false
+  publicSignupEnabled: false
   organizationID: ""
   privateEndpointOnly: true
   terminationGracePeriodSeconds: 30
@@ -167,6 +169,7 @@ secrets:
   runtimeCorrelationPostgresDSNObjectName: ""
   runtimeProjectionPostgresDSNObjectName: ""
   gatewayControlPostgresDSNObjectName: ""
+  discoverySessionKeyObjectName: ""
   stytchProjectIDObjectName: ""
   stytchSecretObjectName: ""
   stytchWebhookSecretObjectName: ""

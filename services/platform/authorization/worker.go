@@ -396,7 +396,7 @@ func workerDatabaseError(err error) error {
 	var native *pgconn.PgError
 	if errors.As(err, &native) {
 		switch native.Code {
-		case "42501":
+		case "42501", "ZP001":
 			return ErrDenied
 		case "22023", "25001":
 			return ErrInvalid

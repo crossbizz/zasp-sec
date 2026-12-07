@@ -1,0 +1,35 @@
+---
+title: Sign up and sign in
+description: Create a Free organization when signup is available, accept an invitation, or reopen an organization you already belong to.
+---
+
+Public signup is available on approved shared SaaS deployments when the sign-in page shows **Create free account**. On an invitation-only deployment, ask an organization administrator for an invitation.
+
+## Create a Free organization
+
+1. Choose **Create free account**, then **Continue with Google**. Use the Google account you want to use to return to Zasp.
+2. Choose **Personal** for individual use. Choose **Team** and enter an **Organization name** if you want a named organization. A Team name is a display name.
+3. Choose **Create organization**. Wait for permissions to finish setting up, then open **Plan & usage**.
+
+Each verified signup identity can create one Free organization. Your Free home includes a synthetic sample and instructions for local scanning. If verification expires, sign in again with the same Google account to resume. [Organization plans](/concepts/organization-plans)
+
+## Run a local scan
+
+Use a verified CLI binary when your deployment has a signed release. Otherwise, build `zaspctl` from the repository with the Go version in its `go.mod`:
+
+```sh
+cd cmd/zaspctl
+go build -o zaspctl .
+```
+
+Run it on a local skill directory with `zaspctl addons scan PATH --local --json`. You can save the result to a file on your device and review it offline.
+
+## Accept an invitation
+
+Open the invitation email and confirm acceptance on the page before signing in. The invitation assigns an initial scope and role in the organization that sent it. You can accept an invitation while keeping your Free organization. Having an address on a company's domain does not establish access to that company's organization.
+
+## Return or switch organizations
+
+Choose **Sign in**, then use the sign-in method offered for the deployment. If Zasp shows an organization chooser, select the organization you want to open. Invitations and the deployment's existing sign-in method remain available when new Free signup is paused.
+
+Use the organization switcher to sign in to another organization you belong to. Verify the same Google identity to keep the switch in the current browser session. To use a different identity, start a separate sign-in. Use **Authorized scope** to choose a workspace and environment inside the selected organization. [Inventory scope](/concepts/inventory-model#scope)

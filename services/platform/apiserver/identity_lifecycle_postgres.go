@@ -21,6 +21,18 @@ const (
 	identityPostLoginSnapshot
 	identityPostLoginRead
 	identityCLILoginExchange
+	identityDiscoveryOpen
+	identityDiscoveryFlow
+	identityDiscoveryClaimVerify
+	identityDiscoveryFinishVerify
+	identityDiscoveryClaimCompletion
+	identityDiscoveryReserve
+	identityDiscoveryBindAttempt
+	identityDiscoveryDefer
+	identitySignupFinalize
+	identityDiscoveryIssue
+	identityDiscoverySwitchBinding
+	identityDiscoveryRemember
 )
 
 // This private adapter dispatches only these fixed native entries. It accepts no
@@ -47,6 +59,18 @@ func (d *PostgresJSONDatabase) identityTransaction(ctx context.Context, op ident
 		`SELECT zasp_authorization80_identity.post_login_snapshot($1::jsonb)`,
 		`SELECT zasp_authorization80_identity.post_login_read($1::jsonb,$2::jsonb,$3,$4)`,
 		`SELECT zasp_authorization80_identity.cli_exchange($1,$2,$3,$4)`,
+		`SELECT zasp_discovery_signup.open_intent($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		`SELECT zasp_discovery_signup.flow($1)`,
+		`SELECT zasp_discovery_signup.claim_verification($1,$2,$3)`,
+		`SELECT zasp_discovery_signup.finish_verification($1,$2,$3,$4,$5,$6::jsonb)`,
+		`SELECT zasp_discovery_signup.claim_completion($1,$2,$3,$4,$5,$6,$7)`,
+		`SELECT zasp_discovery_signup.reserve($1,$2,$3,$4,$5,$6)`,
+		`SELECT zasp_discovery_signup.bind_attempt($1,$2,$3)`,
+		`SELECT zasp_discovery_signup.defer_completion($1,$2,$3,$4,$5,$6)`,
+		`SELECT zasp_discovery_signup.finalize($1,$2,$3,$4,$5,$6,$7,$8)`,
+		`SELECT zasp_discovery_signup.issue($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		`SELECT zasp_discovery_signup.switch_binding($1,$2,$3)`,
+		`SELECT zasp_discovery_signup.remember_session($1,$2,$3)`,
 	}
 	if int(op) >= len(queries) {
 		return nil, ErrRepositoryOperation

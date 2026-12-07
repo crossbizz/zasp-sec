@@ -40,6 +40,7 @@ func connectorMaintenanceStatement(ctx context.Context, statement string) bool {
 	switch statement {
 	case postgresConnectorRecoverFinalAttemptsSQL,
 		postgresConnectorClaimReconciliationSQL,
+		postgresConnectorPlanAdmissionSQL,
 		postgresConnectorCompleteReconciliationSQL,
 		postgresConnectorFailReconciliationSQL,
 		postgresConnectorCompleteRevocationSQL,

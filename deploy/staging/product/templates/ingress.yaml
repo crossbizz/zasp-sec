@@ -71,6 +71,32 @@ spec:
           - path: /
             pathType: Prefix
             backend: { service: { name: web, port: { number: 3000 } } }
+{{- if eq .Values.global.deploymentMode "saas" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: zasp-discovery-callback
+  labels: { app.kubernetes.io/part-of: zasp }
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/enable-access-log: "false"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      {{- include "zasp.productIngress.securityHeaders" . | nindent 6 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className | quote }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecretName | quote }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /auth/discovery/callback
+            pathType: Exact
+            backend: { service: { name: web, port: { number: 3000 } } }
+{{- end }}
 {{- /* Match the Go handler's base64-encoded 4 MiB report plus its 8,192-byte JSON envelope. */}}
 ---
 apiVersion: networking.k8s.io/v1

@@ -134,8 +134,8 @@ func (baseline *installedBaseline) database(login string) *PostgresJSONDatabase 
 	return database
 }
 
-// startInstalledBaseline connects to the installed baseline, applies the
-// sections of this workstream twice, refreshes the seal and creates a tenant.
+// startInstalledBaseline connects to the installed baseline and creates a
+// tenant. Only predecessor catalogs rehearse the original completion sections.
 func startInstalledBaseline(t *testing.T) *installedBaseline {
 	t.Helper()
 	return startInstalledDatabase(t, true)
@@ -161,11 +161,17 @@ func startInstalledDatabase(t *testing.T, rehearseLegacySection bool) *installed
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
+	return newInstalledBaselineFixture(t, ctx, admin, rehearseLegacySection)
+}
+
+func newInstalledBaselineFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, rehearseLegacySection bool) *installedBaseline {
+	t.Helper()
 	baseline := &installedBaseline{t: t, ctx: ctx, admin: admin, refused: map[string]bool{}}
 	if installed := baseline.text(`SELECT (to_regnamespace('zasp_authorization80') IS NOT NULL AND zasp_baseline.intact())::text`); installed != "true" {
 		t.Fatalf("no intact installed baseline: %s", installed)
 	}
-	if rehearseLegacySection {
+	hasOrganizationPlans := baseline.text(`SELECT (to_regclass('zasp_org_plan.grants') IS NOT NULL)::text`) == "true"
+	if rehearseLegacySection && !hasOrganizationPlans {
 		section := remediationSection(t)
 		for pass := 0; pass < 2; pass++ {
 			if _, err := admin.Exec(ctx, "BEGIN;\n"+section+"\nCOMMIT;", pgx.QueryExecModeSimpleProtocol); err != nil {
@@ -200,6 +206,12 @@ func startInstalledDatabase(t *testing.T, rehearseLegacySection bool) *installed
 	}
 	baseline.seed(func() {
 		baseline.exec(`INSERT INTO zasp_organizations(id,name,domain) VALUES($1,'Remediation tenant',$2)`, baseline.o, "remediation-"+baseline.o[4:12]+".invalid")
+		if hasOrganizationPlans {
+			// These pre-V10 scenarios exercise the behavior kept for installed
+			// organizations by the migration's compatibility backfill.
+			baseline.exec(`INSERT INTO zasp_org_plan.grants(organization_id,revision,source,effective_at,contract_reference,actor,reason)
+			 VALUES($1,1,'compatibility','-infinity','','zasp_operator','Fixture for installed organization coverage')`, baseline.o)
+		}
 		baseline.exec(`INSERT INTO zasp_workspaces(id,organization_id,name) VALUES($1,$2,'Default')`, baseline.w, baseline.o)
 		baseline.exec(`INSERT INTO zasp_environments(organization_id,workspace_id,id,name,environment_class) VALUES($1,$2,$3,'Production','production')`, baseline.o, baseline.w, baseline.e)
 	})

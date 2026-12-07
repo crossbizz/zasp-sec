@@ -100,6 +100,7 @@ locals {
     "stytch-organization-id",
     "workflow-signing-key",
     "token-reveal-key",
+    "discovery-session-key",
   ])
   queue_contract = {
     background              = { visibility = 300, max_receive = 5, schema = "agentsec.background.v1" }
@@ -740,6 +741,7 @@ resource "aws_secretsmanager_secret" "product" {
     "stytch-organization-id",
     "workflow-signing-key",
     "token-reveal-key",
+    "discovery-session-key",
     "canary-read-token",
     "gateway-policy-signing-private-key",
     "red-team-adapter-token",

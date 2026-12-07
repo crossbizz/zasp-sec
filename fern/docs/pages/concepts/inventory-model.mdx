@@ -9,11 +9,13 @@ Everything belongs to a scope of three levels.
 
 | Level | What it is |
 | --- | --- |
-| Organization | A company's tenant. Members, roles, single sign-on and SCIM belong here. |
+| Organization | A Personal or Team tenant. Its members, roles, and plan belong here. |
 | Workspace | A team or business unit inside the Organization |
 | Environment | One inventory, with its integrations, findings, guardrail policy and API tokens |
 
 An integration, a finding and an API token each belong to exactly one Environment. Two Environments never share data, and an API token can read only the Environment it was created in.
+
+The organization’s discovery allowance counts active and reserved connections across its environments. The same provider scope connected in two environments uses two slots. Sync history visibility follows the organization’s plan, while data retention follows its data controls. [Organization plans](/concepts/organization-plans)
 
 ## Kinds
 

@@ -1,5 +1,8 @@
 import { calibrationExportLocation } from "../domain/activity-links";
 
+export const signInPath = "/sign-in";
+export const signUpPath = "/sign-up";
+
 export function safeReturnPath(value: string | null | undefined): string {
   if (value === calibrationExportLocation) return calibrationExportLocation;
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";

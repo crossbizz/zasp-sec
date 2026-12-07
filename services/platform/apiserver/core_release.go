@@ -8,7 +8,7 @@ func coreReleaseOperation(id string) bool {
 	switch id {
 	case "startSession", "completeSessionCallback", "bootstrapSession", "signOutSession",
 		"listSessionScopes", "switchSessionScope", "getCurrentPrincipal",
-		"getOrganization", "updateOrganization", "listWorkspaces", "createWorkspace", "getWorkspace", "updateWorkspace",
+		"getOrganization", "getOrganizationPlan", "updateOrganization", "listWorkspaces", "createWorkspace", "getWorkspace", "updateWorkspace",
 		"listEnvironments", "createEnvironment", "getEnvironment", "updateEnvironment":
 		return true
 	case "listMembers", "listBuiltInRoles", "updateMemberRole", "getMemberAccess", "removeMember", "updateMemberProfile",
@@ -30,7 +30,7 @@ func coreReleaseOperation(id string) bool {
 		"exchangeEndpointEnrollment", "recordEndpointHeartbeat", "recordEndpointInventory", "recordEndpointObservations", "fetchEndpointPolicy":
 		return true
 	case "getHomeSummary", "listApplications", "getApplication", "listAgents", "getAgent", "updateAgent", "getAgentCapabilities", "getAgentRelationships", "listAgentSessions",
-		"getAgentAccess", "listTools", "getTool", "listMCPServers", "listMCPRegistry", "listIdentities", "getIdentity", "listRuntimes", "getRuntime",
+		"getAgentAccess", "getAgentEvidencePack", "listTools", "getTool", "listMCPServers", "listMCPRegistry", "listIdentities", "getIdentity", "listRuntimes", "getRuntime",
 		"getAsset", "listWorkforceInventory", "getAgentPostureSummary", "getAgentPurpose", "listFindings", "getFinding", "updateFinding", "mutateFindingOccurrence", "reviewFindingOccurrence",
 		"acceptFindingRisk", "createFindingTicket", "getFindingFix", "submitFindingFix", "reviewFindingFix", "listAttackPaths", "getAttackPath", "getAttackPathBreakOptions", "globalSearch", "getRelationshipGraph", "listAdvisoryImpact", "reviewAdvisorySourceLink":
 		return true
@@ -58,7 +58,7 @@ func coreReleaseCapabilities(granted []string) []string {
 		switch capability {
 		case "inventory.read", "inventory.write", "scope.switch", "policies.read", "policies.write", "integrations.read",
 			"integrations.write", "sensors.read", "sensors.write", "findings.read", "findings.write", "attack-paths.read",
-			"administration.read", "system.read", "identity.manage", "identity.groups.manage", "identity.scopes.manage",
+			"administration.read", "organization.plan.read", "system.read", "identity.manage", "identity.groups.manage", "identity.scopes.manage",
 			"api-access.manage", "audit.read", "sessions.read", "sessions.revoke", "compliance.read", "compliance.exports", "compliance.code-cloud-period", "data-controls.manage":
 			return false
 		}

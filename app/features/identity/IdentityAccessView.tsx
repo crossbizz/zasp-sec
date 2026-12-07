@@ -7,7 +7,7 @@ import "../admin-surface-layout.css";
 import { useOptionalSession } from "../../auth/SessionProvider";
 import { BUILT_IN_ROLE_NAMES } from "../../../apps/web/api/administration-decoders";
 import { MemberDirectory } from "./MemberDirectory";
-import type { MemberAccessScope, MemberInvitation, MemberInvitationInput } from "../../../apps/web/api/generated";
+import type { MemberAccessScope, MemberInvitation, MemberInvitationInput, OrganizationPlan } from "../../../apps/web/api/generated";
 import { useOptionalIdentityAdminAPI } from "./IdentityAPIProvider";
 
 export interface IdentityMember {
@@ -89,13 +89,16 @@ interface LoadedState {
 
 const emptyState: LoadedState = { ssoConnections: [], scimConnections: [], groupMappings: [] };
 
-export function IdentityAccessView({ api: suppliedAPI, organizationName }: { api?: IdentityAdminAPI; organizationName?: string }) {
+export function IdentityAccessView({ api: suppliedAPI, organizationName, plan }: { api?: IdentityAdminAPI; organizationName?: string; plan?: OrganizationPlan }) {
   const contextAPI = useOptionalIdentityAdminAPI();
   const api = suppliedAPI ?? contextAPI;
 	const session = useOptionalSession();
 	const organizationAllowed = session === null || session.status === "authenticated" && session.hasCapability("identity.manage");
 	const groupsAllowed = session === null || session.status === "authenticated" && session.hasCapability("identity.groups.manage");
 	const fresh = session?.status === "authenticated" ? session.isFreshAuthenticated : true;
+  const planRequired = session?.hasCapability("organization.plan.read") === true;
+  const enterpriseIdentityEnabled = plan?.capabilities.corporate_sso.enabled ?? !planRequired;
+  const invitationsEnabled = plan?.capabilities.outbound_invitations.enabled ?? !planRequired;
   const identityRoot = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<LoadedState>(emptyState);
   const [loading, setLoading] = useState(true);
@@ -179,7 +182,7 @@ export function IdentityAccessView({ api: suppliedAPI, organizationName }: { api
     <div className="identity-grid">
       {organizationAllowed && <>{api && <MemberDirectory
         heading={<h2 id="identity-members" tabIndex={-1}>Members</h2>}
-        api={api} roles={roles} fresh={fresh} organizationName={organizationName}
+        api={api} roles={roles} fresh={fresh} organizationName={organizationName} invitationsEnabled={invitationsEnabled}
         selfID={session?.status === "authenticated" ? session.principal.id : undefined}
         scopeLabel={session?.status === "authenticated" ? session.scopes.find(scope => scope.workspace_id === session.workspaceID && scope.environment_id === session.environmentID)?.label : undefined}
       />}
@@ -191,21 +194,21 @@ export function IdentityAccessView({ api: suppliedAPI, organizationName }: { api
         {(state.ssoConnections.length > 0 || state.scimConnections.length > 0) && <Badge tone="success">Configured</Badge>}
         <p>Connections are isolated to this organization and reconciled against the configured identity provider.</p>
         <h3>Single sign-on</h3>
-        <div className="form-grid">
+        {enterpriseIdentityEnabled ? <div className="form-grid">
           <Field label="SSO display name" value={ssoDisplayName} maxLength={128} disabled={!fresh} onChange={(event) => setSSODisplayName(event.target.value)} />
           <Select label="SSO protocol" value={ssoProtocol} disabled={!fresh} onChange={(event) => setSSOProtocol(event.target.value as "saml" | "oidc")}><option value="saml">SAML</option><option value="oidc">OIDC</option></Select>
           <Select label="SSO identity provider" value={ssoProvider} disabled={!fresh} onChange={(event) => setSSOProvider(event.target.value)}><option value="generic">Generic</option><option value="okta">Okta</option><option value="microsoft-entra">Microsoft Entra</option><option value="google-workspace">Google Workspace</option></Select>
           <Button disabled={!fresh || ssoDisplayName.trim().length === 0} onClick={() => void action(async () => { if (!api) throw new Error(); const created = await api.createSSOConnection({ displayName: ssoDisplayName.trim(), protocol: ssoProtocol, identityProvider: ssoProvider }); setState((current) => ({ ...current, ssoConnections: [...current.ssoConnections, created] })); setSSODisplayName(""); }, "SSO connection created")}>Add SSO connection</Button>
-        </div>
-        {state.ssoConnections.length === 0 ? <EmptyState title="No SSO connections" description="Add the first connection for this organization." /> : <ul className="identity-list">{state.ssoConnections.map((connection) => <li key={connection.id}><span><strong>{connection.displayName}</strong><small>{connection.protocol.toUpperCase()} · {connection.identityProvider}</small></span><div className="row-actions"><Badge tone={connection.status === "active" ? "success" : "warning"}>{connection.status}</Badge><Button aria-label={`Test ${connection.displayName}`} disabled={!fresh || connection.status !== "active"} onClick={() => void action(async () => { if (!api) throw new Error(); await api.testSSOConnection(connection.id); }, `${connection.displayName} connection is healthy`)}>Test</Button><Button aria-label={`Delete ${connection.displayName}`} variant="danger" disabled={!fresh} onClick={() => void action(async () => { if (!api) throw new Error(); await api.deleteSSOConnection(connection.id); setState((current) => ({ ...current, ssoConnections: current.ssoConnections.filter((item) => item.id !== connection.id) })); }, "SSO connection deleted")}>Delete</Button></div></li>)}</ul>}
+        </div> : <p>New SSO connections are unavailable for this organization.</p>}
+        {state.ssoConnections.length === 0 ? <EmptyState title="No SSO connections" /> : <ul className="identity-list">{state.ssoConnections.map((connection) => <li key={connection.id}><span><strong>{connection.displayName}</strong><small>{connection.protocol.toUpperCase()} · {connection.identityProvider}</small></span><div className="row-actions"><Badge tone={connection.status === "active" ? "success" : "warning"}>{connection.status}</Badge><Button aria-label={`Test ${connection.displayName}`} disabled={!enterpriseIdentityEnabled || !fresh || connection.status !== "active"} onClick={() => void action(async () => { if (!api) throw new Error(); await api.testSSOConnection(connection.id); }, `${connection.displayName} connection is healthy`)}>Test</Button><Button aria-label={`Delete ${connection.displayName}`} variant="danger" disabled={!fresh} onClick={() => void action(async () => { if (!api) throw new Error(); await api.deleteSSOConnection(connection.id); setState((current) => ({ ...current, ssoConnections: current.ssoConnections.filter((item) => item.id !== connection.id) })); }, "SSO connection deleted")}>Delete</Button></div></li>)}</ul>}
         <h3>SCIM provisioning</h3>
-        <div className="form-grid">
+        {enterpriseIdentityEnabled ? <div className="form-grid">
           <Field label="SCIM display name" value={scimDisplayName} maxLength={128} disabled={!fresh} onChange={(event) => setSCIMDisplayName(event.target.value)} />
           <Select label="SCIM identity provider" value={scimProvider} disabled={!fresh} onChange={(event) => setSCIMProvider(event.target.value)}><option value="generic">Generic</option><option value="okta">Okta</option><option value="microsoft-entra">Microsoft Entra</option></Select>
           <Button disabled={!fresh || scimDisplayName.trim().length === 0} onClick={() => void action(async () => { if (!api) throw new Error(); const created = await api.createSCIMConnection({ displayName: scimDisplayName.trim(), identityProvider: scimProvider }); setState((current) => ({ ...current, scimConnections: [...current.scimConnections, created] })); setRevealedCredential(created); setSCIMDisplayName(""); }, "SCIM connection created")}>Add SCIM connection</Button>
-        </div>
+        </div> : <p>New SCIM connections are unavailable for this organization.</p>}
         {revealedCredential && <div className="success-banner" role="status"><strong>Copy the SCIM bearer token now. It will not appear in connection lists.</strong><code>{revealedCredential.bearerToken}</code><Button onClick={() => setRevealedCredential(null)}>Hide token</Button></div>}
-        {state.scimConnections.length === 0 ? <EmptyState title="No SCIM connections" description="Add the first provisioning connection for this organization." /> : <ul className="identity-list">{state.scimConnections.map((connection) => <li key={connection.id}><span><strong>{connection.displayName}</strong><small>{connection.identityProvider} · {connection.baseURL}</small></span><div className="row-actions"><Badge tone={connection.status === "active" ? "success" : "warning"}>{connection.status}</Badge><Button aria-label={`Delete ${connection.displayName}`} variant="danger" disabled={!fresh} onClick={() => void action(async () => { if (!api) throw new Error(); await api.deleteSCIMConnection(connection.id); setState((current) => ({ ...current, scimConnections: current.scimConnections.filter((item) => item.id !== connection.id) })); }, "SCIM connection deleted")}>Delete</Button></div></li>)}</ul>}
+        {state.scimConnections.length === 0 ? <EmptyState title="No SCIM connections" /> : <ul className="identity-list">{state.scimConnections.map((connection) => <li key={connection.id}><span><strong>{connection.displayName}</strong><small>{connection.identityProvider} · {connection.baseURL}</small></span><div className="row-actions"><Badge tone={connection.status === "active" ? "success" : "warning"}>{connection.status}</Badge><Button aria-label={`Delete ${connection.displayName}`} variant="danger" disabled={!fresh} onClick={() => void action(async () => { if (!api) throw new Error(); await api.deleteSCIMConnection(connection.id); setState((current) => ({ ...current, scimConnections: current.scimConnections.filter((item) => item.id !== connection.id) })); }, "SCIM connection deleted")}>Delete</Button></div></li>)}</ul>}
       </Card>
       </>}
       {groupsAllowed && <Card title={<h2 id="identity-groups" tabIndex={-1}>Group mappings</h2>}>

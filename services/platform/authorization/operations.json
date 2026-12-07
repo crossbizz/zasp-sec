@@ -38,6 +38,7 @@
   {"ID":"switchSessionScope","Method":"PUT","Path":"/api/v1/session/scope","Permission":"","Relation":"","Surface":"core","Security":["BrowserSession"],"FreshAuth":false},
   {"ID":"getCurrentPrincipal","Method":"GET","Path":"/api/v1/me","Permission":"","Relation":"","Surface":"core","Security":["BrowserSession","ProductAPIToken"],"FreshAuth":false},
   {"ID":"getOrganization","Method":"GET","Path":"/api/v1/organization","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession"],"FreshAuth":false},
+  {"ID":"getOrganizationPlan","Method":"GET","Path":"/api/v1/organization/plan","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession"],"FreshAuth":false},
   {"ID":"updateOrganization","Method":"PATCH","Path":"/api/v1/organization","Permission":"manage_identity","Relation":"manage_identity","Surface":"core","Security":["BrowserSession"],"FreshAuth":true},
   {"ID":"listWorkspaces","Method":"GET","Path":"/api/v1/workspaces","Permission":"view","Relation":"view","Surface":"core","Security":["BrowserSession"],"FreshAuth":false},
   {"ID":"createWorkspace","Method":"POST","Path":"/api/v1/workspaces","Permission":"manage_identity","Relation":"manage_identity","Surface":"core","Security":["BrowserSession"],"FreshAuth":true},

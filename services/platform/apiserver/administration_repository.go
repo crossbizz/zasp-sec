@@ -79,6 +79,11 @@ func (repository *PostgresRepository) ReadAdministration(ctx context.Context, id
 		return nil, ErrRepositoryOperation
 	}
 	switch operation {
+	case "getOrganizationPlan":
+		if checked, ok := requestAuthorizationFromContext(ctx); !ok || checked.OperationID != operation || checked.Identity.Scope != identity.Scope || identity.CredentialKind != CredentialBrowserSession {
+			return nil, ErrAuthorizationDenied
+		}
+		return repository.database.QueryJSON(ctx, currentOrganizationPlanSQL, identity.Scope.OrganizationID().String(), identity.Scope.WorkspaceID().String(), identity.Scope.EnvironmentID().String())
 	case "getOrganization":
 		if _, current := requestAuthorizationFromContext(ctx); current {
 			return repository.database.QueryJSON(ctx, currentOrganizationSQL, identity.Scope.OrganizationID().String(), identity.Scope.WorkspaceID().String(), identity.Scope.EnvironmentID().String())

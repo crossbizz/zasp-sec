@@ -52,6 +52,9 @@ navigation:
           - page: Quickstart
             path: ./docs/pages/getting-started/quickstart.mdx
             slug: quickstart
+          - page: Sign up and sign in
+            path: ./docs/pages/getting-started/sign-up.mdx
+            slug: sign-up
           - page: Administrator guide
             path: ../docs/getting-started/administrator.md
             slug: administrator-guide
@@ -71,6 +74,9 @@ navigation:
           - page: Inventory model
             path: ./docs/pages/concepts/inventory-model.mdx
             slug: inventory-model
+          - page: Organization plans
+            path: ./docs/pages/concepts/organization-plans.mdx
+            slug: organization-plans
           - page: Findings and frameworks
             path: ./docs/pages/concepts/findings-and-frameworks.mdx
             slug: findings-and-frameworks

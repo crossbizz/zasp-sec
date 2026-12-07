@@ -4,9 +4,9 @@ tags:
   - name: CLI sign-in
     description: Browser-approved, Environment-scoped findings submission sessions for zaspctl.
   - name: Browser session
-    description: Sign-in, session bootstrap and scope switching of the web application. Browser only.
+    description: Signup, sign-in, session bootstrap and scope switching of the web application. Browser only.
   - name: Organization
-    description: The Organization of the caller and the caller's own principal.
+    description: The caller’s Organization, plan and usage, and principal.
   - name: Workspaces
     description: Workspaces of the Organization.
   - name: Environments
@@ -150,6 +150,69 @@ paths:
       x-fern-sdk-group-name: browserSession
       x-fern-sdk-method-name: switchScope
       description: 'Authentication: a browser session only. An API token is refused.'
+  /api/v1/session/discovery/start:
+    post:
+      tags:
+        - Browser session
+      x-fern-sdk-group-name: browserSession
+      x-fern-sdk-method-name: startDiscovery
+      description: |-
+        Requires the configured same-origin browser and a shared SaaS deployment with Discovery enabled. Signup has a separate release switch.
+
+        Open this operation from the product’s own origin.
+  /api/v1/session/discovery/verify:
+    post:
+      tags:
+        - Browser session
+      x-fern-sdk-group-name: browserSession
+      x-fern-sdk-method-name: verifyDiscovery
+      description: >-
+        Requires the configured same-origin browser. Verification consumes the provider callback token and releases only the authorized product organization
+        choices.
+
+
+        Provide the browser’s Discovery intent and single-use identity proof.
+  /api/v1/session/discovery:
+    get:
+      tags:
+        - Browser session
+      x-fern-sdk-group-name: browserSession
+      x-fern-sdk-method-name: getDiscovery
+      description: |-
+        Returns sanitized state. A ready flow allows the original completion request to be repeated to obtain a browser session.
+
+        The current browser’s Discovery intent identifies the flow.
+  /api/v1/session/discovery/complete:
+    post:
+      tags:
+        - Browser session
+      x-fern-sdk-group-name: browserSession
+      x-fern-sdk-method-name: completeDiscovery
+      description: >-
+        Requires the verified intent and configured same-origin browser. Repeat an unfinished request with the same input and Idempotency-Key. A switch intent
+        can only select an existing organization.
+
+
+        The current browser’s Discovery intent requires prior verification.
+  /api/v1/session/organization-switch/start:
+    post:
+      tags:
+        - Browser session
+      x-fern-sdk-group-name: browserSession
+      x-fern-sdk-method-name: startOrganizationSwitch
+      description: 'Authentication: a browser session only. An API token is refused.'
+  /api/v1/organization/plan:
+    get:
+      tags:
+        - Organization
+      x-fern-sdk-group-name: organization
+      x-fern-sdk-method-name: getPlan
+      description: >-
+        Requires permission to view the active organization. The response describes current organization entitlements and contains no member-specific permission
+        grants.
+
+
+        Authentication: a browser session only. An API token is refused.
   /api/v1/organization:
     get:
       tags:

@@ -193,7 +193,7 @@ completion_sources=(
   "$HERE/policy_replay.sql"
   "$HERE/provider_readiness.sql"
 )
-release_orders=("$HERE/feature_v3.order" "$HERE/feature_v7.order" "$HERE/feature_v8.order" "$HERE/feature_v8_patch.order")
+release_orders=("$HERE/feature_v3.order" "$HERE/feature_v7.order" "$HERE/feature_v8.order" "$HERE/feature_v8_patch.order" "$HERE/feature_v10.order")
 release_order_digest="$(sha256sum "${release_orders[@]}")"
 while IFS= read -r release_source || [[ -n "$release_source" ]]; do
   [[ -n "$release_source" ]] || continue

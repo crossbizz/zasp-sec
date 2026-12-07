@@ -28,6 +28,7 @@ const (
 	postgresConnectorClaimReconciliationSQL    = `SELECT zasp_connector_claim_reconciliation($1,$2,$3)`
 	postgresConnectorRecoverFinalAttemptsSQL   = `SELECT zasp_connector_recover_final_attempts($1,$2,$3)`
 	postgresConnectorCompleteReconciliationSQL = `SELECT zasp_connector_complete_reconciliation($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14)`
+	postgresConnectorPlanAdmissionSQL          = `SELECT zasp_authorization80.connector_plan_admission($1,$2,$3,$4,$5,$6)`
 	postgresConnectorFailReconciliationSQL     = `SELECT zasp_connector_fail_reconciliation($1,$2,$3,$4,$5,$6,$7)`
 	postgresConnectorCompleteRevocationSQL     = `SELECT zasp_connector_complete_revocation($1,$2,$3,$4,$5,$6)`
 	postgresConnectorCompleteCleanupSQL        = `SELECT zasp_connector_complete_cleanup($1,$2,$3,$4)`
@@ -436,6 +437,24 @@ func (repository *ConnectorRepository) RecoverExpiredFinalAttempts(ctx context.C
 		return 0, ErrRepositoryUnavailable
 	}
 	return *result.Recovered, nil
+}
+
+func (repository *ConnectorRepository) checkReconciliationAdmission(ctx context.Context, lease ConnectorEffectLease) error {
+	if !validConnectorRepository(repository, ctx) || !validConnectorLease(lease) || lease.Operation != "authorize" {
+		return ErrRepositoryOperation
+	}
+	if !currentAuthorizationRequired(repository.database) {
+		return nil
+	}
+	payload, err := repository.database.QueryJSON(ctx, postgresConnectorPlanAdmissionSQL, lease.OrganizationID, lease.WorkspaceID, lease.EnvironmentID, lease.ID, lease.LeaseOwner, lease.LeaseToken)
+	if err != nil {
+		return discoveryProviderError(err)
+	}
+	var admitted bool
+	if decodeStrictDiscovery(payload, &admitted) != nil || !admitted {
+		return ErrRepositoryUnavailable
+	}
+	return nil
 }
 
 func (repository *ConnectorRepository) CompleteOAuthReconciliation(ctx context.Context, lease ConnectorEffectLease, input OAuthCompletion) (OAuthCompletionRecord, error) {

@@ -51,9 +51,10 @@ export function selectBrowserExecutable({ platform = process.platform, env = pro
 
 // Setup cannot create databases, compile Go, or allocate owned resources until
 // every prerequisite has passed. This never installs tools or pulls images.
-export async function withBrowserPrerequisites({ root, env = process.env, platform = process.platform }, setup) {
+export async function withBrowserPrerequisites({ root, env = process.env, platform = process.platform, nativeSignup = false }, setup) {
   const chrome = selectBrowserExecutable({ env, platform });
-  for (const name of ["go", "docker", "openssl"]) findExecutable([name], env, `required tool ${name}`);
+  const dependencies = nativeSignup ? ["go", "openssl", "openfga", "temporal"] : ["go", "docker", "openssl"];
+  for (const name of dependencies) findExecutable([name], env, `required tool ${name}`);
   const pgConfig = findExecutable(["pg_config"], env, "required tool pg_config");
   let postgresBin;
   try {
@@ -62,7 +63,9 @@ export async function withBrowserPrerequisites({ root, env = process.env, platfo
     throw new Error("required tool pg_config --bindir failed", { cause });
   }
   absolutePath(postgresBin, "PostgreSQL binary directory from pg_config");
-  executableFile(path.join(postgresBin, "psql"), "required tool psql");
+  for (const name of nativeSignup ? ["initdb", "postgres", "pg_isready", "psql"] : ["psql"]) {
+    executableFile(path.join(postgresBin, name), `required tool ${name}`);
+  }
   executableFile(path.join(root, "node_modules/.bin/vinext"), "required tool node_modules/.bin/vinext");
   const compiledUI = path.join(root, "dist/server/index.js");
   try {

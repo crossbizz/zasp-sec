@@ -72,6 +72,9 @@ type RuntimeConfig struct {
 	ShutdownTimeout                time.Duration
 	ReadinessInterval              time.Duration
 	ReadinessMaxInterval           time.Duration
+	DiscoverySignInEnabled         bool
+	PublicSignupEnabled            bool
+	DiscoverySessionKey            []byte
 	DiscoveryParserVersion         string
 	DiscoveryToolVersion           string
 	PostgresDSN                    string
@@ -206,7 +209,26 @@ func loadRuntimeConfig(getenv func(string) string) (RuntimeConfig, error) {
 	if err != nil {
 		return RuntimeConfig{}, errInvalidRuntimeConfig
 	}
+	discoverySignIn, publicSignup := getenv("ZASP_DISCOVERY_SIGNIN_ENABLED"), getenv("ZASP_PUBLIC_SIGNUP_ENABLED")
+	if discoverySignIn != "" && discoverySignIn != "true" && discoverySignIn != "false" ||
+		publicSignup != "" && publicSignup != "true" && publicSignup != "false" {
+		return RuntimeConfig{}, errInvalidRuntimeConfig
+	}
+	var discoveryKey []byte
+	if discoverySignIn == "true" {
+		discoveryEnv, err := runtimesecret.FromFiles(getenv, "ZASP_DISCOVERY_SESSION_KEY")
+		if err != nil {
+			return RuntimeConfig{}, err
+		}
+		discoveryKey, err = base64.RawURLEncoding.Strict().DecodeString(discoveryEnv("ZASP_DISCOVERY_SESSION_KEY"))
+		if err != nil {
+			return RuntimeConfig{}, errInvalidRuntimeConfig
+		}
+	}
 	config := RuntimeConfig{
+		DiscoverySignInEnabled:          discoverySignIn == "true",
+		PublicSignupEnabled:             publicSignup == "true",
+		DiscoverySessionKey:             discoveryKey,
 		ReleaseScope:                    getenv("ZASP_RELEASE_SCOPE"),
 		DeploymentAdmin:                 console,
 		DelegationAuthorityFile:         getenv("ZASP_DELEGATION_AUTHORITY_FILE"),
@@ -280,6 +302,10 @@ func validRuntimeConfig(config RuntimeConfig) bool {
 		return false
 	}
 	if config.Environment != "production" && config.Environment != "development" && config.Environment != "test" {
+		return false
+	}
+	if config.PublicSignupEnabled && !config.DiscoverySignInEnabled ||
+		config.DiscoverySignInEnabled && (config.DeploymentMode != "saas" || config.ReleaseScope == "core" || !config.CookieSecure || len(config.DiscoverySessionKey) != 64) {
 		return false
 	}
 	if config.DeploymentMode == "saas" && config.OrganizationID != "" {

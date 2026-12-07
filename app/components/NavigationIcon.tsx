@@ -1,4 +1,4 @@
-import { Cpu, LayoutDashboard, Boxes, Wrench, GitFork, KeyRound, Container, TriangleAlert, Route, FileCheck2, ScanSearch, FlaskConical, FileSliders, ShieldCheck, BadgeCheck, Search, ScrollText, PlugZap, RadioTower, UsersRound, Braces, Database, DatabaseBackup, Network, HeartPulse, Shield } from "lucide-react";
+import { Cpu, LayoutDashboard, Boxes, Wrench, GitFork, KeyRound, Container, TriangleAlert, Route, FileCheck2, ScanSearch, FlaskConical, FileSliders, ShieldCheck, BadgeCheck, Search, ScrollText, PlugZap, RadioTower, UsersRound, Braces, Database, DatabaseBackup, Network, HeartPulse, Shield, CreditCard } from "lucide-react";
 
 const icons = {
   "/": LayoutDashboard, "/discovery/assets": Boxes, "/inventory/tools": Wrench, "/inventory/repositories": GitFork, "/inventory/applications": Boxes,
@@ -10,7 +10,7 @@ const icons = {
   "/protect/security-agents": ShieldCheck, "/protect/approvals": BadgeCheck,
   "/investigate/sessions": Search, "/administration/audit-log": ScrollText,
   "/connectors": PlugZap, "/integrations/sensors": RadioTower,
-  "/administration/identity-access": UsersRound, "/administration/api-access": Braces,
+  "/administration/plan": CreditCard, "/sample": Boxes, "/administration/identity-access": UsersRound, "/administration/api-access": Braces,
   "/administration/data-retention": Database, "/administration/ai-controls": Cpu, "/administration/recovery": DatabaseBackup,
   "/administration/external-data-flows": Network, "/administration/system-health": HeartPulse,
 };

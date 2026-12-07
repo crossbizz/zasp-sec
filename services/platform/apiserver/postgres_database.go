@@ -509,6 +509,9 @@ func classifyPostgresError(err error) error {
 	}
 	var provider *pgconn.PgError
 	if errors.As(err, &provider) {
+		if planErr := classifyOrganizationPlanError(provider); planErr != nil {
+			return planErr
+		}
 		if provider.Code == "40001" && provider.Message == "compliance source_changed" {
 			return ErrComplianceSourceChanged
 		}

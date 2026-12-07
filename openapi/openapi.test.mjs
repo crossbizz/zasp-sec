@@ -77,6 +77,12 @@ function verifyDocument(value, rawText) {
       name: "__Host-zasp_session",
       description: "Secure, HttpOnly, SameSite=Lax host-only human browser session.",
     },
+    DiscoveryIntent: {
+      type: "apiKey",
+      in: "cookie",
+      name: "__Host-zasp_discovery",
+      description: "Short-lived, Secure, HttpOnly, SameSite=Lax host-only intent for the current browser Discovery flow.",
+    },
 	BrowserExpectedScope: {
 	  type: "apiKey",
 	  in: "header",
@@ -111,6 +117,10 @@ function verifyDocument(value, rawText) {
     RetryAfter: {
       description: "Minimum whole seconds before retrying an accepted asynchronous mutation.",
       schema: { type: "string", pattern: "^[1-9][0-9]{0,2}$" },
+    },
+    PlanRetryAfter: {
+      description: "Minimum whole seconds before a new attempt is eligible.",
+      schema: { type: "string", pattern: "^[1-9][0-9]*$" },
     },
   });
 
@@ -253,22 +263,29 @@ function verifyDocument(value, rawText) {
         message: { type: "string", minLength: 1, maxLength: 512, pattern: messagePattern },
         correlation_id: { $ref: "#/components/schemas/ProductID" },
         retryable: { type: "boolean" },
+        next_eligible_at: { type: "string", format: "date-time", description: "Earliest time a new sync can be admitted for plan_sync_cooldown." },
+        resource: { type: "string", enum: ["discovery_connections", "workspaces", "environments"], description: "Organization resource at capacity for plan_limit_reached." },
+        limit: { type: "integer", minimum: 0, description: "Effective organization capacity for plan_limit_reached." },
+        use: { type: "integer", minimum: 0, description: "Current organization use of the resource for plan_limit_reached." },
       },
+      allOf: [
+        { if: { properties: { code: { const: "plan_sync_cooldown" } } }, then: { required: ["next_eligible_at"] }, else: { properties: { next_eligible_at: false } } },
+        { if: { properties: { code: { const: "plan_limit_reached" } } }, then: { required: ["resource", "limit", "use"] }, else: { properties: { resource: false, limit: false, use: false } } },
+      ],
     },
   };
   for (const [name, schema] of Object.entries(foundationSchemas)) {
     assert.deepEqual(value.components.schemas[name], schema, `foundation schema ${name}`);
   }
 
-  assert.deepEqual(value.components.responses, {
-    ProductErrorResponse: {
+  assertKeys(value.components.responses, ["ProductErrorResponse", "DiscoveryStartedResponse", "DiscoveryFlowResponse", "DiscoveryRateLimitedResponse"], "response components");
+  assert.deepEqual(value.components.responses.ProductErrorResponse, {
       description: "Request rejected with a product error.",
       content: {
         "application/json": {
           schema: { $ref: "#/components/schemas/ProductError" },
         },
       },
-    },
   });
 
   const forbiddenKeys = new Set(["callbacks", "example", "examples", "externalDocs", "servers", "webhooks"]);
@@ -624,6 +641,42 @@ describe("production workflow concurrency contract", () => {
     assert.deepEqual(oauthIntent.properties.provider, { type: "string", pattern: "^(github|okta|nango:[a-z0-9][a-z0-9_-]{1,62})$" });
   });
 
+  it("publishes the V10 browser-only Discovery and organization plan operations", () => {
+    const browser = [{ BrowserSession: [], BrowserExpectedScope: [] }];
+    const preAuth = [{ DiscoveryIntent: [] }];
+    const routes = [
+      ["session/discovery/start", "post", "startDiscoverySession", [], ["200", "400", "404", "429", "503"]],
+      ["session/discovery/verify", "post", "verifyDiscoverySession", preAuth, ["200", "400", "403", "404", "410", "429", "503"]],
+      ["session/discovery", "get", "getDiscoverySession", preAuth, ["200", "400", "403", "404", "410", "503"]],
+      ["session/discovery/complete", "post", "completeDiscoverySession", preAuth, ["200", "202", "400", "403", "404", "409", "410", "503"]],
+      ["session/organization-switch/start", "post", "startOrganizationSwitch", browser, ["200", "400", "401", "403", "404", "409", "429", "503"]],
+      ["organization/plan", "get", "getOrganizationPlan", browser, ["200", "400", "401", "403", "404", "409", "503"]],
+    ];
+    for (const [path, method, id, security, statuses] of routes) {
+      const operation = document.paths[`/api/v1/${path}`]?.[method];
+      assert.ok(operation, `missing ${method.toUpperCase()} ${path}`);
+      assert.equal(operation.operationId, id);
+      assert.deepEqual(operation.security, security);
+      assert.deepEqual(Object.keys(operation.responses), [...statuses, "default"]);
+      const success = operation.responses["200"];
+      const response = success.$ref ? document.components.responses[success.$ref.split("/").at(-1)] : success;
+      assert.deepEqual(response.headers["Cache-Control"].schema, { type: "string", const: "no-store" });
+    }
+    const complete = document.paths["/api/v1/session/discovery/complete"].post;
+    assert.ok(complete.parameters.some(value => value.$ref === "#/components/parameters/IdempotencyKey"));
+    const change = document.paths["/api/v1/session/organization-switch/start"].post;
+    assert.ok(change.parameters.some(value => value.$ref === "#/components/parameters/CSRFToken"));
+    assert.equal(document.paths["/api/v1/organization/plan"].get.parameters, undefined);
+    for (const resource of ["integrations", "workspaces", "environments"]) {
+      const create = document.paths[`/api/v1/${resource}`].post;
+      assert.ok(create.responses["403"], `missing capability refusal for ${resource}`);
+      assert.ok(create.responses["409"], `missing quota refusal for ${resource}`);
+    }
+    const sync = document.paths["/api/v1/integrations/{id}/sync"].post;
+    assert.ok(sync.responses["429"].headers["Retry-After"]);
+    assert.deepEqual(sync.security ?? document.security, document.security);
+  });
+
   it("publishes the strict Task 4 sync, schedule, and freshness contract without internal execution authority", () => {
     const sync = document.paths["/api/v1/integrations/{id}/sync"].post;
     assert.equal(sync.operationId, "syncIntegration");
@@ -634,7 +687,7 @@ describe("production workflow concurrency contract", () => {
       { $ref: "#/components/parameters/ResourceVersion" },
     ]);
     assert.deepEqual(sync.requestBody.content["application/json"].schema, { $ref: "#/components/schemas/EmptyInput" });
-    assert.deepEqual(Object.keys(sync.responses), ["202", "400", "401", "403", "404", "409", "503", "default"]);
+    assert.deepEqual(Object.keys(sync.responses), ["202", "400", "401", "403", "404", "409", "429", "503", "default"]);
     assert.deepEqual(sync.responses["202"].content["application/json"].schema, { $ref: "#/components/schemas/IntegrationSync" });
     assert.deepEqual(Object.keys(sync.responses["202"].headers).sort(), ["Cache-Control", "ETag", "X-Audit-ID", "X-Mutation-Receipt-ID"]);
 
@@ -766,7 +819,7 @@ describe("production workflow concurrency contract", () => {
         if (operation?.operationId) operations.set(operation.operationId, { path, method, operation });
       }
     }
-    assert.equal(operations.size, 307);
+    assert.equal(operations.size, 313);
     for (const operation of ["listComplianceEditions", "importComplianceEdition", "listComplianceCoverage", "listComplianceCoverageEvidence"]) assert.ok(operations.has(operation));
     for (const operationId of ["getSingleTestCleanupRecovery", "requestSingleTestCleanupRecovery"]) {
       assert.ok(operations.has(operationId), operationId);

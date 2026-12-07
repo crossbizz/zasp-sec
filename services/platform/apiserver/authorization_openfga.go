@@ -80,11 +80,12 @@ type authorizationTargetCheck struct {
 }
 
 type OpenFGAAuthorizer struct {
-	Reader           authorization.RevisionReader
-	Checker          authorization.Checker
-	Resolver         AuthorizationTargetResolver
-	StoreID, ModelID string
-	AttestationKey   *authorization.AttestationKey
+	OrganizationPlans bool
+	Reader            authorization.RevisionReader
+	Checker           authorization.Checker
+	Resolver          AuthorizationTargetResolver
+	StoreID, ModelID  string
+	AttestationKey    *authorization.AttestationKey
 }
 
 func (a *OpenFGAAuthorizer) Authorize(ctx context.Context, identity RequestIdentity, credential CredentialBinding, route RoutedOperation) (RequestAuthorization, error) {

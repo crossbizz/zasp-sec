@@ -13,6 +13,7 @@ type Dependencies struct {
 	CoreRelease       bool
 	WorkflowTelemetry WorkflowTelemetry
 	Authorizer        RequestAuthorizer
+	organizationPlans JSONDatabase
 	Session           http.Handler
 	Identity          http.Handler
 	Inventory         http.Handler
@@ -55,6 +56,11 @@ var coreOperations = withBrowserExpectedScope([]coreOperation{
 	{OperationDefinition{"POST", "/api/v1/cli/auth/approve", "approveCLILogin", "run_tests", []string{"BrowserSession"}}, identityDependency},
 	{OperationDefinition{"POST", "/api/v1/cli/auth/exchange", "exchangeCLILogin", "", []string{}}, identityDependency},
 	{OperationDefinition{"GET", "/api/v1/session/start", "startSession", "", []string{}}, sessionDependency},
+	{OperationDefinition{"POST", "/api/v1/session/discovery/start", "startDiscoverySession", "", []string{}}, sessionDependency},
+	{OperationDefinition{"POST", "/api/v1/session/discovery/verify", "verifyDiscoverySession", "", []string{"DiscoveryIntent"}}, sessionDependency},
+	{OperationDefinition{"GET", "/api/v1/session/discovery", "getDiscoverySession", "", []string{"DiscoveryIntent"}}, sessionDependency},
+	{OperationDefinition{"POST", "/api/v1/session/discovery/complete", "completeDiscoverySession", "", []string{"DiscoveryIntent"}}, sessionDependency},
+	{OperationDefinition{"POST", "/api/v1/session/organization-switch/start", "startOrganizationSwitch", "", []string{"BrowserSession"}}, sessionDependency},
 	{OperationDefinition{"GET", "/api/v1/session/bootstrap", "bootstrapSession", "", []string{"BrowserSession"}}, sessionDependency},
 	{OperationDefinition{"POST", "/api/v1/session/callback", "completeSessionCallback", "", []string{}}, sessionDependency},
 	{OperationDefinition{"POST", "/api/v1/session/sign-out", "signOutSession", "", []string{"BrowserSession"}}, sessionDependency},
@@ -62,6 +68,7 @@ var coreOperations = withBrowserExpectedScope([]coreOperation{
 	{OperationDefinition{"PUT", "/api/v1/session/scope", "switchSessionScope", "", []string{"BrowserSession"}}, sessionDependency},
 	{OperationDefinition{"GET", "/api/v1/me", "getCurrentPrincipal", "", []string{"BrowserSession", "ProductAPIToken"}}, identityDependency},
 	{OperationDefinition{"GET", "/api/v1/organization", "getOrganization", "view", []string{"BrowserSession"}}, identityDependency},
+	{OperationDefinition{"GET", "/api/v1/organization/plan", "getOrganizationPlan", "view", []string{"BrowserSession"}}, identityDependency},
 	{OperationDefinition{"PATCH", "/api/v1/organization", "updateOrganization", "manage_identity", []string{"BrowserSession"}}, identityDependency},
 	{OperationDefinition{"GET", "/api/v1/workspaces", "listWorkspaces", "view", []string{"BrowserSession"}}, identityDependency},
 	{OperationDefinition{"POST", "/api/v1/workspaces", "createWorkspace", "manage_identity", []string{"BrowserSession"}}, identityDependency},
@@ -422,7 +429,7 @@ func newComposition(dependencies Dependencies, exports http.Handler, compliance 
 	}
 
 	operations := make([]Operation, 0, len(coreOperations))
-	evidencePack := &agentEvidencePackHandler{}
+	evidencePack := &agentEvidencePackHandler{plans: dependencies.organizationPlans}
 	for _, definition := range coreOperations {
 		handler := dependencyHandler(dependencies, definition.dependency)
 		if definition.dependency == mcpDependency {
@@ -461,6 +468,8 @@ func newComposition(dependencies Dependencies, exports http.Handler, compliance 
 				security = append(security, CredentialBrowserSession)
 			case "BrowserExpectedScope":
 				// The exact header is a request precondition, not a credential.
+			case "DiscoveryIntent":
+				// The pre-authentication cookie is handled by the Discovery surface.
 			case "ProductAPIToken":
 				security = append(security, CredentialBearerToken)
 			}

@@ -5,6 +5,7 @@ import { validateSecurityAgentExportSelections } from "./security-agent-export-d
 import { decodeOrderedSecurityAgentRunDetail, hasOrderedSecurityAgent } from "./ordered-security-agent";
 export { decodeOrderedSecurityAgentApproval, decodeSecurityAgentCancellation, decodeSecurityAgentManualRunInput } from "./ordered-security-agent";
 import { decodeSecurityAgentTriggerRules } from "./security-agent-trigger-rules";
+import type { DiscoveryCompletion, DiscoveryFlow, DiscoveryStartResult, OrganizationPlan, OrganizationPlanCapabilities } from "./generated";
 import type { CodeCloudApplication, CodeCloudApplicationDetail, CodeCloudApplicationPage, GitHubRepositoryAssessmentInput, GitHubRepositoryAssessmentReceipt, GitHubRepositoryCoverageList } from "./generated";
 import type { FindingOccurrenceActionReceipt } from "./generated";
 import { findingBuckets, findingPriorities, findingSurfaces, findingTypes, isGroupedFinding, type FindingQueuePage } from "./finding-queue";
@@ -46,6 +47,69 @@ const SENSOR_TOKEN = /^zasp_sensor_v1\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type Decoder<T> = (value: unknown) => T;
+
+const planCapabilities = [
+  "discovery", "posture", "outbound_invitations", "corporate_sso", "generated_evidence_packs",
+  "framework_views", "audit_views", "managed_endpoints", "hosted_runtime", "scheduled_testing", "hosted_code_assessment",
+] as const satisfies readonly (keyof OrganizationPlanCapabilities)[];
+
+export function decodeDiscoveryStart(value: unknown): DiscoveryStartResult {
+  const record = exactRecord(value, ["redirect_url"]);
+  boundedString(record.redirect_url, 1, 4096);
+  const target = new URL(record.redirect_url);
+  if (target.protocol !== "https:" || target.username || target.password || target.hash) fail();
+  return value as DiscoveryStartResult;
+}
+
+export function decodeDiscoveryFlow(value: unknown): DiscoveryFlow {
+  const record = exactRecord(value, ["status", "organizations", "can_create"], ["retry_after_seconds"]);
+  enumValue(record.status, ["verify", "choose_organization", "provisioning", "ready"]);
+  if (typeof record.can_create !== "boolean") fail();
+  if (record.status === "provisioning") boundedInteger(record.retry_after_seconds, 1, 600);
+  else if (record.retry_after_seconds !== undefined) fail();
+  const seen = new Set<string>();
+  for (const item of array(record.organizations, 1000)) {
+    const organization = exactRecord(item, ["id", "name"]);
+    productID(organization.id);
+    printableString(organization.name, 1, 256);
+    if (seen.has(organization.id)) fail();
+    seen.add(organization.id);
+  }
+  if (record.status === "verify" && (seen.size > 0 || record.can_create)) fail();
+  return value as DiscoveryFlow;
+}
+
+export function decodeDiscoveryCompletion(value: unknown): DiscoveryCompletion {
+  const record = exactRecord(value, ["status"], ["next_path", "retry_after_seconds"]);
+  if (record.status === "ready") {
+    if (record.next_path !== "/" || record.retry_after_seconds !== undefined) fail();
+  } else if (record.status === "provisioning") {
+    if (record.next_path !== undefined) fail();
+    boundedInteger(record.retry_after_seconds, 1, 600);
+  } else fail();
+  return value as DiscoveryCompletion;
+}
+
+export function decodeOrganizationPlan(value: unknown, expectedOrganizationID: string): OrganizationPlan {
+  const record = exactRecord(value, ["organization_id", "tier", "status", "starts_at", "ends_at", "limits", "usage", "capabilities"]);
+  productID(record.organization_id);
+  if (record.organization_id !== expectedOrganizationID) fail();
+  if (record.tier !== null) enumValue(record.tier, ["free", "startup", "enterprise"]);
+  enumValue(record.status, ["active", "legacy", "expired", "missing"]);
+  for (const time of [record.starts_at, record.ends_at]) {
+    if (time !== null && (typeof time !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(time) || Number.isNaN(Date.parse(time)))) fail();
+  }
+  const limits = exactRecord(record.limits, ["discovery_connections", "workspaces", "environments", "sync_interval_seconds", "sync_history_days"]);
+  const usage = exactRecord(record.usage, ["active_connections", "reserved_connections", "workspaces", "environments"]);
+  for (const count of [...Object.values(limits), ...Object.values(usage)]) boundedInteger(count, 0, Number.MAX_SAFE_INTEGER);
+  const capabilities = exactRecord(record.capabilities, planCapabilities);
+  for (const value of Object.values(capabilities)) {
+    const capability = exactRecord(value, ["enabled"], ["reason"]);
+    if (capability.enabled === false) enumValue(capability.reason, ["plan_required", "scope_not_configured", "release_unavailable"]);
+    else if (capability.enabled !== true || capability.reason !== undefined) fail();
+  }
+  return value as OrganizationPlan;
+}
 
 export function decodeSessionCallbackResult(value: unknown): SessionCallbackResult {
   const record = exactRecord(value, ["return_to"]);

@@ -21,6 +21,21 @@ screens:
       - id: switch_browser_session_scope
         operation_id: switchSessionScope
         availability: available
+      - id: start_discovery_session
+        operation_id: startDiscoverySession
+        availability: available
+      - id: verify_discovery_session
+        operation_id: verifyDiscoverySession
+        availability: available
+      - id: view_discovery_session
+        operation_id: getDiscoverySession
+        availability: available
+      - id: complete_discovery_session
+        operation_id: completeDiscoverySession
+        availability: available
+      - id: start_organization_switch
+        operation_id: startOrganizationSwitch
+        availability: available
       - id: start_cli_login
         operation_id: startCLILogin
         availability: api_available
@@ -65,6 +80,9 @@ screens:
     actions:
       - id: view_current_organization
         operation_id: getOrganization
+        availability: available
+      - id: view_organization_plan
+        operation_id: getOrganizationPlan
         availability: available
       - id: update_organization
         operation_id: updateOrganization

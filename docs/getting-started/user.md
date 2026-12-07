@@ -7,7 +7,7 @@ guardrails and evidence.
 
 If you are installing Zasp, read the administrator guide first
 (`docs/getting-started/administrator.md`). This guide starts where that one
-ends: the product answers at an address and you have an invitation.
+ends. Open the product address to check the sign-in methods for your deployment.
 
 Names in bold are the labels you see in the web application.
 
@@ -39,6 +39,10 @@ compliance evidence:
 
 Open the address your administrator gave you.
 
+Where public signup is enabled, choose **Create free account** and **Continue with Google**. Choose **Personal** or **Team**, then **Create organization**. Return with **Sign in** and select the organization you want to open. For Free setup and invitation recovery, follow [Sign up and sign in](/sign-up).
+
+If your administrator sent an invitation, use that invitation to enter the organization:
+
 1. The first time, follow the invitation email. The page asks you to accept
    the invitation before it signs you in.
 2. Later, the page shows **Sign in to Zasp**. Choose **Sign in**. You are sent
@@ -56,7 +60,7 @@ Everything you see belongs to a scope of three levels:
 
 | Level | What it is | Example |
 | --- | --- | --- |
-| Organization | Your company's tenant. Members, roles and single sign-on belong here. | Example Corp |
+| Organization | A Personal or Team tenant with its own members, roles, and plan. | Example Corp |
 | Workspace | A team or business unit inside the Organization | Platform security |
 | Environment | One inventory with its integrations, findings, policy and API tokens | Production |
 
@@ -66,13 +70,15 @@ exactly one Environment. Two Environments never share data.
 If you may use more than one Environment, the top bar has a selector labelled
 **Authorized scope**. Changing it reloads every page for the new scope.
 
+Use the organization switcher to sign in to another organization you belong to. Open **Plan & usage** to see the plan and usage for the current organization. Your role in that organization controls what you may do there. [Organization plans](/concepts/organization-plans)
+
 Workspaces and Environments are created on the **Identity & Access** page, in
 the cards **Workspace onboarding** and **Environment onboarding**. You need a
 role that may manage scopes to see them.
 
 ### Manage your organization and its members
 
-Open **Settings** → **Identity & Access** with organization identity-management access.
+Open **Settings** → **Identity & Access** with organization identity-management access. Sending an invitation also requires an eligible organization plan.
 
 - **Invite a member.** Select the workspace and environment the person should start in. Choose **Invite member**, enter a name and email address, and select a built-in role. **Invitations** shows pending invitations. The person follows the invitation and signs in before receiving access.
 - **Review or edit a member.** Search **Directory** by name or email and choose **Manage**. **Profile and role** lets you edit the display name or assign a built-in role. **Workspace access** shows the member’s workspace and environment grants and the permissions associated with each role. Changing the role revokes their active sessions.
@@ -86,7 +92,7 @@ A member has one built-in role per scope. The roles are listed on
 
 | Role | Typical use |
 | --- | --- |
-| `organization_admin` | Everything, including members and single sign-on |
+| `organization_admin` | Organization and member administration, plus authorized workspace and environment operations |
 | `security_admin` | Everything except identity administration |
 | `security_engineer` | Findings, policies, tests, agents, approvals |
 | `developer_owner` | The owner of an agent |
@@ -97,6 +103,8 @@ The left navigation shows only the pages your role may open. If a page this
 guide names is missing, your role does not include it.
 
 ## 2. Connect your first source
+
+Free organizations can run the local scanner and explore examples with synthetic data. Live discovery requires an eligible plan and connector permission. [Local scanning](/sign-up#run-a-local-scan) · [Organization plans](/concepts/organization-plans)
 
 Open **Overview** after signing in. An empty environment shows **Get started with discovery**. Choose **Connect an integration** to select an enabled provider, authorize it, and verify its first sync. For runtime coverage, **Enroll a sensor** opens enrollment. Follow the collector-specific installation instructions, then check **Sensors** for its first heartbeat. When a source already exists, the overview links to its status. Members with read-only access can ask their environment administrator to complete setup.
 

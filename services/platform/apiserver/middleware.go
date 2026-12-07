@@ -157,6 +157,11 @@ func NewProductMiddleware(security ProductSecurity, next http.Handler) (http.Han
 			return
 		}
 
+		if discoveryPreAuthRoute(request.Method, request.URL.Path) {
+			next.ServeHTTP(writer, request)
+			return
+		}
+
 		credential, browser, valid := requestCredential(request)
 		if !valid {
 			writeProductError(writer, http.StatusUnauthorized, "authentication_required", "Authentication required", correlationID)

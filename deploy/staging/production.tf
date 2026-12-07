@@ -461,6 +461,7 @@ output "helm_values" {
       stytchOrganizationIDObjectName             = aws_secretsmanager_secret.product["stytch-organization-id"].name
       workflowSigningKeyObjectName               = aws_secretsmanager_secret.product["workflow-signing-key"].name
       tokenRevealKeyObjectName                   = aws_secretsmanager_secret.product["token-reveal-key"].name
+      discoverySessionKeyObjectName              = aws_secretsmanager_secret.product["discovery-session-key"].name
       canaryReadTokenObjectName                  = aws_secretsmanager_secret.product["canary-read-token"].name
     }
     connectors = {

@@ -228,7 +228,13 @@ func (repository *SaaSSignInRepository) Finish(ctx context.Context, identity Req
 	if outcome == "completed" {
 		wantStatus = "completed"
 	}
-	if decodeStrictDiscovery(payload, &result) != nil || result.ID != attemptID || result.Status != wantStatus {
+	if decodeStrictDiscovery(payload, &result) != nil || result.ID != attemptID {
+		return ErrRepositoryUnavailable
+	}
+	if wantStatus == "completed" && result.Status == "plan_required" {
+		return errOrganizationPlanRequired
+	}
+	if result.Status != wantStatus {
 		return ErrRepositoryUnavailable
 	}
 	return nil

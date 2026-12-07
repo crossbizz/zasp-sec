@@ -32,6 +32,8 @@ import { assertAuditPublicWitnessProjection, auditBrowserAPISettings, auditBrows
 import { assertSecurityAgentSimulationProof, assertSecurityAgentSimulationDurability, validateSecurityAgentSimulationMode, validateSecurityAgentRunContextMode } from "./security-agent-simulation-browser-proof.mjs";
 import { auditExportVolumeMetadata, assertAuditExportVolume, joinAuditExportProvider, auditExportProviderCommand, installAuditBrowserFatalCleanup, parseAuditExportProviderReady, validateAuditExportBrowserMode, validateAuditExportPrepareMode, truncateAuditExportCreateResponse } from "./audit-export-browser-proof.mjs";
 import { currentDiscoveryExitCode, currentDiscoveryFailureCode, runCurrentDiscoveryMode } from "./discovery-current-composition.mjs";
+import { createSignupBrowserProvider } from "./signup-browser-provider.mjs";
+import { runMountedSignupJourneys } from "./signup-mounted-browser.mjs";
 
 // Exclusive before every legacy validator, prerequisite, migration and seed.
 // Closed runtime refuses before browser/provider work. Legacy setup is untouched.
@@ -47,6 +49,13 @@ if (Object.hasOwn(process.env, "ZASP_COMBINED_E2E_CURRENT_DISCOVERY")) {
 }
 
 const securityAgentSimulationMode = validateSecurityAgentSimulationMode(process.env);
+const signupBrowserMode = Object.hasOwn(process.env, "ZASP_COMBINED_E2E_SIGNUP");
+if (signupBrowserMode) {
+  assert.equal(process.env.ZASP_COMBINED_E2E_SIGNUP, "true", "signup mode requires exact true or absent opt-in");
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith("ZASP_COMBINED_E2E_") && !["ZASP_COMBINED_E2E_SIGNUP", "ZASP_COMBINED_E2E_CHROME"].includes(key)) throw new Error(`signup mode cannot combine with ${key}`);
+  }
+}
 const securityAgentRunContextMode = validateSecurityAgentRunContextMode(process.env);
 const automaticDiscoveryMode = Object.hasOwn(process.env, "ZASP_COMBINED_E2E_AUTOMATIC_DISCOVERY");
 if (automaticDiscoveryMode) {
@@ -118,7 +127,7 @@ const stytchWebhookSecret = "whsec_MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE="
 
 if (process.version !== FIXED_NODE_VERSION) throw new Error(`production combined E2E requires Node ${FIXED_NODE_VERSION}`);
 
-const { chrome, postgresBin, temporaryRoot } = await withBrowserPrerequisites({ root }, async prerequisites => ({
+const { chrome, postgresBin, temporaryRoot } = await withBrowserPrerequisites({ root, nativeSignup: signupBrowserMode }, async prerequisites => ({
   ...prerequisites,
   temporaryRoot: await realpath(await mkdtemp(path.join(os.tmpdir(), "zasp-production-e2e-"))),
 }));
@@ -212,6 +221,9 @@ if (auditExportBrowserMode) installAuditBrowserFatalCleanup(()=>cleanupControlle
 let compliancePhase = "services";
 let harnessFailure;
 try {
+  if (signupBrowserMode) {
+    await exerciseSignupMountedBrowser();
+  } else {
   if (complianceBrowserMode) complianceOwnedRuntimeInputs(process.env);
   if (automaticDiscoveryMode) automaticDiscoverySourceHashes = await hashAutomaticDiscoveryInputs();
   const ports = await Promise.all(Array.from({ length: 8 }, reservePort));
@@ -1355,6 +1367,7 @@ try {
   console.log("production combined E2E passed: callback/cookie/bootstrap, risk pagination/recovery, administration, PAT/receipt recovery, responsive keyboard focus, durable restart/reload, tenant denial");
   }
   }
+  }
 } catch (error) {
   harnessFailure = error;
   if (complianceBrowserMode) emitComplianceBrowserPhaseFailure(compliancePhase,message=>console.error(message));
@@ -1374,6 +1387,120 @@ async function finishBrowserHarness(cleanup, failure) {
   } finally {
     cleanup.dispose();
   }
+}
+
+async function exerciseSignupMountedBrowser() {
+  const [postgresPort, identityPort, authorizePort, policyHistoryPort, apiPort, healthPort, webPort, proxyPort, chromePort, fgaPort, fgaGrpcPort, temporalPort] =
+    await Promise.all(Array.from({ length: 12 }, reservePort));
+  const ambient = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^(?:ZASP_|PG[A-Z]|OPENFGA_|TEMPORAL_|AWS_|DATABASE_PROVIDER$|SUPABASE_)/.test(key)));
+  const dsn = user => `postgres://${user}@127.0.0.1:${postgresPort}/postgres?sslmode=disable`;
+  const org = "pid_10000001-0000-4000-8000-000000000001";
+  const foreign = "pid_90000001-0000-4000-8000-000000000001";
+  const publicOrigin = `https://${productHostname}:${proxyPort}`;
+  const original = { postgresPort, identityPort, policyHistoryPort, apiPort, healthPort, publicOrigin, ownedAmbient: ambient };
+  const apiEnv = combinedAPIEnvironment({ ...original, apiDSN: dsn("zasp_svc_api") });
+  apiEnv.ZASP_STYTCH_AUTHORIZE_URL = `https://127.0.0.1:${authorizePort}/v1/b2b/public/oauth/google/start`;
+  apiEnv.ZASP_SECURITY_AGENT_POSTGRES_DSN = dsn("zasp_svc_security_agent_api");
+  apiEnv.ZASP_APPROVAL_MAINTENANCE_POSTGRES_DSN = dsn("zasp_svc_approval_maintenance");
+
+  const cluster = path.join(temporaryRoot, "signup-postgres");
+  await command(path.join(postgresBin, "initdb"), ["-D", cluster, "--locale=C", "--encoding=UTF8", "--auth=trust", "--username=zasp_e2e"], { env: ambient });
+  const pg = startChild(path.join(postgresBin, "postgres"), ["-D", cluster, "-h", "127.0.0.1", "-p", String(postgresPort), "-k", temporaryRoot], { env: ambient });
+  await waitForOwnedSignupDependency(async () => (await command(path.join(postgresBin, "pg_isready"), ["-h", "127.0.0.1", "-p", String(postgresPort)], { env: ambient, reject: false })).status === 0, pg, "PostgreSQL");
+
+  const fgaURL = `http://127.0.0.1:${fgaPort}`;
+  const temporalAddress = `127.0.0.1:${temporalPort}`;
+  const fgaToken = randomBytes(32).toString("hex");
+  const fgaTokenFile = path.join(temporaryRoot, "signup-fga.token");
+  const keyFiles = Object.fromEntries(["forward", "compensation", "approval"].map(key => [key, path.join(temporaryRoot, `signup-${key}.key`)]));
+  await Promise.all([writeFile(fgaTokenFile, fgaToken, { flag: "wx", mode: 0o400 }), ...Object.values(keyFiles).map(file => writeFile(file, randomBytes(32), { flag: "wx", mode: 0o400 }))]);
+  apiEnv.ZASP_APPROVAL_MAINTENANCE_KEY_FILE = keyFiles.approval;
+  const fga = startChild("openfga", ["run"], { env: { ...ambient, OPENFGA_HTTP_ADDR: `127.0.0.1:${fgaPort}`, OPENFGA_GRPC_ADDR: `127.0.0.1:${fgaGrpcPort}`,
+    OPENFGA_AUTHN_METHOD: "preshared", OPENFGA_AUTHN_PRESHARED_KEYS: fgaToken, OPENFGA_DATASTORE_ENGINE: "memory", OPENFGA_PLAYGROUND_ENABLED: "false", OPENFGA_METRICS_ENABLED: "false", OPENFGA_LOG_LEVEL: "warn" } });
+  const temporal = startChild("temporal", ["server", "start-dev", "--ip", "127.0.0.1", "--port", String(temporalPort), "--headless", "--namespace", "signup-browser", "--log-level", "warn"], { env: ambient });
+  await Promise.all([
+    waitForOwnedSignupDependency(async () => (await fetch(`${fgaURL}/healthz`, { signal: AbortSignal.timeout(1000) })).ok, fga, "OpenFGA"),
+    waitForOwnedSignupDependency(async () => (await command("temporal", ["operator", "namespace", "describe", "--address", temporalAddress, "--namespace", "signup-browser"], { env: ambient, reject: false, timeout: 5000 })).status === 0, temporal, "Temporal"),
+  ]);
+  const postFGA = async (target, body) => {
+    const response = await fetch(fgaURL + target, { method: "POST", headers: { authorization: `Bearer ${fgaToken}`, "content-type": "application/json" }, body, signal: AbortSignal.timeout(5000) });
+    assert.ok(response.ok, "local OpenFGA rejected signup test model setup");
+    return response.json();
+  };
+  const { id: storeID } = await postFGA("/stores", JSON.stringify({ name: "signup-browser" }));
+  const { authorization_model_id: modelID } = await postFGA(`/stores/${storeID}/authorization-models`, await readFile(path.join(platform, "authorization/model.json"), "utf8"));
+  const runtimeEnvironment = {
+    ZASP_RUNTIME_SERVICES_ENABLED: "true", ZASP_ENVIRONMENT: "test", ZASP_RUNTIME_SERVICES_TIMEOUT: "5s",
+    ZASP_TEMPORAL_ADDRESS: temporalAddress, ZASP_TEMPORAL_NAMESPACE: "signup-browser", ZASP_TEMPORAL_TASK_QUEUE: "signup-browser-security-agent", ZASP_TEMPORAL_DISCOVERY_TASK_QUEUE: "signup-browser-discovery",
+    ZASP_OPENFGA_URL: fgaURL, ZASP_OPENFGA_STORE_ID: storeID, ZASP_OPENFGA_MODEL_ID: modelID, ZASP_OPENFGA_TOKEN_FILE: fgaTokenFile,
+  };
+  const tools = [["agentsec-migrate", "./agentsec-migrate"], ["agentsec-api", "./agentsec-api"], ["zasp-authorization-reconcile", "./cmd/zasp-authorization-reconcile"]];
+  for (const [name, source] of tools) {
+    await command("go", ["build", "-p", "2", "-o", path.join(temporaryRoot, name), source], { cwd: platform, env: ambient, timeout: 300_000 });
+  }
+  const reconcile = path.join(temporaryRoot, "zasp-authorization-reconcile");
+  const sql = async statement => (await command(path.join(postgresBin, "psql"), [dsn("zasp_operator"), "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", statement], { env: ambient })).stdout.trim();
+  const projection = await installOwnedCurrent80({
+    command, migrate: path.join(temporaryRoot, "agentsec-migrate"), reconcile, psql: path.join(postgresBin, "psql"), port: postgresPort,
+    organization: org, foreignOrganization: foreign, identityEnvironment: apiEnv, runtimeEnvironment, keyFiles,
+    seedCurrent: operatorDSN => seedCurrentComplianceIdentity(operatorDSN, { signup: true }),
+  });
+  await sql(`INSERT INTO public.zasp_integrations(organization_id,workspace_id,environment_id,id,kind,connector_version,display_name,state)
+    SELECT '${org}','pid_10000002-0000-4000-8000-000000000002','pid_10000003-0000-4000-8000-000000000003',
+           'pid_9400000'||n||'-0000-4000-8000-000000000001','github','1.0.0','Fixture source '||n,CASE WHEN n=5 THEN 'pending' ELSE 'active' END
+    FROM generate_series(1,5) AS n;`);
+  await projection.refresh(undefined, org);
+
+  const fixture = createSignupBrowserProvider(publicOrigin);
+  const handler = async (request, response) => {
+    try {
+      const handled = await fixture.handle(request, response, new URL(request.url, "http://127.0.0.1"), readBody);
+      if (handled === false) { response.writeHead(404); response.end(); }
+    } catch { response.writeHead(500); response.end(); }
+  };
+  const key = path.join(temporaryRoot, "signup-tls.key"), certificate = path.join(temporaryRoot, "signup-tls.crt");
+  await command("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", `/CN=${productHostname}`, "-addext", `subjectAltName=DNS:${productHostname},IP:127.0.0.1`, "-keyout", key, "-out", certificate], { env: ambient });
+  identity = http.createServer(handler);
+  identity.listen(identityPort, "127.0.0.1");
+  await once(identity, "listening");
+  const authorize = https.createServer({ key: await readFile(key), cert: await readFile(certificate) }, handler);
+  mountedRuntimeProofs.push({ close: () => closeServer(authorize) });
+  authorize.listen(authorizePort, "127.0.0.1");
+  await once(authorize, "listening");
+  policyHistory = await startPolicyHistoryServer(policyHistoryPort);
+  proxy = await startProxy(proxyPort, apiPort, webPort, key, certificate, dsn("zasp_operator"));
+
+  const discoveryKey = randomBytes(64).toString("base64url");
+  const startProduct = async (signup, discovery = true) => {
+    if (api) await stopChild(api);
+    if (web) await stopChild(web);
+    const flags = { ZASP_DEPLOYMENT_MODE: "saas", ZASP_DISCOVERY_SIGNIN_ENABLED: String(discovery), ZASP_PUBLIC_SIGNUP_ENABLED: String(signup) };
+    api = startChild(path.join(temporaryRoot, "agentsec-api"), [], { env: {
+      ...apiEnv, ...projection.environment, ...flags, DATABASE_PROVIDER: "postgres", ZASP_DISCOVERY_SESSION_KEY: discoveryKey,
+    } });
+    try { await waitForOwnedAPIStartup({ target: `http://127.0.0.1:${healthPort}/readyz`, child: api }); }
+    catch (error) { emitComplianceAPIChildFailure(api.output(), message => console.error(message), error); throw error; }
+    web = startChild(path.join(root, "node_modules/.bin/vinext"), ["start", "--port", String(webPort), "--hostname", "127.0.0.1"], { env: { ...ambient, ...flags } });
+    await waitForHTTP(`http://127.0.0.1:${webPort}/sign-in`, 200);
+  };
+
+  const project = async organizationID => {
+    assert.match(organizationID, /^pid_[a-f0-9-]{36}$/);
+    await command(reconcile, ["-mode", "reconcile", "-organization", organizationID, "-limit", "1", "-timeout", "2m"],
+      { env: { ...ambient, ...projection.environment, ZASP_POSTGRES_DSN: dsn("zasp_svc_outbox"), DATABASE_PROVIDER: "postgres" }, timeout: 130_000 });
+  };
+  await startProduct(true);
+  browser = await startBrowser(path.join(temporaryRoot, "signup-profile"), chromePort, `${publicOrigin}/sign-in`);
+  await runMountedSignupJourneys({ cdp: browser.cdp, publicOrigin, fixture, sql, project, startProduct, browserConsoleErrors, requestHTTPSJSON });
+}
+
+async function waitForOwnedSignupDependency(check, child, name) {
+  for (const deadline = Date.now() + 45_000; Date.now() < deadline && child.exitCode === null;) {
+    try { if (await check()) return; } catch { /* The dependency may still be starting. */ }
+    await delay(200);
+  }
+  throw new Error(`signup browser ${name} unavailable`);
 }
 
 async function exerciseSecurityAgentSimulationBrowser(configuration) {
@@ -3518,11 +3645,11 @@ FROM zasp_risk_attack_paths p WHERE (p.organization_id,p.workspace_id,p.environm
   }
 }
 
-async function seedCurrentComplianceIdentity(dsn) {
+async function seedCurrentComplianceIdentity(dsn, { signup = false } = {}) {
   const sql = `
 INSERT INTO zasp_authorized_scopes (principal_id, organization_id, workspace_id, environment_id, label, permissions, is_default) VALUES
 ('pid_10000004-0000-4000-8000-000000000004','pid_10000001-0000-4000-8000-000000000001','pid_10000002-0000-4000-8000-000000000002','pid_10000003-0000-4000-8000-000000000003','Production','["view","manage_workflows","manage_findings"]'::jsonb,true),
-('pid_10000004-0000-4000-8000-000000000004','pid_10000001-0000-4000-8000-000000000001','pid_10000022-0000-4000-8000-000000000022','pid_10000023-0000-4000-8000-000000000023','Staging','["view","manage_workflows","manage_findings"]'::jsonb,false),
+${signup ? "" : "('pid_10000004-0000-4000-8000-000000000004','pid_10000001-0000-4000-8000-000000000001','pid_10000022-0000-4000-8000-000000000022','pid_10000023-0000-4000-8000-000000000023','Staging','[\"view\",\"manage_workflows\",\"manage_findings\"]'::jsonb,false),"}
 ('pid_10000006-0000-4000-8000-000000000006','pid_10000001-0000-4000-8000-000000000001','pid_10000002-0000-4000-8000-000000000002','pid_10000003-0000-4000-8000-000000000003','Webhook member production','["view"]'::jsonb,true),
 ('pid_90000004-0000-4000-8000-000000000004','pid_90000001-0000-4000-8000-000000000001','pid_90000002-0000-4000-8000-000000000002','pid_90000003-0000-4000-8000-000000000003','Foreign','["view","manage_identity"]'::jsonb,true);
 INSERT INTO zasp_identity_memberships (principal_id, organization_id, organization_reference, member_reference, role) VALUES
@@ -3534,18 +3661,25 @@ INSERT INTO zasp_identity_memberships (principal_id, organization_id, organizati
 INSERT INTO zasp_organizations(id,name,domain) VALUES
 ('pid_10000001-0000-4000-8000-000000000001','E2E Organization','e2e.invalid'),
 ('pid_90000001-0000-4000-8000-000000000001','Foreign E2E Organization','foreign-e2e.invalid');
+DO $fixture$
+BEGIN
+ IF to_regclass('zasp_org_plan.grants') IS NOT NULL THEN
+  PERFORM zasp_org_plan.operator_set('pid_10000001-0000-4000-8000-000000000001','${signup ? "startup" : "enterprise"}',transaction_timestamp(),transaction_timestamp()+interval '1 year','fixture-order','Browser fixture',0,'{}',false,NULL);
+  PERFORM zasp_org_plan.operator_set('pid_90000001-0000-4000-8000-000000000001','enterprise',transaction_timestamp(),transaction_timestamp()+interval '1 year','fixture-order','Browser fixture',0,'{}',false,NULL);
+ END IF;
+END $fixture$;
 INSERT INTO zasp_workspaces(id,organization_id,name) VALUES
 ('pid_10000002-0000-4000-8000-000000000002','pid_10000001-0000-4000-8000-000000000001','Production Workspace'),
-('pid_10000022-0000-4000-8000-000000000022','pid_10000001-0000-4000-8000-000000000001','Staging Workspace'),
+${signup ? "" : "('pid_10000022-0000-4000-8000-000000000022','pid_10000001-0000-4000-8000-000000000001','Staging Workspace'),"}
 ('pid_90000002-0000-4000-8000-000000000002','pid_90000001-0000-4000-8000-000000000001','Foreign Workspace');
 INSERT INTO zasp_environments(id,organization_id,workspace_id,name,environment_class) VALUES
 ('pid_10000003-0000-4000-8000-000000000003','pid_10000001-0000-4000-8000-000000000001','pid_10000002-0000-4000-8000-000000000002','Production','production'),
-('pid_10000023-0000-4000-8000-000000000023','pid_10000001-0000-4000-8000-000000000001','pid_10000022-0000-4000-8000-000000000022','Staging','staging'),
+${signup ? "" : "('pid_10000023-0000-4000-8000-000000000023','pid_10000001-0000-4000-8000-000000000001','pid_10000022-0000-4000-8000-000000000022','Staging','staging'),"}
 ('pid_10000033-0000-4000-8000-000000000033','pid_10000001-0000-4000-8000-000000000001','pid_10000002-0000-4000-8000-000000000002','Unpermitted environment','test'),
 ('pid_90000003-0000-4000-8000-000000000003','pid_90000001-0000-4000-8000-000000000001','pid_90000002-0000-4000-8000-000000000002','Foreign Production','production');
 INSERT INTO zasp_data_controls(organization_id,workspace_id,environment_id,environment_class,collection_mode,retention_days,deletion_enabled,migration_seeded) VALUES
 ('pid_10000001-0000-4000-8000-000000000001','pid_10000002-0000-4000-8000-000000000002','pid_10000003-0000-4000-8000-000000000003','production','metadata_only',30,true,false),
-('pid_10000001-0000-4000-8000-000000000001','pid_10000022-0000-4000-8000-000000000022','pid_10000023-0000-4000-8000-000000000023','staging','metadata_only',30,true,false),
+${signup ? "" : "('pid_10000001-0000-4000-8000-000000000001','pid_10000022-0000-4000-8000-000000000022','pid_10000023-0000-4000-8000-000000000023','staging','metadata_only',30,true,false),"}
 ('pid_90000001-0000-4000-8000-000000000001','pid_90000002-0000-4000-8000-000000000002','pid_90000003-0000-4000-8000-000000000003','production','metadata_only',30,true,false);
 `;
   await command(path.join(postgresBin, "psql"), [dsn, "-X", "-v", "ON_ERROR_STOP=1"], { input: sql });
@@ -6535,7 +6669,7 @@ function releaseRiskDetailResponse(kind, override = {}) {
 }
 
 async function startBrowser(profile, port, target, headful = false) {
-  const args = [...(headful ? [] : ["--headless=new"]), "--no-first-run", "--disable-background-networking", "--disable-component-update", "--ignore-certificate-errors", `--host-resolver-rules=MAP ${productHostname} 127.0.0.1`, `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, target];
+  const args = [...(headful ? [] : ["--headless=new"]), ...(signupBrowserMode ? ["--no-proxy-server"] : []), "--no-first-run", "--disable-background-networking", "--disable-component-update", "--ignore-certificate-errors", `--host-resolver-rules=MAP ${productHostname} 127.0.0.1`, `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, target];
   let child;
   if (headful) { const owned=spawnOwnedCommand(chrome,args,{cwd:root,env:auditBrowserEnvironment(process.env)}); child=owned.child; child.output=()=>"owned headful browser"; children.push(child);ownedCommands.set(child,owned); }
   else child=startChild(chrome,args);

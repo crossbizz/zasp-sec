@@ -183,6 +183,21 @@ describe("generated API client", () => {
     expect(expired).toHaveBeenCalledOnce();
   });
 
+  it("preserves validated quota and cooldown facts on product errors", async () => {
+    const common = { message: "Try again later", correlation_id: "pid_eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", retryable: true };
+    const capacity = { code: "plan_limit_reached", resource: "discovery_connections", limit: 5, use: 5 };
+    const cooldown = { code: "plan_sync_cooldown", next_eligible_at: "2026-12-06T15:31:00Z" };
+    const check = (detail: unknown, status: number) => {
+      const client = createAPIClient({ fetch: async () => jsonResponse({ ...common, ...(detail as object) }, status) });
+      return client.GET("/api/v1/home/summary");
+    };
+    expect((await check(capacity, 409)).error).toEqual({ ...common, ...capacity });
+    expect((await check(cooldown, 429)).error).toEqual({ ...common, ...cooldown });
+    for (const invalid of [{ code: capacity.code }, { ...capacity, use: -1 }, { ...capacity, internal_id: "private" }, { ...cooldown, next_eligible_at: "today" }, { ...cooldown, code: "authentication_required" }]) {
+      await expect(check(invalid, 409)).rejects.toMatchObject({ kind: "invalid_error" });
+    }
+  });
+
   it("invalidates fresh-only state only for the exact fixed fresh-auth envelope", async () => {
     const freshRequired = vi.fn();
     const responses = [

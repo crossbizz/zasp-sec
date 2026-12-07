@@ -971,3 +971,26 @@ a { color: var(--blue-text); }
 .skill-scan__retention { display: flex; align-items: baseline; gap: 8px; }
 .skill-scan__recipient { display: grid; gap: 4px; }
 .skill-scan > [role="status"]:empty { display: none; }
+
+.discovery-organizations { display: grid; gap: 8px; list-style: none; padding: 0; margin: 16px 0 0; }
+.discovery-organizations button { width: 100%; justify-content: flex-start; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.discovery-create { display: grid; gap: 12px; margin-top: 20px; }
+.discovery-create fieldset { display: flex; flex-wrap: wrap; gap: 12px; border: 0; padding: 0; margin: 0; }
+.discovery-create legend { margin-bottom: 8px; font-weight: 600; }
+.discovery-create fieldset label { display: flex; align-items: center; gap: 6px; }
+.discovery-create p { margin: 0; }
+.discovery-create button, .discovery-organizations button { min-height: 44px; }
+.auth-page :is(h1, [role="alert"]):focus { outline: 2px solid var(--brand); outline-offset: 3px; }
+
+.organization-plan .card { margin-bottom: 16px; }
+.organization-plan .card > :is(dl, ul, pre) { margin-inline: 16px; padding-inline: 0; }
+.organization-plan .card > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.plan-usage { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr)); gap: 16px; }
+.plan-usage dt { font-weight: 600; }
+.plan-usage dd { margin-inline: 0; margin-block-start: 4px; }
+.plan-capabilities, .plan-home-actions { list-style: none; }
+.plan-capabilities li { display: flex; flex-wrap: wrap; gap: 4px 20px; justify-content: space-between; padding-block: 8px; }
+.plan-capabilities li + li { border-top: 1px solid var(--border); }
+.plan-home-actions { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+#run-local-scan { scroll-margin-top: 18px; }
+.scope-control .organization-switch { width: 100%; margin-bottom: 6px; }

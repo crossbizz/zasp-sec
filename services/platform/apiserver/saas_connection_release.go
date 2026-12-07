@@ -83,7 +83,7 @@ func NewSaaSConnectionReleaseRepository(ctx context.Context, database JSONDataba
 
 func validSaaSConnectionRelease(release SaaSConnectionRelease) bool {
 	return validProductID(release.OrganizationID) && validProductID(release.WorkspaceID) && validProductID(release.EnvironmentID) && validProductID(release.IntegrationID) &&
-		saasConnectionReferencePattern.MatchString(release.ConnectionReference) && saasPlatformPattern.MatchString(release.Platform) && stringIn(release.Reason, "integration_deleted", "reference_replaced") &&
+		saasConnectionReferencePattern.MatchString(release.ConnectionReference) && saasPlatformPattern.MatchString(release.Platform) && stringIn(release.Reason, "integration_deleted", "reference_replaced", "plan_required") &&
 		release.Attempt >= 1 && release.Attempt <= 50 && len(release.LeaseOwner) >= 3 && len(release.LeaseOwner) <= 128 && len(release.LeaseToken) == 64 && !release.LeaseExpiresAt.IsZero()
 }
 

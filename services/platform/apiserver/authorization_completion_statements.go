@@ -15,6 +15,8 @@ const (
 	currentTestRunPageSQL                    = `SELECT zasp_authorization80.test_run_page($1,$2,$3,$4,NULLIF($5,''),$6)`
 	currentAttackLabRunPageSQL               = `SELECT zasp_authorization80.attack_lab_run_page($1,$2,$3,$4,NULLIF($5,''),$6)`
 	currentOrganizationSQL                   = `SELECT zasp_authorization80.organization($1,$2,$3)`
+	currentEvidencePackPlanSQL               = `SELECT zasp_org_plan.evidence_pack_guard($1,$2,$3,$4)`
+	currentOrganizationPlanSQL               = `SELECT zasp_org_plan.read_authorized($1,$2,$3)`
 	currentMemberPageSQL                     = `SELECT zasp_authorization80.member_page($1,$2,$3,$4,$5,$6)`
 	currentGroupMappingPageSQL               = `SELECT zasp_authorization80.group_mapping_page($1,$2,$3,$4,$5,$6)`
 	currentIdentityProviderOrganizationSQL   = `SELECT zasp_authorization80.identity_provider_organization($1,$2,$3,$4)`
@@ -56,6 +58,8 @@ func completionStatementAllowed(g RequestAuthorization, q string, args []any) (h
 		currentTestRunPageSQL:                    {operations: []string{"listTestRuns"}, arguments: 6, collection: true},
 		currentAttackLabRunPageSQL:               {operations: []string{"listAttackLabRuns"}, arguments: 6, collection: true},
 		currentOrganizationSQL:                   {operations: []string{"getOrganization"}, arguments: 3, browserOnly: true, targetKind: "organization", targetArgument: 1},
+		currentEvidencePackPlanSQL:               {operations: []string{"getAgentEvidencePack"}, arguments: 4, targetKind: "agent", targetArgument: 4},
+		currentOrganizationPlanSQL:               {operations: []string{"getOrganizationPlan"}, arguments: 3, browserOnly: true, targetKind: "organization", targetArgument: 1},
 		currentMemberPageSQL:                     {operations: []string{"listMembers"}, arguments: 6, browserOnly: true, actor: 4, targetKind: "organization_identity", targetArgument: 1},
 		currentGroupMappingPageSQL:               {operations: []string{"listGroupMappings"}, arguments: 6, browserOnly: true, actor: 4, targetKind: "environment", targetArgument: 3},
 		currentIdentityProviderOrganizationSQL:   {operations: []string{"listSSOConnections", "listSCIMConnections"}, arguments: 4, browserOnly: true, actor: 4, targetKind: "organization_identity", targetArgument: 1},

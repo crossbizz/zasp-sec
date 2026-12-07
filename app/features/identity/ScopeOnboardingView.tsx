@@ -8,6 +8,7 @@ import type { EnvironmentMutation, EnvironmentPage, Organization, WorkspaceMutat
 import { decodeEnvironment, decodeEnvironmentPage, decodeOrganization, decodeWorkspace, decodeWorkspacePage } from "../../../apps/web/api/administration-decoders";
 import { Button, Card, EmptyState, Field, LoadingState, PageHeader, Select } from "../../components/ui";
 import { useOptionalSession } from "../../auth/SessionProvider";
+import { organizationPlanMessage } from "./organization-plan-errors";
 
 export interface ScopeWorkspace { id: string; name: string; version?: number; initialEnvironmentId?: string }
 export interface ScopeEnvironment { id: string; workspaceId: string; name: string; version?: number }
@@ -87,7 +88,7 @@ export function ScopeOnboardingView({ api: suppliedAPI, client, onScopeChange, o
   }, [api, session, workspaceId]);
   if (loading) return <LoadingState label="Loading authorized scopes…" />;
 
-  const run = async (operation: () => Promise<void>, message: string) => { setError(null); try { await operation(); setNotice(message); } catch { setError("Scope action could not be completed"); } };
+  const run = async (operation: () => Promise<void>, message: string) => { setError(null); try { await operation(); setNotice(message); } catch (cause) { setError(organizationPlanMessage(cause) ?? "Scope action could not be completed"); } };
   const scopeOnly = session?.status === "authenticated" && !session.hasCapability("identity.manage") && !session.hasCapability("identity.groups.manage");
   return <section id="scope-onboarding" tabIndex={-1} className="page identity-access">
     {scopeOnly && <PageHeader title="Identity & Access" eyebrow="Administration" description="Manage authorized workspaces and environments." />}

@@ -24,6 +24,10 @@ type ConnectorReconciliationRepository interface {
 	CompleteConnectorRevocation(context.Context, ConnectorEffectLease) (ConnectorEffectTransition, error)
 }
 
+type connectorReconciliationAdmission interface {
+	checkReconciliationAdmission(context.Context, ConnectorEffectLease) error
+}
+
 type ConnectorReconcilerConfig struct {
 	Repository   ConnectorReconciliationRepository
 	Workflows    connectorWorkflowReader
@@ -216,6 +220,14 @@ func (reconciler *ConnectorReconciler) reconcileLease(ctx context.Context, lease
 	}
 	if lease.Operation != "authorize" {
 		return reconciler.failAfterCleanup(providerContext, finalizationContext, lease, nil, "unsupported_reconciliation")
+	}
+	if admission, ok := reconciler.repository.(connectorReconciliationAdmission); ok && lease.LastErrorCode != "cleanup_pending" {
+		if err := admission.checkReconciliationAdmission(providerContext, lease); err != nil {
+			if errors.Is(err, errOrganizationPlanRequired) {
+				return reconciler.failAfterCleanup(providerContext, finalizationContext, lease, nil, "plan_required")
+			}
+			return err
+		}
 	}
 	scope, err := connectorLeaseScope(lease)
 	if err != nil {
