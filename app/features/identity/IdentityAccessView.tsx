@@ -247,7 +247,7 @@ function SCIMCredential({ token, onHide }: { token: string; onHide(): void }) {
   }
   return <section className="success-banner identity-scim-credential" aria-label="New SCIM credential">
     <strong>Copy this SCIM bearer token before hiding it.</strong>
-    <code tabIndex={0}>{token}</code>
+    <code>{token}</code>
     <div className="row-actions"><Button variant="primary" onClick={() => void copyToken()}>Copy token</Button><Button onClick={onHide}>Hide token</Button></div>
     <p role="status" aria-live="polite">{feedback}</p>
   </section>;

@@ -84,7 +84,8 @@ describe("bounded audit browsing", () => {
     } });
     render(<AdminOperationsView surface="audit" client={client} />);
     const action = await screen.findByText("Create SSO connection");
-    expect(screen.getByText("0 active")).toBeVisible();
+    expect(screen.getByText("Filters", { exact: true })).toBeVisible();
+    expect(Object.fromEntries(requests[0].searchParams)).toEqual({ limit: "50" });
     expect(screen.getByLabelText("Action (exact)")).not.toBeVisible();
     expect(screen.getByText("Use this action")).not.toBeVisible();
     await userEvent.click(action);
@@ -113,6 +114,7 @@ describe("bounded audit browsing", () => {
     await waitFor(() => expect(requests).toHaveLength(4));
     expect(Object.fromEntries(requests[3].searchParams)).toEqual({ limit: "50" });
     expect(screen.getByLabelText("Action (exact)")).toHaveValue("");
+    expect(screen.queryByText("5 active")).not.toBeInTheDocument();
   });
 
   it("retains only the visible page beyond twenty pages, and First and Refresh restart newest", async () => {

@@ -47,7 +47,10 @@ describe("canonical runtime timeline", () => {
     const rows = screen.getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("First canonical event"); expect(rows[1]).toHaveTextContent("Second canonical event");
     expect(rows[0]).toHaveTextContent("tetragon"); expect(rows[0]).toHaveTextContent("Exact");
-    expect(screen.getByText(/Principal: Unknown/)).toBeVisible();
+    await userEvent.click(screen.getByText("Timeline context"));
+    const principal = screen.getByText("Principal", { exact: true });
+    expect(principal).toBeVisible();
+    expect(principal.nextElementSibling).toHaveTextContent(/^Unknown$/);
     expect(screen.queryByRole("button", { name: /Revoke/ })).not.toBeInTheDocument();
   });
 
