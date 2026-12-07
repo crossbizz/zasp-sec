@@ -1,3 +1,5 @@
+//go:build !siteworker
+
 package authorization
 
 import (
