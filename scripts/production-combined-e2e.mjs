@@ -2068,7 +2068,7 @@ UPDATE zasp_security_agent_approvals SET state='pending',requester_id='${evidenc
   await waitForBrowserText(cdp, /Risk: containment \(action catalog\)/);
   const decisionStart = productAPIRequests.length;
   await clickBrowserText(cdp, "Cancel approval");
-  await waitForBrowserText(cdp, /cancelled Version 2/);
+  await waitForBrowserText(cdp, /cancelled\s+Version 2/);
   const committedDecision = JSON.parse(await sql(`SELECT jsonb_build_object(
     'approval',(SELECT jsonb_build_object('state',state,'version',version) FROM zasp_security_agent_approvals WHERE ${predicate} AND approval_id='${approvalID}'),
     'run',(SELECT state FROM zasp_security_agent_runs WHERE ${predicate}),
@@ -2264,7 +2264,7 @@ UPDATE zasp_security_agent_approvals SET plan_hash=(SELECT plan_hash FROM zasp_s
     }
     const startDecision = productAPIRequests.length;
     await clickBrowserText(cdp,decision === "approved" ? "Approve" : "Reject");
-    await waitForBrowserText(cdp,new RegExp(`${decision} Version 2`));
+    await waitForBrowserText(cdp,new RegExp(`${decision}\\s+Version 2`));
     const durable = JSON.parse(await sql(`SELECT jsonb_build_object(
       'approval',(SELECT jsonb_build_object('state',state,'version',version) FROM zasp_security_agent_approvals WHERE ${decisionPredicate}),
       'run',(SELECT state FROM zasp_security_agent_runs WHERE ${decisionPredicate}),
@@ -4666,7 +4666,7 @@ VALUES
 	await waitForBrowserText(cdp, /Apply temporary containment policy/);
 	await clickBrowserAria(cdp, `Open approval ${temporaryApprovalID}`);
 	await waitForBrowserText(cdp, /Apply temporary containment policy/);
-	await waitForBrowserText(cdp, /TTL 600s/);
+	await waitForBrowserText(cdp, /Reversibility\s+(?:Reversible|Not reversible)\s*·\s*600s/);
 	assert.equal(await browserHasInteractiveText(cdp, /^Approve$/i), false, "expired fresh authentication exposed a containment approval action");
 	await clickBrowserText(cdp, "Reauthenticate to decide");
 	await waitForBrowserText(cdp, /Continue through the configured identity provider/);
@@ -4678,7 +4678,7 @@ VALUES
 	await waitForBrowserText(cdp, /Apply temporary containment policy/);
 	assert.equal(identityOAuthStarts, approvalReauthenticationStarts + 1, "containment approval did not use exactly one provider-faithful reauthentication flow");
 	await clickBrowserAria(cdp, `Open approval ${temporaryApprovalID}`);
-	await waitForBrowserText(cdp, /TTL 600s/);
+	await waitForBrowserText(cdp, /Reversibility\s+(?:Reversible|Not reversible)\s*·\s*600s/);
 	const temporaryApprovalResponsesBefore = securityAgentApprovalResponses.length;
 	await clickBrowserText(cdp, "Approve");
 	await waitForScopeOverlap(() => securityAgentApprovalResponses.length > temporaryApprovalResponsesBefore, "temporary containment approval response was not observed");
@@ -4687,7 +4687,7 @@ VALUES
 		const authority = (await command(path.join(postgresBin, "psql"), [dsn, "-At", "-c", `SELECT concat_ws('|',approval.state,approval.version,approval.expires_at>transaction_timestamp(),approval.requester_id='pid_10000004-0000-4000-8000-000000000004',run.state,run.plan_hash=approval.plan_hash,step.action_key,zasp_security_agent_principal_ready('zasp_security_agent_api'),to_char(transaction_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),to_char(approval.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) FROM zasp_security_agent_approvals approval JOIN zasp_security_agent_runs run USING(organization_id,workspace_id,environment_id,run_id) JOIN zasp_security_agent_steps step USING(organization_id,workspace_id,environment_id,run_id,step_id) WHERE approval.approval_id='${temporaryApprovalID}';`])).stdout.trim();
 		assert.equal(temporaryApprovalResponse?.status, 200, `temporary containment approval rejected: response=${JSON.stringify(temporaryApprovalResponse)} authority=${authority}`);
 	}
-	await waitForBrowserText(cdp, /approved Version 2/);
+	await waitForBrowserText(cdp, /approved\s+Version 2/);
 	worker = startSecurityAgentE2EWorker(workerE2EBinary, securityAgentWorkerEnvironment);
 	await assertReadyTask4Worker(worker, "security-agent");
 	let effectState = "";
@@ -4737,7 +4737,7 @@ VALUES
 	await waitForBrowserText(cdp, /Isolate runtime session/);
 	await clickBrowserAria(cdp, `Open approval ${sessionApprovalID}`);
 	await waitForBrowserText(cdp, /Isolate runtime session/);
-	await waitForBrowserText(cdp, /TTL 600s/);
+	await waitForBrowserText(cdp, /Reversibility\s+(?:Reversible|Not reversible)\s*·\s*600s/);
 	await clickBrowserText(cdp, "Approve");
 	await waitForBrowserText(cdp, /approved/);
 	worker = startSecurityAgentE2EWorker(workerE2EBinary, securityAgentWorkerEnvironment);
