@@ -437,6 +437,12 @@ override_resource {
 }
 
 override_resource {
+ target = aws_secretsmanager_secret.product["discovery-session-key"]
+ override_during = plan
+ values = {"arn": "arn:aws:secretsmanager:us-west-2:000000000000:secret:zasp-staging/discovery-session-key-mock00", "id": "arn:aws:secretsmanager:us-west-2:000000000000:secret:zasp-staging/discovery-session-key-mock00"}
+}
+
+override_resource {
  target = aws_secretsmanager_secret.product["gateway-policy-signing-private-key"]
  override_during = plan
  values = {"arn": "arn:aws:secretsmanager:us-west-2:000000000000:secret:zasp-staging/gateway-policy-signing-private-key-mock00", "id": "arn:aws:secretsmanager:us-west-2:000000000000:secret:zasp-staging/gateway-policy-signing-private-key-mock00"}
