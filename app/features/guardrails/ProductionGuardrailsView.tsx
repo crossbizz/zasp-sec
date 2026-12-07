@@ -104,24 +104,36 @@ export function ProductionGuardrailsView({ canWrite, api: providedAPI, gatewayAP
       {load.status === "error" && <p role="alert">The guardrail policy is unavailable. <Button onClick={() => { setLoad({ status: "loading" }); void reload(); }}>Retry</Button></p>}
       {policy && <>
         <p>{policy.version === 0 ? "No policy has been saved for this Environment. All rules use their default modes." : <>Last saved <Time value={policy.updated_at ?? ""} />.</>} Block stops the interaction, Redact replaces matched text, and Monitor only records the match.</p>
-        <div className="table-scroll"><table className="data-table guardrail-rules__table" aria-label="Guardrail rules">
-          <thead><tr><th scope="col">Rule</th><th scope="col">Category</th><th scope="col">What it matches</th><th scope="col">Mode</th></tr></thead>
-          <tbody>{policy.rules.map((rule) => <tr key={rule.id}>
-            <td className="guardrail-rules__name"><code>{rule.id}</code>{rule.rule_class && <small className="cell-subtitle">{rule.rule_class === "hard" ? "Hard rule" : "Heuristic rule"}</small>}</td>
-            <td className="guardrail-rules__category"><span className="guardrail-rules__mobile-label" aria-hidden="true">Category</span>{categoryLabels[rule.category]}</td>
-            <td className="guardrail-rules__description">{rule.description}</td>
-            <td className="guardrail-rules__mode"><span className="guardrail-rules__mobile-label" aria-hidden="true">Mode</span><Select label={`Mode of ${rule.id}`} value={draft[rule.id] ?? rule.mode} disabled={!canWrite || busy} onChange={(event) => setDraft((current) => ({ ...current, [rule.id]: event.target.value as GuardrailMode }))}>
-              {(["block", "redact", "monitor", "off"] as const).filter((mode) => mode !== "redact" || rule.redactable).map((mode) => <option key={mode} value={mode}>{modeLabels[mode]}{mode === rule.default_mode ? " (default)" : ""}</option>)}
-            </Select></td>
-          </tr>)}</tbody>
-        </table></div>
+        <div className="guardrail-rules__editor">
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Read-only users need keyboard access to the scrolling rule list. */}
+          <div className="table-scroll guardrail-rules__scroll" role="region" aria-label="Guardrail rule list" tabIndex={0}>
+            <table className="data-table guardrail-rules__table" aria-label="Guardrail rules">
+              <thead><tr><th scope="col">Rule</th><th scope="col">Category</th><th scope="col">What it matches</th><th scope="col">Mode</th></tr></thead>
+              <tbody>{policy.rules.map((rule) => <tr key={rule.id}>
+                <td className="guardrail-rules__name"><code>{rule.id}</code>{rule.rule_class && <small className="cell-subtitle">{rule.rule_class === "hard" ? "Hard rule" : "Heuristic rule"}</small>}</td>
+                <td className="guardrail-rules__category"><span className="guardrail-rules__mobile-label" aria-hidden="true">Category</span>{categoryLabels[rule.category]}</td>
+                <td className="guardrail-rules__description">{rule.description}</td>
+                <td className="guardrail-rules__mode">
+                  <span className="guardrail-rules__mobile-label" aria-hidden="true">Mode</span>
+                  <Select label={`Mode of ${rule.id}`} value={draft[rule.id] ?? rule.mode} disabled={!canWrite || busy} onChange={(event) => setDraft((current) => ({ ...current, [rule.id]: event.target.value as GuardrailMode }))}>
+                    {(["block", "redact", "monitor", "off"] as const).filter((mode) => mode !== "redact" || rule.redactable).map((mode) => <option key={mode} value={mode}>{modeLabels[mode]}{mode === rule.default_mode ? " (default)" : ""}</option>)}
+                  </Select>
+                </td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          {canWrite && <div className="guardrail-rules__footer">
+            {feedback}
+            <div className="row-actions">
+              <Button disabled={!dirty || busy} onClick={() => { setDraft(modesOf(policy)); setError(""); setNotice(""); }}>Discard changes</Button>
+              <Button variant="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save policy"}</Button>
+            </div>
+          </div>}
+        </div>
         {!canWrite && <p>You can view this policy. Changing it needs permission to manage workflows.</p>}
       </>}
+      {!policy && feedback}
     </Card>
-    {canWrite && (policy || feedback) && <div className="guardrail-rules__footer">
-      {feedback}
-      {policy && <div className="row-actions"><Button disabled={!dirty || busy} onClick={() => { setDraft(modesOf(policy)); setError(""); setNotice(""); }}>Discard changes</Button><Button variant="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save policy"}</Button></div>}
-    </div>}
     </div>
     {gatewayAPI && <div role="tabpanel" aria-label="Hosted gateway" hidden={section !== "gateway"}><GatewayPolicyCard api={gatewayAPI} canWrite={canWrite} /></div>}
     {gatewayAPI && <div role="tabpanel" aria-label="Activity" hidden={section !== "activity"}><GatewayActivityCard api={gatewayAPI} /></div>}

@@ -1,4 +1,11 @@
 .guardrail-rules { container: guardrail-rules / inline-size; }
+.guardrail-rules__editor {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-block-size: clamp(17rem, calc(100dvh - 23rem), 44rem);
+}
+.guardrail-rules__scroll { min-block-size: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.guardrail-rules__scroll:focus-visible { outline-offset: -2px; }
 .guardrail-rules__table.data-table { table-layout: fixed; white-space: normal; }
 .guardrail-rules__table th:first-child { width: 26%; }
 .guardrail-rules__table th:nth-child(2) { width: 17%; }
@@ -14,24 +21,20 @@
 }
 .guardrail-rules__mobile-label { display: none; }
 .guardrail-rules__footer {
-  position: sticky;
-  inset-block-end: 0;
-  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px 16px;
   padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  border-block-start: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
 .guardrail-rules__footer :is(.error-banner, .success-banner) { flex: 1 1 18rem; margin: 0; }
 .guardrail-rules__footer .row-actions { flex-wrap: wrap; justify-content: flex-end; }
 
 @container guardrail-rules (max-width: 41rem) {
+  .guardrail-rules__editor { max-block-size: clamp(16rem, calc(100dvh - 32rem), 36rem); }
   .guardrail-rules__table, .guardrail-rules__table tbody { display: block; }
   .guardrail-rules__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .guardrail-rules__table tbody tr {
