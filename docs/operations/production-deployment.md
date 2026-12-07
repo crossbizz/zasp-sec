@@ -368,6 +368,24 @@ For Grafana, set `telemetry.backend=grafana`, an exact `https://otlp-gateway-<st
 
 The Collector deployment does not prove that application processes emit OTLP. SDK instrumentation and a live remote-backend trace remain separate release gates.
 
+## Install the Kubernetes sensor
+
+In **Sensors → Enroll sensor**, select Tetragon for the organization, workspace, and environment you intend to monitor. Copy the token and enrollment binding. Extract the installer bundle for the released sensor, enter its directory, and run:
+
+```sh
+./zasp sensor install --binding '<enrollment-binding>'
+```
+
+The installer shows the Kubernetes context, checks the intake routes, and prompts privately for the token. It creates `zasp-sensor` if needed and stores the token in its `zasp-sensor-token` Secret. The charts install Tetragon and the collector. The collector uploads to `https://app.zasp.dev` by default. Use `--origin` for another HTTPS origin that serves the two event-ingest routes. After the DaemonSets are ready, open the sensor in Zasp and check its heartbeat and event rate.
+
+For automation, pass `--context` and either `--token-file` with a protected file or `--existing-secret` with a Secret that contains the `token` key. A retry reuses the installer-managed Secret for the same enrollment. Token rotation is a separate operation in Zasp, then update the Secret in the cluster.
+
+The installer uses Python 3.9 or later, Helm and kubectl. It resolves the intake host and reads the Kubernetes API endpoints and Linux node addresses to scope network policies. Use `--intake-cidr`, `--api-cidr`, or `--node-cidr` for stable network ranges and `--dry-run` to render both charts before writing to Kubernetes. The same Linux, Kubernetes and Tetragon admission requirements below apply.
+
+Use this installer for clusters whose monitored workloads belong to the same Zasp scope. The collector sends every event that passes its filters to that enrollment.
+
+The **Tetragon runtime sensor** workflow can publish a tested `linux/amd64` image and installer bundle by running it on `main` with publication enabled. The cluster needs pull access to the image in the bundle. When installing from a repository checkout, supply the released image with `--image '<image>@sha256:<digest>'`.
+
 ## Install the customer edge
 
 `sensorAgent.sourceProfile` defaults to `tetragon-local-stream-v2` and accepts only that value or explicit `tetragon-local-stream-v3`. The release renderer exposes the same `sourceProfile` option and passes it as `ZASP_LINEAGE_SOURCE_PROFILE` to the lineage producer. V3 retains precise source/process times; selecting it does not establish live enrollment or permission to activate a producer. See the [source startup evidence](../internal/2026-09-11-precision-source-startup-evidence.md) for the tested boundary.

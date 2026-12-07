@@ -161,7 +161,7 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
         </Select>
         <ol>
           <li>Enroll the {kind === "tetragon" ? "Kubernetes sensor" : "OTLP source"} and save its one-time token.</li>
-          <li>{kind === "tetragon" ? "Save the token in a Kubernetes Secret under the key token. Install Tetragon and the Zasp customer-edge Helm chart using the Secret name and enrollment binding." : "Configure a Zasp-compatible semantic collector with the token and enrollment binding. The collector must convert application spans to Zasp runtime events."}</li>
+          <li>{kind === "tetragon" ? "Run the install command from the installer bundle and enter the enrollment token when prompted." : "Configure a Zasp-compatible semantic collector with the token and enrollment binding. The collector must convert application spans to Zasp runtime events."}</li>
           <li>{kind === "tetragon" ? "Open the sensor here and check its first heartbeat and event rate." : "Send a supported session event through the collector, then open Sessions to find it."}</li>
         </ol>
         {canWrite && !fresh && <p>Confirm your sign-in to create an enrollment token.</p>}
@@ -193,26 +193,58 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
         {selected.value.kind === "otlp" && <section aria-label="Configured runtime pairing"><h3>Configured runtime pairing</h3><p>{selected.value.runtime_sensor_id ?? "Unpaired semantic source"}</p><p>A configured pairing does not confirm current runtime activity or event attribution.</p></section>}
         {canWrite && <div className="form-grid"><Field label="Sensor name" value={editName} maxLength={128} disabled={busy} onChange={(event) => setEditName(event.target.value)} /><Select label="Collection mode" value={editMode} disabled={busy} onChange={(event) => setEditMode(event.target.value as SensorMode)}><option value="metadata_only">Metadata only</option><option value="full">Full</option></Select><Button disabled={busy || editName.length < 1 || editName.trim() !== editName} onClick={update}>Save sensor</Button></div>}
         {coverage ? <><h3>Heartbeat coverage</h3><MetricGrid metrics={[{ label: "Status", value: coverage.status, tone: coverage.status === "healthy" ? "success" : "warning" }, { label: "Kernel", value: coverage.kernel || "not reported" }, { label: "Event rate", value: `${coverage.event_rate} events/s` }, { label: "Drops", value: coverage.drops, tone: coverage.drops === 0 ? "success" : "warning" }]} /><p>{coverage.capabilities.length ? coverage.capabilities.join(" · ") : "No capabilities reported"}</p></> : <LoadingState label="Loading heartbeat coverage…" />}
-        {oneTime && <OneTimeCredential value={oneTime} />}
+        {oneTime && <OneTimeCredential value={oneTime} rotation />}
       </div>}
     </Modal>
   </div>;
 }
 
-function OneTimeCredential({ value }: { value: SensorEnrollment }) {
+function OneTimeCredential({ value, rotation = false }: { value: SensorEnrollment; rotation?: boolean }) {
   return <div className="credential-once"><strong>Copy this token now</strong><p>This credential is shown once. Zasp cannot recover it after this dialog closes.</p><code>{value.token}</code><p>Expires <Time value={value.token_expires_at} /></p>
-    {value.kind === "tetragon" ? <>
-      <strong>Helm deployment boundary</strong>
-      <p>Put the token in the Kubernetes Secret’s <code>token</code> key. Install <code>deploy/staging/tetragon</code> and <code>deploy/staging/product</code> in your edge namespace. Use the customer-edge values file and your site configuration with these sensor settings.</p>
-      <code>sensorAgent.enabled=true</code><code>sensorAgent.tokenSecretName=&lt;pre-created-secret-name&gt;</code><code>sensorAgent.enrollmentBinding={value.enrollment_binding}</code>
-      <p>Keep the token out of Helm values and command history. After installation, open this sensor to verify its first heartbeat. Keep the enrollment binding when rotating the token.</p>
-    </> : <>
+    {value.kind === "tetragon" ? (
+      rotation ? <>
+        <strong>Update the existing Kubernetes Secret</strong>
+        <p>Replace the Secret’s <code>token</code> value with the new token and keep the current enrollment binding. Check the sensor’s heartbeat after the Secret updates.</p>
+      </> : <KubernetesSensorInstall binding={value.enrollment_binding} />
+    ) : <>
       <strong>OTLP ingestion boundary</strong>
       <p>Configure your semantic collector to convert spans into Zasp runtime events and submit them to the private event-ingest service. Supply this token as its bearer credential and use the following binding.</p>
       <code>enrollment_binding={value.enrollment_binding}</code>
       <p>Send a supported session event and confirm it appears in Sessions. The collector submits its heartbeat separately.</p>
     </>}
   </div>;
+}
+
+function KubernetesSensorInstall({ binding }: { binding?: string }) {
+  const [copyStatus, setCopyStatus] = useState("");
+  if (!binding || !/^[a-f0-9]{64}$/.test(binding)) {
+    return <p role="alert">The enrollment binding is unavailable. Ask your Zasp administrator for it before installing.</p>;
+  }
+  const command = `./zasp sensor install --binding ${binding}`;
+  const copyInstallCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopyStatus("Install command copied.");
+    } catch {
+      setCopyStatus("Select the install command to copy it.");
+    }
+  };
+
+  return <>
+    <strong>Install the Kubernetes sensor</strong>
+    <p>Run this command from the extracted installer bundle in a terminal with access to your cluster. It includes only the enrollment binding.</p>
+    <code>{command}</code>
+    <Button onClick={() => void copyInstallCommand()}>Copy install command</Button>
+    {copyStatus && <p role="status">{copyStatus}</p>}
+    <p>The installer prompts for the token and saves it in a Kubernetes Secret. After installation, open this sensor to check its first heartbeat.</p>
+    <details>
+      <summary>Manual Helm setup</summary>
+      <p>Save the enrollment token under the <code>token</code> key of a Kubernetes Secret in the deployment namespace. Install <code>deploy/staging/tetragon</code> first, then install <code>deploy/staging/product</code> with <code>values-sensor-only.yaml</code>.</p>
+      <code>sensorAgent.tokenSecretName=&lt;pre-created-secret-name&gt;</code>
+      <code>sensorAgent.enrollmentBinding={binding}</code>
+      <p>Set <code>sensorAgent.controlPlaneURL</code> to your intake origin. Supply the pinned sensor image and the network ranges for intake, the Kubernetes API, and your nodes.</p>
+    </details>
+  </>;
 }
 
 function sensorWithoutToken(value: SensorEnrollment): Sensor {

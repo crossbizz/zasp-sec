@@ -32,7 +32,7 @@ describe("production sensor management", () => {
     const createSensor = vi.fn(sensorAPI().createSensor);
     render(<ProductionSensorView api={sensorAPI({ listSensors: async () => [], createSensor })} canWrite fresh onReauthenticate={() => undefined} />);
     expect(await screen.findByRole("heading", { name: "Set up your first runtime sensor" })).toBeVisible();
-    expect(screen.getByText(/customer-edge Helm chart/)).toBeVisible();
+    expect(screen.getByText(/installer bundle/)).toBeVisible();
     await user.selectOptions(screen.getByLabelText("Collector to set up"), "otlp");
     expect(screen.getByText(/Zasp-compatible semantic collector/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Enroll sensor" }));
@@ -101,7 +101,7 @@ describe("production sensor management", () => {
     await user.type(screen.getByLabelText("Sensor name"), paired.name);
     await user.click(screen.getByRole("button", { name: "Create enrollment" }));
     expect(await screen.findByText(token)).toBeVisible();
-    expect(screen.queryByText("sensorAgent.enabled=true")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy install command" })).not.toBeInTheDocument();
     expect(screen.getByText("OTLP ingestion boundary")).toBeVisible();
     expect(createSensor).toHaveBeenCalledWith({ name: paired.name, kind: "otlp", mode: "metadata_only", runtime_sensor_id: sensorID }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) }));
     expect(screen.getByText("Pairing cannot be changed. Create a new enrollment to choose another runtime sensor.")).toBeVisible();
@@ -133,8 +133,18 @@ describe("production sensor management", () => {
     await user.type(screen.getByLabelText("Sensor name"), "production-runtime");
     await user.click(screen.getByRole("button", { name: "Create enrollment" }));
     expect(await screen.findByText(token)).toBeVisible();
-    expect(screen.getByText("Helm deployment boundary")).toBeVisible();
-    expect(screen.getByText("sensorAgent.enabled=true")).toBeVisible();
+    const installCommand = `./zasp sensor install --binding ${enrollment.enrollment_binding}`;
+    expect(screen.getByText(installCommand)).toBeVisible();
+    expect(screen.getByText(/prompts for the token and saves it in a Kubernetes Secret/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Copy install command" }));
+    expect(await screen.findByText("Install command copied.")).toBeVisible();
+    expect(await navigator.clipboard.readText()).toBe(installCommand);
+    expect(await navigator.clipboard.readText()).not.toContain(token);
+
+    const manualSetup = screen.getByText("Manual Helm setup");
+    expect(manualSetup.closest("details")).not.toHaveAttribute("open");
+    await user.click(manualSetup);
+    expect(screen.getByText("values-sensor-only.yaml")).toBeVisible();
     expect(screen.getByText("sensorAgent.tokenSecretName=<pre-created-secret-name>")).toBeVisible();
     expect(screen.getByText(`sensorAgent.enrollmentBinding=${enrollment.enrollment_binding}`)).toBeVisible();
     expect(document.body.innerHTML).not.toContain("--set sensorAgent.token=");
@@ -144,6 +154,26 @@ describe("production sensor management", () => {
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText(token)).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain(token);
+  });
+
+  it("does not offer an install command for an enrollment without a binding", async () => {
+    const user = userEvent.setup();
+    const legacyEnrollment = { ...enrollment };
+    delete legacyEnrollment.enrollment_binding;
+    const api = sensorAPI({
+      listSensors: async () => [],
+      createSensor: async () => ({ value: legacyEnrollment, version: '"1"' }),
+    });
+    render(<ProductionSensorView api={api} canWrite fresh onReauthenticate={() => undefined} />);
+
+    await user.click(await screen.findByRole("button", { name: "Enroll sensor" }));
+    await user.type(screen.getByLabelText("Sensor name"), "legacy-sensor");
+    await user.click(screen.getByRole("button", { name: "Create enrollment" }));
+
+    expect(await screen.findByText(token)).toBeVisible();
+    expect(screen.getByText(/enrollment binding is unavailable/i)).toBeVisible();
+    expect(screen.queryByText(/\.\/zasp sensor install/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy install command" })).not.toBeInTheDocument();
   });
 
   it("does not retry or fabricate a token after an ambiguous create response", async () => {
@@ -173,6 +203,9 @@ describe("production sensor management", () => {
     await waitFor(() => expect(updateSensor).toHaveBeenCalledWith(sensorID, '"4"', { name: "renamed-runtime", mode: "metadata_only" }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) })));
     await user.click(screen.getByRole("button", { name: "Rotate enrollment token" }));
     expect(await screen.findByText(token)).toBeVisible();
+    expect(screen.getByText("Update the existing Kubernetes Secret")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Copy install command" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/\.\/zasp sensor install/)).not.toBeInTheDocument();
     expect(rotateSensorToken).toHaveBeenCalledWith(sensorID, '"5"', expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) }));
     await user.click(screen.getByRole("button", { name: "Delete sensor" }));
     await waitFor(() => expect(deleteSensor).toHaveBeenCalledWith(sensorID, '"5"', expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) })));

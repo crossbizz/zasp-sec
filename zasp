@@ -39,6 +39,7 @@ Evaluating
   demo remove             Delete the demo data and the scopes created for it (needs --yes).
 
 Operating
+  sensor install           Install the Kubernetes runtime sensor with a scoped enrollment.
   nango dashboard         Open a loopback tunnel to the private Kubernetes or VPS Nango dashboard.
   start                   Start the product.
   stop                    Stop the product and its dependencies. Data is kept.
@@ -80,7 +81,10 @@ while [ "$#" -gt 0 ]; do
     --config=*) config_option="${1#--config=}"; shift ;;
     --dry-run) ZASP_DRY_RUN=1; shift ;;
     --yes) ZASP_YES=1; shift ;;
-    -h|--help) usage; exit 0 ;;
+    -h|--help)
+      if [ "${arguments[0]-}" = sensor ]; then arguments+=("$1"); shift
+      else usage; exit 0
+      fi ;;
     *) arguments+=("$1"); shift ;;
   esac
 done
@@ -91,6 +95,12 @@ fi
 command_name="${arguments[0]}"
 rest=()
 if [ "${#arguments[@]}" -gt 1 ]; then rest=("${arguments[@]:1}"); fi
+
+if [ "$command_name" = sensor ]; then
+  command -v python3 >/dev/null 2>&1 || die "sensor install requires Python 3"
+  if [ "$ZASP_DRY_RUN" = 1 ]; then rest+=(--dry-run); fi
+  exec python3 "$ZASP_LIB/kubernetes_sensor.py" "${rest[@]}"
+fi
 
 ZASP_CONFIG_FILE="${config_option:-${ZASP_CONFIG:-$ZASP_ROOT/zasp.env}}"
 if [ "$command_name" = help ]; then usage; exit 0; fi

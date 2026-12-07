@@ -1637,7 +1637,7 @@ test("combined production E2E owns every local boundary and fixed assertion", as
     "/api/v1/tools", "/api/v1/identities", "/api/v1/runtimes", "inventory=pid_",
 		"assertTask6SensorBrowserState", "/api/v1/sensors", "/coverage", "/rotate-token", "Runtime sensors", "Enroll sensor",
 		"Create enrollment", "Copy this token now", "Save sensor", "Rotate enrollment token", "Delete sensor",
-		"Helm deployment boundary", "sensorAgent.enabled=true", "sensorAgent.tokenSecretName=<pre-created-secret-name>",
+		"Copy install command", "prompts for the token and saves it in a Kubernetes Secret", "Update the existing Kubernetes Secret",
 		"Task6 authenticated heartbeat and healthy sensor coverage proven", "Task6 token rotation and version-pinned sensor update proven",
     "Task6 reload and deletion left no enrollment credential in persistent browser state", "zasp_runtime_sensor_heartbeat",
 		"exerciseSecurityAgentAutomaticLifecycle", "production-e2e-security-agent", "multi-tenant supervised approval, autonomous response, exact-session isolation with unrelated allowance and cleanup, signed temporary policy apply/cleanup, and irreversible connector revocation proven", "Verified attack path containment", "verified attack path did not create one exact version-bound supervised plan", "attack-path scheduler duplicated a durable run or receipt", "TestProductionCombinedE2ETemporaryPolicyActionWorker", "Apply temporary containment policy", "Isolate runtime session", "ZASP_COMBINED_E2E_ACTION_SESSION_ID", "ZASP_COMBINED_E2E_ACTION_OTHER_SESSION_ID", "TTL 600s", "zasp_e2e_security_agent_action",

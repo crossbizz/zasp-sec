@@ -1,4 +1,4 @@
-{{- if ne .Values.profile "customer_edge" }}
+{{- if not (has .Values.profile (list "customer_edge" "sensor_only")) }}
 {{- include "zasp.sessionSearch.validate" . }}
 {{- include "zasp.schema.validate" . }}
 ---

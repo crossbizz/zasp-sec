@@ -6,9 +6,20 @@ on:
       - '.github/workflows/tetragon-sensor.yml'
       - 'deploy/staging/tetragon/**'
       - 'deploy/staging/product/templates/edge.yaml'
+      - 'deploy/staging/product/values-sensor-only.yaml'
+      - 'deploy/staging/product/sensor-only.test.mjs'
+      - 'deploy/production/sensor-agent.Dockerfile'
+      - 'deploy/zasp/lib/kubernetes_sensor.py'
+      - 'deploy/zasp/lib/kubernetes_sensor_test.py'
+      - 'zasp'
       - 'proofs/tetragon-signal/**'
       - 'services/sensor-agent/**'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested sensor image and installer bundle from main
+        type: boolean
+        default: false
 
 permissions: {contents: read}
 
@@ -25,6 +36,10 @@ jobs:
           node-version: 22.23.1
       - name: Test event normalization and sensor lifecycle
         run: npm run proof:tetragon:test
+      - name: Test the one-command installer
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deploy/zasp/lib -p kubernetes_sensor_test.py
+          bash -n zasp
       - name: Verify process, file and network events on a disposable Kubernetes node
         run: npm run proof:tetragon:run -- --diagnostics
       - name: Report runner and node configuration on failure
@@ -41,3 +56,52 @@ jobs:
               networks: [.NetworkSettings.Networks[] | {IPPrefixLen,Aliases,DriverOpts}]
             }'
           done
+
+  publish:
+    if: github.repository == 'crossbizz/zasp-sec' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: runtime-signal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions: {contents: read, packages: write, attestations: write, id-token: write}
+    concurrency: zasp-sensor-ghcr-writer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Publish the pinned sensor image and package the installer
+        id: bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/zasp-sensor.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          export DOCKER_CONFIG="$scratch/docker"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/$GITHUB_REPOSITORY-sensor-agent"
+          docker buildx build --platform linux/amd64 --push --provenance=false --sbom=false \
+            --build-arg "VERSION=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --metadata-file "$scratch/image.json" --tag "$image:$GITHUB_SHA" \
+            --file deploy/production/sensor-agent.Dockerfile .
+          digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$scratch/image.json")
+          bundle="$scratch/zasp-sensor"
+          mkdir "$bundle"
+          git archive "$GITHUB_SHA" zasp deploy/zasp/lib/common.sh deploy/zasp/lib/kubernetes_sensor.py \
+            deploy/staging/tetragon deploy/staging/product | tar -xf - -C "$bundle"
+          printf '%s@%s\n' "$image" "$digest" > "$bundle/sensor-image.txt"
+          tar -czf "$RUNNER_TEMP/zasp-sensor-$GITHUB_SHA.tar.gz" -C "$scratch" zasp-sensor
+          printf 'image=%s\ndigest=%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Installer image for linux/amd64 is %s@%s.\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-name: ${{ steps.bundle.outputs.image }}
+          subject-digest: ${{ steps.bundle.outputs.digest }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: zasp-sensor-${{ github.sha }}
+          path: ${{ runner.temp }}/zasp-sensor-${{ github.sha }}.tar.gz
+          if-no-files-found: error

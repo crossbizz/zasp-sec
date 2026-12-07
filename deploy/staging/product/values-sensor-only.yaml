@@ -1,0 +1,20 @@
+profile: sensor_only
+
+sensorAgent:
+  enabled: true
+  sourceProfile: tetragon-local-stream-v2
+  controlPlaneURL: ""
+  enrollmentBinding: ""
+  tokenSecretName: ""
+  stateHostPath: /var/lib/zasp-sensor-lineage
+  egressDiscovery:
+    enabled: false
+
+monitoring:
+  enabled: false
+
+network:
+  controlPlaneCIDRs: []
+  kubernetesAPICIDRs: []
+  kubernetesAPIPorts: [443]
+  nodeCIDRs: []
