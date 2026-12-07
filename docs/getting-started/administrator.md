@@ -411,7 +411,7 @@ Every step is safe to repeat. A second run with the same values changes nothing 
 
 1. The administrator opens the invitation email from Stytch and follows the link.
 2. The page asks them to accept. This step exists so that a mail scanner opening the link does not use up the single-use token.
-3. They are signed in. For a few seconds the page may say "Authorization pending": the permission projector has not yet applied the new permissions.
+3. The page shows **Logging in** while the permission projector applies the new permissions and the browser retries automatically. If **Session unavailable** appears after those retries, choose **Retry**.
 4. Later sign-ins start from the sign-in page and go through the OAuth provider.
 
 A sign-in could not be completed in the authoring environment, which has no Stytch project. What was observed there: the sign-in page loads, and sign-in start answers with a redirect to the identity provider.
@@ -827,7 +827,7 @@ These are the messages the programs really print. Each comes from a fixed list a
 | `agentsec-worker startup refused: stage=dependencies:discovery-readiness-queue` | The discovery queue or its dead-letter queue is missing or misconfigured. | Locally run `./zasp start` again: LocalStack keeps nothing across a restart and is provisioned again. |
 | `agentsec-worker startup refused: stage=dependencies:discovery-readiness-cloud` | The evidence bucket, its key or a provider secret is missing. | As above. |
 | The browser shows `421` and "This is the Zasp local stack. Open https://…" | You opened the stack under another host name or an IP address. | Open exactly `ZASP_ORIGIN`. |
-| The browser shows "Authorization pending" or the API answers `authorization_pending` | Permissions have changed and the projector has not applied them yet. | Wait a few seconds. If it stays, `./zasp logs projector`. |
+| The sign-in API answers `authorization_pending` | Permissions have changed and the projector has not applied them yet. The page shows **Logging in** while it retries automatically. | If **Session unavailable** appears, choose **Retry**. If the API keeps returning `authorization_pending`, check `./zasp logs projector`. |
 | Stytch shows `query_params_do_not_match` at sign-in | The redirect URL is registered without the `?state={}` suffix. | Fix it in the Stytch dashboard. |
 | A Security Agent run stays `queued` | No planner key, or no pricing approval for the environment. | Set `OPENROUTER_API_KEY`; see [planner pricing](../operations/local-self-test.md#planner-pricing). |
 | A Security Agent run ends `needs_human` with `planner_provider_rejected` | The model provider refused the request (bad key, no credit, rate limit). Nothing was charged. | Check the key and the account at the provider, then close the run. |
