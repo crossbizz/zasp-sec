@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { APIClient } from "../../../apps/web/api/client";
-import { APIProvider } from "../../api/APIProvider";
+import { APIProvider, useAPI } from "../../api/APIProvider";
 import { repositoryInventoryPath } from "../../domain/activity-links";
 import { createProductionAgentSecurityAPI, inventoryDetailIDFromSearch, ProductionAgentSecurityView, type ProductionAgentSecurityAPI } from "./ProductionAgentSecurityView";
 
@@ -19,6 +20,14 @@ function summary(id: string, name: string) {
   return { id, name, kind: "agent" as const, owner: "", team: "", tags: [], evidence_id: ids.evidence, confidence_basis_points: 9500, first_seen: "2026-08-19T00:00:00Z", last_seen: "2026-08-19T01:00:00Z", observed_at: "2026-08-19T01:00:00Z", fresh_until: "2026-08-19T01:15:00Z", freshness_state: "fresh" as const, provider: "kubernetes" as const, source_kind: "kubernetes_agent", discovery: { method: "declared" as const, platform: "kubernetes_agent", signals: [] }, management_state: "managed" as const, last_activity_at: null, activity_state: "unknown" as const, version: 1 };
 }
 
+function agentDetail(record: ReturnType<typeof summary>) {
+  return {
+    summary: record,
+    sources: [{ integration_id: ids.first, provider: "kubernetes", source: "kubernetes", source_identifier: `sha256:${"b".repeat(64)}`, snapshot_id: ids.first, generation: 1, evidence_id: ids.evidence, confidence_basis_points: 9500, observed_at: record.observed_at, fresh_until: record.fresh_until, projection_version: 1, winning: true }],
+    evidence: [{ id: ids.evidence, checksum: `sha256:${"a".repeat(64)}`, media_type: "application/json", schema_version: "raw_v1", parser_version: "parser_v1", tool_version: "tool_v1", collected_at: record.observed_at, size_bytes: 128 }],
+  };
+}
+
 function githubTool(id: string, name: string, sourceKind: "github_repository" | "github_mcp_tool") {
   const value = { ...summary(id, name), kind: "tool" as const, provider: "github" as const, source_kind: sourceKind,
     discovery: { method: "provider_api" as const, platform: sourceKind, signals: [] }, management_state: "not_applicable" as const, activity_state: "not_applicable" as const };
@@ -28,6 +37,139 @@ function githubTool(id: string, name: string, sourceKind: "github_repository" | 
     evidence: [{ id: ids.evidence, checksum: `sha256:${"a".repeat(64)}`, media_type: "application/json", schema_version: "raw_v1", parser_version: "parser_v1", tool_version: "tool_v1", collected_at: value.observed_at, size_bytes: 128 }],
   };
 }
+
+describe("production agent cursor page", () => {
+  it("reads one page at a time and can advance across an empty authorized page", async () => {
+    const user = userEvent.setup();
+    const list = vi.fn(async (_path: string, options?: { params?: { query?: { cursor?: string } } }) => {
+      const cursor = options?.params?.query?.cursor;
+      const data = cursor === "Y3Vyc29y"
+        ? { items: [], page_info: { next_cursor: "Y3Vyc29yMg", has_more: true } }
+        : cursor === "Y3Vyc29yMg"
+          ? { items: [summary(ids.second, "Second")], page_info: { next_cursor: null, has_more: false } }
+          : { items: [summary(ids.first, "First")], page_info: { next_cursor: "Y3Vyc29y", has_more: true } };
+      return { data, response: new Response(null, { status: 200 }) };
+    });
+    render(<APIProvider client={{ GET: list } as unknown as APIClient}><ProductionAgentSecurityView path="/discovery/assets" onNavigate={vi.fn()} /></APIProvider>);
+    expect(await screen.findByRole("button", { name: "Open First" })).toBeVisible();
+    const inventoryCalls = () => list.mock.calls.filter(([path]) => path === "/api/v1/agents");
+    expect(inventoryCalls()).toHaveLength(1);
+    await user.click(within(screen.getByRole("navigation", { name: "Agents pages" })).getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("No agents to display on this page.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open First" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("button", { name: "Open Second" })).toBeVisible();
+    expect(inventoryCalls()).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(await screen.findByText("No agents to display on this page.")).toBeVisible();
+  });
+
+  it("returns to the first page when a cursor is rejected and keeps the open detail", async () => {
+    const user = userEvent.setup();
+    const later = summary(ids.second, "Later agent");
+    const expired = { error: { code: "not_found", message: "Resource not found", correlation_id: ids.evidence, retryable: false }, response: new Response(null, { status: 404 }) };
+    const list = vi.fn(async (path: string, options?: { params?: { query?: { cursor?: string } } }) => {
+      const cursor = options?.params?.query?.cursor;
+      const response = new Response(null, { status: 200 });
+      if (path === "/api/v1/agents/{id}") return { data: agentDetail(later), response };
+      if (path !== "/api/v1/agents") return { data: { items: [], page_info: { next_cursor: null, has_more: false } }, response };
+      if (cursor && rejectCursor) return expired;
+      const items = cursor ? [later] : [summary(ids.first, rejectCursor ? "Refreshed first page" : "First page")];
+      return { data: { items, page_info: { next_cursor: cursor ? null : "Y3Vyc29y", has_more: !cursor } }, response };
+    });
+    let rejectCursor = false;
+    const client = { GET: list } as unknown as APIClient;
+    const navigate = vi.fn();
+    function RefreshWhenRejected({ refresh }: { refresh: boolean }) {
+      const { invalidate } = useAPI();
+      useEffect(() => { if (refresh) invalidate(["core:/discovery/assets"]); }, [refresh, invalidate]);
+      return null;
+    }
+    const view = (refresh: boolean) => <APIProvider client={client}><RefreshWhenRejected refresh={refresh} /><ProductionAgentSecurityView path="/discovery/assets" onNavigate={navigate} /></APIProvider>;
+    const ui = render(view(false));
+
+    try {
+      await user.click(await screen.findByRole("button", { name: "Next" }));
+      await user.click(await screen.findByRole("button", { name: "Open Later agent" }));
+      expect(await screen.findByRole("dialog", { name: "Later agent" })).toBeVisible();
+      rejectCursor = true;
+      ui.rerender(view(true));
+      await waitFor(() => expect(list.mock.calls.filter(([path, options]) => path === "/api/v1/agents" && options?.params?.query?.cursor)).toHaveLength(2));
+      expect(screen.getByRole("dialog", { name: "Later agent" })).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Close" }));
+      const restart = await screen.findByRole("button", { name: "Return to first page" });
+      expect(screen.queryByRole("button", { name: "Open Later agent" })).toBeNull();
+      await user.click(restart);
+      expect(await screen.findByRole("button", { name: "Open Refreshed first page" })).toBeVisible();
+      expect(list.mock.calls.filter(([path, options]) => path === "/api/v1/agents" && options?.params?.query?.cursor)).toHaveLength(2);
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
+  it("loads whole-scope search and filter counts only on request", async () => {
+    const user = userEvent.setup();
+    const firstPage = Array.from({ length: 9 }, (_, index) => summary(
+      `pid_10000001-0000-4000-8000-${String(index + 1).padStart(12, "0")}`, `Team agent ${index + 1}`,
+    ));
+    const later = summary(ids.second, "Later agent");
+    const target = { ...later, discovery: { ...later.discovery, method: "provider_api" as const }, management_state: "unmanaged" as const };
+    const list = vi.fn(async (path: string, options?: { params?: { query?: { cursor?: string } } }) => {
+      const cursor = options?.params?.query?.cursor;
+      const data = path !== "/api/v1/agents" || cursor
+        ? { items: path === "/api/v1/agents" ? [target] : [], page_info: { next_cursor: null, has_more: false } }
+        : { items: firstPage, page_info: { next_cursor: "Y3Vyc29y", has_more: true } };
+      return { data, response: new Response(null, { status: 200 }) };
+    });
+    render(<APIProvider client={{ GET: list } as unknown as APIClient}><ProductionAgentSecurityView path="/discovery/assets" onNavigate={vi.fn()} /></APIProvider>);
+    expect(await screen.findByRole("button", { name: "Open Team agent 1" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open Later agent" })).toBeNull();
+    expect(list.mock.calls.filter(([path]) => path === "/api/v1/agents")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Search and filter all agents" }));
+    const search = await screen.findByRole("searchbox", { name: "Filter Agents" });
+    await user.type(search, "Later agent");
+    expect(await screen.findByRole("button", { name: "Open Later agent" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open Team agent 1" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Unmanaged (1)" })).toBeVisible();
+  });
+
+  it("opens an exact inventory detail while the list is pending", async () => {
+    window.history.replaceState({}, "", `/discovery/assets?inventory=${ids.second}`);
+    try {
+      const record = summary(ids.second, "Linked agent");
+      const list = vi.fn(async (path: string) => {
+        const response = new Response(null, { status: 200 });
+        if (path === "/api/v1/agents") return new Promise(() => {});
+        if (path === "/api/v1/agents/{id}") return { data: agentDetail(record), response };
+        return { data: { items: [], page_info: { next_cursor: null, has_more: false } }, response };
+      });
+      render(<APIProvider client={{ GET: list } as unknown as APIClient}><ProductionAgentSecurityView path="/discovery/assets" onNavigate={vi.fn()} /></APIProvider>);
+      expect(await screen.findByRole("dialog", { name: "Linked agent" })).toBeVisible();
+      expect(list).toHaveBeenCalledWith("/api/v1/agents/{id}", expect.objectContaining({ params: { path: { id: ids.second } } }));
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
+  it("discards a delayed page when the authorized scope changes", async () => {
+    const user = userEvent.setup();
+    const page = (id: string, name: string) => ({ data: { items: [summary(id, name)], page_info: { next_cursor: null, has_more: false } }, response: new Response(null, { status: 200 }) });
+    let release!: (value: ReturnType<typeof page>) => void;
+    const held = new Promise<ReturnType<typeof page>>((resolve) => { release = resolve; });
+    const inventory = vi.fn().mockReturnValueOnce(held).mockResolvedValueOnce(page(ids.second, "New scope"));
+    const list = vi.fn(async (path: string) => path === "/api/v1/agents" ? inventory() : { data: { items: [], page_info: { next_cursor: null, has_more: false } }, response: new Response(null, { status: 200 }) });
+    function SwitchScope() {
+      const { setQueryScope } = useAPI();
+      return <button onClick={() => setQueryScope("second-scope")}>Switch scope</button>;
+    }
+    render(<APIProvider client={{ GET: list } as unknown as APIClient}><SwitchScope /><ProductionAgentSecurityView path="/discovery/assets" onNavigate={vi.fn()} /></APIProvider>);
+    await waitFor(() => expect(inventory).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Switch scope" }));
+    expect(await screen.findByRole("button", { name: "Open New scope" })).toBeVisible();
+    await act(() => release(page(ids.first, "Old scope")));
+    expect(screen.queryByRole("button", { name: "Open Old scope" })).toBeNull();
+  });
+});
 
 describe("production typed inventory API", () => {
   it("T-G01-a displays one authorized repository identity on the repository route and the legacy Tools link", { timeout: 20_000 }, async () => {

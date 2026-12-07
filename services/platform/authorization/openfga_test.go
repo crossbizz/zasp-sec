@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	sdk "github.com/openfga/go-sdk"
 	fga "github.com/openfga/go-sdk/client"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimeservices"
 )
@@ -96,4 +99,120 @@ func TestOpenFGARejectsUntrustedInput(t *testing.T) {
 	if _, err := NewOpenFGA(client, config); err == nil {
 		t.Fatal("unpinned model accepted")
 	}
+}
+
+func TestOpenFGACollectionBatchChecks(t *testing.T) {
+	ctx := context.Background()
+	requests := make([]CheckRequest, 65)
+	bindings := make(map[string]bool, len(requests))
+	for i := range requests {
+		request := exampleRequest()
+		request.ResourceID = fmt.Sprintf("pid_50000000-0000-4000-8000-%012d", i+1)
+		if i%2 == 0 {
+			request.Permission = "manage_findings"
+		}
+		binding, err := Map(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requests[i] = request
+		bindings[binding.Object+"/"+binding.Relation] = i%2 == 0
+	}
+	var calls, checked atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var body sdk.BatchCheckRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/stores/"+storeID+"/batch-check" ||
+			body.GetAuthorizationModelId() != modelID || body.GetConsistency() != sdk.CONSISTENCYPREFERENCE_HIGHER_CONSISTENCY ||
+			len(body.Checks) == 0 || len(body.Checks) > 50 {
+			t.Errorf("wrong batch boundary, path=%s size=%d", r.URL.Path, len(body.Checks))
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		checked.Add(int64(len(body.Checks)))
+		results := map[string]map[string]bool{}
+		for _, item := range body.Checks {
+			allowed, known := bindings[item.TupleKey.Object+"/"+item.TupleKey.Relation]
+			if _, seen := results[item.CorrelationId]; seen || !known || item.CorrelationId == "" || item.TupleKey.User != "user:"+principal {
+				t.Error("invalid binding or repeated correlation ID")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			results[item.CorrelationId] = map[string]bool{"allowed": allowed}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"result": results})
+	}))
+	defer server.Close()
+	checker := newBatchTestChecker(t, server.URL)
+	decisions, err := checker.CheckBatch(ctx, requests)
+	if err != nil || len(decisions) != len(requests) || calls.Load() != 2 || checked.Load() != int64(len(requests)) {
+		t.Fatalf("batch calls=%d checks=%d decisions=%d error=%v", calls.Load(), checked.Load(), len(decisions), err)
+	}
+	for i, decision := range decisions {
+		if decision.ModelID != modelID || decision.Allowed != (i%2 == 0) {
+			t.Fatalf("incorrect decision %d: %+v", i, decision)
+		}
+	}
+	requests[len(requests)-1].Permission = "invalid"
+	if decisions, err := checker.CheckBatch(ctx, requests); !errors.Is(err, ErrInvalid) || decisions != nil || calls.Load() != 2 {
+		t.Fatalf("invalid input reached transport: calls=%d decisions=%d error=%v", calls.Load(), len(decisions), err)
+	}
+}
+
+func TestOpenFGACollectionBatchRejectsIncompleteDecisions(t *testing.T) {
+	for _, kind := range []string{"missing", "unknown", "error", "absent decision", "transport failure"} {
+		t.Run(kind, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body sdk.BatchCheckRequest
+				if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Checks) != 2 {
+					t.Error("expected two exact checks")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				first, second := body.Checks[0].CorrelationId, body.Checks[1].CorrelationId
+				result := map[string]any{first: map[string]bool{"allowed": true}, second: map[string]bool{"allowed": true}}
+				switch kind {
+				case "missing":
+					delete(result, second)
+				case "unknown":
+					delete(result, second)
+					result["another-check"] = map[string]bool{"allowed": true}
+				case "error":
+					result[second] = map[string]any{"allowed": true, "error": map[string]string{"input_error": "validation_error", "message": "untrusted detail"}}
+				case "absent decision":
+					result[second] = map[string]any{}
+				case "transport failure":
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": result})
+			}))
+			defer server.Close()
+			checker := newBatchTestChecker(t, server.URL)
+			decisions, err := checker.CheckBatch(context.Background(), []CheckRequest{exampleRequest(), exampleRequest()})
+			if !errors.Is(err, ErrUnavailable) || decisions != nil {
+				t.Fatalf("partial authorization escaped the request: decisions=%+v error=%v", decisions, err)
+			}
+		})
+	}
+}
+
+func newBatchTestChecker(t *testing.T, url string) BatchChecker {
+	t.Helper()
+	client, err := fga.NewSdkClient(&fga.ClientConfiguration{ApiUrl: url, StoreId: "01K00000000000000000000003", AuthorizationModelId: "01K00000000000000000000004"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checker, err := NewOpenFGA(client, testConfig(url))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return checker
 }

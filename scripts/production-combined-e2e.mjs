@@ -34,6 +34,7 @@ import { auditExportVolumeMetadata, assertAuditExportVolume, joinAuditExportProv
 import { currentDiscoveryExitCode, currentDiscoveryFailureCode, runCurrentDiscoveryMode } from "./discovery-current-composition.mjs";
 import { createSignupBrowserProvider } from "./signup-browser-provider.mjs";
 import { runMountedSignupJourneys } from "./signup-mounted-browser.mjs";
+import { runMountedInventoryScaleJourney } from "./inventory-scale-mounted-browser.mjs";
 
 // Exclusive before every legacy validator, prerequisite, migration and seed.
 // Closed runtime refuses before browser/provider work. Legacy setup is untouched.
@@ -49,11 +50,13 @@ if (Object.hasOwn(process.env, "ZASP_COMBINED_E2E_CURRENT_DISCOVERY")) {
 }
 
 const securityAgentSimulationMode = validateSecurityAgentSimulationMode(process.env);
-const signupBrowserMode = Object.hasOwn(process.env, "ZASP_COMBINED_E2E_SIGNUP");
+const inventoryScaleMode = Object.hasOwn(process.env, "ZASP_COMBINED_E2E_INVENTORY_SCALE");
+const signupModeKey = inventoryScaleMode ? "ZASP_COMBINED_E2E_INVENTORY_SCALE" : "ZASP_COMBINED_E2E_SIGNUP";
+const signupBrowserMode = Object.hasOwn(process.env, signupModeKey);
 if (signupBrowserMode) {
-  assert.equal(process.env.ZASP_COMBINED_E2E_SIGNUP, "true", "signup mode requires exact true or absent opt-in");
+  assert.equal(process.env[signupModeKey], "true", `${signupModeKey} requires exact true or absent opt-in`);
   for (const key of Object.keys(process.env)) {
-    if (key.startsWith("ZASP_COMBINED_E2E_") && !["ZASP_COMBINED_E2E_SIGNUP", "ZASP_COMBINED_E2E_CHROME"].includes(key)) throw new Error(`signup mode cannot combine with ${key}`);
+    if (key.startsWith("ZASP_COMBINED_E2E_") && ![signupModeKey, "ZASP_COMBINED_E2E_CHROME"].includes(key)) throw new Error(`signup mode cannot combine with ${key}`);
   }
 }
 const securityAgentRunContextMode = validateSecurityAgentRunContextMode(process.env);
@@ -1440,7 +1443,7 @@ async function exerciseSignupMountedBrowser() {
     await command("go", ["build", "-p", "2", "-o", path.join(temporaryRoot, name), source], { cwd: platform, env: ambient, timeout: 300_000 });
   }
   const reconcile = path.join(temporaryRoot, "zasp-authorization-reconcile");
-  const sql = async statement => (await command(path.join(postgresBin, "psql"), [dsn("zasp_operator"), "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", statement], { env: ambient })).stdout.trim();
+  const sql = async (statement, timeout) => (await command(path.join(postgresBin, "psql"), [dsn("zasp_operator"), "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", statement], { env: ambient, timeout })).stdout.trim();
   const projection = await installOwnedCurrent80({
     command, migrate: path.join(temporaryRoot, "agentsec-migrate"), reconcile, psql: path.join(postgresBin, "psql"), port: postgresPort,
     organization: org, foreignOrganization: foreign, identityEnvironment: apiEnv, runtimeEnvironment, keyFiles,
@@ -1492,7 +1495,11 @@ async function exerciseSignupMountedBrowser() {
   };
   await startProduct(true);
   browser = await startBrowser(path.join(temporaryRoot, "signup-profile"), chromePort, `${publicOrigin}/sign-in`);
-  await runMountedSignupJourneys({ cdp: browser.cdp, publicOrigin, fixture, sql, project, startProduct, browserConsoleErrors, requestHTTPSJSON });
+  if (inventoryScaleMode) {
+    await runMountedInventoryScaleJourney({ cdp: browser.cdp, publicOrigin, sql, project, browserConsoleErrors });
+  } else {
+    await runMountedSignupJourneys({ cdp: browser.cdp, publicOrigin, fixture, sql, project, startProduct, browserConsoleErrors, requestHTTPSJSON });
+  }
 }
 
 async function waitForOwnedSignupDependency(check, child, name) {

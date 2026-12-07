@@ -188,8 +188,9 @@ jobs:
           trap 'kill "$project_fga_pid" 2>/dev/null || true; wait "$project_fga_pid" 2>/dev/null || true; rm -f "$ZASP_P6_NATIVE_OPENFGA_TOKEN_FILE"' EXIT
           curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "$ZASP_P6_NATIVE_OPENFGA_URL/healthz" >/dev/null
           go test -C services/platform -race -count=1 -v ./orgplan ./migrations/baseline ./cmd/zasp-plan
+          go test -C services/platform -race -count=1 -v ./authorization
           go test -C services/platform -race -count=1 -v ./apiserver ./agentsec-api ./agentsec-worker \
-            -run 'Signup|DiscoveryIdentity|DiscoverySession|OrganizationPlan|PlanCapacity|PlanSync|PlanHistory|PlanCapability|PlanDowngrade|PlanExpiry'
+            -run 'Signup|DiscoveryIdentity|DiscoverySession|OrganizationPlan|PlanCapacity|PlanSync|PlanHistory|PlanCapability|PlanDowngrade|PlanExpiry|Authorization(Agent|Finding)Page|AuthorizerChecksLargeCollections|FindingDispositionOnInstalledBaseline'
       - name: Rehearse the sealed predecessor upgrade
         run: bash scripts/test-feature-v2-upgrade.sh --upgrade-only
       - name: Verify OpenAPI, application types, and sign-in screens
@@ -197,12 +198,15 @@ jobs:
           SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm ci --no-audit --no-fund
           npm run openapi:test && npm run openapi:lint && npm run openapi:check
           npm run ui-api:check && npm run typecheck
-          npm exec --offline -- vitest run app/auth app/features/identity
+          npm exec --offline -- vitest run app/auth app/features/identity app/features/agents app/features/risk
 
       - name: Verify signup in the mounted browser fixture
         run: |
           npm run build
           npm run production:signup-e2e:test
+
+      - name: Verify paid inventory with 5,000 agents and findings
+        run: npm run production:inventory-scale-e2e:test
 
   helm:
     name: Core Helm and release ownership

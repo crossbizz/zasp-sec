@@ -1,7 +1,7 @@
 import type { APIClient } from "../../../apps/web/api/client";
 import { createAdvisoryInventoryReader, createAdvisorySourceLinkReviewer, type AdvisoryInventoryReader, type AdvisorySourceLinkReviewer } from "../../../apps/web/api/advisory-inventory";
 import { APITransportError, requireAPIData } from "../../../apps/web/api/client";
-import { decodeAttackPath, decodeAttackPathPage, decodeBreakOptionPage, decodeFinding, decodeFindingPage, decodeFindingQueuePage, decodeInventoryDetail, decodeInventoryPage } from "../../../apps/web/api/decoders";
+import { decodeAttackPath, decodeAttackPathPage, decodeBreakOptionPage, decodeFinding, decodeFindingPage, decodeFindingQueuePage, decodeInventoryDetail } from "../../../apps/web/api/decoders";
 import type { FindingQueueFilters, FindingQueuePage } from "../../../apps/web/api/finding-queue";
 import type { AttackPath, BreakOption, Finding, FindingTicket, InventorySummary } from "../../../apps/web/api/generated";
 import { createRelationshipReader, type RelationshipReader } from "../../../apps/web/api/relationship-graph";
@@ -35,6 +35,7 @@ export type ProductionRiskAPI = Readonly<{
   describePathNodes?(ids: readonly string[], signal?: AbortSignal): Promise<Readonly<Record<string, PathNode>>>;
   // The agents a finding can name, by id: who owns each and where it was
   // found. An agent the caller may not read is absent.
+  getFindingAgent?(id: string, signal?: AbortSignal): Promise<InventorySummary>;
   listFindingAgents?(signal?: AbortSignal): Promise<Readonly<Record<string, InventorySummary>>>;
 }>;
 
@@ -95,9 +96,10 @@ export function createProductionRiskAPI(client: APIClient, credentialKind: Crede
       }));
       return nodes;
     },
-    async listFindingAgents(signal) {
-      const loaded = await loadAllCursorPages(async (cursor) => requireAPIData(await client.GET("/api/v1/agents", { params: { query: { cursor, limit: 100 } }, signal }), decodeInventoryPage), { maximumItems: 10_000, maximumPages: 100 });
-      return Object.fromEntries(loaded.items.map((item) => [item.id, item]));
+    async getFindingAgent(id, signal) {
+      const detail = requireAPIData(await client.GET("/api/v1/agents/{id}", { params: { path: { id } }, signal }), decodeInventoryDetail);
+      if (detail.summary.id !== id || detail.summary.kind !== "agent") throw new APITransportError("invalid_response", "Agent attribution identity mismatch");
+      return detail.summary;
     },
   };
 }

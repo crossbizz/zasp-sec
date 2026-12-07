@@ -144,9 +144,12 @@ func (router *operationRouter) ServeHTTP(writer http.ResponseWriter, request *ht
 			if operation.permission != "" && router.authorizer != nil {
 				identity, _ := IdentityFromRequest(request)
 				authorizationContext := context.WithValue(request.Context(), authorizationQueryContextKey{}, request.URL.Query())
+				authorizationContext = withCollectionPageAuthorization(authorizationContext, request, routed.OperationID, operation.handler)
 				grant, err := router.authorizer.Authorize(authorizationContext, identity, identity.credentialBinding, routed)
 				if err != nil {
 					switch {
+					case errors.Is(err, ErrRepositoryOperation) && (routed.OperationID == "listAgents" || routed.OperationID == "listFindings"):
+						writeProductionError(writer, request, err)
 					case errors.Is(err, ErrRepositoryNotFound):
 						writeRouterError(writer, request, http.StatusNotFound, "not_found", "Resource not found")
 					case errors.Is(err, ErrAuthorizationDenied):

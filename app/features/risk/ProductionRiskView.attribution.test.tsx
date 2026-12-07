@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { InventorySummary } from "../../../apps/web/api/generated";
 import { APIProvider, useAPI } from "../../api/APIProvider";
@@ -43,6 +43,24 @@ function renderFindings(value: InventorySummary) {
 }
 
 describe("findings show where the affected agent lives and who created it", () => {
+  it("loads one agent only for the open finding and skips the bulk attribution lookup", async () => {
+    const user = userEvent.setup();
+    const value = agent();
+    const getFindingAgent = vi.fn(async (_id: string, _signal?: AbortSignal) => value);
+    const listFindingAgents = vi.fn(async () => ({ [agentID]: value }));
+    const api = { ...riskAPI(value), getFindingAgent, listFindingAgents };
+    render(<APIProvider><QueryScope><ProductionRiskView path="/violations" api={api} canWrite={false} onNavigate={() => undefined} activityScope={activityScope} /></QueryScope></APIProvider>);
+    const open = await screen.findByRole("button", { name: "Open Agent has no owner" });
+    expect(getFindingAgent).not.toHaveBeenCalled();
+    expect(listFindingAgents).not.toHaveBeenCalled();
+    await user.click(open);
+    const block = await screen.findByRole("region", { name: "Affected agent" });
+    expect(await within(block).findByText(value.name)).toBeVisible();
+    expect(getFindingAgent).toHaveBeenCalledWith(agentID, expect.any(AbortSignal));
+    expect(listFindingAgents).not.toHaveBeenCalled();
+  });
+
+
   it("lists the location in the table and the creator and suggestion in the affected agent block of an ownerless agent", async () => {
     const user = userEvent.setup();
     renderFindings(agent({

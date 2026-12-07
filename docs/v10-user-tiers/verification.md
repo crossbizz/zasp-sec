@@ -69,10 +69,13 @@ Extend the real Chrome CDP suite in `scripts/production-combined-e2e.mjs`. Reuse
 npx vitest run app/auth app/features/identity
 npm run production:combined-e2e:test
 npm run build && npm run production:signup-e2e:test
+npm run production:inventory-scale-e2e:test
 npm run docs:overrides && npm run docs:check
 ```
 
 The signup mode of the combined harness uses the built web application, system Chrome or Chromium, disposable PostgreSQL with `pgcrypto`, local OpenFGA and Temporal, and a loopback Stytch fixture. It installs the current seal and runs the API with the normal service credentials. The harness removes its test resources and records successful synthetic screenshots separately.
+
+The paid inventory mode uses the same installed services and seeds 5,000 active agents with linked posture findings. It checks agent cursor continuity, paged and exact finding reads, and both collection screens in Chrome with the standard API request deadline. It writes the receipt and screenshots before cleaning up the fixture.
 
 ## Release acceptance
 

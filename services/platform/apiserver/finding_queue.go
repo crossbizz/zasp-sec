@@ -16,23 +16,9 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
 
-// Use the existing authorized database reader for every group in a single
-// statement snapshot. The authorization resolver bounds the collection to
-// 10,000 candidates before a query can start. The final page probe rechecks
-// the signed read after aggregation and detects a truncated result.
-const currentFindingQueueSQL = `WITH RECURSIVE pages(depth, body) AS (
- SELECT 1, zasp_authorization80.risk_page('finding',$1,$2,$3,NULL,100)
- UNION ALL
- SELECT depth+1, zasp_authorization80.risk_page('finding',$1,$2,$3,body->>'next_id',100)
- FROM pages WHERE body->>'next_id' IS NOT NULL AND depth<100
-), snapshot AS MATERIALIZED (
- SELECT coalesce(jsonb_agg(item ORDER BY (item->>'id') COLLATE "C"),'[]'::jsonb) AS items,
-        max(item->>'id') AS last_id
- FROM pages CROSS JOIN LATERAL jsonb_array_elements(body->'items') AS entries(item)
-) SELECT jsonb_build_object('items',items,'complete',
- NOT EXISTS(SELECT 1 FROM pages WHERE depth=100 AND body->>'next_id' IS NOT NULL)
- AND (zasp_authorization80.risk_page('finding',$1,$2,$3,coalesce(last_id,'pid_ffffffff-ffff-4fff-bfff-ffffffffffff'),1)->'items')='[]'::jsonb)
- FROM snapshot`
+// The native reader binds the full queue snapshot to this request's scope,
+// authorization proof and existing 10,000-candidate bound.
+const currentFindingQueueSQL = `SELECT zasp_authorization80.finding_queue($1,$2,$3)`
 
 const (
 	findingRuleVersion = "code-cloud-v1"
