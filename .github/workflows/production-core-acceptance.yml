@@ -190,7 +190,7 @@ jobs:
           go test -C services/platform -race -count=1 -v ./orgplan ./migrations/baseline ./cmd/zasp-plan
           go test -C services/platform -race -count=1 -v ./authorization
           go test -C services/platform -race -count=1 -v ./apiserver ./agentsec-api ./agentsec-worker \
-            -run 'Signup|DiscoveryIdentity|DiscoverySession|OrganizationPlan|PlanCapacity|PlanSync|PlanHistory|PlanCapability|PlanDowngrade|PlanExpiry|Authorization(Agent|Finding)Page|AuthorizerChecksLargeCollections|FindingDispositionOnInstalledBaseline'
+            -run 'Signup|DiscoveryIdentity|DiscoverySession|OrganizationPlan|PlanCapacity|PlanSync|PlanHistory|PlanCapability|PlanDowngrade|PlanExpiry|Authorization(Agent|Finding)Page|AuthorizerChecksLargeCollections|FindingDispositionOnInstalledBaseline|ManagedEnrollmentInstalledPostgres'
       - name: Rehearse the sealed predecessor upgrade
         run: bash scripts/test-feature-v2-upgrade.sh --upgrade-only
       - name: Verify OpenAPI, application types, and sign-in screens
@@ -233,6 +233,7 @@ jobs:
       - name: Render the production core release and verify resource ownership
         run: |
           test "$(helm version --template '{{.Version}}')" = v4.3.2
+          node --test deploy/endpoint/control-plane.test.mjs
           /usr/bin/python3 -c 'import yaml'
           /usr/bin/python3 -m unittest discover -s deploy/kubernetes/zasp-core/tests -v
           /usr/bin/python3 -m unittest -v \

@@ -956,10 +956,15 @@ test("kubernetes and aws demo commands run the seeder of the API image as the op
   } finally { aws.done(); }
 });
 
-test("the API image carries the demo seeder next to the bootstrap command", () => {
+test("the API image carries the bootstrap, plan and demo commands", () => {
   const dockerfile = readFileSync(join(root, "deploy", "production", "api.Dockerfile"), "utf8");
-  assert.match(dockerfile, /-o \/out\/zasp-demo \.\/cmd\/zasp-demo/);
-  assert.match(dockerfile, /COPY --from=build .*\/out\/zasp-bootstrap \/out\/zasp-demo /);
+  const runtimeCopy = dockerfile.split("\n").find(line => line.startsWith("COPY --from=build ") && line.endsWith(" ./"));
+  assert.ok(runtimeCopy, "the API image must copy its executables into /app");
+  const executables = runtimeCopy.split(/\s+/);
+  for (const command of ["zasp-bootstrap", "zasp-plan", "zasp-demo"]) {
+    assert.ok(dockerfile.includes(`-o /out/${command} ./cmd/${command}`), `${command} must be compiled`);
+    assert.ok(executables.includes(`/out/${command}`), `${command} must be copied into the runtime image`);
+  }
   for (const script of [stack, join(chart, "files", "entrypoint.sh")]) {
     assert.match(readFileSync(script, "utf8"), /^ {2}demo\) shift; cmd_demo "\$@" ;;$/m, script);
   }

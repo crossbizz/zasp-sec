@@ -9,9 +9,12 @@ import { useOptionalSession } from "../../auth/SessionProvider";
 import { Badge, Button, Card, Field, LoadingState, MetricGrid, Modal, PageHeader, Select } from "../../components/ui";
 import { SectionTabs } from "../../components/section-tabs";
 import { createFleetAPI } from "../../../apps/web/api/endpoint-fleet";
+import { createEndpointMCPAPI } from "../../../apps/web/api/endpoint-mcp";
+import { createManagedEndpointAPI } from "../../../apps/web/api/managed-endpoints";
 import { TicketCohort } from "./TicketCohort";
 import { EndpointPolicyCohort } from "./EndpointPolicyCohort";
 import { DeviceFleet } from "./DeviceFleet";
+import { ManagedDeployments } from "./ManagedDeployments";
 import "../managed-device-layout.css";
 import { createSensorMutationAttempt, createSensorsAPI, type SensorVersioned, type SensorsAPI } from "./api";
 import { Time } from "../../components/time";
@@ -44,6 +47,8 @@ function SensorSections({ startEnrollment, startDeviceFleet, canWrite, canManage
   const session = useOptionalSession();
   const scope = session?.status === "authenticated" ? [session.organizationID, session.workspaceID, session.environmentID].join("/") : undefined;
   const fleet = useMemo(() => createFleetAPI(client), [client]);
+  const mcpAPI = useMemo(() => createEndpointMCPAPI(client), [client]);
+  const managed = useMemo(() => createManagedEndpointAPI(client), [client]);
   const api = useMemo(() => createSensorsAPI(client), [client]);
   const scopeKey = JSON.stringify([queryScopeKey, queryGeneration]);
   return (
@@ -62,7 +67,10 @@ function SensorSections({ startEnrollment, startDeviceFleet, canWrite, canManage
           content: section === "devices" && (
             <div className="managed-device-space">
               <PageHeader title="Managed devices" />
+              {!linkedDevice && session?.status === "authenticated" && session.permissions.includes("view") &&
+                <ManagedDeployments key={"deployments" + scopeKey} api={managed} canManage={canManagePolicy} fresh={fresh} reauthenticate={onReauthenticate} />}
               <DeviceFleet key={scopeKey} api={fleet} scope={scope} initialID={linkedDevice}
+                mcpAPI={session?.status === "authenticated" && session.permissions.includes("view") ? mcpAPI : undefined}
                 canWrite={canManagePolicy} fresh={fresh} onReauthenticate={onReauthenticate} />
               <TicketCohort key={"cohort" + scopeKey} canWrite={canManagePolicy} fresh={fresh}
                 onReauthenticate={onReauthenticate} />

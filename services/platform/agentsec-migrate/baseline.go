@@ -19,7 +19,7 @@ func baselineCommand(arguments []string) bool {
 		return false
 	}
 	switch arguments[0] {
-	case "ensure-baseline", "upgrade-feature-v10", "upgrade-feature-v8", "upgrade-feature-v7", "upgrade-feature-v6", "upgrade-feature-v5", "upgrade-feature-v3", "upgrade-feature-v2", "install-baseline", "verify-baseline", "baseline-script":
+	case "ensure-baseline", "upgrade-feature-v10", "upgrade-feature-v9", "upgrade-feature-v8", "upgrade-feature-v7", "upgrade-feature-v6", "upgrade-feature-v5", "upgrade-feature-v3", "upgrade-feature-v2", "install-baseline", "verify-baseline", "baseline-script":
 		return true
 	}
 	return false

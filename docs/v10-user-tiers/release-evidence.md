@@ -33,6 +33,10 @@ The plan grants live in PostgreSQL. Public signup and Discovery sign-in begin di
 
 The legacy combined suite’s final attempt passed 192 tests, failed one harness test, and skipped two tests that require `ZASP_RUNTIME_PIPELINE_SIGNAL_TEST` or `ZASP_RED_TEAM_RUNTIME_SIGNAL_TEST`. With the built web app and pinned PostgreSQL image available, the rootless Docker harness exceeded its five-second container-create deadline. The same create took 21.3 seconds on the warm local VFS daemon. A faster isolated daemon could create the container but could not start it without writable cgroup delegation. The legacy mounted phase remains unverified in this environment.
 
+## V9 production predecessor
+
+The V10 release candidate incorporates deployed `main` at `e84df7b0`. The reconciled OpenAPI contract has 326 operations. On artifact `addad32b3b8ba860800118aa86faa98f5fb9eff4b0e203ef905386933a1fcff5`, the fresh install, restored populated V9 upgrade, and cold V8 upgrade matched catalog `a53b547b78f6ce136d11e16725c24666db44f265dafdf51d4f12de75352bec2f`. The PostgreSQL race, rollback, repeated upgrade, and operator CLI tests passed. Existing V9 organizations receive Legacy grants. The plan check also covers the V9 native paths for admitting new managed deployments and devices.
+
 ## Release status
 
 The live Google Discovery, corporate SSO, and staging and production canary checks use their approved release workflows. A candidate can record contracted Enterprise workload terms. Production admission for managed endpoints, hosted runtime, scheduled testing, and hosted code assessment awaits enforcement of their contracted scopes and capacities. Existing approved enforcement routes retain their current authority.

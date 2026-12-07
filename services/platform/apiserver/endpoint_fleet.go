@@ -73,14 +73,34 @@ func (h *endpointFleetHandler) serve(w http.ResponseWriter, r *http.Request, op 
 		writeWorkflowMutationError(w, r, ErrRepositoryUnavailable)
 		return
 	}
+	if op.OperationID == "updateEndpointMCPPolicyIntent" && string(raw) == `"policy_size_exceeded"` {
+		writeProductionStatusError(w, r, http.StatusRequestEntityTooLarge, "policy_size_exceeded", "MCP policy rule limit exceeded", false)
+		return
+	}
 	if raw[0] != '{' || !json.Valid(raw) {
 		writeWorkflowMutationError(w, r, ErrRepositoryUnavailable)
 		return
+	}
+	if op.OperationID == "updateEndpointMCPPolicyIntent" {
+		var result struct {
+			AuditID string `json:"audit_id"`
+		}
+		if json.Unmarshal(raw, &result) != nil || !validProductID(result.AuditID) {
+			writeWorkflowMutationError(w, r, ErrRepositoryUnavailable)
+			return
+		}
+		w.Header().Set("X-Audit-ID", result.AuditID)
 	}
 	writeProductionResponse(w, r, http.StatusOK, raw, nil)
 }
 
 func (h *endpointFleetHandler) admin(r *http.Request, op RoutedOperation, i RequestIdentity) (json.RawMessage, error) {
+	switch op.OperationID {
+	case "listEndpointMCPUsage", "getEndpointMCPDeviceUsage":
+		return h.mcpUsage(r, op, i)
+	case "getEndpointMCPPolicyIntent", "updateEndpointMCPPolicyIntent":
+		return h.mcpPolicyIntent(r, op, i)
+	}
 	a := i.PrincipalID.String()
 	o, ws, e := i.Scope.OrganizationID().String(), i.Scope.WorkspaceID().String(), i.Scope.EnvironmentID().String()
 	id := op.PathParameters["id"]
@@ -195,8 +215,17 @@ func (h *endpointFleetHandler) machine(r *http.Request, op RoutedOperation, i Re
 		return nil, ErrRepositoryOperation
 	}
 	limit := int64(64 << 10)
-	if op.OperationID == "recordEndpointInventory" {
+	statement := endpointMachineSQL
+	switch op.OperationID {
+	case "recordEndpointInventory":
 		limit = endpointInventoryBodyLimit
+	case "recordEndpointMCPEvents":
+		limit = endpointprotocol.MCPRequestMaxBytes
+	case "recordEndpointMCPHealth":
+		limit = 1024
+	case "fetchEndpointMCPPolicy", "recordEndpointMCPPolicyAck":
+		statement = endpointMCPPolicyMachineSQL
+		limit = 2048
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil || int64(len(body)) > limit {
@@ -215,7 +244,7 @@ func (h *endpointFleetHandler) machine(r *http.Request, op RoutedOperation, i Re
 		if err != nil {
 			return nil, err
 		}
-		return h.database.QueryJSON(r.Context(), endpointMachineSQL, o, ws, e, i.PrincipalID.String(), op.OperationID, p.Binding.Device, int64(p.Binding.Generation), phase, string(value))
+		return h.database.QueryJSON(r.Context(), statement, o, ws, e, i.PrincipalID.String(), op.OperationID, p.Binding.Device, int64(p.Binding.Generation), phase, string(value))
 	}
 	keysRaw, err := query("key", struct{}{})
 	if err != nil {
@@ -265,16 +294,37 @@ func (h *endpointFleetHandler) machine(r *http.Request, op RoutedOperation, i Re
 			}
 		}
 		input = items
+	case "recordEndpointMCPEvents":
+		events, ok := parseMCPEvents(body, keys.DeviceKey, p.Binding, h.clock())
+		if !ok {
+			return nil, ErrRepositoryOperation
+		}
+		input = events
+	case "recordEndpointMCPHealth":
+		var health endpointprotocol.MCPHealth
+		if !endpointprotocol.StrictPolicyJSON(body, &health) || !health.Valid() {
+			return nil, ErrRepositoryOperation
+		}
+		input = health
+	case "fetchEndpointMCPPolicy", "recordEndpointMCPPolicyAck":
+		var ok bool
+		input, ok = parseMCPPolicyMachineInput(op.OperationID, body, keys.DeviceKey, p.Binding, h.clock())
+		if !ok {
+			return nil, ErrRepositoryOperation
+		}
 	default:
 		return nil, ErrRepositoryAuthorization
 	}
 	args := map[string]any{"nonce": p.Nonce, "digest": p.Digest, "unix": p.Unix, "verified_key": base64.StdEncoding.EncodeToString(keys.DeviceKey), "input": input}
+	if op.OperationID == "recordEndpointMCPEvents" {
+		args["body_bytes"] = len(body)
+	}
 	return query("apply", args)
 }
 
 func init() {
 	adminOps := []string{"registerEndpointDevice", "rotateEndpointCredential", "retireEndpointDevice", "publishEndpointPolicy", "getEndpointDevice", "listEndpointDevices"}
-	machineOps := []string{"fetchEndpointPolicy", "exchangeEndpointEnrollment", "recordEndpointHeartbeat", "recordEndpointInventory", "recordEndpointObservations"}
+	machineOps := []string{"fetchEndpointPolicy", "exchangeEndpointEnrollment", "recordEndpointHeartbeat", "recordEndpointInventory", "recordEndpointObservations", "recordEndpointMCPEvents", "recordEndpointMCPHealth"}
 	check := func(g RequestAuthorization, args []any) bool {
 		op, ok := args[4].(string)
 		id, idOK := args[5].(string)

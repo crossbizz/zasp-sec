@@ -42,7 +42,7 @@ func TestOrganizationPlanUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, err := Verify(ctx, conn)
-	if err != nil || !before.Sealed || !before.Intact || before.Current {
+	if err != nil || !before.Sealed || !before.Intact || before.Current || before.Artifact != precedingV9Artifact {
 		t.Fatalf("expected the sealed predecessor, got %+v, %v", before, err)
 	}
 	failed := Check{Name: "injected v10 readiness failure", SQL: "SELECT false"}

@@ -252,6 +252,31 @@ describe("production scoped activity navigation", () => {
       .toBe(manage && mode === "extended" && worker === "encrypted_24h");
     expect(reads).not.toContain("/api/v1/addon-scan-uploads");
   });
+  it("reads Endpoint usage only from the authenticated Tools & MCP tab and retains the active Environment", async () => {
+    window.history.replaceState({}, "", "/inventory/tools");
+    const requests: Request[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["inventory.read"] });
+      if (path === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
+      if (path === "/api/v1/endpoint-mcp/usage") {
+        requests.push(request);
+        const response = json({ items: [], next_after: null, coverage: { expected: 0, online: 0, stale: 0, active: 0, client_pending: 0,
+          unsupported: 0, degraded: 0, queued_events: 0, dropped_receipts: 0 } });
+        response.headers.set("Cache-Control", "no-store");
+        return response;
+      }
+      return json({ code: "unavailable", message: "Unavailable", correlation_id: principal, retryable: false }, 502);
+    });
+    render(<ZaspProductionApp />);
+    const tab = await screen.findByRole("tab", { name: "Endpoint usage" });
+    expect(requests).toHaveLength(0);
+    await userEvent.click(tab);
+    expect(await screen.findByText("No managed endpoint MCP calls have been recorded in this Environment.")).toBeVisible();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
+  });
+
   const inventoryRoutes = [
     ["/discovery/assets", "agents", "agent", "Support agent"],
     ["/inventory/tools", "tools", "tool", "Support tool"],

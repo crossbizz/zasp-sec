@@ -43,6 +43,7 @@ tabs:
 navigation:
   - tab: docs
     layout:
+      - changelog: ./changelog
       - section: Get started
         skip-slug: true
         contents:
@@ -133,6 +134,9 @@ navigation:
       - section: Guides
         slug: guides
         contents:
+          - page: Review and control endpoint MCP usage
+            path: ./docs/pages/guides/managed-endpoint-mcp.mdx
+            slug: managed-endpoint-mcp
           - page: Call the guardrail decision API
             path: ./docs/pages/guides/decision-api.mdx
             slug: decision-api

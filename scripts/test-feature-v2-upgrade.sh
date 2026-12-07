@@ -171,6 +171,10 @@ check_skill_predecessor() {
     ZASP_V8_UPGRADE_TEST_DSN="$dsn" go test -C "$repo_dir/services/platform" -count=1 -v \
       -run '^TestV8PatchUpgradeRollsBack$' ./migrations/baseline
   fi
+  if [[ "$release" == v8_patched ]]; then
+    ZASP_V9_UPGRADE_TEST_DSN="$dsn" go test -C "$repo_dir/services/platform" -count=1 -v \
+      -run '^TestV9UpgradeRollsBack$' ./migrations/baseline
+  fi
   "$pg_bin/psql" -X -v ON_ERROR_STOP=1 -v origin="$origin" -v ruleset="$ruleset" -d "$database" <<'SQL'
 INSERT INTO public.zasp_addon_versions
  (organization_id,workspace_id,environment_id,id,manifest_digest,origin,origin_credential,ruleset,findings,review_state)
@@ -195,6 +199,7 @@ check_skill_predecessor v7_graph afbcb82fb9e8b466d7de8acb2dbbc856365d9b06 endpoi
 check_skill_predecessor v7_production 90b1c97daf0ac5cfc156108229e41ca6640cca7a endpoint zasp-static.v2 upgrade-feature-v8
 check_skill_predecessor supabase_main 56670add2db4ed9601ad0db9638622f90e235c39 endpoint zasp-static.v2 upgrade-feature-v8 supabase
 check_skill_predecessor v8_production eed559f2edf06219c07d2f4e267aac775828fa4a endpoint zasp-static.v2 upgrade-feature-v8 supabase
+check_skill_predecessor v8_patched 67fadc95cee95ff31b747f0ad5334f508946c492 endpoint zasp-static.v2 upgrade-feature-v9 supabase
 
 "$pg_bin/createdb" -O zasp_operator -T template0 wakeup_fresh
 export ZASP_AUTHORIZATION_WAKEUP_TEST_DSN="postgres://zasp_operator@/wakeup_fresh?host=$socket_dir&sslmode=disable"
@@ -204,14 +209,14 @@ unset ZASP_AUTHORIZATION_WAKEUP_TEST_DSN
 
 # Exercise organization plan grants on the exact installed predecessor and
 # compare the resulting release catalog with a fresh installation.
-v10_previous=67fadc95cee95ff31b747f0ad5334f508946c492
+v10_previous=e84df7b0fdb7d44791d96ee358ddc79afd334560
 v10_before="$fixture_dir/v10-before"
 mkdir "$v10_before"
 git -C "$repo_dir" archive "$v10_previous" services/platform services/health | tar -x -C "$v10_before"
 go build -C "$v10_before/services/platform" -o "$v10_before/migrate" ./agentsec-migrate
 "$pg_bin/createdb" -O zasp_operator -T template0 v10_upgrade
-export ZASP_V10_PLAN_PREDECESSOR_DSN="postgres://zasp_operator@/v10_upgrade?host=$socket_dir&sslmode=disable"
-ZASP_POSTGRES_DSN="$ZASP_V10_PLAN_PREDECESSOR_DSN" "$v10_before/migrate" install-baseline
+v9_dsn="postgres://zasp_operator@/v10_upgrade?host=$socket_dir&sslmode=disable"
+ZASP_POSTGRES_DSN="$v9_dsn" "$v10_before/migrate" install-baseline
 # Prove the exact predecessor seal survives a disposable backup and restore
 # before changing the catalog.
 "$pg_bin/psql" -X -v ON_ERROR_STOP=1 -d v10_upgrade -c \
@@ -222,6 +227,7 @@ ZASP_POSTGRES_DSN="$ZASP_V10_PLAN_PREDECESSOR_DSN" "$v10_before/migrate" install
 restore_dsn="postgres://zasp_operator@/v10_restore?host=$socket_dir&sslmode=disable"
 ZASP_POSTGRES_DSN="$restore_dsn" "$v10_before/migrate" verify-baseline
 [[ "$("$pg_bin/psql" -XAt "$restore_dsn" -c "SELECT count(*) FROM public.zasp_organizations WHERE domain='v10-restore.invalid'")" == 1 ]]
+export ZASP_V10_PLAN_PREDECESSOR_DSN="$restore_dsn"
 export ZASP_V10_PLAN_FRESH_DSN="postgres://zasp_operator@/v2_fresh?host=$socket_dir&sslmode=disable"
 export ZASP_V10_PLAN_APP_DSN="postgres://zasp_svc_api@/v2_fresh?host=$socket_dir&sslmode=disable"
 export ZASP_V10_PLAN_SCHEDULER_DSN="postgres://zasp_svc_scheduler@/v2_fresh?host=$socket_dir&sslmode=disable"
@@ -229,6 +235,7 @@ export ZASP_V10_PLAN_RED_TEAM_WORKER_DSN="postgres://zasp_svc_red_team_worker@/v
 go test -C "$repo_dir/services/platform" -race -count=1 -v ./migrations/baseline ./cmd/zasp-plan -run '^(TestOrganizationPlan|TestPlanOperator)'
 ZASP_POSTGRES_DSN="$ZASP_V10_PLAN_PREDECESSOR_DSN" "$fixture_dir/current-migrate" upgrade-feature-v10
 [[ "$("$pg_bin/psql" -XAt "$ZASP_V10_PLAN_PREDECESSOR_DSN" -c 'SELECT zasp_baseline.content()')" == "$fresh_catalog" ]]
+[[ "$("$pg_bin/psql" -XAt "$restore_dsn" -c "SELECT status FROM zasp_org_plan.effective('pid_71000000-0000-4000-8000-000000000007')")" == legacy ]]
 unset ZASP_V10_PLAN_PREDECESSOR_DSN ZASP_V10_PLAN_FRESH_DSN ZASP_V10_PLAN_APP_DSN ZASP_V10_PLAN_SCHEDULER_DSN ZASP_V10_PLAN_RED_TEAM_WORKER_DSN
 
 if [[ "$upgrade_only" == true ]]; then exit 0; fi
@@ -237,7 +244,7 @@ if [[ "$upgrade_only" == true ]]; then exit 0; fi
 # CLI and endpoint clients. The release fixture runs only in this throwaway DB.
 export ZASP_BASELINE_RELEASE_TEST_DSN="postgres://postgres@/v2_fresh?host=$socket_dir&sslmode=disable"
 go test -C "$repo_dir/services/platform" -count=1 -timeout=20m -v -run \
-  '^Test((Addon|AgentPurpose|AgentActionAnalysis|TicketCohort|AgentSuggestions|CLILogin|EndpointFleet|ManagedBrowserProfile|ImportedTicketProof|EndpointPolicy|EndpointPretool|Pretool|ClaudeEnterpriseHook|Framework|Intent|PolicyReplay|Pilot|PrivateAddon|Workload|ProductionFindingVerification|TG01RepositoryIdentity|G03ApplicationInventory|TG04TG05CodeCloudGraph|TG08AdvisoryInventory|TG08bSourceLinkReview|TG12BuildAttestation|E01GitHubCoverage|E02FindingTicket|P04P05GitHubChecks|TP08RemediationReliability|TP09CRMPermissionWorkflow).*OnInstalledBaselinePostgres|AssessmentReportTR07TR08TE04InstalledPostgres|T_F11T_F14InstalledFindingFixDraft|T_F15InstalledContainerFixRequiresExactSourceAuthority|T_F11T_F16InstalledFindingFixRequests|TE03CodeCloudPeriodEvidenceSnapshot|TE07CodeCloudSLAAndControlEvidenceAsOfPeriod|V8TF06TF07FindingDispositionOnInstalledBaseline)$' ./apiserver
+  '^Test((Addon|AgentPurpose|AgentActionAnalysis|TicketCohort|AgentSuggestions|CLILogin|EndpointFleet|EndpointMCP|MCPPolicy|ManagedBrowserProfile|ImportedTicketProof|EndpointPolicy|EndpointPretool|Pretool|ClaudeEnterpriseHook|Framework|Intent|PolicyReplay|Pilot|PrivateAddon|Workload|ProductionFindingVerification|TG01RepositoryIdentity|G03ApplicationInventory|TG04TG05CodeCloudGraph|TG08AdvisoryInventory|TG08bSourceLinkReview|TG12BuildAttestation|E01GitHubCoverage|E02FindingTicket|P04P05GitHubChecks|TP08RemediationReliability|TP09CRMPermissionWorkflow).*OnInstalledBaselinePostgres|ManagedEnrollmentInstalledPostgres|AssessmentReportTR07TR08TE04InstalledPostgres|T_F11T_F14InstalledFindingFixDraft|T_F15InstalledContainerFixRequiresExactSourceAuthority|T_F11T_F16InstalledFindingFixRequests|TE03CodeCloudPeriodEvidenceSnapshot|TE07CodeCloudSLAAndControlEvidenceAsOfPeriod|V8TF06TF07FindingDispositionOnInstalledBaseline)$' ./apiserver
 go test -C "$repo_dir/services/platform" -count=1 -timeout=5m -v \
   -run '^Test(V8TF01FindingOccurrencesOnInstalledBaseline|V8TP02GitHubSourceRetentionOnInstalledBaseline|T_F12GitHubAssessmentPublishesExactNPMFixOnInstalledBaseline)$' ./migrations/baseline
 go test -C "$repo_dir/services/platform" -count=1 -timeout=10m -v \

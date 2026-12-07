@@ -31,9 +31,11 @@ const precedingV8Artifact = "d2cda4946d776a8567a5f13bf9a84c76265daab0cca3ea545d4
 
 const precedingV8PatchArtifact = "4f53c4f4bdddead836d985d17aac8e24ce9717ebb11c1f9af363440c3b6c3643"
 
+const precedingV9Artifact = "240c6eb1af04169ec286b96453cb46aead871df322da0f941b066b6d6b823201"
+
 func supportedPredecessor(artifact string) bool {
 	switch artifact {
-	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact, precedingRelationshipGraphArtifact, precedingV7Artifact, precedingV8Artifact, precedingV8PatchArtifact:
+	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact, precedingRelationshipGraphArtifact, precedingV7Artifact, precedingV8Artifact, precedingV8PatchArtifact, precedingV9Artifact:
 		return true
 	}
 	return false
@@ -95,10 +97,13 @@ var v8Order string
 //go:embed feature_v8_patch.order
 var v8PatchOrder string
 
+//go:embed feature_v9.order
+var v9Order string
+
 //go:embed feature_v10.order
 var v10Order string
 
-//go:embed feature_v3_*.sql feature_v8_*.sql feature_v10_*.sql
+//go:embed feature_v3_*.sql feature_v8_*.sql feature_v9_*.sql feature_v10_*.sql
 var orderedSources embed.FS
 
 // Ensure installs an empty database or upgrades an existing sealed baseline.
@@ -145,6 +150,11 @@ func UpgradeToV7(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 
 // UpgradeToV8 preserves the preceding release's operator entry point.
 func UpgradeToV8(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
+	return UpgradeToV10(ctx, conn, checks...)
+}
+
+// UpgradeToV9 preserves the preceding release's operator entry point.
+func UpgradeToV9(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 	return UpgradeToV10(ctx, conn, checks...)
 }
 
@@ -251,6 +261,11 @@ func UpgradeToV10(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 			}
 			fallthrough
 		case precedingV8PatchArtifact:
+			if updates, err = appendOrderedDDL(updates, v9Order); err != nil {
+				return err
+			}
+			fallthrough
+		case precedingV9Artifact:
 			if updates, err = appendOrderedDDL(updates, v10Order); err != nil {
 				return err
 			}

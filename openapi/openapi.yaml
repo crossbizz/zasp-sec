@@ -1523,6 +1523,235 @@ paths:
         '409': { $ref: '#/components/responses/ProductErrorResponse' }
         '503': { $ref: '#/components/responses/ProductErrorResponse' }
         default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/endpoint-mcp/usage:
+    get:
+      operationId: listEndpointMCPUsage
+      summary: List observed endpoint MCP use by exact selector
+      description: Returns client-reported activity in the active Environment. Configuration, attempts, reported completion and local decisions have distinct counts.
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: after, in: query, schema: { type: string, maxLength: 512 } }
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } }
+        - { name: cohort, in: query, schema: { type: string, maxLength: 64 } }
+        - { name: adapter, in: query, schema: { $ref: '#/components/schemas/EndpointMCPAdapter' } }
+      responses:
+        '200': { description: Scoped endpoint MCP usage, content: { application/json: { schema: { $ref: '#/components/schemas/EndpointMCPUsage' } } } }
+        '400': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/devices/{id}/mcp-usage:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    get:
+      operationId: getEndpointMCPDeviceUsage
+      summary: Read a device's MCP call evidence and policy status
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: after, in: query, schema: { type: string, maxLength: 512 } }
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 30, default: 30 } }
+      responses:
+        '200': { description: Scoped device MCP evidence, content: { application/json: { schema: { $ref: '#/components/schemas/EndpointMCPDeviceUsage' } } } }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/endpoint-mcp/cohorts/{cohort}/tool-policy:
+    parameters:
+      - { name: cohort, in: path, required: true, schema: { type: string, maxLength: 64 } }
+    get:
+      operationId: getEndpointMCPPolicyIntent
+      summary: Review a cohort's MCP tool policy and device acknowledgments
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      responses:
+        '200': { description: Cohort policy preview, content: { application/json: { schema: { $ref: '#/components/schemas/EndpointMCPPolicyIntent' } } } }
+        '404': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+    put:
+      operationId: updateEndpointMCPPolicyIntent
+      summary: Publish or remove an exact managed MCP tool rule
+      description: Requires a freshly authenticated browser with permission to manage workflows. A successful response records desired intent and queues signing work.
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/FreshAuth'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EndpointMCPPolicyIntentUpdate' } } }
+      responses:
+        '200':
+          description: Desired MCP tool policy saved and queued for signing.
+          headers: { X-Audit-ID: { $ref: '#/components/headers/WorkflowAuditID' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/EndpointMCPPolicyIntent' } } }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        '413':
+          description: The complete policy snapshot exceeds the signed size or rule limit.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ProductError' } } }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/devices/{id}/mcp-observations:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    post:
+      operationId: recordEndpointMCPEvents
+      summary: Record signed endpoint MCP metadata
+      description: Requires a dedicated sync_endpoint token, a signed request and separately signed events. The body may be at most 96 KiB and each decoded payload at most 4 KiB.
+      security:
+        - ProductAPIToken: []
+      parameters:
+        - { in: header, name: X-Zasp-Device-Proof, required: true, schema: { type: string, maxLength: 2048 } }
+        - { in: header, name: X-Zasp-Device-Signature, required: true, schema: { type: string, maxLength: 86 } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EndpointMCPEventBatch' } } }
+      responses:
+        '200': { description: MCP evidence recorded or deduplicated, content: { application/json: { schema: { $ref: '#/components/schemas/EndpointRecorded' } } } }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/devices/{id}/mcp-health:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    post:
+      operationId: recordEndpointMCPHealth
+      summary: Report signed MCP adapter coverage
+      description: Requires a dedicated sync_endpoint token and a fresh signed request. Coverage is separate from policy acknowledgment and the legacy endpoint heartbeat.
+      security:
+        - ProductAPIToken: []
+      parameters:
+        - { in: header, name: X-Zasp-Device-Proof, required: true, schema: { type: string, maxLength: 2048 } }
+        - { in: header, name: X-Zasp-Device-Signature, required: true, schema: { type: string, maxLength: 86 } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EndpointMCPHealthInput' } } }
+      responses:
+        '200': { description: MCP coverage recorded, content: { application/json: { schema: { $ref: '#/components/schemas/EndpointRecorded' } } } }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/devices/{id}/mcp-policy-bundle:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    get:
+      operationId: fetchEndpointMCPPolicy
+      summary: Fetch the device's signed MCP policy overlay
+      description: Requires a dedicated sync_endpoint token and a fresh signed request for the current device generation.
+      security:
+        - ProductAPIToken: []
+      parameters:
+        - { in: header, name: X-Zasp-Device-Proof, required: true, schema: { type: string, maxLength: 2048 } }
+        - { in: header, name: X-Zasp-Device-Signature, required: true, schema: { type: string, maxLength: 86 } }
+      responses:
+        '200': { description: Assigned signed policy bundle, content: { application/json: { schema: { $ref: '#/components/schemas/EndpointBundle' } } } }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/devices/{id}/mcp-policy-ack:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    post:
+      operationId: recordEndpointMCPPolicyAck
+      summary: Acknowledge the MCP overlay admitted by the device
+      description: Requires a dedicated sync_endpoint token, a fresh signed request and a signed acknowledgment of the exact admitted bundle digest.
+      security:
+        - ProductAPIToken: []
+      parameters:
+        - { in: header, name: X-Zasp-Device-Proof, required: true, schema: { type: string, maxLength: 2048 } }
+        - { in: header, name: X-Zasp-Device-Signature, required: true, schema: { type: string, maxLength: 86 } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EndpointMCPPolicyAckInput' } } }
+      responses:
+        '200': { description: Acknowledgment recorded, content: { application/json: { schema: { $ref: '#/components/schemas/EndpointRecorded' } } } }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/device-enrollments/managed/challenge:
+    post:
+      operationId: challengeManagedEndpointEnrollment
+      summary: Request a short-lived managed device enrollment challenge
+      description: Authenticates proof of the approved MDM device certificate and the device's locally generated Ed25519 key. The challenge is bound to the verified deployment, certificate and device key.
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ManagedEndpointEnrollmentProof' } } }
+      responses:
+        '200': { description: A two-minute enrollment challenge, content: { application/json: { schema: { $ref: '#/components/schemas/ManagedEndpointChallenge' } } } }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/device-enrollments/managed:
+    post:
+      operationId: exchangeManagedEndpointEnrollment
+      summary: Enroll or renew an approved MDM device
+      description: Requires certificate and local device-key proof of possession over the current challenge. The response binds a device-generated transport credential digest to one scoped enrollment generation.
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ManagedEndpointEnrollmentClaim' } } }
+      responses:
+        '200': { description: Scoped device enrollment binding, content: { application/json: { schema: { $ref: '#/components/schemas/ManagedEndpointEnrollment' } } } }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/device-enrollments/managed/deployments:
+    get:
+      operationId: listManagedEndpointDeployments
+      summary: List managed endpoint deployments in the active Environment
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      responses:
+        '200': { description: Managed groups and roster freshness, content: { application/json: { schema: { $ref: '#/components/schemas/ManagedEndpointDeploymentList' } } } }
+        '403': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+    post:
+      operationId: createManagedEndpointDeployment
+      summary: Create an Environment-scoped managed endpoint deployment
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/FreshAuth'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ManagedEndpointDeploymentInput' } } }
+      responses:
+        '200':
+          description: Managed deployment created.
+          headers:
+            ETag: { description: Quoted roster version., schema: { type: string, pattern: '^"(?:0|[1-9][0-9]*)"$' } }
+            X-Audit-ID: { $ref: '#/components/headers/WorkflowAuditID' }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ManagedEndpointDeployment' } } }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
+  /api/v1/device-enrollments/managed/deployments/{id}/roster:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ProductID' } }
+    put:
+      operationId: replaceManagedEndpointRoster
+      summary: Replace the last approved roster for a managed deployment
+      description: Requires fresh workflow-management authorization. Submit the complete approved roster and its current version. Removed devices are retired.
+      security:
+        - BrowserSession: []
+          BrowserExpectedScope: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/FreshAuth'
+        - { name: If-Match, in: header, required: true, description: Quoted version of the approved roster., schema: { type: string, pattern: '^"(?:0|[1-9][0-9]*)"$' } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ManagedEndpointRosterInput' } } }
+      responses:
+        '200':
+          description: Roster replaced and removals retired.
+          headers: { ETag: { $ref: '#/components/headers/WorkflowETag' }, X-Audit-ID: { $ref: '#/components/headers/WorkflowAuditID' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ManagedEndpointDeployment' } } }
+        '409': { $ref: '#/components/responses/ProductErrorResponse' }
+        default: { $ref: '#/components/responses/ProductErrorResponse' }
   /api/v1/device-enrollments/exchange:
     post:
       operationId: exchangeEndpointEnrollment
@@ -6571,6 +6800,256 @@ components:
       {"type": "object", "additionalProperties": false, "required": ["partition_id", "snapshot_generation", "complete", "installations"], "properties": {"partition_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "snapshot_generation": {"type": "integer", "minimum": 1}, "complete": {"type": "boolean"}, "installations": {"type": "array", "maxItems": 128, "items": {"type": "object", "additionalProperties": false, "required": ["installation_id"], "properties": {"installation_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "manifest_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}, "skill_scan": {"$ref": "#/components/schemas/EndpointSkillScan"}}}}}}
     EndpointObservationBatch:
       {"type": "object", "additionalProperties": false, "required": ["receipts"], "properties": {"receipts": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/components/schemas/EndpointSigned"}}}}
+    EndpointMCPAdapter:
+      type: string
+      enum: [macos_claude_mcp, windows_claude_mcp, linux_claude_mcp_simulation]
+    EndpointMCPTool:
+      type: string
+      pattern: '^mcp__[A-Za-z0-9_-]{1,64}__[A-Za-z0-9_-]{1,80}$'
+    EndpointMCPEventBatch:
+      type: object
+      additionalProperties: false
+      required: [events]
+      properties:
+        events: { type: array, minItems: 1, maxItems: 16, items: { $ref: '#/components/schemas/EndpointSigned' } }
+    EndpointMCPPolicyAckInput:
+      type: object
+      additionalProperties: false
+      required: [ack]
+      properties:
+        ack: { $ref: '#/components/schemas/EndpointSigned' }
+    EndpointMCPUsage:
+      type: object
+      additionalProperties: false
+      required: [items, next_after, coverage]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/EndpointMCPUsageItem' } }
+        next_after: { type: [string, 'null'] }
+        coverage:
+          type: object
+          required: [expected, online, stale, active, client_pending, unsupported, degraded, queued_events, dropped_receipts]
+          properties:
+            expected: { type: integer, minimum: 0 }
+            online: { type: integer, minimum: 0 }
+            stale: { type: integer, minimum: 0 }
+            active: { type: integer, minimum: 0 }
+            client_pending: { type: integer, minimum: 0 }
+            unsupported: { type: integer, minimum: 0 }
+            degraded: { type: integer, minimum: 0 }
+            queued_events: { type: integer, minimum: 0 }
+            dropped_receipts: { type: integer, minimum: 0 }
+    EndpointMCPUsageItem:
+      type: object
+      required: [selector_id, cohort, client, adapter, tool, origin_scope, configured, attempts, used, succeeded, failed, unknown, denied, would_block, device_count, device_ids, last_observed_at, source_classes, transports, server_aliases]
+      properties:
+        selector_id: { type: string, pattern: '^[0-9a-f]{64}$' }
+        cohort: { type: string, maxLength: 64 }
+        client: { type: string, const: claude_code }
+        adapter: { $ref: '#/components/schemas/EndpointMCPAdapter' }
+        tool: { $ref: '#/components/schemas/EndpointMCPTool' }
+        origin_scope: { type: string, const: all_matching_aliases }
+        configured: { type: integer, minimum: 0 }
+        attempts: { type: integer, minimum: 0 }
+        used: { type: integer, minimum: 0 }
+        succeeded: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        unknown: { type: integer, minimum: 0 }
+        denied: { type: integer, minimum: 0 }
+        would_block: { type: integer, minimum: 0 }
+        device_count: { type: integer, minimum: 0 }
+        device_ids: { type: array, items: { $ref: '#/components/schemas/ProductID' } }
+        last_observed_at: { type: string, format: date-time }
+        source_classes: { type: array, items: { type: string, enum: [unknown, client_reported, configured] } }
+        transports: { type: array, items: { $ref: '#/components/schemas/EndpointMCPTransport' } }
+        server_aliases: { type: array, maxItems: 12, items: { type: string, maxLength: 64 } }
+    EndpointMCPTransport:
+      type: string
+      enum: [unknown, stdio, streamable_http, sse]
+    EndpointMCPDeviceUsage:
+      type: object
+      additionalProperties: false
+      required: [device_id, cohort, items, next_after, mcp_policy, health]
+      properties:
+        device_id: { $ref: '#/components/schemas/ProductID' }
+        cohort: { type: string, maxLength: 64 }
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/EndpointMCPCall' } }
+        next_after: { type: [string, 'null'] }
+        mcp_policy: { oneOf: [{ $ref: '#/components/schemas/EndpointMCPDevicePolicy' }, { type: 'null' }] }
+        health: { oneOf: [{ $ref: '#/components/schemas/EndpointMCPHealth' }, { type: 'null' }] }
+    EndpointMCPHealthInput:
+      type: object
+      additionalProperties: false
+      required: [client, adapter, client_status, bundle_revision, queued_events, dropped_events]
+      properties:
+        client: { type: string, const: claude_code }
+        adapter: { $ref: '#/components/schemas/EndpointMCPAdapter' }
+        client_status: { type: string, enum: [client_pending, active, unsupported, degraded, policy_expired] }
+        bundle_revision: { type: integer, minimum: 0 }
+        queued_events: { type: integer, minimum: 0, maximum: 256 }
+        dropped_events: { type: integer, minimum: 0 }
+    EndpointMCPHealth:
+      type: object
+      additionalProperties: false
+      required: [client, adapter, client_status, bundle_revision, queued_events, dropped_events, reported_at]
+      properties:
+        client: { type: string, const: claude_code }
+        adapter: { $ref: '#/components/schemas/EndpointMCPAdapter' }
+        client_status: { type: string, enum: [client_pending, active, unsupported, degraded, policy_expired] }
+        bundle_revision: { type: integer, minimum: 0 }
+        queued_events: { type: integer, minimum: 0, maximum: 256 }
+        dropped_events: { type: integer, minimum: 0 }
+        reported_at: { type: string, format: date-time }
+    EndpointMCPCall:
+      type: object
+      required: [call_id, credential_generation, client, tool, adapter, attempted_at, completed_at, outcome, verdict, policy_revision, destination_effect, source_class, transport, server_alias]
+      properties:
+        call_id: { type: string, pattern: '^[0-9a-f]{64}$' }
+        credential_generation: { type: integer, minimum: 1 }
+        client: { type: string, const: claude_code }
+        tool: { $ref: '#/components/schemas/EndpointMCPTool' }
+        adapter: { $ref: '#/components/schemas/EndpointMCPAdapter' }
+        attempted_at: { type: [string, 'null'], format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+        outcome: { type: string, enum: [succeeded, failed, unknown] }
+        verdict: { type: string, enum: [continue, would_block, deny, unknown] }
+        policy_revision: { type: integer, minimum: 0 }
+        destination_effect: { type: string, const: unknown }
+        source_class: { type: string, enum: [unknown, client_reported] }
+        transport: { $ref: '#/components/schemas/EndpointMCPTransport' }
+        server_alias: { type: [string, 'null'], maxLength: 64 }
+    EndpointMCPDevicePolicy:
+      type: object
+      required: [device_id, desired_revision, delivered_revision, delivered_intent_revision, delivered_at, acknowledged_revision, acknowledged_intent_revision, acknowledged_at, expires_at, state, last_attempt_at, next_retry_at, last_error_code]
+      properties:
+        device_id: { $ref: '#/components/schemas/ProductID' }
+        desired_revision: { type: integer, minimum: 0, description: Desired cohort intent revision. }
+        delivered_revision: { type: integer, minimum: 0 }
+        delivered_intent_revision: { type: integer, minimum: 0 }
+        delivered_at: { type: [string, 'null'], format: date-time }
+        acknowledged_revision: { type: integer, minimum: 0 }
+        acknowledged_intent_revision: { type: integer, minimum: 0 }
+        acknowledged_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time }
+        state: { type: string, enum: [pending_delivery, applied, stale, offline, failed, retired, unpublished, unsupported, client_pending] }
+        last_attempt_at: { type: [string, 'null'], format: date-time }
+        next_retry_at: { type: [string, 'null'], format: date-time }
+        last_error_code: { type: [string, 'null'], enum: [signer_unavailable, invalid_snapshot, null] }
+    EndpointMCPPolicyRule:
+      type: object
+      additionalProperties: false
+      required: [client, adapter, tool, mode]
+      properties:
+        client: { type: string, const: claude_code }
+        adapter: { $ref: '#/components/schemas/EndpointMCPAdapter' }
+        tool: { $ref: '#/components/schemas/EndpointMCPTool' }
+        mode: { type: string, enum: [monitor, enforce] }
+    EndpointMCPPolicyIntent:
+      type: object
+      required: [cohort, revision, rules, devices, device_count, adapter, unsupported_device_count, offline_device_count, coverage_digest]
+      properties:
+        cohort: { type: string, maxLength: 64 }
+        revision: { type: integer, minimum: 0 }
+        rules: { type: array, maxItems: 32, items: { $ref: '#/components/schemas/EndpointMCPPolicyRule' } }
+        devices: { type: array, items: { $ref: '#/components/schemas/EndpointMCPDevicePolicy' } }
+        device_count: { type: integer, minimum: 0 }
+        adapter: { oneOf: [{ $ref: '#/components/schemas/EndpointMCPAdapter' }, { type: 'null' }] }
+        unsupported_device_count: { type: integer, minimum: 0 }
+        offline_device_count: { type: integer, minimum: 0 }
+        coverage_digest: { type: string, pattern: '^[0-9a-f]{64}$' }
+        audit_id: { $ref: '#/components/schemas/ProductID' }
+    EndpointMCPPolicyIntentUpdate:
+      type: object
+      additionalProperties: false
+      required: [client, adapter, tool, action, expected_revision, coverage_digest]
+      properties:
+        client: { type: string, const: claude_code }
+        adapter: { $ref: '#/components/schemas/EndpointMCPAdapter' }
+        tool: { $ref: '#/components/schemas/EndpointMCPTool' }
+        action: { type: string, enum: [block, remove_block] }
+        expected_revision: { type: integer, minimum: 0 }
+        mode: { type: string, enum: [monitor, enforce] }
+        coverage_digest: { type: string, pattern: '^[0-9a-f]{64}$' }
+    ManagedEndpointEnrollmentProof:
+      type: object
+      additionalProperties: false
+      required: [group_id, certificate_chain, device_public_key, credential_digest, issued_at, certificate_signature, device_signature]
+      properties:
+        group_id: { $ref: '#/components/schemas/ProductID' }
+        certificate_chain: { type: array, minItems: 1, maxItems: 4, items: { type: string, format: byte, maxLength: 10924 } }
+        device_public_key: { type: string, format: byte, minLength: 44, maxLength: 44 }
+        credential_digest: { type: string, pattern: '^[0-9a-f]{64}$' }
+        issued_at: { type: integer, minimum: 1 }
+        certificate_signature: { type: string, format: byte, maxLength: 684 }
+        device_signature: { type: string, format: byte, minLength: 88, maxLength: 88 }
+        nonce: { type: string, pattern: '^[0-9]{1,12}\.[a-f0-9]{64}\.[a-f0-9]{64}$' }
+        previous_generation: { type: integer, minimum: 0 }
+    ManagedEndpointEnrollmentClaim:
+      allOf:
+        - $ref: '#/components/schemas/ManagedEndpointEnrollmentProof'
+        - required: [nonce]
+    ManagedEndpointChallenge:
+      type: object
+      additionalProperties: false
+      required: [nonce, expires_at]
+      properties:
+        nonce: { type: string }
+        expires_at: { type: string, format: date-time }
+    ManagedEndpointEnrollment:
+      type: object
+      additionalProperties: false
+      required: [organization_id, workspace_id, environment_id, device_id, credential_generation, credential_id, policy_public_key, expires_at]
+      properties:
+        organization_id: { $ref: '#/components/schemas/ProductID' }
+        workspace_id: { $ref: '#/components/schemas/ProductID' }
+        environment_id: { $ref: '#/components/schemas/ProductID' }
+        device_id: { $ref: '#/components/schemas/ProductID' }
+        credential_generation: { type: integer, minimum: 1 }
+        credential_id: { $ref: '#/components/schemas/ProductID' }
+        policy_public_key: { type: string, format: byte, minLength: 44, maxLength: 44 }
+        mcp_policy_public_key: { type: string, format: byte, minLength: 44, maxLength: 44 }
+        expires_at: { type: string, format: date-time }
+    ManagedEndpointDeploymentList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ManagedEndpointDeployment' } }
+    ManagedEndpointDeployment:
+      type: object
+      required: [id, cohort, provider, provider_tenant, provider_group, roster_version, roster_refreshed_at, roster_status, assigned_count, retired_count]
+      properties:
+        id: { $ref: '#/components/schemas/ProductID' }
+        cohort: { type: string, maxLength: 64 }
+        provider: { type: string, enum: [jamf, intune] }
+        provider_tenant: { type: string, maxLength: 128 }
+        provider_group: { type: string, maxLength: 128 }
+        roster_version: { type: integer, minimum: 0 }
+        roster_refreshed_at: { type: [string, 'null'], format: date-time }
+        roster_status: { type: string, enum: [awaiting, fresh, stale] }
+        assigned_count: { type: integer, minimum: 0 }
+        retired_count: { type: integer, minimum: 0 }
+        audit_id: { $ref: '#/components/schemas/ProductID' }
+    ManagedEndpointDeploymentInput:
+      type: object
+      additionalProperties: false
+      required: [cohort, provider, provider_tenant, provider_group, sponsor_id, certificate_authority, revocation_list, policy_public_key, mcp_policy_public_key]
+      properties:
+        cohort: { type: string, maxLength: 64 }
+        provider: { type: string, enum: [jamf, intune] }
+        provider_tenant: { type: string, maxLength: 128 }
+        provider_group: { type: string, maxLength: 128 }
+        sponsor_id: { $ref: '#/components/schemas/ProductID' }
+        certificate_authority: { type: string, format: byte, maxLength: 10924 }
+        revocation_list: { type: string, format: byte, maxLength: 43692 }
+        policy_public_key: { type: string, format: byte, minLength: 44, maxLength: 44 }
+        mcp_policy_public_key: { type: string, format: byte, minLength: 44, maxLength: 44 }
+    ManagedEndpointRosterInput:
+      type: object
+      additionalProperties: false
+      required: [device_ids]
+      properties:
+        device_ids: { type: array, maxItems: 1000, uniqueItems: true, items: { type: string, format: uuid } }
+        revocation_list: { type: string, format: byte, maxLength: 43692 }
     RecoveryIntentInput:
       oneOf:
         - type: object

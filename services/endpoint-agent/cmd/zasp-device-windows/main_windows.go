@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unsafe"
@@ -187,6 +188,9 @@ func run(command string, stdin io.Reader, stdout io.Writer) error {
 	if command == "claude-pretool" || command == "claude-pretool-open" || command == "claude-pretool-delegated" {
 		return managedPipeHook(pipeName, command != "claude-pretool-open", command == "claude-pretool-delegated", stdin, stdout)
 	}
+	if command == "claude-mcp-pre" || command == "claude-mcp-post" {
+		return mcpHook(mcpPipe, command == "claude-mcp-pre", stdin, stdout)
+	}
 	if !system() {
 		return errors.New("LocalSystem context required")
 	}
@@ -202,6 +206,9 @@ func run(command string, stdin io.Reader, stdout io.Writer) error {
 	defer dir.Close()
 	if command == "pretool-broker" {
 		return startBroker(root)
+	}
+	if command == "mcp-broker" {
+		return startMCPBroker(root)
 	}
 	lock, err := os.OpenFile(filepath.Join(root, "inventory.lock"), os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
@@ -238,17 +245,37 @@ func run(command string, stdin io.Reader, stdout io.Writer) error {
 	if command == "init-device-key" {
 		return json.NewEncoder(stdout).Encode(map[string]any{"device_public_key": []byte(key.Public().(ed25519.PublicKey))})
 	}
-	raw, err := read(filepath.Join(root, "device.json"), 8192, nil)
-	var c windowsinventory.Config
-	if err != nil || !endpointprotocol.Strict(raw, &c) || !c.Valid() {
-		return invalid
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if command == "sync" {
+		if err := ensureIntuneEnrollment(ctx, root, key); err != nil {
+			return err
+		}
+	}
+	c, managedToken, managedIssuer, err := activeWindowsDevice(root)
+	if err != nil {
+		return err
+	}
+	if c.AssignedSID == "" && managedToken != "" {
+		switch command {
+		case "status":
+			return json.NewEncoder(stdout).Encode(map[string]any{"coverage": "client_pending", "device_id": c.Binding.Device})
+		case "sync":
+			return syncIntuneWithoutSID(ctx, c, key, managedToken)
+		default:
+			return invalid
+		}
 	}
 	sid, err := windows.StringToSid(c.AssignedSID)
 	if err != nil {
 		return invalid
 	}
 	s := windowsinventory.State{}
-	raw, err = loadSecret(root, "state.dpapi")
+	stateName := "state.dpapi"
+	if managedToken != "" {
+		stateName = "intune-inventory-" + strconv.FormatUint(c.Binding.Generation, 10) + ".dpapi"
+	}
+	raw, err := loadSecret(root, stateName)
 	if err == nil {
 		if !endpointprotocol.Strict(raw, &s) {
 			return invalid
@@ -265,14 +292,19 @@ func run(command string, stdin io.Reader, stdout io.Writer) error {
 		if h != nil {
 			coverage = "inventory_and_managed_pretool"
 		}
-		return json.NewEncoder(stdout).Encode(map[string]any{"coverage": coverage, "windows_pretool": h, "pending_snapshots": len(s.Pending), "last_contact": s.LastContact, "device_id": c.Binding.Device})
+		return json.NewEncoder(stdout).Encode(map[string]any{"coverage": coverage, "windows_pretool": h,
+			"windows_mcp": readMCPHealth(root, c, key, managedIssuer), "pending_snapshots": len(s.Pending), "last_contact": s.LastContact, "device_id": c.Binding.Device})
 	}
 	if command != "sync" {
 		return invalid
 	}
-	token, err := loadSecret(root, "transport.dpapi")
-	if err != nil {
-		return err
+	token := managedToken
+	if token == "" {
+		raw, err := loadSecret(root, "transport.dpapi")
+		if err != nil {
+			return err
+		}
+		token = string(raw)
 	}
 	// Incomplete or malformed handoff never asserts a removal; the previous
 	// queued snapshots and independent device heartbeat can still be delivered.
@@ -285,7 +317,7 @@ func run(command string, stdin io.Reader, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := storeSecret(root, "state.dpapi", raw); err != nil {
+		if err := storeSecret(root, stateName, raw); err != nil {
 			return err
 		}
 		s = value
@@ -294,14 +326,13 @@ func run(command string, stdin io.Reader, stdout io.Writer) error {
 	if err = save(s); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
 	client := devicehttp.New()
 	defer client.CloseIdleConnections()
 	var pretoolErr error
+	var mcpErr error
 	var h *brokerHealth
-	err = windowsinventory.SyncWithHeartbeat(ctx, client, c, key, string(token), s, save, func() endpointprotocol.Heartbeat {
-		pretoolErr = syncPretool(ctx, client, root, c, key, string(token))
+	err = windowsinventory.SyncWithHeartbeat(ctx, client, c, key, token, s, save, func() endpointprotocol.Heartbeat {
+		pretoolErr = syncPretool(ctx, client, root, c, key, token)
 		h = readBrokerHealth(root, c, key)
 		return windowsBeat(h)
 	})
@@ -309,7 +340,9 @@ func run(command string, stdin io.Reader, stdout io.Writer) error {
 		h = readBrokerHealth(root, c, key)
 	}
 	if err == nil {
-		err = pretoolErr
+		mcpErr = syncMCP(ctx, client, root, c, key, token, managedIssuer)
+		mcpErr = errors.Join(mcpErr, syncMCPHealth(ctx, client, c, key, token, readMCPHealth(root, c, key, managedIssuer)))
+		err = errors.Join(pretoolErr, mcpErr)
 	}
 	if statusErr := publishStatus(s, h, err, reportErr); err == nil && statusErr != nil {
 		return statusErr
@@ -346,7 +379,7 @@ func publishStatus(s windowsinventory.State, h *brokerHealth, syncErr, reportErr
 }
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "Usage: zasp-device-windows init-device-key|provision-token|sync|status|pretool-broker|claude-pretool|claude-pretool-open|claude-pretool-delegated")
+		fmt.Fprintln(os.Stderr, "Usage: zasp-device-windows init-device-key|provision-token|sync|status|pretool-broker|claude-pretool|claude-pretool-open|claude-pretool-delegated|mcp-broker|claude-mcp-pre|claude-mcp-post")
 		os.Exit(2)
 	}
 	if err := run(os.Args[1], os.Stdin, os.Stdout); err != nil {

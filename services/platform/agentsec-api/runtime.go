@@ -90,6 +90,7 @@ type RuntimeConfig struct {
 	StytchOrganizationID           string
 	WorkflowSigningKey             string
 	TokenRevealKey                 []byte
+	ManagedEnrollmentKey           []byte
 	ConnectorSecrets               openbaokv.Config
 	ConnectorAWSRegion             string
 	ConnectorRoleARN               string
@@ -162,7 +163,7 @@ func loadRuntimeConfig(getenv func(string) string) (RuntimeConfig, error) {
 		return RuntimeConfig{}, err
 	}
 	var fileErr error
-	getenv, fileErr = runtimesecret.FromFiles(getenv, "ZASP_POSTGRES_DSN", "ZASP_STYTCH_SECRET", "ZASP_STYTCH_WEBHOOK_SECRET", "ZASP_WORKFLOW_SIGNING_KEY", "ZASP_TOKEN_REVEAL_KEY", "ZASP_SECURITY_AGENT_POSTGRES_DSN", "ZASP_APPROVAL_MAINTENANCE_POSTGRES_DSN", "ZASP_POSTHOG_PROJECT_KEY")
+	getenv, fileErr = runtimesecret.FromFiles(getenv, "ZASP_POSTGRES_DSN", "ZASP_STYTCH_SECRET", "ZASP_STYTCH_WEBHOOK_SECRET", "ZASP_WORKFLOW_SIGNING_KEY", "ZASP_TOKEN_REVEAL_KEY", "ZASP_MANAGED_ENROLLMENT_KEY", "ZASP_SECURITY_AGENT_POSTGRES_DSN", "ZASP_APPROVAL_MAINTENANCE_POSTGRES_DSN", "ZASP_POSTHOG_PROJECT_KEY")
 	if fileErr != nil {
 		return RuntimeConfig{}, fileErr
 	}
@@ -270,6 +271,13 @@ func loadRuntimeConfig(getenv func(string) string) (RuntimeConfig, error) {
 	decodedRevealKey, revealKeyErr := base64.RawURLEncoding.DecodeString(revealKey)
 	if revealKeyErr == nil && base64.RawURLEncoding.EncodeToString(decodedRevealKey) == revealKey {
 		config.TokenRevealKey = append([]byte(nil), decodedRevealKey...)
+	}
+	if enrollmentKey := getenv("ZASP_MANAGED_ENROLLMENT_KEY"); enrollmentKey != "" {
+		decoded, err := base64.RawURLEncoding.Strict().DecodeString(enrollmentKey)
+		if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != enrollmentKey {
+			return RuntimeConfig{}, errInvalidRuntimeConfig
+		}
+		config.ManagedEnrollmentKey = decoded
 	}
 	if providerErr != nil || requestErr != nil || shutdownErr != nil || readinessErr != nil || readinessMaxErr != nil || cookieErr != nil || requestRateErr != nil || requestBurstErr != nil || revealKeyErr != nil || !validRuntimeConfig(config) {
 		return RuntimeConfig{}, errInvalidRuntimeConfig

@@ -20,6 +20,31 @@ let document;
 let config;
 let packageJSON;
 
+it("scopes managed endpoint MCP machine evidence and browser intent separately", async () => {
+  const spec = parseStrict(await readFile(documentPath, "utf8"));
+  for (const [path, method] of [
+    ["/api/v1/devices/{id}/mcp-observations", "post"],
+    ["/api/v1/devices/{id}/mcp-health", "post"],
+    ["/api/v1/devices/{id}/mcp-policy-bundle", "get"],
+    ["/api/v1/devices/{id}/mcp-policy-ack", "post"],
+  ]) {
+    const operation = spec.paths[path]?.[method];
+    assert.deepEqual(operation?.security, [{ ProductAPIToken: [] }], path);
+    for (const name of ["X-Zasp-Device-Proof", "X-Zasp-Device-Signature"]) {
+      assert.ok(operation.parameters.some(parameter => parameter.in === "header" && parameter.required && parameter.name === name));
+    }
+  }
+  const intent = spec.paths["/api/v1/endpoint-mcp/cohorts/{cohort}/tool-policy"]?.put;
+  assert.deepEqual(intent?.security, [{ BrowserSession: [], BrowserExpectedScope: [] }]);
+  for (const name of ["CSRFToken", "IdempotencyKey", "FreshAuth"]) {
+    assert.ok(intent.parameters.some(parameter => parameter.$ref === `#/components/parameters/${name}`));
+  }
+  for (const path of ["/api/v1/device-enrollments/managed/challenge", "/api/v1/device-enrollments/managed"]) {
+    assert.deepEqual(spec.paths[path].post.security, [], path);
+    assert.match(spec.paths[path].post.description, /certificate/i);
+  }
+});
+
 function parseStrict(text) {
   return load(text, { schema: JSON_SCHEMA, json: false });
 }
@@ -819,7 +844,7 @@ describe("production workflow concurrency contract", () => {
         if (operation?.operationId) operations.set(operation.operationId, { path, method, operation });
       }
     }
-    assert.equal(operations.size, 313);
+    assert.equal(operations.size, 326);
     for (const operation of ["listComplianceEditions", "importComplianceEdition", "listComplianceCoverage", "listComplianceCoverageEvidence"]) assert.ok(operations.has(operation));
     for (const operationId of ["getSingleTestCleanupRecovery", "requestSingleTestCleanupRecovery"]) {
       assert.ok(operations.has(operationId), operationId);

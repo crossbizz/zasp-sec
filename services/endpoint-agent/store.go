@@ -101,14 +101,18 @@ func readFile(path string, limit int64) ([]byte, error) {
 }
 
 func (s *store) commit(next diskState) error {
-	raw, err := json.Marshal(next)
+	return s.writeEncrypted("state.enc", receiptAudience, next, func() { s.state = next })
+}
+
+func (s *store) writeEncrypted(name, audience string, value any, installed func()) error {
+	raw, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
 	if len(raw)+s.cipher.Overhead() > maxStateBytes {
 		return errUnavailable
 	}
-	data := s.cipher.Seal(nil, nil, raw, []byte(receiptAudience))
+	data := s.cipher.Seal(nil, nil, raw, []byte(audience))
 	f, err := os.CreateTemp(s.dir, ".write-")
 	if err != nil {
 		return err
@@ -124,11 +128,11 @@ func (s *store) commit(next diskState) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = os.Rename(f.Name(), filepath.Join(s.dir, "state.enc")); err != nil {
+	if err = os.Rename(f.Name(), filepath.Join(s.dir, name)); err != nil {
 		return err
 	}
 	// The new file is visible even if directory durability subsequently fails.
-	s.state = next
+	installed()
 	dir, err := os.Open(s.dir)
 	if err != nil {
 		return err
@@ -149,6 +153,8 @@ type broker struct {
 	policyKey        ed25519.PublicKey
 	policyFile       string
 	store            *store
+	managedMCP       *managedMCPStore
+	mcpPolicyKey     ed25519.PublicKey
 	now              func() time.Time
 }
 

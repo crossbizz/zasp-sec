@@ -42,6 +42,10 @@ type delegatedHook struct {
 var impersonate = windows.NewLazySystemDLL("advapi32.dll").NewProc("ImpersonateNamedPipeClient")
 
 func newPipe(name string, sid *windows.SID) (windows.Handle, error) {
+	return newPipeWithLimit(name, sid, maxHook)
+}
+
+func newPipeWithLimit(name string, sid *windows.SID, limit uint32) (windows.Handle, error) {
 	if sid == nil {
 		return 0, invalid
 	}
@@ -55,7 +59,7 @@ func newPipe(name string, sid *windows.SID) (windows.Handle, error) {
 		return 0, err
 	}
 	h, err := windows.CreateNamedPipe(ptr, windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_FIRST_PIPE_INSTANCE,
-		windows.PIPE_TYPE_MESSAGE|windows.PIPE_READMODE_MESSAGE|windows.PIPE_NOWAIT|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, maxHook+1, 250, &sa)
+		windows.PIPE_TYPE_MESSAGE|windows.PIPE_READMODE_MESSAGE|windows.PIPE_NOWAIT|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, limit+1, 250, &sa)
 	runtime.KeepAlive(sd)
 	return h, err
 }
@@ -343,7 +347,18 @@ func servePretool(root string, c windowsinventory.Config, cfg pretoolConfig, key
 	if err != nil {
 		return err
 	}
-	pipe, err := newPipe(name, sid)
+	return serveAssignedPipe(name, sid, maxHook, probeRequest, func() []byte { return brokerIdentity(c, cfg, key) }, func(raw []byte) []byte {
+		// The hook applies its configured transport fallback if no verified policy answers.
+		reply, _ := decidePretool(root, c, cfg, key, raw)
+		if len(reply) > 0 && bytes.HasPrefix(raw, []byte(delegationFrame)) {
+			reply = append([]byte(delegationFrame), reply...)
+		}
+		return reply
+	})
+}
+
+func serveAssignedPipe(name string, sid *windows.SID, limit uint32, probe string, identify func() []byte, decide func([]byte) []byte) error {
+	pipe, err := newPipeWithLimit(name, sid, limit)
 	if err != nil {
 		return err
 	}
@@ -363,21 +378,16 @@ func servePretool(root string, c windowsinventory.Config, cfg pretoolConfig, key
 		if err != nil && err != windows.ERROR_PIPE_CONNECTED {
 			return err
 		}
-		raw, readErr := pipeRead(pipe, maxHook, time.Now().Add(250*time.Millisecond))
+		raw, readErr := pipeRead(pipe, int(limit), time.Now().Add(250*time.Millisecond))
 		if readErr == nil {
 			var reply []byte
-			if bytes.Equal(raw, []byte(probeRequest)) {
+			if bytes.Equal(raw, []byte(probe)) {
 				sys, e := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
 				if e == nil && peerAllowed(pipe, sys) {
-					reply = brokerIdentity(c, cfg, key)
+					reply = identify()
 				}
 			} else if peerAllowed(pipe, sid) {
-				// No trusted policy is available when decide returns an error. The installed
-				// managed hook then applies its independently configured transport fallback.
-				reply, _ = decidePretool(root, c, cfg, key, raw)
-				if len(reply) > 0 && bytes.HasPrefix(raw, []byte(delegationFrame)) {
-					reply = append([]byte(delegationFrame), reply...)
-				}
+				reply = decide(raw)
 			}
 			if len(reply) == 0 {
 				windows.DisconnectNamedPipe(pipe)
@@ -395,9 +405,8 @@ func servePretool(root string, c windowsinventory.Config, cfg pretoolConfig, key
 }
 
 func readPretoolState(root string) (windowsinventory.Config, error) {
-	var c windowsinventory.Config
-	b, err := read(filepath.Join(root, "device.json"), 8192, nil)
-	if err != nil || !endpointprotocol.Strict(b, &c) || !c.Valid() {
+	c, _, _, err := activeWindowsDevice(root)
+	if err != nil || !c.Valid() {
 		return c, invalid
 	}
 	return c, nil

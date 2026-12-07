@@ -1,0 +1,11 @@
+{
+  "group_id": "pid_00000000-0000-4000-8000-000000000001",
+  "origin": "https://staging.example.invalid",
+  "organization_id": "pid_00000000-0000-4000-8000-000000000002",
+  "workspace_id": "pid_00000000-0000-4000-8000-000000000003",
+  "environment_id": "pid_00000000-0000-4000-8000-000000000004",
+  "allowed_uid": 501,
+  "policy_public_key": "REPLACE_WITH_LEGACY_ISSUER_PUBLIC_KEY_BASE64",
+  "mcp_policy_public_key": "REPLACE_WITH_MCP_ISSUER_PUBLIC_KEY_BASE64",
+  "inventory_enabled": false
+}

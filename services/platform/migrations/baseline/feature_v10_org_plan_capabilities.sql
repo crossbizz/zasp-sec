@@ -171,3 +171,42 @@ RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,
    WHERE (h.organization_id,h.workspace_id,h.environment_id,h.id,h.lease,h.status)=(o,w,e,j,token,'running')
    AND h.lease_expires_at>clock_timestamp() AND zasp_code_cloud.github_scan_valid(h)))
 $current$;
+
+-- V9 managed enrollment reaches the database from a certificate-authorized
+-- machine flow. Gate net-new deployments and devices inside their native
+-- transactions. Existing receipts, credential renewal and roster cleanup
+-- retain their normal authorities.
+DO $managed_endpoint_admission$
+DECLARE
+ source text;
+ deployment_anchor text:=$anchor$ IF op='createManagedEndpointDeployment' THEN
+  IF q->>'sponsor_id'=a$anchor$;
+ deployment_gate text:=$gate$ IF op='createManagedEndpointDeployment' THEN
+  PERFORM zasp_org_plan.require_capability(o,'managed_endpoints');
+  IF q->>'sponsor_id'=a$gate$;
+ group_anchor text:=' SELECT * INTO g FROM public.zasp_managed_endpoint_groups WHERE id=group_value AND active FOR SHARE;';
+ group_gate text:=$gate$ SELECT * INTO g FROM public.zasp_managed_endpoint_groups WHERE id=group_value AND active;
+ IF NOT FOUND THEN RETURN '"forbidden"'::jsonb; END IF;
+ PERFORM zasp_org_plan.lock_organization(g.organization_id);
+ SELECT * INTO g FROM public.zasp_managed_endpoint_groups WHERE id=group_value AND organization_id=g.organization_id AND active FOR SHARE;$gate$;
+ device_anchor text:=' IF NOT recovered THEN';
+ device_gate text:=$gate$ IF m.device_id IS NULL THEN
+  PERFORM zasp_org_plan.require_capability(g.organization_id,'managed_endpoints');
+ END IF;
+ IF NOT recovered THEN$gate$;
+BEGIN
+ SELECT pg_get_functiondef('zasp_authorization80.managed_endpoint_admin(text,text,text,text,text,text,text,bigint,jsonb)'::regprocedure) INTO STRICT source;
+ IF strpos(source,deployment_gate)=0 THEN
+  IF (length(source)-length(replace(source,deployment_anchor,'')))<>length(deployment_anchor) THEN
+   RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='managed deployment plan predecessor changed';
+  END IF;
+  EXECUTE replace(source,deployment_anchor,deployment_gate);
+ END IF;
+ SELECT pg_get_functiondef('zasp_authorization80.managed_endpoint_claim(text,text,text,text,text,bigint,text,bigint,text,text,text)'::regprocedure) INTO STRICT source;
+ IF strpos(source,group_gate)>0 AND strpos(source,device_gate)>0 THEN RETURN; END IF;
+ IF (length(source)-length(replace(source,group_anchor,'')))<>length(group_anchor) OR
+    (length(source)-length(replace(source,device_anchor,'')))<>length(device_anchor) THEN
+  RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='managed device plan predecessor changed';
+ END IF;
+ EXECUTE replace(replace(source,group_anchor,group_gate),device_anchor,device_gate);
+END $managed_endpoint_admission$;

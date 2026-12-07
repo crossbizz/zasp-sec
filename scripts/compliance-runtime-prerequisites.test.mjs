@@ -16,15 +16,18 @@ const complete = () => ({
   ZASP_OPENFGA_MODEL_ID: "01ARZ3NDEKTSV4RRFFQ69G5FAW", ZASP_OPENFGA_TOKEN_FILE: "/tmp/owned-browser/token",
 });
 function prefix(source) {
-  const start = source.indexOf("\ntry {\n");
+  const entry = "\nlet harnessFailure;\ntry {\n";
+  const start = source.indexOf(entry);
   const end = source.indexOf("  const githubAppPrivateKey =", start);
   assert.ok(start > 0 && end > start);
-  return source.slice(start + "\ntry {\n".length, end);
+  const dispatch = source.slice(start + entry.length, end);
+  // Execute the real legacy branch through its first resource allocation.
+  return dispatch.startsWith("  if (signupBrowserMode) {") ? `${dispatch}\n}` : dispatch;
 }
 async function dispatchPrefix(environment, mode = true) {
   let resources = 0;
   const boundary = new Error("controlled first-owned-port boundary");
-  const context = vm.createContext({ complianceBrowserMode: mode, automaticDiscoveryMode: false,
+  const context = vm.createContext({ signupBrowserMode: false, complianceBrowserMode: mode, automaticDiscoveryMode: false,
     complianceRuntimeBindings, complianceOwnedRuntimeInputs, process: { env: environment }, reservePort() { resources++; throw boundary; } });
   let error;
   try { await vm.runInContext(`(async()=>{${prefix(fs.readFileSync(selected,"utf8"))}})()`, context); } catch (caught) { error = caught; }

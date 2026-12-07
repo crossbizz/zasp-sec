@@ -18,13 +18,16 @@ const { chromium } = await import(process.env.ZASP_PLAYWRIGHT_MODULE || 'playwri
 const browser = await chromium.launch({ executablePath: process.env.ZASP_CHROMIUM || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
 const origin = process.env.ZASP_UI_REVIEW_ORIGIN || 'http://localhost:3000';
 const source = await readFile(path.join(root, 'app/components/ZaspProductionApp.tsx'), 'utf8');
-const linkedPaths = { fixPath: '/risk/fix', repositoryInventoryPath: '/inventory/repositories', applicationInventoryPath: '/inventory/applications' };
+const linkedPaths = {
+  fixPath: '/risk/fix', repositoryInventoryPath: '/inventory/repositories', applicationInventoryPath: '/inventory/applications',
+  planPath: '/administration/plan', samplePath: '/sample',
+};
 const routes = [...source.matchAll(/\{ path: (?:"([^"]+)"|([a-zA-Z]+)), label: "([^"]+)"/g)].map(([, literal, reference, title]) => {
   const route = literal ?? linkedPaths[reference];
   assert(route, `Register the canonical path for ${reference}`);
   return { route, title };
 });
-assert.equal(routes.length, 28, 'Update review coverage if production routes change');
+assert.equal(routes.length, 30, 'Update review coverage if production routes change');
 const viewports = [{ width: 1920, height: 1080 }, { width: 1440, height: 1000 }, { width: 1024, height: 768 }, { width: 390, height: 844 }];
 const slides = [], failures = [], consoleErrors = [], assertions = [];
 const audit = [], fallbackReads = new Set();
@@ -102,6 +105,11 @@ for (viewport of viewports) {
     if (!workflowsOnly) {
       for (const item of routes) {
         await open(item.route);
+        if (item.route === linkedPaths.planPath) {
+          await page.getByRole('heading', { name: 'Enterprise', exact: true }).waitFor();
+          await page.getByText('4 of 20 connections used', { exact: true }).waitFor();
+        }
+        if (item.route === linkedPaths.samplePath) await page.getByRole('heading', { name: 'Sample data', exact: true }).waitFor();
         await capture(item.title, item.route);
         if (viewport.width === 390) {
           const menu = page.getByRole('button',{name:'Open navigation',exact:true});
@@ -196,6 +204,7 @@ for (theme of ['light', 'dark']) {
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   assert(await firstRow.evaluate(node => node === document.activeElement), 'Drawer must restore focus');
   assertions.push(`${theme}: detail drawer focus trap, Escape and focus restoration`);
+  await page.getByRole('button', { name: 'Search and filter all agents', exact: true }).click();
   const filter = page.getByRole('searchbox', { name: 'Filter Agents' });
   await filter.fill('no-matching-record');
   await page.getByText('Nothing matches', { exact: false }).waitFor();
@@ -210,7 +219,7 @@ for (theme of ['light', 'dark']) {
   assertions.push(`${theme}: unmanaged filter retains correct rows`);
   await capture('Unmanaged agents', '/discovery/assets', 'Selected filter', page.getByRole('button',{name:'Unmanaged (4)'}));
   mode = 'error'; await open('/discovery/assets');
-  await page.getByRole('alert').filter({ hasText: 'Product API unavailable' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'Inventory could not be loaded.' }).waitFor();
   await capture('API error', '/discovery/assets', 'Error state', page.getByRole('button',{name:'Retry',exact:true}));
   mode = 'normal'; await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await page.getByRole('button', { name: 'Open Support agent', exact: true }).waitFor();

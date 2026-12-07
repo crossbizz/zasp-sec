@@ -67,7 +67,8 @@ func (a *remoteAgent) loop(ctx context.Context, mu *sync.Mutex) {
 		status := a.syncOnce(ctx, mu)
 		mu.Lock()
 		a.b.remoteState = status
-		more := status == "connected" && (len(a.b.store.state.Decisions) > 0 || len(a.b.store.state.Inventory) > 0)
+		mcp := a.b.managedMCP
+		more := status == "connected" && (len(a.b.store.state.Decisions) > 0 || len(a.b.store.state.Inventory) > 0 || mcp != nil && len(mcp.state.Events) > 0)
 		mu.Unlock()
 		if !more {
 			select {
@@ -163,6 +164,9 @@ func (a *remoteAgent) syncOnce(ctx context.Context, mu *sync.Mutex) string {
 	if a.send(ctx, "recordEndpointHeartbeat", "POST", base+"/heartbeat", token, health, &ack) != nil || !ack.Recorded {
 		return "heartbeat_unavailable"
 	}
+	mcpContext, cancelMCP := context.WithTimeout(ctx, 12*time.Second)
+	mcpState := a.syncManagedMCP(mcpContext, mu, base, token)
+	cancelMCP()
 	if len(receipts) > 0 {
 		ack.Recorded = false
 		if a.send(ctx, "recordEndpointObservations", "POST", "/runtime/observations", token, struct {
@@ -188,6 +192,9 @@ func (a *remoteAgent) syncOnce(ctx context.Context, mu *sync.Mutex) string {
 		if err != nil {
 			return "inventory_ack_pending"
 		}
+	}
+	if policyState == "connected" {
+		return mcpState
 	}
 	return policyState
 }

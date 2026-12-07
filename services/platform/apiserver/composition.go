@@ -55,6 +55,11 @@ var coreOperations = withBrowserExpectedScope([]coreOperation{
 	{OperationDefinition{"POST", "/api/v1/cli/auth/start", "startCLILogin", "", []string{}}, identityDependency},
 	{OperationDefinition{"POST", "/api/v1/cli/auth/approve", "approveCLILogin", "run_tests", []string{"BrowserSession"}}, identityDependency},
 	{OperationDefinition{"POST", "/api/v1/cli/auth/exchange", "exchangeCLILogin", "", []string{}}, identityDependency},
+	{OperationDefinition{"POST", "/api/v1/device-enrollments/managed/challenge", "challengeManagedEndpointEnrollment", "", []string{}}, identityDependency},
+	{OperationDefinition{"POST", "/api/v1/device-enrollments/managed", "exchangeManagedEndpointEnrollment", "", []string{}}, identityDependency},
+	{OperationDefinition{"GET", "/api/v1/device-enrollments/managed/deployments", "listManagedEndpointDeployments", "view", []string{"BrowserSession"}}, identityDependency},
+	{OperationDefinition{"POST", "/api/v1/device-enrollments/managed/deployments", "createManagedEndpointDeployment", "manage_workflows", []string{"BrowserSession"}}, identityDependency},
+	{OperationDefinition{"PUT", "/api/v1/device-enrollments/managed/deployments/{id}/roster", "replaceManagedEndpointRoster", "manage_workflows", []string{"BrowserSession"}}, identityDependency},
 	{OperationDefinition{"GET", "/api/v1/session/start", "startSession", "", []string{}}, sessionDependency},
 	{OperationDefinition{"POST", "/api/v1/session/discovery/start", "startDiscoverySession", "", []string{}}, sessionDependency},
 	{OperationDefinition{"POST", "/api/v1/session/discovery/verify", "verifyDiscoverySession", "", []string{"DiscoveryIntent"}}, sessionDependency},
@@ -211,6 +216,14 @@ var coreOperations = withBrowserExpectedScope([]coreOperation{
 	{OperationDefinition{"POST", "/api/v1/devices/{id}/inventory-snapshots", "recordEndpointInventory", "sync_endpoint", []string{"ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"POST", "/api/v1/runtime/observations", "recordEndpointObservations", "sync_endpoint", []string{"ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/devices/{id}/policy-bundle", "fetchEndpointPolicy", "sync_endpoint", []string{"ProductAPIToken"}}, workflowDependency},
+	{OperationDefinition{"GET", "/api/v1/endpoint-mcp/usage", "listEndpointMCPUsage", "view", []string{"BrowserSession"}}, workflowDependency},
+	{OperationDefinition{"GET", "/api/v1/devices/{id}/mcp-usage", "getEndpointMCPDeviceUsage", "view", []string{"BrowserSession"}}, workflowDependency},
+	{OperationDefinition{"GET", "/api/v1/endpoint-mcp/cohorts/{cohort}/tool-policy", "getEndpointMCPPolicyIntent", "view", []string{"BrowserSession"}}, workflowDependency},
+	{OperationDefinition{"PUT", "/api/v1/endpoint-mcp/cohorts/{cohort}/tool-policy", "updateEndpointMCPPolicyIntent", "manage_workflows", []string{"BrowserSession"}}, workflowDependency},
+	{OperationDefinition{"POST", "/api/v1/devices/{id}/mcp-observations", "recordEndpointMCPEvents", "sync_endpoint", []string{"ProductAPIToken"}}, workflowDependency},
+	{OperationDefinition{"POST", "/api/v1/devices/{id}/mcp-health", "recordEndpointMCPHealth", "sync_endpoint", []string{"ProductAPIToken"}}, workflowDependency},
+	{OperationDefinition{"GET", "/api/v1/devices/{id}/mcp-policy-bundle", "fetchEndpointMCPPolicy", "sync_endpoint", []string{"ProductAPIToken"}}, workflowDependency},
+	{OperationDefinition{"POST", "/api/v1/devices/{id}/mcp-policy-ack", "recordEndpointMCPPolicyAck", "sync_endpoint", []string{"ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/sensors", "listSensors", "view", []string{"BrowserSession", "ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"POST", "/api/v1/sensors", "createSensorEnrollment", "manage_workflows", []string{"BrowserSession", "ProductAPIToken"}}, workflowDependency},
 	{OperationDefinition{"GET", "/api/v1/sensors/{id}", "getSensor", "view", []string{"BrowserSession", "ProductAPIToken"}}, workflowDependency},
@@ -527,7 +540,9 @@ func requiresFreshAuthentication(operationID string) bool {
 	switch operationID {
 	case "requestStudioRemediationAdvisory", "verifySecurityCase", "createCalibrationExport", "createCalibrationDownloadGrant", "runModelQualification", "submitAnalystFeedback", "putRuleSuppressionMode", "updateOrganizationAIControls", "updateEnvironmentAIControls", "registerBrowserProfile", "retireBrowserProfile", "createCodeCloudPeriodExport":
 		return true
-	case "registerEndpointDevice", "rotateEndpointCredential", "retireEndpointDevice", "publishEndpointPolicy", "publishTicketCohort", "updateEndpointPolicyCohort":
+	case "registerEndpointDevice", "rotateEndpointCredential", "retireEndpointDevice", "publishEndpointPolicy", "publishTicketCohort", "updateEndpointPolicyCohort", "updateEndpointMCPPolicyIntent":
+		return true
+	case "createManagedEndpointDeployment", "replaceManagedEndpointRoster":
 		return true
 	case "verifyAgentDiscovery", "draftAgentPurpose", "deepScanAddonVersion", "createCustomSecurityAgent", "updateCustomSecurityAgent", "reviewAddonDeploymentApproval", "reviewAddonVersion", "approveCLILogin", "createPrivateAddonUpload":
 		return true

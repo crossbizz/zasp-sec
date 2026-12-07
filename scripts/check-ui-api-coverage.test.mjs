@@ -52,9 +52,9 @@ test("current API and planned map passes honestly", async () => {
   const { map, openapi } = await currentSources();
   assert.deepEqual(validateCoverage(parseMapSource(map), parseOpenAPISource(openapi)), {
     planned: 2,
-    apiAvailable: 39,
-    available: 268,
-    public: 307,
+    apiAvailable: 45,
+    available: 281,
+    public: 326,
     internal: 0,
   });
 });
@@ -69,6 +69,11 @@ test("device administrators can rotate and publish, and reviewers can open scan 
   assert.equal(availability("integrations", "rotateEndpointCredential"), "available");
   assert.equal(availability("integrations", "publishEndpointPolicy"), "available");
   assert.equal(availability("integrations", "fetchEndpointPolicy"), "api_available");
+  assert.equal(availability("integrations", "createManagedEndpointDeployment"), "available");
+  assert.equal(availability("integrations", "replaceManagedEndpointRoster"), "available");
+  assert.equal(availability("inventory", "listEndpointMCPUsage"), "available");
+  assert.equal(availability("inventory", "updateEndpointMCPPolicyIntent"), "available");
+  assert.equal(availability("inventory", "recordEndpointMCPPolicyAck"), "api_available");
   assert.equal(availability("inventory", "getAddonScan"), "available");
   assert.equal(availability("inventory", "submitAddonScan"), "api_available");
 });
@@ -80,9 +85,9 @@ test("all current public operations resolve and deliberate removal fails", async
   const complete = parseOpenAPISource(futureOpenAPI(operationIDs));
   assert.deepEqual(validateCoverage(document, complete), {
     planned: 0,
-    apiAvailable: 39,
-    available: 270,
-    public: 309,
+    apiAvailable: 45,
+    available: 283,
+    public: 328,
     internal: 0,
   });
 
@@ -98,9 +103,9 @@ test("unmapped public operations fail while unmapped internal operations pass", 
   assert.throws(() => validateCoverage(planned, parseOpenAPISource(futureOpenAPI([...apiOperations, "unmappedPublic"]))));
   assert.deepEqual(validateCoverage(planned, parseOpenAPISource(futureOpenAPI(apiOperations, { internal: ["ingestEvents"] }))), {
     planned: 2,
-    apiAvailable: 39,
-    available: 268,
-    public: 307,
+    apiAvailable: 45,
+    available: 281,
+    public: 326,
     internal: 1,
   });
 });
@@ -127,7 +132,7 @@ test("API-available operations require OpenAPI but do not claim a wired UI", asy
     .filter((action) => action.availability !== "planned")
     .map((action) => action.operation_id);
   const result = validateCoverage(apiMap, parseOpenAPISource(futureOpenAPI(apiOperations)));
-  assert.deepEqual(result, { planned: 2, apiAvailable: 39, available: 268, public: 307, internal: 0 });
+  assert.deepEqual(result, { planned: 2, apiAvailable: 45, available: 281, public: 326, internal: 0 });
   assert.throws(() => validateCoverage(apiMap, parseOpenAPISource(futureOpenAPI(apiOperations.slice(1)))));
 });
 
@@ -187,7 +192,7 @@ test("CLI emits only fixed success or rejection lines", async () => {
   const successOut = captureStream();
   const successErr = captureStream();
   assert.equal(await runMain({ stdout: successOut.stream, stderr: successErr.stream }), 0);
-  assert.equal(successOut.value(), "UI/API coverage passed: planned=2 api_available=39 available=268 public=307 internal=0.\n");
+  assert.equal(successOut.value(), "UI/API coverage passed: planned=2 api_available=45 available=281 public=326 internal=0.\n");
   assert.equal(successErr.value(), "");
 
   const failureOut = captureStream();

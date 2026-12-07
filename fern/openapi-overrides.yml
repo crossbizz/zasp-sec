@@ -655,6 +655,118 @@ paths:
       x-fern-sdk-group-name: sensors
       x-fern-sdk-method-name: publishEndpointPolicy
       description: 'Authentication: a browser session only. An API token is refused.'
+  /api/v1/endpoint-mcp/usage:
+    get:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: listEndpointMCPUsage
+      description: |-
+        Returns client-reported activity in the active Environment. Configuration, attempts, reported completion and local decisions have distinct counts.
+
+        Authentication: a browser session only. An API token is refused.
+  /api/v1/devices/{id}/mcp-usage:
+    get:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: getEndpointMCPDeviceUsage
+      description: 'Authentication: a browser session only. An API token is refused.'
+  /api/v1/endpoint-mcp/cohorts/{cohort}/tool-policy:
+    get:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: getEndpointMCPPolicyIntent
+      description: 'Authentication: a browser session only. An API token is refused.'
+    put:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: updateEndpointMCPPolicyIntent
+      description: |-
+        Requires a freshly authenticated browser with permission to manage workflows. A successful response records desired intent and queues signing work.
+
+        Authentication: a browser session only. An API token is refused.
+  /api/v1/devices/{id}/mcp-observations:
+    post:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: recordEndpointMCPEvents
+      x-fern-audiences:
+        - api-token
+  /api/v1/devices/{id}/mcp-health:
+    post:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: recordEndpointMCPHealth
+      x-fern-audiences:
+        - api-token
+  /api/v1/devices/{id}/mcp-policy-bundle:
+    get:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: fetchEndpointMCPPolicy
+      x-fern-audiences:
+        - api-token
+  /api/v1/devices/{id}/mcp-policy-ack:
+    post:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: recordEndpointMCPPolicyAck
+      x-fern-audiences:
+        - api-token
+  /api/v1/device-enrollments/managed/challenge:
+    post:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: challengeManagedEndpointEnrollment
+      description: >-
+        Authenticates proof of the approved MDM device certificate and the device's locally generated Ed25519 key. The challenge is bound to the verified
+        deployment, certificate and device key.
+
+
+        Authentication: proof of possession of an approved device certificate and the locally generated device key.
+  /api/v1/device-enrollments/managed:
+    post:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: exchangeManagedEndpointEnrollment
+      description: >-
+        Requires certificate and local device-key proof of possession over the current challenge. The response binds a device-generated transport credential
+        digest to one scoped enrollment generation.
+
+
+        Authentication: proof of possession of both keys bound to a fresh enrollment challenge.
+  /api/v1/device-enrollments/managed/deployments:
+    get:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: listManagedEndpointDeployments
+      description: 'Authentication: a browser session only. An API token is refused.'
+    post:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: createManagedEndpointDeployment
+      description: 'Authentication: a browser session only. An API token is refused.'
+  /api/v1/device-enrollments/managed/deployments/{id}/roster:
+    put:
+      tags:
+        - Sensors
+      x-fern-sdk-group-name: sensors
+      x-fern-sdk-method-name: replaceManagedEndpointRoster
+      description: |-
+        Requires fresh workflow-management authorization. Submit the complete approved roster and its current version. Removed devices are retired.
+
+        Authentication: a browser session only. An API token is refused.
   /api/v1/device-enrollments/exchange:
     post:
       tags:

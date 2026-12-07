@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -33,24 +35,35 @@ func TestSaaSSignInSectionOnTheInstalledBaselinePostgres(t *testing.T) {
 		}
 		return functions + constraints
 	}
-	// The section builds on the saas provider section, which is a no-op on a
-	// baseline that already serves saas.
-	applyCompletionBlock(t, ctx, connection, "saas_generic_provider")
-	before := definitions()
-	var signInBefore bool
-	if err := connection.QueryRow(ctx, `SELECT to_regclass('public.zasp_saas_sign_in_attempts') IS NOT NULL`).Scan(&signInBefore); err != nil {
+	var signInBefore, hasPlans bool
+	if err := connection.QueryRow(ctx, `SELECT to_regclass('public.zasp_saas_sign_in_attempts') IS NOT NULL,to_regclass('zasp_org_plan.grants') IS NOT NULL`).Scan(&signInBefore, &hasPlans); err != nil {
 		t.Fatal(err)
 	}
+	// V10 wraps the sign-in functions after the earlier completion sections.
+	// Replay them in installation order and compare the resulting catalog.
+	replay := func() {
+		t.Helper()
+		applyCompletionBlock(t, ctx, connection, "saas_generic_provider")
+		applyCompletionBlock(t, ctx, connection, "ws6_saas_sign_in")
+		if !hasPlans {
+			return
+		}
+		capacity, err := os.ReadFile(filepath.Join("..", "migrations", "baseline", "feature_v10_plan_capacity.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := connection.Exec(ctx, string(capacity), pgx.QueryExecModeSimpleProtocol); err != nil {
+			t.Fatalf("replay connector capacity: %v", err)
+		}
+	}
 	t.Logf("released baseline has the sign-in section: %t", signInBefore)
-	applyCompletionBlock(t, ctx, connection, "ws6_saas_sign_in")
+	before := definitions()
+	replay()
 	after := definitions()
 	if (after == before) != signInBefore {
 		t.Fatalf("the section changed the catalog: %t, on a baseline that had it already: %t", after != before, signInBefore)
 	}
-	// A second run, and a second run of the section it builds on, change
-	// nothing: the saas setup text section X3c wrote is still in place.
-	applyCompletionBlock(t, ctx, connection, "ws6_saas_sign_in")
-	applyCompletionBlock(t, ctx, connection, "saas_generic_provider")
+	replay()
 	if definitions() != after {
 		t.Fatal("a second run of the sections changed a function or a constraint")
 	}
@@ -88,6 +101,7 @@ func TestSaaSSignInSectionOnTheInstalledBaselinePostgres(t *testing.T) {
 
 	identity := fixtureRequestIdentity(t)
 	organizationID, workspaceID, environmentID, principalID := identity.Scope.OrganizationID().String(), identity.Scope.WorkspaceID().String(), identity.Scope.EnvironmentID().String(), identity.PrincipalID.String()
+	seedLegacyConnectorPlan(t, ctx, connection, organizationID)
 	const (
 		waiting    = "pid_7b000001-0000-4000-8000-000000000001"
 		referenced = "pid_7b000002-0000-4000-8000-000000000002"
@@ -100,6 +114,11 @@ func TestSaaSSignInSectionOnTheInstalledBaselinePostgres(t *testing.T) {
 		if _, err := connection.Exec(ctx, `INSERT INTO zasp_workflow_records(organization_id,workspace_id,environment_id,kind,id,body) VALUES($1,$2,$3,'integration',$4,jsonb_build_object('id',$4::text,'name','Fixture','connector_key',$5::text,'configuration',$6::jsonb,'status',$7::text))`,
 			organizationID, workspaceID, environmentID, id, connector, configuration, status); err != nil {
 			t.Fatalf("insert integration %s: %v", id, err)
+		}
+		if hasPlans {
+			if _, err := connection.Exec(ctx, postgresDiscoveryCreateIntegrationSQL, organizationID, workspaceID, environmentID, id, connector, "1.0.0", "Fixture", configuration, ""); err != nil {
+				t.Fatalf("create reserved discovery source: %v", err)
+			}
 		}
 	}
 	insertIntegration(waiting, "saas", `{"platform":"servicenow","tenant_id":"acme"}`, "pending_authorization")

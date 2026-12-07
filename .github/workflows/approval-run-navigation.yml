@@ -74,6 +74,7 @@ jobs:
           viewer_pid=$!
           trap 'kill "$app_pid" "$viewer_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "$ZASP_UI_REVIEW_ORIGIN" -o /dev/null
+          node --test scripts/ui-review/endpoint-mcp.test.mjs
           node scripts/ui-review/capture.mjs
           node scripts/ui-review/verify-walkthrough.mjs
           node scripts/ui-review/authorization.mjs

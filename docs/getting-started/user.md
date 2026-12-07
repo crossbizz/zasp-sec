@@ -39,7 +39,7 @@ compliance evidence:
 
 Open the address your administrator gave you.
 
-Where public signup is enabled, choose **Create free account** and **Continue with Google**. Choose **Personal** or **Team**, then **Create organization**. Return with **Sign in** and select the organization you want to open. For Free setup and invitation recovery, follow [Sign up and sign in](/sign-up).
+Where public signup is enabled, choose **Create free account** and **Continue with Google**. Choose **Personal** or **Team**, then **Create organization**. Return with **Sign in** and select the organization you want to open. See the signup guide for Free setup and invitation recovery. [Sign up and sign in](../../fern/docs/pages/getting-started/sign-up.mdx)
 
 If your administrator sent an invitation, use that invitation to enter the organization:
 
@@ -70,7 +70,7 @@ exactly one Environment. Two Environments never share data.
 If you may use more than one Environment, the top bar has a selector labelled
 **Authorized scope**. Changing it reloads every page for the new scope.
 
-Use the organization switcher to sign in to another organization you belong to. Open **Plan & usage** to see the plan and usage for the current organization. Your role in that organization controls what you may do there. [Organization plans](/concepts/organization-plans)
+Use the organization switcher to sign in to another organization you belong to. Open **Plan & usage** to see the plan and usage for the current organization. Your role in that organization controls what you may do there. [Organization plans](../../fern/docs/pages/concepts/organization-plans.mdx)
 
 Workspaces and Environments are created on the **Identity & Access** page, in
 the cards **Workspace onboarding** and **Environment onboarding**. You need a
@@ -104,7 +104,7 @@ guide names is missing, your role does not include it.
 
 ## 2. Connect your first source
 
-Free organizations can run the local scanner and explore examples with synthetic data. Live discovery requires an eligible plan and connector permission. [Local scanning](/sign-up#run-a-local-scan) · [Organization plans](/concepts/organization-plans)
+Free organizations can run the local scanner and explore examples with synthetic data. Live discovery requires an eligible plan and connector permission. [Local scanning](../../fern/docs/pages/getting-started/sign-up.mdx#run-a-local-scan) · [Organization plans](../../fern/docs/pages/concepts/organization-plans.mdx)
 
 Open **Overview** after signing in. An empty environment shows **Get started with discovery**. Choose **Connect an integration** to select an enabled provider, authorize it, and verify its first sync. For runtime coverage, **Enroll a sensor** opens enrollment. Follow the collector-specific installation instructions, then check **Sensors** for its first heartbeat. When a source already exists, the overview links to its status. Members with read-only access can ask their environment administrator to complete setup.
 
@@ -655,6 +655,8 @@ service accounts, GitHub Apps, Okta applications, Entra service principals,
 Google Cloud service accounts. **Runtimes** lists where agents run.
 
 ## 4. MCP servers and the registry
+
+For client-reported tool activity from managed Claude Code devices, open the **Endpoint usage** tab in **Tools & MCP**. Review the exact tool name and cohort before publishing a monitor or enforce rule. [Managed endpoint MCP guide](/guides/managed-endpoint-mcp)
 
 Open **Tools & MCP**. The table **MCP servers** lists every MCP server Zasp
 found.

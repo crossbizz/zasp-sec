@@ -33,6 +33,8 @@ const (
 	identityDiscoveryIssue
 	identityDiscoverySwitchBinding
 	identityDiscoveryRemember
+	identityManagedEndpointGroup
+	identityManagedEndpointClaim
 )
 
 // This private adapter dispatches only these fixed native entries. It accepts no
@@ -71,6 +73,8 @@ func (d *PostgresJSONDatabase) identityTransaction(ctx context.Context, op ident
 		`SELECT zasp_discovery_signup.issue($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 		`SELECT zasp_discovery_signup.switch_binding($1,$2,$3)`,
 		`SELECT zasp_discovery_signup.remember_session($1,$2,$3)`,
+		`SELECT zasp_authorization80.managed_endpoint_bootstrap_group($1)`,
+		`SELECT zasp_authorization80.managed_endpoint_claim($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 	}
 	if int(op) >= len(queries) {
 		return nil, ErrRepositoryOperation

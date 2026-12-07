@@ -31,6 +31,8 @@ type configuration struct {
 	Binding         Binding              `json:"binding"`
 	UID             *int                 `json:"allowed_uid"`
 	PolicyKey       []byte               `json:"policy_public_key"`
+	ManagedMCP      bool                 `json:"managed_mcp_enabled,omitempty"`
+	MCPPolicyKey    []byte               `json:"mcp_policy_public_key,omitempty"`
 	PolicyFile      string               `json:"policy_file"`
 	StateDir        string               `json:"state_dir"`
 	Socket          string               `json:"socket"`
@@ -60,6 +62,9 @@ func loadConfig(path string) (configuration, error) {
 		return c, errInvalid
 	}
 	if c.Delegation != nil && !c.Delegation.Valid(delegation.Tenant{Organization: c.Binding.Organization, Workspace: c.Binding.Workspace, Environment: c.Binding.Environment}) {
+		return c, errInvalid
+	}
+	if c.ManagedMCP && !validManagedMCPKey(c.PolicyKey, c.MCPPolicyKey) {
 		return c, errInvalid
 	}
 	if c.Adapter != "" && (!endpointprotocol.PretoolAdapter(c.Adapter) || !(runtime.GOOS == "linux" && c.Adapter == "linux_claude_pretool_v2_test" || runtime.GOOS == "darwin" && (c.Adapter == "macos_claude_pretool_v2" || c.Adapter == "macos_codex_pretool_v2"))) {
@@ -117,12 +122,17 @@ type request struct {
 }
 
 type health struct {
-	PolicyStatus string `json:"policy_status"`
-	Revision     uint64 `json:"policy_revision"`
-	Mode         string `json:"mode,omitempty"`
-	Queued       int    `json:"queued_receipts"`
-	Gaps         uint64 `json:"dropped_receipts"`
-	Remote       string `json:"remote_state,omitempty"`
+	PolicyStatus    string `json:"policy_status"`
+	Revision        uint64 `json:"policy_revision"`
+	Mode            string `json:"mode,omitempty"`
+	Queued          int    `json:"queued_receipts"`
+	Gaps            uint64 `json:"dropped_receipts"`
+	Remote          string `json:"remote_state,omitempty"`
+	MCPRevision     uint64 `json:"mcp_policy_revision,omitempty"`
+	MCPStatus       string `json:"mcp_policy_status,omitempty"`
+	MCPClientStatus string `json:"mcp_client_status,omitempty"`
+	MCPQueued       int    `json:"queued_mcp_events,omitempty"`
+	MCPGaps         uint64 `json:"mcp_event_gaps,omitempty"`
 }
 
 type response struct {
@@ -173,7 +183,9 @@ func (b *broker) process(req request, uid int) response {
 			now = b.store.state.Latest
 		}
 		p, status := b.policy(now)
-		return response{Status: &health{PolicyStatus: status, Revision: p.Revision, Mode: p.Mode, Queued: len(b.store.state.Decisions), Gaps: b.store.state.Gaps, Remote: b.remoteState}}
+		health := &health{PolicyStatus: status, Revision: p.Revision, Mode: p.Mode, Queued: len(b.store.state.Decisions), Gaps: b.store.state.Gaps, Remote: b.remoteState}
+		b.managedMCPHealth(health)
+		return response{Status: health}
 	case "inventory-enabled":
 		return response{InventoryEnabled: b.inventoryEnabled}
 	case "inventory":
@@ -181,6 +193,26 @@ func (b *broker) process(req request, uid int) response {
 			return response{Error: "inventory_rejected"}
 		}
 		b.wakeSync()
+		return response{}
+	case "mcp-pre-tool", "mcp-post-tool":
+		if req.Harness != "claude" {
+			return response{Error: "unsupported_harness"}
+		}
+		stage := "pre"
+		if req.Operation == "mcp-post-tool" {
+			stage = "post"
+		}
+		decision, err := b.captureManagedMCP(req.Hook, stage)
+		b.wakeSync()
+		if decision != nil {
+			return response{Decision: decision}
+		}
+		if err != nil && stage == "post" {
+			return response{Error: "mcp_evidence_unavailable"}
+		}
+		if stage == "pre" {
+			return response{Decision: &result{Verdict: "continue", Reason: "within_scope"}}
+		}
 		return response{}
 	case "pre-tool":
 		if decision := b.checkDelegated(req); decision != nil {
@@ -229,6 +261,10 @@ func serve(ctx context.Context, configPath string) error {
 	if err != nil {
 		return err
 	}
+	return serveEndpointConfiguration(ctx, config)
+}
+
+func serveEndpointConfiguration(ctx context.Context, config configuration) error {
 	key, err := deviceKey(config)
 	if err != nil {
 		return err
@@ -254,6 +290,16 @@ func serve(ctx context.Context, configPath string) error {
 		home = peer.HomeDir
 	}
 	b := broker{delegation: config.Delegation, adapter: config.Adapter, home: home, binding: config.Binding, uid: *config.UID, key: key, policyKey: config.PolicyKey, policyFile: config.PolicyFile, store: st, now: time.Now}
+	if config.ManagedMCP {
+		if bytes.Equal(config.MCPPolicyKey, key.Public().(ed25519.PublicKey)) {
+			return errInvalid
+		}
+		b.mcpPolicyKey = config.MCPPolicyKey
+		b.managedMCP, err = openManagedMCP(st)
+		if err != nil {
+			return err
+		}
+	}
 	if info, statErr := os.Lstat(config.Socket); statErr == nil {
 		if info.Mode()&os.ModeSocket == 0 {
 			return errInvalid

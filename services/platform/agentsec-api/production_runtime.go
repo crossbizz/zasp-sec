@@ -596,6 +596,7 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 			return RuntimeDependencies{}, markRuntimeDependencyFailure("discovery-sign-in", errRuntimeUnavailable)
 		}
 	}
+	cookie.ManagedEnrollmentKey = config.ManagedEnrollmentKey
 	if config.GitHubFixAppID != "" {
 		cookie.FindingFixReadOnly = config.GitHubFixMode == "reconcile"
 		cookie.FindingFixWriter, err = newRuntimeGitHubFix(ctx, config, providerHTTP, providerSecrets)

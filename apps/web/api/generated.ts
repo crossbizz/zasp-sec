@@ -1816,6 +1816,86 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/device-enrollments/managed": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Enroll or renew an approved MDM device
+         * @description Requires certificate and local device-key proof of possession over the current challenge. The response binds a device-generated transport credential digest to one scoped enrollment generation.
+         */
+        readonly post: operations["exchangeManagedEndpointEnrollment"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/device-enrollments/managed/challenge": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Request a short-lived managed device enrollment challenge
+         * @description Authenticates proof of the approved MDM device certificate and the device's locally generated Ed25519 key. The challenge is bound to the verified deployment, certificate and device key.
+         */
+        readonly post: operations["challengeManagedEndpointEnrollment"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/device-enrollments/managed/deployments": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List managed endpoint deployments in the active Environment */
+        readonly get: operations["listManagedEndpointDeployments"];
+        readonly put?: never;
+        /** Create an Environment-scoped managed endpoint deployment */
+        readonly post: operations["createManagedEndpointDeployment"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/device-enrollments/managed/deployments/{id}/roster": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        /**
+         * Replace the last approved roster for a managed deployment
+         * @description Requires fresh workflow-management authorization. Submit the complete approved roster and its current version. Removed devices are retired.
+         */
+        readonly put: operations["replaceManagedEndpointRoster"];
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/devices": {
         readonly parameters: {
             readonly query?: never;
@@ -1915,6 +1995,113 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/devices/{id}/mcp-health": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Report signed MCP adapter coverage
+         * @description Requires a dedicated sync_endpoint token and a fresh signed request. Coverage is separate from policy acknowledgment and the legacy endpoint heartbeat.
+         */
+        readonly post: operations["recordEndpointMCPHealth"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/devices/{id}/mcp-observations": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Record signed endpoint MCP metadata
+         * @description Requires a dedicated sync_endpoint token, a signed request and separately signed events. The body may be at most 96 KiB and each decoded payload at most 4 KiB.
+         */
+        readonly post: operations["recordEndpointMCPEvents"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/devices/{id}/mcp-policy-ack": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Acknowledge the MCP overlay admitted by the device
+         * @description Requires a dedicated sync_endpoint token, a fresh signed request and a signed acknowledgment of the exact admitted bundle digest.
+         */
+        readonly post: operations["recordEndpointMCPPolicyAck"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/devices/{id}/mcp-policy-bundle": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        /**
+         * Fetch the device's signed MCP policy overlay
+         * @description Requires a dedicated sync_endpoint token and a fresh signed request for the current device generation.
+         */
+        readonly get: operations["fetchEndpointMCPPolicy"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/devices/{id}/mcp-usage": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        /** Read a device's MCP call evidence and policy status */
+        readonly get: operations["getEndpointMCPDeviceUsage"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/devices/{id}/policy-bundle": {
         readonly parameters: {
             readonly query?: never;
@@ -1951,6 +2138,49 @@ export type paths = {
         readonly put?: never;
         /** Revoke this endpoint generation */
         readonly post: operations["retireEndpointDevice"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/endpoint-mcp/cohorts/{cohort}/tool-policy": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly cohort: string;
+            };
+            readonly cookie?: never;
+        };
+        /** Review a cohort's MCP tool policy and device acknowledgments */
+        readonly get: operations["getEndpointMCPPolicyIntent"];
+        /**
+         * Publish or remove an exact managed MCP tool rule
+         * @description Requires a freshly authenticated browser with permission to manage workflows. A successful response records desired intent and queues signing work.
+         */
+        readonly put: operations["updateEndpointMCPPolicyIntent"];
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/endpoint-mcp/usage": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * List observed endpoint MCP use by exact selector
+         * @description Returns client-reported activity in the active Environment. Configuration, attempts, reported completion and local decisions have distinct counts.
+         */
+        readonly get: operations["listEndpointMCPUsage"];
+        readonly put?: never;
+        readonly post?: never;
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -6765,6 +6995,165 @@ export type components = {
             readonly skill_scan?: components["schemas"]["EndpointSkillScan"];
             readonly skill_version_id?: components["schemas"]["ProductID"];
         };
+        /** @enum {string} */
+        readonly EndpointMCPAdapter: "macos_claude_mcp" | "windows_claude_mcp" | "linux_claude_mcp_simulation";
+        readonly EndpointMCPCall: {
+            readonly adapter: components["schemas"]["EndpointMCPAdapter"];
+            /** Format: date-time */
+            readonly attempted_at: string | null;
+            readonly call_id: string;
+            /** @constant */
+            readonly client: "claude_code";
+            /** Format: date-time */
+            readonly completed_at: string | null;
+            readonly credential_generation: number;
+            /** @constant */
+            readonly destination_effect: "unknown";
+            /** @enum {string} */
+            readonly outcome: "succeeded" | "failed" | "unknown";
+            readonly policy_revision: number;
+            readonly server_alias: string | null;
+            /** @enum {string} */
+            readonly source_class: "unknown" | "client_reported";
+            readonly tool: components["schemas"]["EndpointMCPTool"];
+            readonly transport: components["schemas"]["EndpointMCPTransport"];
+            /** @enum {string} */
+            readonly verdict: "continue" | "would_block" | "deny" | "unknown";
+        };
+        readonly EndpointMCPDevicePolicy: {
+            /** Format: date-time */
+            readonly acknowledged_at: string | null;
+            readonly acknowledged_intent_revision: number;
+            readonly acknowledged_revision: number;
+            /** Format: date-time */
+            readonly delivered_at: string | null;
+            readonly delivered_intent_revision: number;
+            readonly delivered_revision: number;
+            /** @description Desired cohort intent revision. */
+            readonly desired_revision: number;
+            readonly device_id: components["schemas"]["ProductID"];
+            /** Format: date-time */
+            readonly expires_at: string | null;
+            /** Format: date-time */
+            readonly last_attempt_at: string | null;
+            /** @enum {string|null} */
+            readonly last_error_code: "signer_unavailable" | "invalid_snapshot" | null;
+            /** Format: date-time */
+            readonly next_retry_at: string | null;
+            /** @enum {string} */
+            readonly state: "pending_delivery" | "applied" | "stale" | "offline" | "failed" | "retired" | "unpublished" | "unsupported" | "client_pending";
+        };
+        readonly EndpointMCPDeviceUsage: {
+            readonly cohort: string;
+            readonly device_id: components["schemas"]["ProductID"];
+            readonly health: components["schemas"]["EndpointMCPHealth"] | null;
+            readonly items: readonly components["schemas"]["EndpointMCPCall"][];
+            readonly mcp_policy: components["schemas"]["EndpointMCPDevicePolicy"] | null;
+            readonly next_after: string | null;
+        };
+        readonly EndpointMCPEventBatch: {
+            readonly events: readonly components["schemas"]["EndpointSigned"][];
+        };
+        readonly EndpointMCPHealth: {
+            readonly adapter: components["schemas"]["EndpointMCPAdapter"];
+            readonly bundle_revision: number;
+            /** @constant */
+            readonly client: "claude_code";
+            /** @enum {string} */
+            readonly client_status: "client_pending" | "active" | "unsupported" | "degraded" | "policy_expired";
+            readonly dropped_events: number;
+            readonly queued_events: number;
+            /** Format: date-time */
+            readonly reported_at: string;
+        };
+        readonly EndpointMCPHealthInput: {
+            readonly adapter: components["schemas"]["EndpointMCPAdapter"];
+            readonly bundle_revision: number;
+            /** @constant */
+            readonly client: "claude_code";
+            /** @enum {string} */
+            readonly client_status: "client_pending" | "active" | "unsupported" | "degraded" | "policy_expired";
+            readonly dropped_events: number;
+            readonly queued_events: number;
+        };
+        readonly EndpointMCPPolicyAckInput: {
+            readonly ack: components["schemas"]["EndpointSigned"];
+        };
+        readonly EndpointMCPPolicyIntent: {
+            readonly adapter: components["schemas"]["EndpointMCPAdapter"] | null;
+            readonly audit_id?: components["schemas"]["ProductID"];
+            readonly cohort: string;
+            readonly coverage_digest: string;
+            readonly device_count: number;
+            readonly devices: readonly components["schemas"]["EndpointMCPDevicePolicy"][];
+            readonly offline_device_count: number;
+            readonly revision: number;
+            readonly rules: readonly components["schemas"]["EndpointMCPPolicyRule"][];
+            readonly unsupported_device_count: number;
+        };
+        readonly EndpointMCPPolicyIntentUpdate: {
+            /** @enum {string} */
+            readonly action: "block" | "remove_block";
+            readonly adapter: components["schemas"]["EndpointMCPAdapter"];
+            /** @constant */
+            readonly client: "claude_code";
+            readonly coverage_digest: string;
+            readonly expected_revision: number;
+            /** @enum {string} */
+            readonly mode?: "monitor" | "enforce";
+            readonly tool: components["schemas"]["EndpointMCPTool"];
+        };
+        readonly EndpointMCPPolicyRule: {
+            readonly adapter: components["schemas"]["EndpointMCPAdapter"];
+            /** @constant */
+            readonly client: "claude_code";
+            /** @enum {string} */
+            readonly mode: "monitor" | "enforce";
+            readonly tool: components["schemas"]["EndpointMCPTool"];
+        };
+        readonly EndpointMCPTool: string;
+        /** @enum {string} */
+        readonly EndpointMCPTransport: "unknown" | "stdio" | "streamable_http" | "sse";
+        readonly EndpointMCPUsage: {
+            readonly coverage: {
+                readonly active: number;
+                readonly client_pending: number;
+                readonly degraded: number;
+                readonly dropped_receipts: number;
+                readonly expected: number;
+                readonly online: number;
+                readonly queued_events: number;
+                readonly stale: number;
+                readonly unsupported: number;
+            };
+            readonly items: readonly components["schemas"]["EndpointMCPUsageItem"][];
+            readonly next_after: string | null;
+        };
+        readonly EndpointMCPUsageItem: {
+            readonly adapter: components["schemas"]["EndpointMCPAdapter"];
+            readonly attempts: number;
+            /** @constant */
+            readonly client: "claude_code";
+            readonly cohort: string;
+            readonly configured: number;
+            readonly denied: number;
+            readonly device_count: number;
+            readonly device_ids: readonly components["schemas"]["ProductID"][];
+            readonly failed: number;
+            /** Format: date-time */
+            readonly last_observed_at: string;
+            /** @constant */
+            readonly origin_scope: "all_matching_aliases";
+            readonly selector_id: string;
+            readonly server_aliases: readonly string[];
+            readonly source_classes: readonly ("unknown" | "client_reported" | "configured")[];
+            readonly succeeded: number;
+            readonly tool: components["schemas"]["EndpointMCPTool"];
+            readonly transports: readonly components["schemas"]["EndpointMCPTransport"][];
+            readonly unknown: number;
+            readonly used: number;
+            readonly would_block: number;
+        };
         readonly EndpointObservationBatch: {
             readonly receipts: readonly components["schemas"]["EndpointSigned"][];
         };
@@ -7932,6 +8321,80 @@ export type components = {
             /** @constant */
             readonly provider: "kubernetes";
             readonly scope: components["schemas"]["ReferenceAuthorizationReceiptScope"];
+        };
+        readonly ManagedEndpointChallenge: {
+            /** Format: date-time */
+            readonly expires_at: string;
+            readonly nonce: string;
+        };
+        readonly ManagedEndpointDeployment: {
+            readonly assigned_count: number;
+            readonly audit_id?: components["schemas"]["ProductID"];
+            readonly cohort: string;
+            readonly id: components["schemas"]["ProductID"];
+            /** @enum {string} */
+            readonly provider: "jamf" | "intune";
+            readonly provider_group: string;
+            readonly provider_tenant: string;
+            readonly retired_count: number;
+            /** Format: date-time */
+            readonly roster_refreshed_at: string | null;
+            /** @enum {string} */
+            readonly roster_status: "awaiting" | "fresh" | "stale";
+            readonly roster_version: number;
+        };
+        readonly ManagedEndpointDeploymentInput: {
+            /** Format: byte */
+            readonly certificate_authority: string;
+            readonly cohort: string;
+            /** Format: byte */
+            readonly mcp_policy_public_key: string;
+            /** Format: byte */
+            readonly policy_public_key: string;
+            /** @enum {string} */
+            readonly provider: "jamf" | "intune";
+            readonly provider_group: string;
+            readonly provider_tenant: string;
+            /** Format: byte */
+            readonly revocation_list: string;
+            readonly sponsor_id: components["schemas"]["ProductID"];
+        };
+        readonly ManagedEndpointDeploymentList: {
+            readonly items: readonly components["schemas"]["ManagedEndpointDeployment"][];
+        };
+        readonly ManagedEndpointEnrollment: {
+            readonly credential_generation: number;
+            readonly credential_id: components["schemas"]["ProductID"];
+            readonly device_id: components["schemas"]["ProductID"];
+            readonly environment_id: components["schemas"]["ProductID"];
+            /** Format: date-time */
+            readonly expires_at: string;
+            /** Format: byte */
+            readonly mcp_policy_public_key?: string;
+            readonly organization_id: components["schemas"]["ProductID"];
+            /** Format: byte */
+            readonly policy_public_key: string;
+            readonly workspace_id: components["schemas"]["ProductID"];
+        };
+        readonly ManagedEndpointEnrollmentClaim: components["schemas"]["ManagedEndpointEnrollmentProof"] & unknown;
+        readonly ManagedEndpointEnrollmentProof: {
+            readonly certificate_chain: readonly string[];
+            /** Format: byte */
+            readonly certificate_signature: string;
+            readonly credential_digest: string;
+            /** Format: byte */
+            readonly device_public_key: string;
+            /** Format: byte */
+            readonly device_signature: string;
+            readonly group_id: components["schemas"]["ProductID"];
+            readonly issued_at: number;
+            readonly nonce?: string;
+            readonly previous_generation?: number;
+        };
+        readonly ManagedEndpointRosterInput: {
+            readonly device_ids: readonly string[];
+            /** Format: byte */
+            readonly revocation_list?: string;
         };
         /** @description An upstream MCP server registered behind the hosted gateway. gateway_path, under this API's origin, is the address an agent's MCP configuration names instead of upstream_url. identity is what the MCP registry decides (the server's host) and approval its decision. No credential of the upstream is stored. */
         readonly MCPGatewayServer: {
@@ -10854,6 +11317,21 @@ export type EndpointExchangeReceipt = components['schemas']['EndpointExchangeRec
 export type EndpointFleetPage = components['schemas']['EndpointFleetPage'];
 export type EndpointHeartbeat = components['schemas']['EndpointHeartbeat'];
 export type EndpointInstallationDetail = components['schemas']['EndpointInstallationDetail'];
+export type EndpointMcpAdapter = components['schemas']['EndpointMCPAdapter'];
+export type EndpointMcpCall = components['schemas']['EndpointMCPCall'];
+export type EndpointMcpDevicePolicy = components['schemas']['EndpointMCPDevicePolicy'];
+export type EndpointMcpDeviceUsage = components['schemas']['EndpointMCPDeviceUsage'];
+export type EndpointMcpEventBatch = components['schemas']['EndpointMCPEventBatch'];
+export type EndpointMcpHealth = components['schemas']['EndpointMCPHealth'];
+export type EndpointMcpHealthInput = components['schemas']['EndpointMCPHealthInput'];
+export type EndpointMcpPolicyAckInput = components['schemas']['EndpointMCPPolicyAckInput'];
+export type EndpointMcpPolicyIntent = components['schemas']['EndpointMCPPolicyIntent'];
+export type EndpointMcpPolicyIntentUpdate = components['schemas']['EndpointMCPPolicyIntentUpdate'];
+export type EndpointMcpPolicyRule = components['schemas']['EndpointMCPPolicyRule'];
+export type EndpointMcpTool = components['schemas']['EndpointMCPTool'];
+export type EndpointMcpTransport = components['schemas']['EndpointMCPTransport'];
+export type EndpointMcpUsage = components['schemas']['EndpointMCPUsage'];
+export type EndpointMcpUsageItem = components['schemas']['EndpointMCPUsageItem'];
 export type EndpointObservationBatch = components['schemas']['EndpointObservationBatch'];
 export type EndpointObservationDetail = components['schemas']['EndpointObservationDetail'];
 export type EndpointPartitionSummary = components['schemas']['EndpointPartitionSummary'];
@@ -10978,6 +11456,14 @@ export type InventorySourceObservation = components['schemas']['InventorySourceO
 export type InventorySummary = components['schemas']['InventorySummary'];
 export type KubernetesReferenceAuthorizationConfiguration = components['schemas']['KubernetesReferenceAuthorizationConfiguration'];
 export type KubernetesReferenceAuthorizationReceiptIntent = components['schemas']['KubernetesReferenceAuthorizationReceiptIntent'];
+export type ManagedEndpointChallenge = components['schemas']['ManagedEndpointChallenge'];
+export type ManagedEndpointDeployment = components['schemas']['ManagedEndpointDeployment'];
+export type ManagedEndpointDeploymentInput = components['schemas']['ManagedEndpointDeploymentInput'];
+export type ManagedEndpointDeploymentList = components['schemas']['ManagedEndpointDeploymentList'];
+export type ManagedEndpointEnrollment = components['schemas']['ManagedEndpointEnrollment'];
+export type ManagedEndpointEnrollmentClaim = components['schemas']['ManagedEndpointEnrollmentClaim'];
+export type ManagedEndpointEnrollmentProof = components['schemas']['ManagedEndpointEnrollmentProof'];
+export type ManagedEndpointRosterInput = components['schemas']['ManagedEndpointRosterInput'];
 export type McpGatewayServer = components['schemas']['MCPGatewayServer'];
 export type McpGatewayServerInput = components['schemas']['MCPGatewayServerInput'];
 export type McpGatewayServerList = components['schemas']['MCPGatewayServerList'];
@@ -14788,6 +15274,155 @@ export interface operations {
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };
+    readonly exchangeManagedEndpointEnrollment: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ManagedEndpointEnrollmentClaim"];
+            };
+        };
+        readonly responses: {
+            /** @description Scoped device enrollment binding */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ManagedEndpointEnrollment"];
+                };
+            };
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly challengeManagedEndpointEnrollment: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ManagedEndpointEnrollmentProof"];
+            };
+        };
+        readonly responses: {
+            /** @description A two-minute enrollment challenge */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ManagedEndpointChallenge"];
+                };
+            };
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly listManagedEndpointDeployments: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Managed groups and roster freshness */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ManagedEndpointDeploymentList"];
+                };
+            };
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly createManagedEndpointDeployment: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+                /** @description Explicit fresh-auth confirmation required for a sensitive approval or connector authorization mutation. */
+                readonly "X-Zasp-Fresh-Auth": components["parameters"]["FreshAuth"];
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ManagedEndpointDeploymentInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Managed deployment created. */
+            readonly 200: {
+                headers: {
+                    /** @description Quoted roster version. */
+                    readonly ETag?: string;
+                    readonly "X-Audit-ID": components["headers"]["WorkflowAuditID"];
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ManagedEndpointDeployment"];
+                };
+            };
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly replaceManagedEndpointRoster: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Quoted version of the approved roster. */
+                readonly "If-Match": string;
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+                /** @description Explicit fresh-auth confirmation required for a sensitive approval or connector authorization mutation. */
+                readonly "X-Zasp-Fresh-Auth": components["parameters"]["FreshAuth"];
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ManagedEndpointRosterInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Roster replaced and removals retired. */
+            readonly 200: {
+                headers: {
+                    readonly ETag: components["headers"]["WorkflowETag"];
+                    readonly "X-Audit-ID": components["headers"]["WorkflowAuditID"];
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ManagedEndpointDeployment"];
+                };
+            };
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
     readonly listEndpointDevices: {
         readonly parameters: {
             readonly query?: {
@@ -14959,6 +15594,154 @@ export interface operations {
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };
+    readonly recordEndpointMCPHealth: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                readonly "X-Zasp-Device-Proof": string;
+                readonly "X-Zasp-Device-Signature": string;
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["EndpointMCPHealthInput"];
+            };
+        };
+        readonly responses: {
+            /** @description MCP coverage recorded */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EndpointRecorded"];
+                };
+            };
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly recordEndpointMCPEvents: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                readonly "X-Zasp-Device-Proof": string;
+                readonly "X-Zasp-Device-Signature": string;
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["EndpointMCPEventBatch"];
+            };
+        };
+        readonly responses: {
+            /** @description MCP evidence recorded or deduplicated */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EndpointRecorded"];
+                };
+            };
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly recordEndpointMCPPolicyAck: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                readonly "X-Zasp-Device-Proof": string;
+                readonly "X-Zasp-Device-Signature": string;
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["EndpointMCPPolicyAckInput"];
+            };
+        };
+        readonly responses: {
+            /** @description Acknowledgment recorded */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EndpointRecorded"];
+                };
+            };
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly fetchEndpointMCPPolicy: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                readonly "X-Zasp-Device-Proof": string;
+                readonly "X-Zasp-Device-Signature": string;
+            };
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Assigned signed policy bundle */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EndpointBundle"];
+                };
+            };
+            readonly 403: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly getEndpointMCPDeviceUsage: {
+        readonly parameters: {
+            readonly query?: {
+                readonly after?: string;
+                readonly days?: number;
+                readonly limit?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["schemas"]["ProductID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Scoped device MCP evidence */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EndpointMCPDeviceUsage"];
+                };
+            };
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
     readonly fetchEndpointPolicy: {
         readonly parameters: {
             readonly query?: never;
@@ -15068,6 +15851,103 @@ export interface operations {
             readonly 404: components["responses"]["ProductErrorResponse"];
             readonly 409: components["responses"]["ProductErrorResponse"];
             readonly 503: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly getEndpointMCPPolicyIntent: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly cohort: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Cohort policy preview */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EndpointMCPPolicyIntent"];
+                };
+            };
+            readonly 404: components["responses"]["ProductErrorResponse"];
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly updateEndpointMCPPolicyIntent: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Caller-generated key binding an exact workflow mutation and its durable response. */
+                readonly "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Short-lived CSRF value bound to the authenticated browser session. Mutations also require an exact same-origin Origin header. */
+                readonly "X-CSRF-Token": components["parameters"]["CSRFToken"];
+                /** @description Explicit fresh-auth confirmation required for a sensitive approval or connector authorization mutation. */
+                readonly "X-Zasp-Fresh-Auth": components["parameters"]["FreshAuth"];
+            };
+            readonly path: {
+                readonly cohort: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["EndpointMCPPolicyIntentUpdate"];
+            };
+        };
+        readonly responses: {
+            /** @description Desired MCP tool policy saved and queued for signing. */
+            readonly 200: {
+                headers: {
+                    readonly "X-Audit-ID": components["headers"]["WorkflowAuditID"];
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EndpointMCPPolicyIntent"];
+                };
+            };
+            readonly 409: components["responses"]["ProductErrorResponse"];
+            /** @description The complete policy snapshot exceeds the signed size or rule limit. */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ProductError"];
+                };
+            };
+            readonly default: components["responses"]["ProductErrorResponse"];
+        };
+    };
+    readonly listEndpointMCPUsage: {
+        readonly parameters: {
+            readonly query?: {
+                readonly adapter?: components["schemas"]["EndpointMCPAdapter"];
+                readonly after?: string;
+                readonly cohort?: string;
+                readonly days?: number;
+                readonly limit?: number;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Scoped endpoint MCP usage */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EndpointMCPUsage"];
+                };
+            };
+            readonly 400: components["responses"]["ProductErrorResponse"];
             readonly default: components["responses"]["ProductErrorResponse"];
         };
     };

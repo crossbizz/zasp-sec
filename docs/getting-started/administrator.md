@@ -418,7 +418,7 @@ A sign-in could not be completed in the authoring environment, which has no Styt
 
 ## Signup on shared SaaS
 
-Keep `ZASP_DISCOVERY_SIGNIN_ENABLED` and `ZASP_PUBLIC_SIGNUP_ENABLED` off in the API and web by default. Qualify Google Discovery in a Stytch Test project and rehearse the sealed database upgrade before enabling Discovery sign-in and then new signup on a shared SaaS canary. Keep the existing organization-pinned sign-in and invitation redirects registered. To pause new signup, turn off `ZASP_PUBLIC_SIGNUP_ENABLED` and keep `ZASP_DISCOVERY_SIGNIN_ENABLED` on for returning members. Corporate SSO requires a separate live connection and callback qualification. [Bootstrap and provider setup](../operations/first-organization-bootstrap.md) · [Signup experience](/sign-up)
+Keep `ZASP_DISCOVERY_SIGNIN_ENABLED` and `ZASP_PUBLIC_SIGNUP_ENABLED` off in the API and web by default. Qualify Google Discovery in a Stytch Test project and rehearse the sealed database upgrade before enabling Discovery sign-in and then new signup on a shared SaaS canary. Keep the existing organization-pinned sign-in and invitation redirects registered. To pause new signup, turn off `ZASP_PUBLIC_SIGNUP_ENABLED` and keep `ZASP_DISCOVERY_SIGNIN_ENABLED` on for returning members. Corporate SSO requires a separate live connection and callback qualification. [Bootstrap and provider setup](../operations/first-organization-bootstrap.md) · [Signup experience](../../fern/docs/pages/getting-started/sign-up.mdx)
 
 ## Assign or renew an organization plan
 
@@ -436,7 +436,7 @@ Run `show` first and use the latest revision, including a queued future term, as
 
 Compare the effective plan and usage with **Plan & usage** while signed in to that organization. Record the actual order or invoice reference for a paid customer term. A future renewal starts at the previous term’s end and omits `--replace-current`. When a revision conflict occurs, read `show` again and reconcile the order before retrying. The audit record captures the database operator, term, reason, and reference.
 
-Move existing organizations from **Existing agreement** after reviewing their agreement, active usage, pending reservations, and enforcement policies. An approved Enterprise grant can include named overrides. Use `--transition-until` only for a contracted paid expiry transition. Keep previously authorized reads and cleanup available during a downgrade, and transition existing enforcement through the approved operator procedure. [Organization plans](/concepts/organization-plans)
+Move existing organizations from **Existing agreement** after reviewing their agreement, active usage, pending reservations, and enforcement policies. An approved Enterprise grant can include named overrides. Use `--transition-until` only for a contracted paid expiry transition. Keep previously authorized reads and cleanup available during a downgrade, and transition existing enforcement through the approved operator procedure. [Organization plans](../../fern/docs/pages/concepts/organization-plans.mdx)
 
 ## Demo data
 

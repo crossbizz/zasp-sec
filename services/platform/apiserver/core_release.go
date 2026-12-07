@@ -27,7 +27,10 @@ func coreReleaseOperation(id string) bool {
 	case "listSensors", "createSensorEnrollment", "getSensor", "updateSensor", "deleteSensor", "rotateSensorToken", "getSensorCoverage",
 		"listEndpointDevices", "registerEndpointDevice", "getEndpointDevice", "retireEndpointDevice", "rotateEndpointCredential",
 		"publishEndpointPolicy", "getEndpointPolicyCohort", "updateEndpointPolicyCohort", "getTicketCohort", "publishTicketCohort",
-		"exchangeEndpointEnrollment", "recordEndpointHeartbeat", "recordEndpointInventory", "recordEndpointObservations", "fetchEndpointPolicy":
+		"exchangeEndpointEnrollment", "recordEndpointHeartbeat", "recordEndpointInventory", "recordEndpointObservations", "fetchEndpointPolicy",
+		"challengeManagedEndpointEnrollment", "exchangeManagedEndpointEnrollment", "listManagedEndpointDeployments", "createManagedEndpointDeployment", "replaceManagedEndpointRoster",
+		"listEndpointMCPUsage", "getEndpointMCPDeviceUsage", "getEndpointMCPPolicyIntent", "updateEndpointMCPPolicyIntent",
+		"recordEndpointMCPEvents", "recordEndpointMCPHealth", "fetchEndpointMCPPolicy", "recordEndpointMCPPolicyAck":
 		return true
 	case "getHomeSummary", "listApplications", "getApplication", "listAgents", "getAgent", "updateAgent", "getAgentCapabilities", "getAgentRelationships", "listAgentSessions",
 		"getAgentAccess", "getAgentEvidencePack", "listTools", "getTool", "listMCPServers", "listMCPRegistry", "listIdentities", "getIdentity", "listRuntimes", "getRuntime",

@@ -390,6 +390,24 @@ screens:
       - id: get_endpoint_device
         operation_id: getEndpointDevice
         availability: available
+      - id: view_endpoint_mcp_device_usage
+        operation_id: getEndpointMCPDeviceUsage
+        availability: available
+      - id: list_managed_endpoint_deployments
+        operation_id: listManagedEndpointDeployments
+        availability: available
+      - id: create_managed_endpoint_deployment
+        operation_id: createManagedEndpointDeployment
+        availability: available
+      - id: replace_managed_endpoint_roster
+        operation_id: replaceManagedEndpointRoster
+        availability: available
+      - id: challenge_managed_endpoint_enrollment
+        operation_id: challengeManagedEndpointEnrollment
+        availability: api_available
+      - id: exchange_managed_endpoint_enrollment
+        operation_id: exchangeManagedEndpointEnrollment
+        availability: api_available
       - id: rotate_endpoint_credential
         operation_id: rotateEndpointCredential
         availability: available
@@ -525,6 +543,27 @@ screens:
       - id: view_mcp_servers
         operation_id: listMCPServers
         availability: available
+      - id: view_endpoint_mcp_usage
+        operation_id: listEndpointMCPUsage
+        availability: available
+      - id: view_endpoint_mcp_policy
+        operation_id: getEndpointMCPPolicyIntent
+        availability: available
+      - id: update_endpoint_mcp_policy
+        operation_id: updateEndpointMCPPolicyIntent
+        availability: available
+      - id: record_endpoint_mcp_events
+        operation_id: recordEndpointMCPEvents
+        availability: api_available
+      - id: record_endpoint_mcp_health
+        operation_id: recordEndpointMCPHealth
+        availability: api_available
+      - id: fetch_endpoint_mcp_policy
+        operation_id: fetchEndpointMCPPolicy
+        availability: api_available
+      - id: record_endpoint_mcp_policy_ack
+        operation_id: recordEndpointMCPPolicyAck
+        availability: api_available
       - id: view_mcp_registry
         operation_id: listMCPRegistry
         availability: available

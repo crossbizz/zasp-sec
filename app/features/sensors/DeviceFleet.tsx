@@ -4,16 +4,19 @@ import { endpointAdapterLabels } from "../../../apps/web/api/endpoint-fleet";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EndpointFleetAPI } from "../../../apps/web/api/endpoint-fleet";
+import type { EndpointMCPAPI } from "../../../apps/web/api/endpoint-mcp";
 import type { EndpointRegistration } from "../../../apps/web/api/generated";
 import { DeviceActions } from "./DeviceActions";
 import { useAPIQuery } from "../../api/query";
 import { Button, Card, Field } from "../../components/ui";
 import { Time } from "../../components/time";
+import { DeviceMCPUsage } from "../tools/EndpointMCPUsage";
 
 type Props = {
   initialID?: string;
   scope?: string;
   api: EndpointFleetAPI;
+  mcpAPI?: EndpointMCPAPI;
   canWrite: boolean;
   fresh: boolean;
   onReauthenticate(): void;
@@ -210,6 +213,7 @@ function Installations({
 }
 function DeviceDetail({
   api,
+  mcpAPI,
   scope,
   id,
   canWrite,
@@ -271,6 +275,7 @@ function DeviceDetail({
               {row.queued_receipts ?? "Unknown"} / {row.dropped_receipts ?? "Unknown"}
             </dd>
           </dl>
+          {mcpAPI && <DeviceMCPUsage api={mcpAPI} deviceID={id} />}
           <section aria-label="Inventory evidence">
             <h3>Local inventory</h3>
             <p>

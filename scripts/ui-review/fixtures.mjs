@@ -8,8 +8,20 @@ const reviewCatalogs = readdirSync(catalogDirectory).filter(file => file.endsWit
 export const id = n => `pid_${String(n).padStart(8, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const pageOf = items => ({ items, page_info: { has_more: false, next_cursor: null } });
 const at = '2026-11-15T12:00:00Z';
-const capabilities = ['inventory.read','inventory.write','findings.read','attack-paths.read','compliance.read','compliance.exports','red-team.read','policies.read','policies.write','security-agents.read','sessions.read','audit.read','integrations.read','integrations.write','sensors.read','sensors.write','security-agents.catalog.read','security-agents.write','data-controls.manage','identity.manage','api-access.manage','recovery.read','system.read'];
+const capabilities = ['inventory.read','inventory.write','findings.read','attack-paths.read','compliance.read','compliance.exports','red-team.read','policies.read','policies.write','security-agents.read','sessions.read','audit.read','integrations.read','integrations.write','sensors.read','sensors.write','security-agents.catalog.read','security-agents.write','data-controls.manage','identity.manage','api-access.manage','organization.plan.read','recovery.read','system.read'];
 export const bootstrap = { principal: { id: id(4), organization_id: id(1), organization_reference: 'organization-ui-review', member_reference: 'member-ui-review', role: 'security_admin', active: true }, organization_id: id(1), workspace_id: id(2), environment_id: id(3), permissions: ['view','view_audit','view_compliance','manage_workflows','revoke_sessions'], capabilities, csrf_token: 'c'.repeat(32), fresh_auth_expires_at: '2099-01-01T00:00:00Z', correlation_id: id(4) };
+const organizationPlan = {
+  organization_id: bootstrap.organization_id, tier: 'enterprise', status: 'active',
+  starts_at: '2026-11-01T00:00:00Z', ends_at: '2027-11-01T00:00:00Z',
+  limits: { discovery_connections: 20, workspaces: 3, environments: 9, sync_interval_seconds: 86400, sync_history_days: 90 },
+  usage: { active_connections: 3, reserved_connections: 1, workspaces: 2, environments: 6 },
+  capabilities: {
+    discovery: { enabled: true }, posture: { enabled: true }, outbound_invitations: { enabled: true },
+    corporate_sso: { enabled: false, reason: 'release_unavailable' }, generated_evidence_packs: { enabled: true },
+    framework_views: { enabled: true }, audit_views: { enabled: true }, managed_endpoints: { enabled: true },
+    hosted_runtime: { enabled: true }, scheduled_testing: { enabled: true }, hosted_code_assessment: { enabled: true },
+  },
+};
 const names = ['Support agent', 'Repository reviewer', 'Invoice processing assistant', 'Platform knowledge agent', 'Customer success assistant', 'Operations runbook agent', 'Research assistant', 'Release coordinator', 'Workspace agent with an intentionally long name to inspect truncation and full accessible values', 'Incident triage assistant', 'Developer documentation agent', 'Cloud inventory assistant'];
 export const inventory = (kind = 'agent') => names.map((name, index) => ({ id: id((kind === 'tool' ? 1000 : 100) + index), name: kind === 'agent' ? name : `${['Support', 'Platform', 'Cloud', 'Operations'][index % 4]} ${kind} ${index + 1}`, kind, owner: ['security@example.test', 'platform@example.test', ''][index % 3], team: 'Platform', tags: [], evidence_id: id(200), confidence_basis_points: 9500, first_seen: at, last_seen: at, observed_at: at, fresh_until: '2099-01-01T00:00:00Z', freshness_state: 'fresh', version: 1, provider: ['aws','github','gcp','kubernetes'][index % 4], source_kind: kind === 'agent' ? ['bedrock_agent','github_agent_project','vertex_agent','kubernetes_agent'][index % 4] : 'kubernetes_resource', discovery: { method: kind === 'agent' && index % 3 === 0 ? 'declared' : 'provider_api', platform: ['bedrock_agent','github_repository','vertex_ai_agent_engine','kubernetes_workload'][index % 4], signals: [] }, management_state: kind === 'agent' ? index % 3 === 2 ? 'unmanaged' : 'managed' : 'not_applicable', last_activity_at: null, activity_state: kind === 'agent' ? 'unknown' : 'not_applicable' }));
 const finding = { id: id(300), source: 'posture', rule: 'unapproved_tool', title: 'Public tool access', severity: 'high', status: 'open', agent_id: id(100), path_id: id(310), evidence_ids: [id(200)], risk_factors: [{ name: 'Public input', evidence_id: id(200) }], version: 1, created_at: at, updated_at: at };
@@ -56,6 +68,16 @@ const reviewDevice = {
   last_seen: at, connection: 'stale', policy_revision: 3, reported_policy_revision: 3,
   acknowledged: true, queued_receipts: 0, dropped_receipts: 0,
 };
+const managedReviewDevice = { ...reviewDevice, id: id(703), cohort: 'Jamf-pilot', connection: 'online',
+  policy_revision: 0, reported_policy_revision: 0, acknowledged: false };
+const reviewMCPSelector = { client: 'claude_code', adapter: 'macos_claude_mcp', tool: 'mcp__support__ReadTicket' };
+const reviewMCPCall = { ...reviewMCPSelector, call_id: 'a'.repeat(64), credential_generation: 1,
+  attempted_at: at, completed_at: at, outcome: 'succeeded', verdict: 'continue', policy_revision: 3,
+  destination_effect: 'unknown', source_class: 'client_reported', transport: 'stdio', server_alias: 'support' };
+const reviewMCPDevicePolicy = { device_id: managedReviewDevice.id, desired_revision: 2, delivered_revision: 3,
+  delivered_intent_revision: 2, delivered_at: at, acknowledged_revision: 3, acknowledged_intent_revision: 2,
+  acknowledged_at: at, expires_at: '2026-11-16T12:00:00Z', state: 'applied', last_attempt_at: at,
+  next_retry_at: null, last_error_code: null };
 const workloadToken = {
   id: id(710), name: 'Support tooling workload', principal_id: id(4), workspace_id: id(2), environment_id: id(3),
   permissions: ['decide_actions'], created_at: at, expires_at: '2099-01-01T00:00:00Z',
@@ -165,6 +187,7 @@ export function fixture(url, fallback) {
     }))};
   }
   if (path === 'session/bootstrap') return bootstrap;
+  if (path === 'organization/plan') return organizationPlan;
   if (path === 'applications') return pageOf([{ id: id(330), name: 'Support Assistant', owner: 'Support Platform', version: 1, updated_at: at, asset_count: 1 }]);
   if (/^integrations\/pid_[0-9a-f-]+\/repositories$/.test(path)) return { items: [] };
   if (path === 'workflow-mutation-receipts') return { items: [] };
@@ -231,7 +254,24 @@ export function fixture(url, fallback) {
   if (path === 'gateway/policy') return { environment_id: id(3), unapproved_servers: 'refuse', denied_tool_risks: [], requests_per_minute: 60, version: 1, updated_at: at, gateway_enabled: true };
   if (path === 'gateway/activity') return { items: [], next_cursor: null };
   if (['security-actions','security-agent-templates','gateway/activity','mcp-registry'].includes(path)) return { items: [] };
-  if (path === 'devices') return { items: [reviewDevice], next_after_id: null, counts: { expected: 1, enrolled: 1, online: 0, acknowledged: 1 } };
+  if (path === 'devices') return { items: [reviewDevice, managedReviewDevice], next_after_id: null, counts: { expected: 2, enrolled: 2, online: 1, acknowledged: 1 } };
+  if (path === 'devices/' + managedReviewDevice.id) return { ...managedReviewDevice, reported_adapter: 'macos_claude_pretool_v2', inventory_partitions: 0, observation_count: 0, partition_summaries: [], recent_observations: [] };
+  if (path === 'device-enrollments/managed/deployments') return { items: [{ id: id(704), cohort: managedReviewDevice.cohort,
+    provider: 'jamf', provider_tenant: 'review-tenant', provider_group: '42', roster_status: 'fresh', roster_version: 1,
+    roster_refreshed_at: at, assigned_count: 1, retired_count: 0 }] };
+  if (path === 'endpoint-mcp/usage') return { items: [{ ...reviewMCPSelector, selector_id: 'b'.repeat(64), cohort: managedReviewDevice.cohort,
+    origin_scope: 'all_matching_aliases', configured: 0, attempts: 1, used: 1, succeeded: 1, failed: 0, unknown: 0, denied: 0,
+    would_block: 0, device_count: 1, device_ids: [managedReviewDevice.id], last_observed_at: at,
+    source_classes: ['client_reported'], transports: ['stdio'], server_aliases: ['support'] }], next_after: null,
+    coverage: { expected: 2, online: 1, stale: 1, active: 1, client_pending: 1, unsupported: 0, degraded: 0, queued_events: 0, dropped_receipts: 0 } };
+  if (path === 'devices/' + reviewDevice.id + '/mcp-usage') return { device_id: reviewDevice.id, cohort: reviewDevice.cohort,
+    items: [], next_after: null, mcp_policy: null, health: null };
+  if (path === 'devices/' + managedReviewDevice.id + '/mcp-usage') return { device_id: managedReviewDevice.id, cohort: managedReviewDevice.cohort,
+    items: [reviewMCPCall], next_after: null, mcp_policy: reviewMCPDevicePolicy, health: { client: reviewMCPSelector.client,
+      adapter: reviewMCPSelector.adapter, client_status: 'active', bundle_revision: 3, queued_events: 0, dropped_events: 0, reported_at: at } };
+  if (path === 'endpoint-mcp/cohorts/' + managedReviewDevice.cohort + '/tool-policy') return { cohort: managedReviewDevice.cohort,
+    adapter: reviewMCPSelector.adapter, revision: 2, rules: [], devices: [reviewMCPDevicePolicy], device_count: 1, unsupported_device_count: 0,
+    offline_device_count: 0, coverage_digest: 'c'.repeat(64) };
   if (path === `devices/${reviewDevice.id}`) return { ...reviewDevice, reported_adapter: 'macos_claude_ticket', inventory_partitions: 0, observation_count: 0, partition_summaries: [], recent_observations: [] };
   if (path === 'sensors') return pageOf([{ id: id(700), name: 'production-runtime', kind: 'tetragon', mode: 'metadata_only', state: 'active', version: 1, token_expires_at: '2099-01-01T00:00:00Z', last_heartbeat_at: at, created_at: at, updated_at: at }]);
   if (['security-agent-runs', 'security-agent-approvals', 'tests', 'test-runs', 'attack-lab/runs'].includes(path)) return { items: [] };
