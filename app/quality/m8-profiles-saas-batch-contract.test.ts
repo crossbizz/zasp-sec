@@ -17,9 +17,12 @@ describe("M8-51e through M8-60b deployment-profile batch", () => {
     for (const forbidden of ["web:", "agentsecApi:", "neo4j:", "nango:", "neon:", "stytch:"]) expect(edge).not.toContain(forbidden);
   });
 
-  it("ships only the bounded customer-edge gateway and sensor workloads", () => {
+  it("limits the edge template to the customer-edge and sensor-only profiles", () => {
     const template = read("deploy/staging/product/templates/edge.yaml");
-    expect(template).toContain('{{- if eq .Values.profile "customer_edge" }}');
+    expect(template).toContain('$gateway := eq .Values.profile "customer_edge"');
+    expect(template).toContain('$sensorOnly := eq .Values.profile "sensor_only"');
+    expect(template).toContain("{{- if or $gateway $sensorOnly }}");
+    expect(template).toContain("{{- if $gateway }}");
     expect(template).toContain("kind: Deployment");
     expect(template).toContain("kind: DaemonSet");
     expect(template).toContain("name: runtime-gateway");
