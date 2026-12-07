@@ -6,9 +6,11 @@ from email.message import Message
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import kubernetes_sensor as installer
 
@@ -59,6 +61,18 @@ class SensorInstallTest(unittest.TestCase):
         with patch.object(installer, "run", return_value=f"{installer.MANAGED_SECRET} {'2' * 64} present"):
             with self.assertRaisesRegex(installer.InstallError, "different enrollment"):
                 installer.prepare_secret(["kubectl"], args, namespace_exists=True)
+
+    def test_secret_creation_serializes_stdin_and_hides_rejected_manifest(self):
+        command = ["kubectl", "--context=approved-context", "-n", "zasp-sensor", "create", "-f", "-"]
+        manifest = {"kind": "Secret", "stringData": {"token": TEST_TOKEN}}
+        rejection = subprocess.CompletedProcess(command, 1, stderr=f"invalid manifest: {TEST_TOKEN}")
+        with patch.object(installer.subprocess, "run", return_value=rejection) as run:
+            with self.assertRaisesRegex(installer.InstallError, "^Kubernetes rejected the Secret creation\\.$"):
+                installer.run(command, manifest=manifest)
+
+        self.assertEqual(run.call_args.args, (command,))
+        self.assertEqual(json.loads(run.call_args.kwargs["input"]), manifest)
+        self.assertEqual(run.call_args.kwargs["stderr"], subprocess.PIPE)
 
     def test_network_values_include_kubernetes_service_and_backend(self):
         documents = [
@@ -132,6 +146,40 @@ class SensorInstallTest(unittest.TestCase):
         with patch.object(installer, "urlopen", side_effect=respond):
             with self.assertRaisesRegex(installer.InstallError, "intake is unavailable"):
                 installer.check_intake("https://app.example.test")
+
+    def test_intake_probe_accepts_both_receiver_handlers(self):
+        origin = "https://app.example.test"
+        heartbeat = origin + "/internal/v1/sensor/heartbeat"
+        events = origin + "/internal/v1/runtime/events"
+        routes = {heartbeat: (404, "not_found"), events: (400, "runtime_event_rejected")}
+
+        def respond(request, **_):
+            self.assertEqual(request.get_method(), "GET")
+            self.assertIsNone(request.get_header("Authorization"))
+            url = request.get_full_url()
+            status, code = routes[url]
+            headers = Message()
+            headers["Content-Type"] = "application/json"
+            body = io.BytesIO(json.dumps({"code": code}).encode())
+            raise HTTPError(url, status, "", headers, body)
+
+        with patch.object(installer, "urlopen", side_effect=respond) as open_url:
+            installer.check_intake(origin)
+
+        self.assertEqual([call.args[0].get_full_url() for call in open_url.call_args_list], [heartbeat, events])
+
+    def test_failed_intake_preflight_leaves_cluster_untouched(self):
+        with (
+            patch.object(installer, "cluster_values", return_value={}),
+            patch.object(installer, "run") as run,
+            patch.object(installer, "check_intake", side_effect=installer.InstallError("intake is unavailable")),
+            patch.object(installer, "prepare_secret") as prepare_secret,
+        ):
+            with self.assertRaisesRegex(installer.InstallError, "intake is unavailable"):
+                installer.install(self.arguments())
+
+        prepare_secret.assert_not_called()
+        self.assertEqual([call.args[0][1] for call in run.call_args_list], ["template", "template"])
 
 
 if __name__ == "__main__":
