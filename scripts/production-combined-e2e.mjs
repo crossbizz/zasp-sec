@@ -618,7 +618,7 @@ try {
   await selectBrowserOption(secondBrowserTab, "Authorized scope", "Staging");
   await waitForBrowserSelectedOption(secondBrowserTab, "Authorized scope", "Staging");
   await clickBrowserAria(browser.cdp, "Overview");
-  await waitForBrowserText(browser.cdp, /Loading authenticated session/);
+  await waitForBrowserText(browser.cdp, /Logging in/);
   await waitForScopeOverlap(() => scopeOverlapProof.delayedFirstTabBootstrap?.ready === true, "first-tab B bootstrap was not delayed");
   await selectBrowserOption(secondBrowserTab, "Authorized scope", "Production");
   try {
@@ -631,7 +631,7 @@ try {
   await waitForBrowserSelectedOption(browser.cdp, "Authorized scope", "Production");
   await waitForScopeOverlap(() => scopeOverlapProof.firstTabScopeStaleResponses >= 2, "first tab did not receive two scope_stale responses");
   const authoritativeScope = await browserBodyText(browser.cdp);
-  assert.doesNotMatch(authoritativeScope, /Loading authenticated session|Product API unavailable/);
+  assert.doesNotMatch(authoritativeScope, /Logging in|Product API unavailable/);
   await secondBrowserTab.dispose();
   secondBrowserTab = undefined;
   workflowPageRequests.policies.length = 0;
@@ -7123,7 +7123,7 @@ async function waitForCompliancePagingLinks(cdp, label, scope, traceStart, {page
     });
     const text = document.body.innerText;
     const states = [["Loading compliance evidence", "loading"], ["Access denied", "forbidden"], ["Source unavailable", "unavailable"],
-      ["Compliance request failed", "read-error"], ["Sign in to Zasp", "sign-in"], ["Authorization pending", "pending"], ["Session unavailable", "session-error"],
+      ["Compliance request failed", "read-error"], ["Sign in to Zasp", "sign-in"], ["Logging in", "pending"], ["Session unavailable", "session-error"],
       ["No product capabilities", "no-access"], ["Switching authorized scope", "switching"], ["Evidence controls", "evidence"]];
     return {links: links.length, onEvidence: location.pathname === "/compliance/evidence", state: states.find(([message]) => text.includes(message))?.[1] ?? "other"};
   })()`;

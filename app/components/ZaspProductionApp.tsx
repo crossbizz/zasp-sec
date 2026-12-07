@@ -320,21 +320,17 @@ function ProductionAppContent({ discovery, salesURL }: { discovery?: DiscoveryFl
     }, retryDelayMs);
     return () => window.clearTimeout(timer);
   }, [retryAutomatically, retryDelayMs, retrySession, sessionRetryAttempts]);
-  if (session.status === "loading") return <AuthPage><h1>Loading Zasp</h1><p role="status">{sessionRetryAttempts ? "Retrying the authenticated session…" : "Loading authenticated session…"}</p></AuthPage>;
+  if (session.status === "loading" || (retryAutomatically && session.scopeSwitch.status === "idle")) {
+    return <AuthPage><div role="status"><h1>Logging in</h1></div></AuthPage>;
+  }
   if (session.status === "unauthenticated") return <AuthPage><h1>Sign in to Zasp</h1><Button onClick={() => session.signIn(location)}>Sign in</Button>{discovery?.signup && <a href={signUpPath}>Create free account</a>}<p><DeploymentSignInLink /></p></AuthPage>;
   if (session.status === "forbidden") return <AuthPage><h1>Scope unavailable</h1><p role="alert">Authorization rejected</p></AuthPage>;
   if (session.status === "error") {
-    const pending = retryReason === "pending";
     return <AuthPage>
-      <h1>{pending ? "Authorization pending" : "Session unavailable"}</h1>
-      {retryEligible && <p role="status">
-        {retryAutomatically
-          ? pending ? "Zasp is applying your access. It will retry automatically." : "Your session is taking longer to load. Zasp will retry automatically."
-          : "Automatic retries have stopped. You can try again."}
-      </p>}
+      <h1>Session unavailable</h1>
       {session.scopeSwitch.status === "error"
         ? <><p role="alert">{session.scopeSwitch.error?.message ?? "Scope reconciliation failed"}</p><Button onClick={() => void session.scopeSwitch.retry()}>Retry scope reconciliation</Button></>
-        : <Button onClick={() => void retrySession()}>Retry</Button>}
+        : <>{retryEligible && <p role="status">We couldn’t finish logging you in.</p>}<Button onClick={() => void retrySession()}>Retry</Button></>}
     </AuthPage>;
   }
   if (session.status !== "authenticated") return null;
