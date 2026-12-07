@@ -6960,10 +6960,11 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
 
   await clickBrowserText(cdp, "Check heartbeat");
   await waitForBrowserTextMissing(cdp, firstCredential);
+  await waitForBrowserText(cdp, /Awaiting the first heartbeat\./);
   await waitForBrowserAction(cdp, `(() => {
     const dialog = document.querySelector('[role="dialog"][aria-label="Production E2E sensor"]');
     const actions = Array.from(dialog?.querySelectorAll('button:not([disabled])') ?? [], (button) => button.textContent?.trim());
-    return dialog?.innerText.includes('Awaiting the first heartbeat.') && actions.includes('Rotate enrollment token') && actions.includes('Delete sensor');
+    return actions.includes('Rotate enrollment token') && actions.includes('Delete sensor');
   })()`);
   await clickBrowserText(cdp, "Close");
 

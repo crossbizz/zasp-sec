@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Copy, RadioTower, RotateCw, Trash2 } from "lucide-react";
 
+import { APIProductError } from "../../../apps/web/api/client";
 import type { Sensor, SensorCoverage, SensorEnrollment, SensorInput, SensorMode, SensorUpdateInput } from "../../../apps/web/api/generated";
 import { useAPI } from "../../api/APIProvider";
 import { useOptionalSession } from "../../auth/SessionProvider";
@@ -92,7 +93,7 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
   const [loadState, setLoadState] = useState<"loading" | "success" | "error">("loading");
   const [detailTarget, setDetailTarget] = useState<SensorTarget | null>(null);
   const [selected, setSelected] = useState<SensorVersioned<Sensor> | null>(null);
-  const [detailFailed, setDetailFailed] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [coverage, setCoverage] = useState<SensorCoverage | null>(null);
   const [coverageFailed, setCoverageFailed] = useState(false);
   const detailRequest = useRef<AbortController | null>(null);
@@ -145,7 +146,7 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
     detailRequest.current = controller;
     setDetailTarget({ id, name });
     setSelected(null);
-    setDetailFailed(false);
+    setDetailError(null);
     setCoverage(null);
     setCoverageFailed(false);
     setFeedback(null);
@@ -157,8 +158,11 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
       setEditName(detail.value.name);
       setEditMode(detail.value.mode);
       void loadCoverage(id, controller.signal);
-    } catch {
-      if (!controller.signal.aborted) setDetailFailed(true);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setDetailError(error instanceof APIProductError && error.product.code === "authorization_unavailable"
+        ? "Sensor access is temporarily unavailable. Try again in a moment."
+        : "Sensor details are unavailable.");
     }
   };
   const closeEnrollment = () => { setEnrolling(false); setReceipt(null); setFeedback(null); setName(""); setKind("tetragon"); setRuntimeSensorID(""); setMode("metadata_only"); };
@@ -327,8 +331,8 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
               if (signal) void loadCoverage(selected.value.id, signal);
             }}>Retry coverage</Button>}
           </section>
-        </div> : detailFailed && detailTarget ? <>
-          <p role="alert">Sensor details are unavailable.</p>
+        </div> : detailError && detailTarget ? <>
+          <p role="alert">{detailError}</p>
           <Button type="button" onClick={() => void openSensor(detailTarget)}>Retry sensor details</Button>
         </> : <p role="status">Loading sensor details…</p>}
     </Modal>
