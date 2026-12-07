@@ -218,7 +218,7 @@ function lockFixture() {
     schema_version: 1,
     policy: {
       approved_owners: ["identity-platform", "platform-data", "web-platform"],
-      allowed_licenses: ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT"],
+      allowed_licenses: ["(Apache-2.0 AND MIT)", "Apache-2.0", "BSD-3-Clause", "ISC", "MIT"],
       prohibited_licenses: [
         "AGPL-3.0-only",
         "GPL-2.0-only",
@@ -435,7 +435,7 @@ test("rejects coherent unreviewed syscall versions and manifest-only drift", asy
 test("accepts the reviewed repository dependency inventory", async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const result = await validateRepository(root);
-  assert.deepEqual(result, { manifests: 15, dependencies: 66 });
+  assert.deepEqual(result, { manifests: 15, dependencies: 68 });
 });
 
 test("binds the exact ten AWS SDK product dependencies", async (t) => {
@@ -563,6 +563,7 @@ test("rejects non-exact versions, unknown owners, unreviewed runtime, and copyle
     ["owner", (entry) => { entry.owner = "unknown-team"; }],
     ["review", (entry) => { entry.review = "pending"; }],
     ["scope", (entry) => { entry.scope = "development"; }],
+    ["unreviewed compound license", (entry) => { entry.license = "(Apache-2.0 OR MIT)"; }],
     ["copyleft", (entry, lock) => {
       entry.license = "GPL-3.0-only";
       lock.policy.allowed_licenses.push("GPL-3.0-only");

@@ -10,8 +10,8 @@ import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from cursor_component import collect, exact_json, Refused, LIMITS
 
-PUBLIC_COMMIT='fcd4a52293434d962e04aa6428cb4e4c4afe5d28'
-PUBLIC_LOCK_SHA256='4cfe99433e36b67716d6dc1528b69c8135799b4721b5537fbcfdf5d16053411a'
+PUBLIC_COMMIT='d4d10287f84110324d0823b3a0c3ecebc07b5ee8'
+PUBLIC_LOCK_SHA256='ea43dcbb665e2d7f1b2421159f907aec2d62a54603c2db853e8f33bb5a635497'
 
 
 def refuse():raise Refused('public npm query adapter refused')

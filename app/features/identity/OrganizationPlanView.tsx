@@ -8,9 +8,8 @@ import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery, type QueryState } from "../../api/query";
 import { Badge, Button, Card, LoadingState, PageHeader } from "../../components/ui";
 import { Time } from "../../components/time";
+import { planPath, samplePath } from "../../domain/production-routes";
 
-export const planPath = "/administration/plan";
-export const samplePath = "/sample";
 export const organizationPlanQuery = "identity:organization-plan";
 
 const tiers = { free: "Free", startup: "Startup", enterprise: "Enterprise" };

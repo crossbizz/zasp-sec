@@ -2,15 +2,16 @@
 
 import { useId } from "react";
 import { Boxes, Cable, Container, GitBranch, KeyRound, ListChecks, Network, Wrench } from "lucide-react";
+import { captureConsoleInteraction } from "../../analytics/browser";
 import { useOptionalSession } from "../../auth/SessionProvider";
 import { Button } from "../../components/ui";
 import "./getting-started.css";
 
 const destinations = {
-  integrations: { capability: "integrations.read", path: "/connectors", label: "Open integrations" },
-  sensors: { capability: "sensors.read", path: "/integrations/sensors", label: "Open runtime sensors" },
-  agents: { capability: "inventory.read", path: "/discovery/assets", label: "View discovered agents" },
-  findings: { capability: "findings.read", path: "/violations", label: "Review findings" },
+  integrations: { capability: "integrations.read", path: "/connectors", label: "Open integrations", action: "integrations_open" },
+  sensors: { capability: "sensors.read", path: "/integrations/sensors", label: "Open runtime sensors", action: "sensors_open" },
+  agents: { capability: "inventory.read", path: "/discovery/assets", label: "View discovered agents", action: "agent_open" },
+  findings: { capability: "findings.read", path: "/violations", label: "Review findings", action: "findings_open" },
 } as const;
 
 type Guide = {
@@ -94,7 +95,10 @@ export function CaptureGettingStarted({ kind, onNavigate }: {
       <p>{guide.check}</p>
       {readOnlySources && <p>Ask your environment administrator to connect or update a data source for this environment.</p>}
       {actions.length > 0 && onNavigate ? <div className="page-actions">
-        {actions.map(action => <Button key={action.path} variant="primary" onClick={() => onNavigate(action.path)}>{action.label}</Button>)}
+        {actions.map(action => <Button key={action.path} variant="primary" onClick={() => {
+          captureConsoleInteraction("onboarding_action", action.action);
+          onNavigate(action.path);
+        }}>{action.label}</Button>)}
       </div> : kind === "lab" && <p>Ask a teammate with access to findings to review the available evidence.</p>}
     </div>
   </section>;

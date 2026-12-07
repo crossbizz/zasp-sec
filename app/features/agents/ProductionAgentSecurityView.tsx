@@ -4,6 +4,8 @@ import type { OrganizationPlan } from "../../../apps/web/api/generated";
 
 import { CaptureGettingStarted } from "../onboarding/CaptureGettingStarted";
 import { GettingStarted } from "../onboarding/GettingStarted";
+import { captureConsoleInteraction } from "../../analytics/browser";
+import { useConsoleFeatureFlag } from "../../analytics/useConsoleFeatureFlag";
 import { ProviderLogo } from "../../components/ProviderLogo";
 
 import { workforceAPI } from "../../../apps/web/api/workforce-inventory";
@@ -14,7 +16,7 @@ import { AgentPosture } from "./AgentPosture";
 import { InventoryRelationships } from "./InventoryRelationships";
 import { postureAPI } from "../../../apps/web/api/agent-posture";
 import { aiBillOfMaterials } from "./ai-bom";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import type { APIClient } from "../../../apps/web/api/client";
 import { APIProductError, APITransportError, createAPIClient, requireAPIData } from "../../../apps/web/api/client";
@@ -202,7 +204,10 @@ function ToolSections({ search, inventory, count, mcpAPI, gatewayAPI, initialDet
   const addonID = target?.state === "version" ? target.id : scanTarget ? "" : addonFromSearch(search);
   const [toolSection, setToolSection] = useState(addonID || scanTarget ? "addons" : initialDetailID ? "tools" : mcpAPI ? "mcp" : gatewayAPI ? "gateway" : "tools");
   return <div className="page"><PageHeader title="Tools &amp; MCP" description="Review tools, servers and add-ons in this Environment." />
-    <SectionTabs active={toolSection} onChange={setToolSection} sections={[
+    <SectionTabs active={toolSection} onChange={id => {
+      if (id !== toolSection) captureConsoleInteraction("tools_section_viewed", id);
+      setToolSection(id);
+    }} sections={[
       mcpAPI && { id: "mcp", label: "MCP servers", content: <MCPServersPanel api={mcpAPI} canWrite={canWrite} onNavigate={onNavigate} /> },
       endpointAccess && { id: "endpoint-mcp", label: "Endpoint usage", content: toolSection === "endpoint-mcp" &&
         <EndpointMCPUsage key={`${endpointAccess.principal.id}/${queryScopeKey}/${queryGeneration}`} api={endpointMCP}
@@ -229,7 +234,7 @@ function ConnectedHome({ current, value, onNavigate }: { current: boolean; value
       value.pending_approvals, value.needs_human_runs, value.failed_runs, value.inconclusive_runs,
       value.recent_contained, value.recent_remediated].every(count => count === 0);
   return <div className="page"><PageHeader title="Security overview" description={environmentHealthUnavailable ? "Authorized resources only" : "Authoritative posture for the selected scope."} />
-    {noActivity && <GettingStarted environmentVisible={!environmentHealthUnavailable}
+    {noActivity && <OverviewSetupGuide environmentVisible={!environmentHealthUnavailable}
       integrations={{ read: session?.hasCapability("integrations.read") === true, write: session?.hasCapability("integrations.write") === true }}
       sensors={{ read: session?.hasCapability("sensors.read") === true, write: session?.hasCapability("sensors.write") === true }}
       onNavigate={onNavigate} />}
@@ -249,6 +254,11 @@ function ConnectedHome({ current, value, onNavigate }: { current: boolean; value
       {canReadWorkflows && <button type="button" onClick={() => onNavigate("/protect/security-agents")}><span>Recent containment</span><strong>{value.recent_contained + value.recent_remediated}</strong></button>}
     </div></Card>}
   </div>;
+}
+
+function OverviewSetupGuide(props: ComponentProps<typeof GettingStarted>) {
+  const enabled = useConsoleFeatureFlag("console-overview-setup-guide", true);
+  return enabled ? <GettingStarted {...props} /> : null;
 }
 
 type AgentPageView = {
@@ -406,6 +416,7 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
       const context = category === "agent" ? await loadAgentContext(api, id, signal) : null;
       if (signal?.aborted) return;
       setSelected(detail); setAgentContext(context); populate(detail.summary); setDetailError(false);
+      captureConsoleInteraction("inventory_detail_opened", category);
     }
     catch { if (!signal?.aborted) setDetailError(true); }
   };
@@ -417,6 +428,7 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
       ({ detail, context }) => {
         if (controller.signal.aborted) return;
         setSelected(detail); setAgentContext(context); populate(detail.summary); setDetailError(false);
+        captureConsoleInteraction("inventory_detail_opened", category);
       },
       () => { if (!controller.signal.aborted) setDetailError(true); },
     );

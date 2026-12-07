@@ -55,7 +55,7 @@ const internalModules = new Map([
 ]);
 
 const approvedOwners = ["identity-platform", "platform-data", "web-platform"];
-const allowedLicenses = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT"];
+const allowedLicenses = ["(Apache-2.0 AND MIT)", "Apache-2.0", "BSD-3-Clause", "ISC", "MIT"];
 const prohibitedLicenses = [
   "AGPL-3.0-only",
   "GPL-2.0-only",

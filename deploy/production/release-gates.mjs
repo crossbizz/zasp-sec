@@ -92,10 +92,11 @@ export async function verifyReleaseSources() {
   const sbom = JSON.parse(stdout);
   if (sbom.spdxVersion !== "SPDX-2.3" || !Array.isArray(sbom.packages) || sbom.packages.length < 2) throw new Error("SBOM gate rejected");
   const allowed = new Set(["0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "MPL-2.0"]);
+  const allowedNpmCompounds = new Set(["(Apache-2.0 AND MIT)", "(MPL-2.0 OR Apache-2.0)"]);
   for (const entry of sbom.packages) {
     const license = electedNpmLicense(entry);
     if (entry.name === "zasp-agent-security-console" && license === "NOASSERTION") continue;
-    if (!allowed.has(license)) throw new Error(`license gate rejected: ${entry.name}`);
+    if (!allowed.has(license) && !allowedNpmCompounds.has(license)) throw new Error(`license gate rejected: ${entry.name}`);
   }
 
   const goSpdx = await goSourceSBOM();

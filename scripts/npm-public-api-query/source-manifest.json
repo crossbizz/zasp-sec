@@ -18,7 +18,7 @@
     },
     {
       "path": "scripts/npm-public-api-query/hosted-controls.py",
-      "sha256": "dbfb84823fd524c2238867ee4efba8c636b0136a7a67c4c8ee57484a2a327c45"
+      "sha256": "c0c81797fd9987190d7ca8d65f6eaa5c865c5e30b227d743c54fe68ebbe3f1e0"
     },
     {
       "path": "scripts/npm-public-api-query/hosted_query_controls.py",
@@ -30,15 +30,15 @@
     },
     {
       "path": "scripts/npm-public-api-query/prepare-hosted.py",
-      "sha256": "299fbad9f55ba5ac334c9547e1b6fc396b23e038c13eb59865075523a7a107cc"
+      "sha256": "03c40bd6404a53cba25e0630f5e8e865e82c881cbf63d88333fcffdca8a82aee"
     },
     {
       "path": "scripts/npm-public-api-query/public_lock_adapter.py",
-      "sha256": "579b69fb9a647f71d7f4cd1771c97dc97f977ac58658df891d78d3e45b11795e"
+      "sha256": "14abac005c7d04362405632cc001a89e4cad0b4b8a03c98794d97f9252283321"
     },
     {
       "path": "scripts/npm-public-api-query/public_lock_controls.py",
-      "sha256": "0012d8af3f4c7e9a1331041d5f65ac603eadfcab5913f65ed75fb29b7d8c1fc4"
+      "sha256": "50c4ff592648be9b3deded0f0724e276e9b72b1aac985ba975370c5213c0eaae"
     },
     {
       "path": "scripts/npm-public-api-query/query_diagnostics.py",

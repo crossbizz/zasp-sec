@@ -1,8 +1,11 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { APIClient } from "../../../apps/web/api/client";
 import { APIProvider } from "../../api/APIProvider";
 import { createProductionAgentSecurityAPI, ProductionAgentSecurityView } from "./ProductionAgentSecurityView";
+
+const useConsoleFeatureFlag = vi.hoisted(() => vi.fn(() => true));
+vi.mock("../../analytics/useConsoleFeatureFlag", () => ({ useConsoleFeatureFlag }));
 
 const counts = { agent_count: 4, high_risk_paths: 0, verified_changes: 2, blocked_changes: 1, pending_approvals: 0, oldest_approval_age_seconds: 0, needs_human_runs: 0, failed_runs: 0, inconclusive_runs: 0, recent_contained: 0, recent_remediated: 0 };
 
@@ -16,6 +19,14 @@ function renderHome(value: unknown) {
 }
 
 describe("connected home visibility", () => {
+  it("hides the optional setup guide when the console flag is false", async () => {
+    useConsoleFeatureFlag.mockReturnValueOnce(false);
+    renderHome({ ...counts, agent_count: 0, verified_changes: 0, blocked_changes: 0, healthy: null, attention_required: null });
+    expect(await screen.findByRole("heading", { name: "Security overview" })).toBeVisible();
+    expect(useConsoleFeatureFlag).toHaveBeenCalledWith("console-overview-setup-guide", true);
+    expect(screen.queryByText(/No agents are visible in your scope/)).toBeNull();
+  });
+
   it("does not turn unknown environment health and zero visible attention counts into a verdict", async () => {
     renderHome({ ...counts, healthy: null, attention_required: null });
     expect(await screen.findByText("Authorized resources only")).toBeVisible();

@@ -670,7 +670,7 @@ None of the switches in this section were exercised in the authoring environment
 | Salesforce (Agentforce) | Off. `ZASP_DISCOVERY_SALESFORCE_COLLECTOR_VERSION=collector_v1`. | `discovery.salesforceCollectorVersion`. | [Runbook step 14](../operations/production-aws-runbook.md) |
 | Google Cloud | Off. `ZASP_DISCOVERY_GCP_COLLECTOR_VERSION=collector_v1`. | Terraform `discovery_optional_providers.gcp_collector`. | [Google Cloud connector](../operations/google-cloud-connector.md) |
 | SaaS connectors through Nango (Slack, Atlassian, GitLab, Databricks, ServiceNow, Google Workspace, OpenAI, Anthropic) | Not available: the local stack runs no Nango. | `discovery.saasCollectorVersion: collector_v1`, the Secret `nango-storage`, and each platform's address ranges. | [SaaS connectors](../operations/saas-connectors.md) |
-| Product usage analytics | Off. Set the two PostHog API environment variables before starting the API. | Off. Configure the PostHog project and API egress. | [PostHog setup and events](#posthog-product-analytics) |
+| Product usage analytics | Off. Opt in with a PostHog project token and ingestion host. | Off. Enable the Helm settings and configure API egress. | [PostHog setup and events](#posthog-product-analytics) |
 | Hosted gateway (MCP gateway and model proxy) | Off. | `hostedGateway.enabled: true` and `hostedGateway.egressCIDRs`. | [Hosted gateway](../operations/hosted-gateway.md) |
 | Remediation role (the Security Agent changes a customer AWS account after approval) | Off. | `securityAgentRemediation.*`, and a remediation role in the customer account. | [Runbook step 16](../operations/production-aws-runbook.md) |
 | Runtime agent discovery in a customer cluster | Off. | The customer-edge values of the hosted chart. This is the one feature that installs something at a customer. | [Runbook step 15](../operations/production-aws-runbook.md) |
@@ -693,11 +693,35 @@ Record live provider evidence and applicable approvals against the tested releas
 
 ### PostHog product analytics
 
-To opt in for a deployment, set `ZASP_POSTHOG_HOST` to your project's HTTPS ingestion origin (for example `https://us.i.posthog.com` or `https://eu.i.posthog.com`) and supply its `phc_` project token as `ZASP_POSTHOG_PROJECT_KEY` to the API process. Restart the API after changing either setting. Leave both unset to disable collection.
+PostHog starts off. Self-hosted operators can leave it off or point it at their own project. For Zasp's project `795548`, copy the `phc_` project token from that project's settings and use its region's HTTPS ingestion origin, such as `https://us.i.posthog.com` or `https://eu.i.posthog.com`. The project ID identifies the project in PostHog. The token is what authorizes ingestion. Keep personal API keys (`phx_`) and project secret keys (`phs_`) out of application configuration. [PostHog project settings](https://posthog.com/docs/settings/projects)
 
-For either Helm chart, create a Secret in the release namespace containing the project token under `project-key`. Set `posthog.enabled` to `true`, `posthog.host` to the ingestion origin and `posthog.existingSecret` to the Secret's name. The production chart also requires `posthog.egressCIDRs` for the ingestion destination.
+| Setting | API environment | Helm value |
+| --- | --- | --- |
+| API capture | Set `ZASP_POSTHOG_HOST` and `ZASP_POSTHOG_PROJECT_KEY` together. Unset both to turn off the integration. | Set `posthog.enabled: true`, `posthog.host` and `posthog.existingSecret`. The Secret in the release namespace holds the token under `project-key`. The production chart also requires `posthog.egressCIDRs` for the ingestion destination. |
+| Signed-in console analytics | Set `ZASP_POSTHOG_BROWSER_ENABLED=true`. Default off. | `posthog.browserEnabled: true` |
+| Sampled session replay | `ZASP_POSTHOG_REPLAY_SAMPLE_RATE` takes a fraction from 0 to 1. The default `0.1` samples about 10 percent of eligible sessions. Use `0` to stop replay. | `posthog.replaySampleRate` |
+| Error tracking | `ZASP_POSTHOG_ERROR_TRACKING=false` turns off exception events. | `posthog.errorTracking: false` |
+| Feature flags | `ZASP_POSTHOG_FEATURE_FLAGS=false` turns off remote flag evaluation. | `posthog.featureFlags: false` |
 
-The API captures successful operations from authenticated browser sessions. In PostHog, break down these events by their `source` property.
+Restart the API after changing its environment. With `ZASP_POSTHOG_ENABLED=false`, the API ignores the other PostHog settings. On Helm, set `posthog.enabled: false` and upgrade the release to switch off API and browser capture together. Turn off `posthog.browserEnabled` on its own to keep server events and stop data collection from the console. Open console tabs pick up the change the next time they load their session, including on page reload.
+
+For local development, `npm run api:start` and `npm run api:check-config` read the PostHog settings in the repository's `.env`. Set `ZASP_POSTHOG_ENABLED=true` there to use the existing `POSTHOG_API_KEY` as the project token. `POSTHOG_HOST` is optional and defaults to the US ingestion origin. Set `ZASP_POSTHOG_BROWSER_ENABLED=true` for the signed-in browser integration. To stop using the aliases, remove `ZASP_POSTHOG_ENABLED` or set it to `false`.
+
+If you manage your own Content Security Policy, allow the ingestion origin in `connect-src`. With PostHog Cloud, also allow the corresponding configuration origin, `https://us-assets.i.posthog.com` or `https://eu-assets.i.posthog.com`. The production chart adds those entries to `connect-src` when its ingress handles CSP. [PostHog Web SDK security](https://posthog.com/docs/libraries/js/security)
+
+Zasp’s [PostHog project replay settings](https://us.posthog.com/project/795548/settings/project-replay) use 10% sampling and the total privacy preset, with console log and network capture off. Enable recordings in your own PostHog project if you use a separate project. Set the project trigger group to match the sessions you want to record and keep the intended sample rate in mind. The Zasp sample rate takes precedence over the project sample rate. Project replay triggers still apply. Leave console log and network payload collection off. [PostHog recording controls](https://posthog.com/docs/session-replay/how-to-control-which-sessions-you-record)
+
+#### What's in the event stream
+
+| Event | What to look at |
+| --- | --- |
+| `feature_viewed` | Signed-in console screens. Break down by `feature`, a static route such as `/connectors`. |
+| `console_interaction` | Instrumented UI actions within a screen. Use `feature`, `interaction` and `detail` to see what people do after landing. |
+| `api_operation` | Registered API operations from authenticated console sessions and product API tokens. Use `operation` (the operation ID), `surface` (`web` or `api`), `method`, `status`, `status_class`, `outcome` and `duration_ms`. Outcomes are `succeeded`, `redirected`, `rejected` and `failed`. |
+| `$exception` | Sanitized browser and server errors. Open Error Tracking to inspect frequency by issue. The API reports 5xx failures by operation and status. |
+| `$feature_flag_called` | A flag value read by the app. Filter by `$feature_flag` and break down by `$feature_flag_response`. |
+
+The existing `workflow_action` and `workflow_usage` events count organizations. They include successful operations from authenticated browser sessions, grouped by `source`.
 
 | Event | Workflow | Values of `source` |
 | --- | --- | --- |
@@ -706,9 +730,66 @@ The API captures successful operations from authenticated browser sessions. In P
 | `workflow_action` | Manage a policy or finding | `policy_created`, `policy_rolled_out`, `finding_updated` |
 | `workflow_usage` | Read an overview, investigation, or report | `home_summary_read`, `finding_detail_read`, `audit_log_read`, `compliance_coverage_read` |
 
-For example, define a PostHog Action named **Integration created** matching `workflow_action` where `source` equals `integration_created`. Define **Sync requested** the same way with `integration_sync_requested`. Use those Actions as successive funnel steps to measure how many organizations that created an integration went on to request a sync. A sync request counts when the API accepts it for processing. A usage read counts when the API serves the data, so refreshing a view can count again.
+Console events use a stable, project- and organization-scoped pseudonym for each signed-in user. Matching web API events use the same identity. The browser creates a minimal PostHog person profile for user insights and supplies no name, email or account details. Use `surface=web` for people and report `surface=api` on its own for API token activity.
 
-Each event carries a project-specific pseudonym for the organization. Unique counts therefore measure organizations. Person profiles and GeoIP enrichment are disabled. Capture runs server-side with a fixed set of properties. Requests, credentials, member details and security evidence stay out of the event. Delivery is best effort. Counts can understate activity during an outage or a burst of requests.
+Analytics use a fixed schema and leave out credentials, request bodies, user-entered text, prompts, raw security evidence, resource IDs and URL query strings. GeoIP enrichment is disabled. Replay records interaction with the shell and blocks console content and scope selectors. It masks text and inputs and omits network payloads and console logs. Delivery is best effort, and missing coverage during an outage can affect counts.
+
+#### Who came back this week?
+
+The [Zasp product usage dashboard](https://us.posthog.com/project/795548/dashboard/2465588) in project `795548` has four tables covering weekly active and returning users, feature adoption, console interactions, and API outcomes. You can also use the built-in Product Analytics insights below. Use `feature_viewed` as the activity event so background API polling doesn't count as a visit. [PostHog dashboards](https://posthog.com/docs/product-analytics/dashboards)
+
+| Insight | Settings |
+| --- | --- |
+| Weekly active users | Trends, `feature_viewed`, Unique users, weekly. This is the count of signed-in users who opened a feature at least once that week. |
+| Weekly returning users | Lifecycle, `feature_viewed`, weekly, by user. The **Returning** series counts users active in the previous week and the current week. **Resurrecting** shows people who came back after a gap. |
+| Week 1, 2 and 4 retention | Retention, `feature_viewed` as start and return event, weekly, by user. Pick **First ever occurrence** for new-user cohorts or **Recurring** to measure everyone who used the product each week. For feature retention, filter both events to the same `feature`. |
+
+The current week is partial. Compare complete weeks when you use these numbers to make a decision. [Lifecycle](https://posthog.com/docs/product-analytics/lifecycle) · [Retention](https://posthog.com/docs/product-analytics/retention)
+
+For the two counts in one table, paste this query in a SQL insight. Weeks start Monday in the PostHog project time zone. It reads 13 weeks so the first of the 12 reported weeks can match the week before it. [PostHog SQL editor](https://posthog.com/docs/data-warehouse/sql)
+
+```sql
+WITH user_weeks AS (
+    SELECT DISTINCT
+        distinct_id,
+        toStartOfWeek(timestamp, 1) AS week_start
+    FROM events
+    WHERE event = 'feature_viewed'
+      AND timestamp >= toDateTime(toStartOfWeek(now(), 1)) - INTERVAL 13 WEEK
+      AND timestamp < toDateTime(toStartOfWeek(now(), 1))
+), activity AS (
+    SELECT
+        week_start,
+        lagInFrame(week_start, 1) OVER (
+            PARTITION BY distinct_id ORDER BY week_start
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ) AS previous_active_week
+    FROM user_weeks
+)
+SELECT
+    week_start,
+    count() AS weekly_active_users,
+    sum(if(previous_active_week = week_start - INTERVAL 1 WEEK, 1, 0)) AS weekly_returning_users
+FROM activity
+WHERE week_start >= toStartOfWeek(now(), 1) - INTERVAL 12 WEEK
+GROUP BY week_start
+ORDER BY week_start WITH FILL
+    FROM toStartOfWeek(now(), 1) - INTERVAL 12 WEEK
+    TO toStartOfWeek(now(), 1)
+    STEP INTERVAL 1 WEEK
+```
+
+#### Where do people get stuck?
+
+- **Feature adoption.** Add a Unique users Trend on `feature_viewed` with a `feature` breakdown. Open a second Trend on `console_interaction` for a screen with a lot of visits. A screen can be widely visited while the control you care about is rarely used. [PostHog Trends](https://posthog.com/docs/product-analytics/trends/overview)
+- Build a connector funnel from `feature_viewed` where `feature=/connectors`, to `api_operation` where `operation=createIntegration` and `outcome=succeeded`, then `api_operation` where `operation=syncIntegration` and `outcome=succeeded`. On that last step, success means the API accepted the request. Use a separate organization funnel on the `workflow_action` sources `integration_created` and `integration_sync_requested` when several members may share the setup work. [PostHog funnels](https://posthog.com/docs/product-analytics/funnels)
+- **Failures.** In Trends, filter `api_operation` to `outcome=failed` or `outcome=rejected` and break down by `operation`. Compare with total attempts for the same operation. Open Error Tracking to see how often a 5xx issue occurs. For a browser exception with a replay, open the recording from its issue. [Error Tracking issues](https://posthog.com/docs/error-tracking/managing-issues)
+
+#### Try the flag and verify capture
+
+Zasp’s project has a [`console-overview-setup-guide` Boolean flag](https://us.posthog.com/project/795548/feature-flags/1192583) at 100% rollout. Use the same key if you manage your own PostHog project. It controls the optional setup guide on the console Overview screen. The guide defaults to visible when PostHog flags are disabled or no value is available. To test hiding it for one user, add a first condition matching the pseudonymous `distinct_id` from their events at 0% rollout, then add an everyone condition at 100%. Turn on **Stop evaluation at first matching condition set** so the first condition returns `false` for the test user. Compare `$feature_flag_called` with what you see on Overview. [Creating PostHog feature flags](https://posthog.com/docs/feature-flags/creating-feature-flags)
+
+Sign in to a deployment with capture enabled, open **Tools & MCP**, and click **Add-ons**. In the project's **Activity > Live** view, check for `feature_viewed` on `/inventory/tools` and `console_interaction` with `interaction=tools_section_viewed` and `detail=addons`. Expand an adjacent `api_operation` to check the operation and outcome. In a sampled test session, open the replay and verify that the shell is visible and the sensitive content is blocked. Turn PostHog off for the test deployment and confirm a fresh browser session sends zero requests to PostHog. [PostHog Activity](https://posthog.com/docs/activity)
 
 ## Health checks
 

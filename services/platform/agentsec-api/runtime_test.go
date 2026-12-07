@@ -151,6 +151,39 @@ func TestPostHogRuntimeOptIn(t *testing.T) {
 	}
 }
 
+func TestPostHogBrowserDefaultsAndDeploymentKillSwitch(t *testing.T) {
+	env := fixtureRuntimeEnvironment()
+	env["ZASP_POSTHOG_HOST"] = "https://us.i.posthog.com"
+	env["ZASP_POSTHOG_PROJECT_KEY"] = "phc_fixture"
+	load := func() (RuntimeConfig, error) { return loadRuntimeConfig(func(key string) string { return env[key] }) }
+	config, err := load()
+	if err != nil || config.PostHogBrowserEnabled || !config.PostHogErrorTracking || !config.PostHogFeatureFlags {
+		t.Fatal("expected opt-in browser analytics and default error tracking and flags")
+	}
+	env["ZASP_POSTHOG_BROWSER_ENABLED"] = "true"
+	config, err = load()
+	if err != nil || !config.PostHogBrowserEnabled || config.PostHogReplaySampleRate != 0.10 {
+		t.Fatal("browser capture did not receive the default replay sample rate")
+	}
+	env["ZASP_POSTHOG_REPLAY_SAMPLE_RATE"] = "0"
+	env["ZASP_POSTHOG_ERROR_TRACKING"] = "false"
+	env["ZASP_POSTHOG_FEATURE_FLAGS"] = "false"
+	config, err = load()
+	if err != nil || !config.PostHogBrowserEnabled || config.PostHogReplaySampleRate != 0 || config.PostHogErrorTracking || config.PostHogFeatureFlags {
+		t.Fatal("expected independent replay, error tracking and flag controls")
+	}
+	env["ZASP_POSTHOG_REPLAY_SAMPLE_RATE"] = "NaN"
+	if _, err = load(); !errors.Is(err, errInvalidRuntimeConfig) {
+		t.Fatal("non-numeric replay sampling was accepted")
+	}
+	env["ZASP_POSTHOG_ENABLED"] = "false"
+	env["ZASP_POSTHOG_PROJECT_KEY"] = "phx_fixture"
+	config, err = load()
+	if err != nil || config.PostHogProjectKey != "" || config.PostHogHost != "" || config.PostHogBrowserEnabled {
+		t.Fatal("deployment kill switch did not disable all PostHog configuration")
+	}
+}
+
 func TestRuntimeNangoConfigurationIsOptionalAllOrNothingAndPrivate(t *testing.T) {
 	config := fixtureRuntimeConfig()
 	if !validRuntimeConfig(config) {

@@ -4,7 +4,7 @@ import { signUpPath } from "../auth/browser-flow";
 import { DeploymentSignInLink } from "./DeploymentSignInLink";
 import { isSaaSCallback } from "../features/workflows/saasSignIn";
 import { AuthPage } from "./AuthPage";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { NavigationIcon } from "./NavigationIcon";
 import { ThemeControl } from "./ThemeControl";
@@ -24,7 +24,7 @@ import { APIAccessView } from "../features/identity/APIAccessView";
 import { IdentityAPIProvider } from "../features/identity/IdentityAPIProvider";
 import { IdentityAccessView } from "../features/identity/IdentityAccessView";
 import { ScopeOnboardingView } from "../features/identity/ScopeOnboardingView";
-import { FreeOrganizationHome, OrganizationPlanView, OrganizationSampleView, planPath, samplePath, useOrganizationPlan } from "../features/identity/OrganizationPlanView";
+import { FreeOrganizationHome, OrganizationPlanView, OrganizationSampleView, useOrganizationPlan } from "../features/identity/OrganizationPlanView";
 import { discoveryMessage } from "../auth/DiscoveryFlow";
 import { ProductionRiskView } from "../features/risk/ProductionRiskView";
 import { ProductionFixView } from "../features/risk/ProductionFixView";
@@ -42,47 +42,13 @@ import { ProductionIntegrationsView, ProductionPoliciesView } from "../features/
 import { ProductionWorkflowMutationProvider, useWorkflowMutationScopeLock } from "../features/workflows/useRetainedWorkflowMutation";
 import { Button, LoadingState } from "./ui";
 import { ProductionGlobalSearch } from "./ProductionGlobalSearch";
-import { applicationInventoryPath, deviceFleetLocation, enrollSensorLocation, parseActivityLink, repositoryInventoryPath } from "../domain/activity-links";
+import { applicationInventoryPath, deviceFleetLocation, enrollSensorLocation, parseActivityLink } from "../domain/activity-links";
 import { parseCatalogLink } from "../domain/coverage-links";
 import { parseComplianceLink } from "../domain/compliance-links";
+import { planPath, productionRoutes, samplePath } from "../domain/production-routes";
+import { setConsoleFeature } from "../analytics/browser";
 
 const authorizationPendingRetryDelaysMs = [200, 500, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000];
-
-// The sidebar follows the order a security team works in: see what exists,
-// see what is wrong with it, test it, protect it, investigate, then the
-// plumbing (sources and settings).
-const productionRoutes = [
-  { path: "/", label: "Overview", capability: "inventory.read", group: "" },
-  { path: applicationInventoryPath, label: "Applications", capability: "inventory.read", group: "Inventory" },
-  { path: "/discovery/assets", label: "Agents", capability: "inventory.read", group: "Inventory" },
-  { path: repositoryInventoryPath, label: "Repositories", capability: "inventory.read", group: "Inventory" },
-  { path: "/inventory/tools", label: "Tools & MCP", capability: "inventory.read", group: "Inventory" },
-  { path: "/identities", label: "Identities", capability: "inventory.read", group: "Inventory" },
-  { path: "/inventory/runtimes", label: "Runtimes", capability: "inventory.read", group: "Inventory" },
-  { path: "/violations", label: "Findings", capability: "findings.read", group: "Risk" },
-  { path: fixPath, label: "Fix", capability: "findings.read", group: "Risk" },
-  { path: "/exposure/attack-paths", label: "Attack Paths", capability: "attack-paths.read", group: "Risk" },
-  { path: "/compliance/evidence", label: "Compliance", capability: "compliance.read", group: "Risk" },
-  { path: "/red-team/results", label: "Red Team", capability: "red-team.read", group: "Test" },
-  { path: "/test/attack-lab", label: "Attack Lab", capability: "red-team.read", group: "Test" },
-  { path: "/policies", label: "Policies", capability: "policies.read", group: "Protect" },
-  { path: "/protect/guardrails", label: "Guardrails", capability: "policies.read", group: "Protect" },
-  { path: "/protect/security-agents", label: "Security agents", capability: "security-agents.read", group: "Protect" },
-  { path: "/protect/approvals", label: "Approvals", capability: "security-agents.read", group: "Protect" },
-  { path: "/investigate/sessions", label: "Sessions", capability: "sessions.read", group: "Investigate" },
-  { path: "/administration/audit-log", label: "Audit Log", capability: "audit.read", group: "Investigate" },
-  { path: "/connectors", label: "Integrations", capability: "integrations.read", group: "Sources" },
-  { path: "/integrations/sensors", label: "Sensors", capability: "sensors.read", group: "Sources" },
-  { path: planPath, label: "Plan & usage", capability: "organization.plan.read", group: "Settings" },
-  { path: samplePath, label: "Sample data", capability: "organization.plan.read", group: "Settings" },
-  { path: "/administration/identity-access", label: "Identity & Access", capability: "identity.manage", group: "Settings" },
-  { path: "/administration/api-access", label: "API Access", capability: "api-access.manage", group: "Settings" },
-  { path: "/administration/data-retention", label: "Data & Retention", capability: "compliance.read", group: "Settings" },
-  { path: "/administration/ai-controls", label: "AI & Models", capability: "compliance.read", group: "Settings" },
-  { path: "/administration/recovery", label: "Recovery", capability: "recovery.read", group: "Settings" },
-  { path: "/administration/external-data-flows", label: "External Data Flows", capability: "system.read", group: "Settings" },
-  { path: "/administration/system-health", label: "System Health", capability: "system.read", group: "Settings" },
-] as const;
 
 function ProductionComplianceSurface({ session, location, navigate }: {
   session: Extract<SessionContextValue, { status: "authenticated" }>;
@@ -302,6 +268,11 @@ function ProductionAppContent({ discovery, salesURL }: { discovery?: DiscoveryFl
   const routes = useMemo(() => session.status === "authenticated"
     ? productionRoutes.filter(route => hasProductionCapability(session, route.capability) ||
       route.path === "/protect/approvals" && session.hasCapability("findings.read") || route.path === "/" && (isFreeHome || planPending && session.hasCapability("organization.plan.read"))) : [], [session, isFreeHome, planPending]);
+  const visiblePath = routes.find((route) => route.path === path)?.path ?? routes[0]?.path;
+  const analyticsIdentity = session.status === "authenticated" ? `${session.organizationID}/${session.principal.id}` : null;
+  useLayoutEffect(() => {
+    setConsoleFeature(analyticsIdentity ? visiblePath ?? null : null);
+  }, [analyticsIdentity, visiblePath]);
   useEffect(() => {
     const syncLocation = () => {
       const { pathname, search, hash } = window.location;
@@ -367,9 +338,8 @@ function ProductionAppContent({ discovery, salesURL }: { discovery?: DiscoveryFl
     </AuthPage>;
   }
   if (session.status !== "authenticated") return null;
-  if (routes.length === 0) return <AuthPage><h1>No product capabilities</h1><p>Your account has no enabled product routes in this scope.</p><ProductionScopeSelector /><ProductionSignOutControl /></AuthPage>;
+  if (!visiblePath) return <AuthPage><h1>No product capabilities</h1><p>Your account has no enabled product routes in this scope.</p><ProductionScopeSelector /><ProductionSignOutControl /></AuthPage>;
   const routeGroups = routes.reduce<{ label: string; routes: (typeof routes)[number][] }[]>((groups, route) => { const last = groups[groups.length - 1]; if (last && last.label === route.group) last.routes.push(route); else groups.push({ label: route.group, routes: [route] }); return groups; }, []);
-  const visiblePath = routes.some((route) => route.path === path) ? path : routes[0].path;
   const navigate = (nextLocation: string) => {
     const nextPath = nextLocation.split(/[?#]/, 1)[0];
     if (!routes.some(route => route.path === nextPath)) return;

@@ -292,6 +292,20 @@ local_up() {
 
 local_start() {
   [ "$#" -eq 0 ] || die "usage: zasp start"
+  if [ "${ZASP_POSTHOG_ENABLED:-}" = true ]; then
+    if [ -z "${ZASP_POSTHOG_HOST+x}" ]; then
+      local posthog_host="${POSTHOG_HOST:-https://us.i.posthog.com}"
+      posthog_host="${posthog_host%/}"
+      case "$posthog_host" in
+        https://us.posthog.com|https://app.posthog.com) posthog_host=https://us.i.posthog.com ;;
+        https://eu.posthog.com) posthog_host=https://eu.i.posthog.com ;;
+      esac
+      export ZASP_POSTHOG_HOST="$posthog_host"
+    fi
+    if [ -z "${ZASP_POSTHOG_PROJECT_KEY+x}" ] && [ -z "${ZASP_POSTHOG_PROJECT_KEY_FILE+x}" ] && [ -n "${POSTHOG_API_KEY:-}" ]; then
+      export ZASP_POSTHOG_PROJECT_KEY="$POSTHOG_API_KEY"
+    fi
+  fi
   run "$LOCAL_STACK" start || die "not everything started (see above, and ./zasp logs)"
   [ "${ZASP_DRY_RUN:-0}" = "0" ] || return 0
   if ! local_bootstrapped; then

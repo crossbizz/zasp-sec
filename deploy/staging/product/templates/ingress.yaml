@@ -1,6 +1,6 @@
 {{- define "zasp.productIngress.securityHeaders" -}}
 add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
-add_header Content-Security-Policy "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; connect-src 'self'{{ with include "zasp.privateAddonWorker.origin" . }} {{ . }}{{ end }}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" always;
+add_header Content-Security-Policy "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; connect-src 'self'{{ range .connectOrigins }} {{ . }}{{ end }}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" always;
 add_header X-Frame-Options "DENY" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "no-referrer" always;
@@ -38,6 +38,26 @@ spec:
 {{- if ne .Values.global.publicOrigin (printf "https://%s" $host) -}}
 {{- fail "global.publicOrigin must exactly match ingress TLS origin" -}}
 {{- end }}
+{{- $connectOrigins := list -}}
+{{- with include "zasp.privateAddonWorker.origin" . -}}
+  {{- $connectOrigins = append $connectOrigins . -}}
+{{- end -}}
+{{- $posthog := .Values.posthog | default dict -}}
+{{- if and $posthog.enabled (eq (toString $posthog.browserEnabled) "true") -}}
+  {{- $origin := required "posthog.host is required" $posthog.host | trimSuffix "/" -}}
+  {{- $dns := `^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(:[1-9][0-9]{0,4})?$` -}}
+  {{- $port := regexFind `:[0-9]+$` $origin | trimPrefix ":" | atoi -}}
+  {{- if or (not (regexMatch $dns $origin)) (gt $port 65535) -}}
+    {{- fail "posthog.host must be an exact HTTPS DNS origin" -}}
+  {{- end -}}
+  {{- $origin = trimSuffix ":443" $origin -}}
+  {{- $connectOrigins = append $connectOrigins $origin -}}
+  {{- if eq $origin "https://us.i.posthog.com" -}}
+    {{- $connectOrigins = append $connectOrigins "https://us-assets.i.posthog.com" -}}
+  {{- else if eq $origin "https://eu.i.posthog.com" -}}
+    {{- $connectOrigins = append $connectOrigins "https://eu-assets.i.posthog.com" -}}
+  {{- end -}}
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -52,7 +72,7 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "30"
     nginx.ingress.kubernetes.io/configuration-snippet: |
-      {{- include "zasp.productIngress.securityHeaders" . | nindent 6 }}
+      {{- include "zasp.productIngress.securityHeaders" (dict "connectOrigins" $connectOrigins) | nindent 6 }}
 spec:
   ingressClassName: {{ .Values.ingress.className | quote }}
   tls:
@@ -83,7 +103,7 @@ metadata:
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
     nginx.ingress.kubernetes.io/enable-access-log: "false"
     nginx.ingress.kubernetes.io/configuration-snippet: |
-      {{- include "zasp.productIngress.securityHeaders" . | nindent 6 }}
+      {{- include "zasp.productIngress.securityHeaders" (dict "connectOrigins" (list)) | nindent 6 }}
 spec:
   ingressClassName: {{ .Values.ingress.className | quote }}
   tls:
@@ -112,7 +132,7 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "30"
     nginx.ingress.kubernetes.io/configuration-snippet: |
-      {{- include "zasp.productIngress.securityHeaders" . | nindent 6 }}
+      {{- include "zasp.productIngress.securityHeaders" (dict "connectOrigins" $connectOrigins) | nindent 6 }}
 spec:
   ingressClassName: {{ .Values.ingress.className | quote }}
   tls:

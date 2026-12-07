@@ -20,8 +20,9 @@ import { useRetainedWorkflowMutation } from "./useRetainedWorkflowMutation";
 import { Time } from "../../components/time";
 import { isSaaSCallback } from "./saasSignIn";
 import { ConnectorCatalog } from "./ConnectorCatalog";
-import { organizationPlanQuery, planConnectionUsage, planPath } from "../identity/OrganizationPlanView";
+import { organizationPlanQuery, planConnectionUsage } from "../identity/OrganizationPlanView";
 import { organizationPlanMessage } from "../identity/organization-plan-errors";
+import { planPath } from "../../domain/production-routes";
 
 type Feedback = { tone: "status" | "alert"; message: string } | null;
 type PolicyMutationIntent =

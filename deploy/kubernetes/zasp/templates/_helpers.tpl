@@ -137,6 +137,12 @@ Arguments: root, name, image, args (list).
     - { name: ZASP_POSTHOG_HOST, value: {{ required "posthog.host is required" .root.Values.posthog.host | quote }} }
     - name: ZASP_POSTHOG_PROJECT_KEY
       valueFrom: { secretKeyRef: { name: {{ required "posthog.existingSecret is required" .root.Values.posthog.existingSecret | quote }}, key: project-key } }
+    - { name: ZASP_POSTHOG_ERROR_TRACKING, value: {{ .root.Values.posthog.errorTracking | quote }} }
+    {{- if eq (toString .root.Values.posthog.browserEnabled) "true" }}
+    - { name: ZASP_POSTHOG_BROWSER_ENABLED, value: "true" }
+    - { name: ZASP_POSTHOG_REPLAY_SAMPLE_RATE, value: {{ .root.Values.posthog.replaySampleRate | quote }} }
+    - { name: ZASP_POSTHOG_FEATURE_FLAGS, value: {{ .root.Values.posthog.featureFlags | quote }} }
+    {{- end }}
     {{- end }}
     {{- if $console }}
     - { name: ZASP_DEPLOYMENT_ADMIN_ID, value: {{ .root.Values.deploymentAdmin.id | default (include "zasp.host" .root) | quote }} }

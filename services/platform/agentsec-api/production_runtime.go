@@ -623,7 +623,10 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 		connectorResources = append(connectorResources, transportCloser{transport: gateway.Client.Transport.(*http.Transport)})
 	}
 	if config.PostHogHost != "" {
-		tracker, err := producttelemetry.NewPostHog(config.PostHogHost, config.PostHogProjectKey)
+		tracker, err := producttelemetry.NewPostHogWithOptions(config.PostHogHost, config.PostHogProjectKey, producttelemetry.PostHogOptions{
+			IdentityKey: []byte(config.WorkflowSigningKey), BrowserEnabled: config.PostHogBrowserEnabled,
+			ReplaySampleRate: config.PostHogReplaySampleRate, ErrorTracking: config.PostHogErrorTracking, FeatureFlags: config.PostHogFeatureFlags,
+		})
 		if err != nil {
 			return RuntimeDependencies{}, markRuntimeDependencyFailure("production-handlers", errRuntimeUnavailable)
 		}
