@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
 import type { RelationshipGraphCoverage, RelationshipGraphEdge, RelationshipGraphObservation, RelationshipGraphPage } from "../../../apps/web/api/generated";
 import { createRelationshipReader, type GraphDirection, type GraphState, type RelationshipReader } from "../../../apps/web/api/relationship-graph";
 import { useAPI } from "../../api/APIProvider";
 import { EvidenceGraph, type EvidenceEdge, type EvidenceNode } from "../../components/EvidenceGraph";
 import { Time } from "../../components/time";
+import { Button, Select } from "../../components/ui";
 import { activityLink, type ActivityScope } from "../../domain/activity-links";
 
 type ExplorerProps = {
@@ -24,6 +26,31 @@ const words = (value: string) => value.replaceAll("_", " ");
 const providerNames: Record<string, string> = { aws: "AWS", code_cloud: "Code to cloud", microsoft: "Microsoft", gcp: "Google Cloud", github: "GitHub", mcp: "MCP", saas: "SaaS", kubernetes: "Kubernetes", salesforce: "Salesforce", okta: "Okta" };
 const providerName = (value: string) => providerNames[value] ?? value;
 const evidenceNames: Record<string, string> = { observed: "Observed activity", configured: "Configured", inventory: "Inventory relationship", runtime: "Observed activity", gateway_decision: "Gateway decision", destination_result: "Observed destination result" };
+const directionLabels = { both: "Both directions", incoming: "Incoming", outgoing: "Outgoing" };
+
+function loadedRelationships(expansion: Expansion, unavailable: ReadonlySet<string>) {
+  const page = expansion.pages.at(-1);
+  if (!page) return;
+  const count = new Set(expansion.pages.flatMap(batch => batch.items
+    .filter(edge => !unavailable.has(edge.from_id) && !unavailable.has(edge.to_id)).map(edge => edge.id))).size;
+  const partial = unavailable.size === 0 && page.total_count > count;
+  return { direction: expansion.direction, count, partial, label: partial ? `${count} of ${page.total_count}` : String(count) };
+}
+
+function relationshipCountSummary(expansions: readonly Expansion[], unavailable: ReadonlySet<string>) {
+  const loaded = expansions.flatMap(expansion => loadedRelationships(expansion, unavailable) ?? []);
+  const both = loaded.find(item => item.direction === "both");
+  const directions = loaded.filter(item => item.direction !== "both");
+  // Directional queries can overlap a combined query, so their counts cannot be added.
+  if (directions.length === 2) return "Relationships loaded · " + directions
+    .sort((a, b) => a.direction.localeCompare(b.direction))
+    .map(item => `${directionLabels[item.direction]} ${item.label}`).join(" · ");
+  const item = both ?? directions[0];
+  if (!item) return null;
+  const countText = item.count === 0 && !item.partial ? "No relationships loaded"
+    : `${item.label} ${!item.partial && item.count === 1 ? "relationship" : "relationships"} loaded`;
+  return `${countText} · ${directionLabels[item.direction]}`;
+}
 
 function statusLabel(edge: RelationshipGraphEdge) {
   if (edge.state === "unknown") return "Currently unknown";
@@ -60,8 +87,18 @@ function ObservationDetails({ edge, stale, activityScope, onNavigate }: {
   const kinds = new Set([edge.evidence_kind, ...edge.history.flatMap(row => row.evidence_kind && row.state === "present" ? [row.evidence_kind] : [])]);
   const runtime = [...kinds].filter(kind => ["runtime", "observed", "destination_result"].includes(kind) && kind !== edge.evidence_kind);
   return <div className="relationship-explorer__row">
-    <button type="button" className="row-title" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>{edge.from.name} → {edge.to.name} · {words(edge.type)} · <strong>{statusLabel(edge)}</strong>{stale && " · stale"}{change?.change === "recurrence" && " · recurrence"}{runtime.map(kind => " · " + evidenceNames[kind]).join("")} · <code>{edge.record_id}</code></button>
-    <div id={panel} hidden={!open}>
+    <button type="button" className="relationship-explorer__row-toggle" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>
+      <span className="relationship-explorer__row-copy">
+        <span className="relationship-explorer__endpoints">
+          <span>{edge.from.name}</span>{" "}
+          <ArrowRight size={14} aria-hidden="true" /><span className="sr-only">to</span>{" "}
+          <span>{edge.to.name}</span>
+        </span>
+        <span className="relationship-explorer__row-meta">{words(edge.type)} · <strong>{statusLabel(edge)}</strong>{stale && " · stale"}{change?.change === "recurrence" && " · recurrence"}{runtime.map(kind => " · " + evidenceNames[kind]).join("")}{" "}<span className="sr-only">· {edge.record_id}</span></span>
+      </span>
+      <ChevronDown size={16} aria-hidden="true" />
+    </button>
+    <div id={panel} hidden={!open} className="relationship-explorer__row-details">
     <dl className="detail-facts">
       <div><dt>Source</dt><dd>{providerName(edge.provider)} · {evidenceNames[edge.evidence_kind] ?? words(edge.evidence_kind)}</dd></div>
       <div><dt>Authority scope</dt><dd><code>{edge.authority_scope}</code></dd></div>
@@ -76,9 +113,10 @@ function ObservationDetails({ edge, stale, activityScope, onNavigate }: {
     {edge.history.length > 0 ? <>
       <table className="data-table" aria-label="Before and after verification"><thead><tr><th>Before</th><th>After</th></tr></thead>
         <tbody><tr><td>{before}</td><td>{observationCell(changeRecord)}</td></tr></tbody></table>
-      <h5>Verification history</h5>
-      {edge.history.length === 25 && <p>Showing up to 25 observations, including changes and the latest check.</p>}
-      <ol className="relationship-explorer__history">{edge.history.map((observation, index) => {
+      <details className="relationship-explorer__history-disclosure">
+        <summary>Verification history ({edge.history.length})</summary>
+        {edge.history.length === 25 && <p>Showing up to 25 observations, including changes and the latest check.</p>}
+        <ol className="relationship-explorer__history">{edge.history.map((observation, index) => {
         const previous = edge.history[index - 1];
         return <li key={JSON.stringify([observation.generation, observation.observed_at, index])}>
           <strong>{words(observation.change)}</strong> · {previous && previous.state !== observation.state && previous.state + " → "}{observation.state}
@@ -95,7 +133,8 @@ function ObservationDetails({ edge, stale, activityScope, onNavigate }: {
             ? <button type="button" className="row-title" onClick={() => onNavigate(activityLink({ kind: "run", id: observation.run_id! }, activityScope))}>Open Zasp run {observation.run_id}</button>
             : <>Zasp run <code>{observation.run_id}</code></>}</div>}
         </li>;
-      })}</ol>
+        })}</ol>
+      </details>
     </> : <p>No verification history is recorded for this relationship.</p>}
     </div>
   </div>;
@@ -113,13 +152,15 @@ export function RelationshipExplorer(props: ExplorerProps & { read: Relationship
   const [grouped, setGrouped] = useState(false);
   const [revision, setRevision] = useState(0);
   return <section aria-label="Relationship explorer" className="relationship-explorer">
-    <h3>Relationships and verification</h3>
-    <div className="relationship-explorer__filters">
-      <label>Relationship state <select value={state} onChange={event => setState(event.target.value as GraphState | "")}>
-        <option value="">All states</option><option value="present">Present</option><option value="removed">Removed</option><option value="unknown">Unknown</option>
-      </select></label>
-      <label><input type="checkbox" checked={grouped} onChange={event => setGrouped(event.target.checked)} /> Group objects by provider</label>
-      <button type="button" className="button button--secondary" onClick={() => setRevision(revision + 1)}>Refresh observations</button>
+    <div className="relationship-explorer__header">
+      <h3 className="relationship-explorer__title">Relationships and verification</h3>
+      <div className="relationship-explorer__filters">
+        <Select label="Relationship state" value={state} onChange={event => setState(event.target.value as GraphState | "")}>
+          <option value="">All states</option><option value="present">Present</option><option value="removed">Removed</option><option value="unknown">Unknown</option>
+        </Select>
+        <label className="relationship-explorer__group"><input type="checkbox" checked={grouped} onChange={event => setGrouped(event.target.checked)} /> Group objects by provider</label>
+        <Button type="button" variant="ghost" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={() => setRevision(revision + 1)}>Refresh observations</Button>
+      </div>
     </div>
     <GraphExpansion key={JSON.stringify([state, props.rootID, revision])} {...props} state={state || undefined} grouped={grouped} />
   </section>;
@@ -213,11 +254,14 @@ function GraphExpansion({ rootID, rootLabel, read, direction = "both", state, gr
     if (objects.has(id)) objects.set(id, { id, label: "Object outside your access", expandable: false });
   }
   const selected = !objects.has(selection) || objects.get(selection)?.expandable === false ? [...objects.values()].find(n => n.expandable !== false)?.id : selection;
+  const selectedObject = selected ? objects.get(selected) : undefined;
+  const queries = Object.entries(expansions);
+  const selectedStatus = relationshipCountSummary(queries.filter(([, expansion]) => expansion.root === selected).map(([, expansion]) => expansion), unavailable);
   const rows = [...relationships.values()];
   const incompleteCount = [...coverage.values()].filter(item => item.coverage !== "complete").length;
   const legacyEdges = state ? [] : (focus?.edges ?? []).filter(edge => !rows.some(row => row.from_id === edge.source && row.to_id === edge.target));
   const edges: EvidenceEdge[] = [...legacyEdges, ...rows.map(edge => ({
-    id: edge.id, source: edge.from_id, target: edge.to_id, kind: edgeKind(edge), label: words(edge.type) + " · " + statusLabel(edge),
+    id: edge.id, source: edge.from_id, target: edge.to_id, kind: edgeKind(edge), label: words(edge.type),
   }))];
   const expand = (queryDirection: GraphDirection) => {
     if (!selected) return;
@@ -228,30 +272,41 @@ function GraphExpansion({ rootID, rootLabel, read, direction = "both", state, gr
   return <>
     <EvidenceGraph label={focus ? "Focused relationship graph" : "Relationship graph"} nodes={[...objects.values()]} edges={edges}
       selectedID={selected} onSelect={select} grouped={grouped} listLabel={focus ? "Path steps" : "Graph objects"} />
-    {selected ? <p aria-live="polite"><span className="label">Selected object</span> {objects.get(selected)?.label} · <code>{selected}</code></p>
-      : <p role="status">No objects on this path are available for expansion.</p>}
-    <div className="button-row">
-      <button type="button" className="button button--secondary" disabled={!selected} onClick={() => expand("outgoing")}>What can this {selected && objects.get(selected)?.kind === "agent" ? "agent" : "object"} reach?</button>
-      <button type="button" className="button button--secondary" disabled={!selected} onClick={() => expand("incoming")}>Which agents can reach this resource?</button>
-    </div>
-    <div aria-live="polite">{Object.entries(expansions).map(([key, expansion]) => {
-      const page = expansion.pages.at(-1);
-      const next = page?.page_info.next_cursor ?? undefined;
+    {selectedObject ? <section aria-label="Selected object" className="relationship-explorer__selection">
+      <div className="relationship-explorer__selected-copy">
+        <div aria-live="polite">
+          <strong>{selectedObject.label}</strong>
+          {selectedStatus && <span>{selectedStatus}</span>}
+        </div>
+        <details key={selectedObject.id} className="relationship-explorer__object-id">
+          <summary>Object ID</summary><code>{selectedObject.id}</code>
+        </details>
+      </div>
+      <div className="button-row relationship-explorer__reach-actions">
+        <Button type="button" icon={<ArrowUpRight size={15} aria-hidden="true" />} onClick={() => expand("outgoing")}>What can this {selectedObject.kind === "agent" ? "agent" : "object"} reach?</Button>
+        <Button type="button" icon={<ArrowDownLeft size={15} aria-hidden="true" />} onClick={() => expand("incoming")}>Which agents can reach this resource?</Button>
+      </div>
+    </section> : <p role="status">No objects on this path are available for expansion.</p>}
+    {queries.some(([, expansion]) => expansion.loading) && <p className="relationship-explorer__message" role="status">Loading relationships…</p>}
+    {queries.map(([key, expansion]) => {
+      const next = expansion.pages.at(-1)?.page_info.next_cursor ?? undefined;
+      if (expansion.loading || !expansion.error && !next) return null;
       const rootName = unavailable.has(expansion.root) ? "Unavailable object" : objects.get(expansion.root)?.label ?? expansion.root;
-      const count = new Set(expansion.pages.flatMap(p => p.items.filter(row => !unavailable.has(row.from_id) && !unavailable.has(row.to_id)).map(row => row.id))).size;
-      return <div key={key}>
-        {expansion.loading ? <p role="status">Loading {rootName} relationships…</p> : expansion.error
-          ? <p role="alert">{expansion.error} <button type="button" onClick={() => void load(expansion.root, expansion.direction, next)}>Retry {rootName}</button></p>
-          : page && <p>{rootName} · {expansion.direction === "both" ? "both directions" : expansion.direction} · {count}{unavailable.size === 0 && ` of ${page.total_count}`} relationships loaded
-            {next && <> · <button type="button" onClick={() => void load(expansion.root, expansion.direction, next)}>Load more for {rootName}</button></>}
-          </p>}
+      const directionName = expansion.direction === "both" ? "" : ` (${expansion.direction})`;
+      return <div key={key} className="relationship-explorer__query">
+        {expansion.error && <span role="alert">{expansion.error}</span>}
+        <Button type="button" variant="ghost" onClick={() => void load(expansion.root, expansion.direction, next)}>
+          {expansion.error ? "Retry " : "Load more for "}{rootName}{directionName}
+        </Button>
       </div>;
-    })}</div>
-    <h4>Access and changes</h4>
-    {rows.length > 0 ? rows.map(edge => <ObservationDetails key={edge.id} edge={edge}
-      stale={Boolean(edge.fresh_until && Date.parse(edge.fresh_until) < now)} activityScope={activityScope} onNavigate={onNavigate} />)
-      : Object.values(expansions).length > 0 && Object.values(expansions).every(e => !e.loading && !e.error) && <p>No relationship evidence shown for this selection.</p>}
-    {coverage.size > 0 && <details><summary>Connector coverage ({coverage.size}{incompleteCount > 0 && `, ${incompleteCount} incomplete`})</summary>
+    })}
+    {rows.length > 0 ? <div className="relationship-explorer__evidence">
+      <h4>Access and changes</h4>
+      <div className="relationship-explorer__rows">{rows.map(edge => <ObservationDetails key={edge.id} edge={edge}
+        stale={Boolean(edge.fresh_until && Date.parse(edge.fresh_until) < now)} activityScope={activityScope} onNavigate={onNavigate} />)}</div>
+    </div> : focus && unavailable.size === 0 && queries.some(([, expansion]) => expansion.pages.some(page => page.items.length > 0)) &&
+      <p className="relationship-explorer__message">No observations match the focused path.</p>}
+    {coverage.size > 0 && <details className="relationship-explorer__coverage"><summary>Connector coverage ({coverage.size}{incompleteCount > 0 && `, ${incompleteCount} incomplete`})</summary>
       <ul>{[...coverage.entries()].map(([key, item]) => <li key={key}>{providerName(item.provider)}{item.capability && " · " + words(item.capability)} · <code>{item.authority_scope}</code> · {words(item.coverage)} · <Time value={item.checked_at} />
         <div>Source record <code>{item.record_id}</code>{item.sync_id && <> · Sync <code>{item.sync_id}</code></>}</div>
       </li>)}</ul></details>}

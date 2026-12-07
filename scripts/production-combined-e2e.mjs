@@ -646,6 +646,7 @@ try {
   assert.equal(riskPageRequests.findings.length, 2, "finding UI did not perform exactly two signed-keyset page requests");
   await assertResponsiveRiskLayout(browser.cdp, "Findings");
   await clickBrowserText(browser.cdp, "Production credential exposure 0001");
+  await clickBrowserText(browser.cdp, "Evidence");
   const findingDetail = await waitForBrowserText(browser.cdp, /Public production input/);
   assert.match(findingDetail, /Public production input/);
   assert.match(findingDetail, /pid_70000001-0000-4000-8000-000000000001/);
@@ -675,7 +676,7 @@ try {
   const recoveredFinding = await waitForBrowserText(browser.cdp, /Recover committed operations/);
   assert.match(recoveredFinding, /Update Finding/);
   assert.match(recoveredFinding, /Production credential exposure 0001/);
-  assert.equal(await browserHasInteractiveText(browser.cdp, /^(?:Mark under review|Accept risk|Retry retained finding update|Retry retained risk acceptance)$/i), false, "findings.write downgrade retained an interactive mutation or retry");
+  assert.equal(await browserHasInteractiveText(browser.cdp, /^(?:Mark under review|Accept risk…?|Retry retained finding update|Retry retained risk acceptance)$/i), false, "findings.write downgrade retained an interactive mutation or retry");
   const downgradedPatchCount = productAPIRequests.filter((request) => request.method === "PATCH" && request.path === "/api/v1/findings/pid_30000001-0000-4000-8000-000000000001").length;
   await delay(100);
   assert.equal(productAPIRequests.filter((request) => request.method === "PATCH" && request.path === "/api/v1/findings/pid_30000001-0000-4000-8000-000000000001").length, downgradedPatchCount, "capability downgrade emitted a hidden finding retry");
@@ -694,12 +695,13 @@ try {
   await reloadBrowser(browser.cdp);
   await waitForBrowserText(browser.cdp, /Production credential exposure 0102/);
   await clickBrowserText(browser.cdp, "Production credential exposure 0001");
-  const recoveredDetail = await waitForBrowserText(browser.cdp, /version 2/);
-  assert.match(recoveredDetail, /under review/);
+  const recoveredDetail = await waitForBrowserText(browser.cdp, /version 2/i);
+  assert.match(recoveredDetail, /under review/i);
+  await clickBrowserText(browser.cdp, "Accept risk…");
   await fillBrowserLabel(browser.cdp, "Risk acceptance reason", "Accepted production exception");
   await clickBrowserText(browser.cdp, "Accept risk");
   const acceptedFinding = await waitForBrowserText(browser.cdp, /Accepted production exception/);
-  assert.match(acceptedFinding, /accepted/);
+  assert.match(acceptedFinding, /accepted/i);
   const durableFinding = await command(path.join(postgresBin, "psql"), [dsn, "-At", "-c", `SELECT status || '|' || acceptance_reason || '|' || version || '|' ||
     (SELECT count(*) FROM zasp_workflow_receipts WHERE operation IN ('updateFinding','acceptFindingRisk') AND resource_id='pid_30000001-0000-4000-8000-000000000001' AND acknowledged_at IS NOT NULL)
     FROM zasp_risk_findings WHERE id='pid_30000001-0000-4000-8000-000000000001' AND organization_id='pid_10000001-0000-4000-8000-000000000001';`]);
@@ -716,15 +718,18 @@ try {
   delayRiskDetailResponses = true;
   await clickBrowserAria(browser.cdp, "Open attack path pid_40000001-0000-4000-8000-000000000001");
   await waitForScopeOverlap(() => delayedRiskDetailResponses.length === 2 && delayedRiskDetailResponses.every((entry) => entry.ready), "attack-path detail responses were not captured");
-  const initialPathDetail = await waitForBrowserText(browser.cdp, /Loading path detail/);
-  assert.match(initialPathDetail, /Loading break options/);
+  await waitForBrowserText(browser.cdp, /Loading path detail/);
+  await clickBrowserText(browser.cdp, "Break options");
+  await waitForBrowserText(browser.cdp, /Loading break options/);
   releaseRiskDetailResponse("path");
-  const partialPathDetail = await waitForBrowserText(browser.cdp, /State verified/);
+  await waitForBrowserAction(browser.cdp, `document.querySelector(".drawer__meta")?.textContent.includes("verified") === true`);
+  const partialPathDetail = await browserBodyText(browser.cdp);
   assert.match(partialPathDetail, /Loading break options/);
   releaseRiskDetailResponse("options", { status: 503, body: JSON.stringify({ code: "dependency_unavailable", message: "Injected break-option failure", retryable: true, correlation_id: "pid_eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }) });
   const pathDetail = await waitForBrowserText(browser.cdp, /Injected break-option failure/);
-  assert.match(pathDetail, /pid_70000001-0000-4000-8000-000000000001/, "Ranked break option evidence was not rendered");
   assert.doesNotMatch(pathDetail, /ticket|rerun|simulate/i);
+  await clickBrowserText(browser.cdp, "Evidence");
+  assert.match(await waitForBrowserText(browser.cdp, /Evidence ID/), /pid_70000001-0000-4000-8000-000000000001/, "Path evidence was not rendered");
   await clickBrowserAria(browser.cdp, "Close");
 
   delayedRiskDetailResponses.length = 0;
@@ -776,11 +781,13 @@ try {
   console.log("combined E2E: risk pagination, detail, recovery, acceptance, and persistence proven");
 
   await navigateBrowser(browser.cdp, `${publicOrigin}/policies`);
-  await waitForBrowserText(browser.cdp, /Durable scoped runtime controls/);
-  await waitForBrowserText(browser.cdp, /Paged policy 1000/);
-  assert.equal(await browserCountAriaPrefix(browser.cdp, "Open "), 1001, "policy UI did not traverse exactly 1001 stable IDs");
+  await waitForBrowserText(browser.cdp, /1001 total/);
+  await filterBrowserPolicies(browser.cdp, "Paged policy 1000");
+  await waitForBrowserText(browser.cdp, /1 of 1001 match/);
+  assert.equal(await browserCountAriaPrefix(browser.cdp, "Open "), 1, "policy filter did not find the exact record from the final page");
   assert.equal(workflowPageRequests.policies.length, 11, "policy UI pagination requested an extra or missing page");
   await clickBrowserText(browser.cdp, "Create policy");
+  await clickBrowserText(browser.cdp, "Save draft");
   await waitForBrowserText(browser.cdp, /exact operation and idempotency key are retained/);
   await reloadBrowser(browser.cdp);
   const recoveredMutation = await waitForBrowserText(browser.cdp, /Recover committed operations/);
@@ -788,6 +795,7 @@ try {
   assert.match(recoveredMutation, /Committed resource\s+policy-production/);
   assert.equal(await browserTextControlDisabled(browser.cdp, "Create policy"), true, "reloaded create was enabled before receipt reconciliation");
   await clickBrowserText(browser.cdp, "Acknowledge recovered result");
+  await filterBrowserPolicies(browser.cdp, "policy-production");
   await waitForBrowserText(browser.cdp, /Production runtime policy/);
   assert.equal(lostPolicyResponseKeys.length, 2);
   assert.equal(new Set(lostPolicyResponseKeys).size, 1, "two lost browser responses changed idempotency key");
@@ -798,13 +806,15 @@ try {
     (SELECT count(*) FROM zasp_workflow_receipts WHERE operation='createPolicy');`]);
   assert.equal(durableCounts.stdout.trim(), "1|2|2|1", "full reload recovery duplicated durable workflow state");
   await clickBrowserAria(browser.cdp, "Open Production runtime policy");
-  await waitForBrowserText(browser.cdp, /Policy detail · policy-production/);
-	await waitForBrowserText(browser.cdp, /Runtime decision history/);
+  await waitForBrowserText(browser.cdp, /Close policy details/);
+	await clickBrowserText(browser.cdp, "Runtime decisions");
 	await waitForBrowserText(browser.cdp, /pid_78000004-0000-4000-8000-000000000004/);
+	await clickBrowserText(browser.cdp, "Test");
 	await clickBrowserText(browser.cdp, "Simulate against runtime history");
 	await waitForBrowserText(browser.cdp, /1 matched historical actions · 0 would block/);
   assert.equal(policyHistoryRequests.filter((request) => request.method === "POST" && request.path === "/zasp-runtime-events-v1/_search").length, 1, "policy simulation did not perform exactly one bounded history query");
   injectLaterReceiptOnNextAcknowledgement = true;
+  await clickBrowserText(browser.cdp, "Rollout");
   await clickBrowserText(browser.cdp, "Roll to monitor");
   await waitForBrowserText(browser.cdp, /Policy is monitor\. Audit pid_/);
   const laterRecovery = await waitForBrowserText(browser.cdp, /Second-tab committed policy/);
@@ -821,8 +831,9 @@ try {
   await clickBrowserText(browser.cdp, "Acknowledge recovered result");
   await waitForBrowserMissing(browser.cdp, '[aria-label="Mutation recovery"]');
   assert.equal(await waitForBrowserControlDisabled(browser.cdp, "Create policy", false), false, "expired receipt left workflow mutations locked");
+  await filterBrowserPolicies(browser.cdp, "policy-production");
   await clickBrowserAria(browser.cdp, "Open Production runtime policy");
-  await waitForBrowserText(browser.cdp, /Policy detail · policy-production/);
+  await clickBrowserText(browser.cdp, "Rollout");
   await clickBrowserText(browser.cdp, "Enforce policy");
   await waitForBrowserText(browser.cdp, /Policy is enforced\. Audit pid_/);
 
@@ -1257,18 +1268,22 @@ try {
   await waitForBrowserSelectedOption(browser.cdp, "Authorized scope", "Production");
   await waitForBrowserText(browser.cdp, /Production credential exposure 0001/);
   await clickBrowserText(browser.cdp, "Production credential exposure 0001");
-  assert.match(await waitForBrowserText(browser.cdp, /Accepted production exception/), /accepted/);
+  assert.match(await waitForBrowserText(browser.cdp, /Accepted production exception/), /accepted/i);
   await clickBrowserAria(browser.cdp, "Close");
   await navigateBrowser(browser.cdp, `${publicOrigin}/exposure/attack-paths`);
   await clickBrowserAria(browser.cdp, "Open attack path pid_40000001-0000-4000-8000-000000000001");
-  assert.match(await waitForBrowserText(browser.cdp, /Remove node/), /pid_70000001-0000-4000-8000-000000000001/);
+  await clickBrowserText(browser.cdp, "Break options");
+  await waitForBrowserText(browser.cdp, /Remove node/);
+  await clickBrowserText(browser.cdp, "Evidence");
+  await waitForBrowserText(browser.cdp, /pid_70000001-0000-4000-8000-000000000001/);
   await clickBrowserAria(browser.cdp, "Close");
   await navigateBrowser(browser.cdp, `${publicOrigin}/policies`);
+  await filterBrowserPolicies(browser.cdp, "policy-production");
   const reloaded = await waitForBrowserText(browser.cdp, /Production runtime policy/);
   assert.match(reloaded, /Production runtime policy/);
   assert.doesNotMatch(reloaded, /Sign in to Zasp|Product API unavailable/);
   await clickBrowserAria(browser.cdp, "Open Production runtime policy");
-  assert.match(await waitForBrowserText(browser.cdp, /Policy detail · policy-production/), /enforced/);
+  assert.match(await waitForBrowserText(browser.cdp, /Close policy details/), /enforced/);
   await navigateBrowser(browser.cdp, `${publicOrigin}/connectors`);
   await waitForBrowserText(browser.cdp, /Paged integration 1001/);
   assert.equal(await browserHasAriaLabel(browser.cdp, "Open Generic Webhook"), false);
@@ -1285,7 +1300,8 @@ try {
   await waitForBrowserText(browser.cdp, /Bounded response definition/);
   await clickBrowserAria(browser.cdp, "Open Bounded response definition");
   const persistedSecurityAgent = await waitForBrowserText(browser.cdp, /Resource version/);
-  assert.match(persistedSecurityAgent, /finding · pid_10000003-0000-4000-8000-000000000003 · supervised/);
+  assert.match(persistedSecurityAgent, /Trigger\s+finding\s+Environments\s+pid_10000003-0000-4000-8000-000000000003\s+Autonomy\s+supervised/);
+  await clickBrowserText(browser.cdp, "Simulate and run");
   assert.equal(await browserHasInteractiveText(browser.cdp, /^(?:Simulate plan|Start supervised run)$/i), true);
   assert.equal(await browserHasInteractiveText(browser.cdp, /^(?:Approve|Reject|Cancel run)$/i), false);
   await navigateBrowser(browser.cdp, `${publicOrigin}/administration/audit-log`);
@@ -1552,6 +1568,7 @@ async function exerciseSecurityAgentSimulationBrowser(configuration) {
   await waitForBrowserText(cdp, /Resource version 2/);
   const definitionID = await sql(`SELECT definition_id FROM zasp_security_agent_definitions WHERE ${predicate} AND body->>'name'='Bounded response definition' AND activation='validated' AND deleted_at IS NULL`);
   assert.match(definitionID, /^pid_[0-9a-f-]{36}$/);
+  await clickBrowserText(cdp, "Simulate and run");
   await fillBrowserLabel(cdp, "Evidence ID", evidenceID);
   const simulationPath = `/api/v1/security-agents/${definitionID}/simulate`;
   let response, responseFailure;
@@ -1700,6 +1717,8 @@ SELECT organization_id,workspace_id,environment_id,run_id,1,decode(repeat('c',64
       assert.equal(context.rationale.state, state);
       if (state === "available") assert.equal(context.rationale.summary, summary);
     }
+    await clickBrowserText(cdp, "Execution");
+    await clickBrowserText(cdp, "Evidence");
     await waitForBrowserText(cdp, new RegExp(summary.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     await waitForBrowserAction(cdp, `(() => {
       const dialog = document.querySelector('[role="dialog"]');
@@ -1709,17 +1728,17 @@ SELECT organization_id,workspace_id,environment_id,run_id,1,decode(repeat('c',64
     const projection = await cdp.send("Runtime.evaluate", { expression: `(() => {
       const section = document.querySelector('section[aria-label="AI rationale"]');
       if (!section) return null;
-      const root = section.parentElement, style = getComputedStyle(section);
+      const root = section.closest('[role="dialog"]'), style = getComputedStyle(section);
       const heading = text => [...root.querySelectorAll('h3')].find(x => x.textContent === text);
       return { headings: [...root.querySelectorAll('h3')].map(x => x.textContent), rationale: section.querySelector('p:last-child')?.textContent,
         trigger: heading('Trigger')?.nextElementSibling?.textContent,
-        evidence: [...(heading('Evidence')?.nextElementSibling?.querySelectorAll('li') ?? [])].map(x => x.textContent),
+        evidence: [...(heading('Evidence records')?.nextElementSibling?.querySelectorAll('li') ?? [])].map(x => x.textContent),
         disclaimer: section.querySelector('.security-agent-rationale__disclaimer')?.textContent,
         steps: [...root.querySelectorAll('ol > li')].map(x => x.textContent),
         background: style.backgroundColor, border: style.borderLeftWidth, text: root.textContent };
     })()`, returnByValue: true });
     const displayed = projection.result?.value;
-    assert.deepEqual(displayed?.headings, ["Trigger", "Evidence", "AI rationale", "Plan", "Authorization and execution"]);
+    assert.deepEqual(displayed?.headings, ["Trigger", "Plan", "Authorization and execution", "Evidence records", "AI rationale"]);
     assert.equal(displayed.rationale, summary);
     assert.equal(displayed.trigger, `${context.trigger.kind} · ${context.trigger.id} · version ${context.trigger.version}`);
     assert.deepEqual(displayed.evidence, response.body.evidence_ids);
@@ -1739,19 +1758,21 @@ SELECT organization_id,workspace_id,environment_id,run_id,1,decode(repeat('c',64
       // Catch missing mounted links, wrong exact IDs/scope, and writes caused by
       // read-only navigation. Both directions use the actual API and database.
       const activityStart = productAPIRequests.length;
+      await clickBrowserText(cdp, "Related records");
       for (const [label, route, entity] of [
         [`Open finding ${evidenceID}`, "/violations", evidenceID],
         [`Open run ${runID}`, "/protect/security-agents", runID],
         [`Open finding ${evidenceID}`, "/violations", evidenceID],
       ]) {
-        await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === ${JSON.stringify(label)} && !button.disabled)`);
-        await clickBrowserText(cdp, label);
+        await clickBrowserAria(cdp, label);
         await waitForBrowserAction(cdp, `location.pathname === ${JSON.stringify(route)} && new URLSearchParams(location.search).get('entity_id') === ${JSON.stringify(entity)}`);
         const location = await cdp.send("Runtime.evaluate", { expression: `({path:location.pathname,query:Object.fromEntries(new URLSearchParams(location.search))})`, returnByValue: true });
         assert.deepEqual(location.result?.value, { path: route, query: { entity_id: entity, organization_id: organizationID, workspace_id: workspaceID, environment_id: environmentID } });
         await waitForBrowserScope(cdp, scope);
+        if (route === "/violations") await clickBrowserText(cdp, "Activity");
+        if (route === "/protect/security-agents") await clickBrowserText(cdp, "Related records");
       }
-      await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === ${JSON.stringify(`Open run ${runID}`)} && !button.disabled)`);
+      await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === ${JSON.stringify(`Open run ${runID}`)} && !button.disabled)`);
       const activityRequests = productAPIRequests.slice(activityStart);
       for (const required of [
         `/api/v1/findings/${evidenceID}`,
@@ -1803,18 +1824,21 @@ SELECT organization_id,workspace_id,environment_id,definition_id,trigger_id,'run
     await reloadBrowserPage(cdp);
     await waitForBrowserScope(cdp, scope);
     await clickBrowserAria(cdp, `Open run ${linkedRun}`);
+    await clickBrowserText(cdp, "Related records");
     for (const [button, expectedPath, expectedID] of [
       [`Open ${label} ${entity}`, route, entity],
       [`Open run ${linkedRun}`, "/protect/security-agents", linkedRun],
       [`Open ${label} ${entity}`, route, entity],
     ]) {
-      await clickBrowserText(cdp, button);
+      await clickBrowserAria(cdp, button);
       await waitForBrowserAction(cdp, `location.pathname === ${JSON.stringify(expectedPath)} && new URLSearchParams(location.search).get('entity_id') === ${JSON.stringify(expectedID)}`);
       const location = await cdp.send("Runtime.evaluate", { expression: "Object.fromEntries(new URLSearchParams(location.search))", returnByValue: true });
       assert.deepEqual(location.result?.value, { entity_id: expectedID, organization_id: organizationID, workspace_id: workspaceID, environment_id: environmentID });
       await waitForBrowserScope(cdp, scope);
+      if (expectedPath === "/exposure/attack-paths") await clickBrowserText(cdp, "Activity");
+      if (expectedPath === "/protect/security-agents") await clickBrowserText(cdp, "Related records");
     }
-    await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === ${JSON.stringify(`Open run ${linkedRun}`)} && !button.disabled)`);
+    await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === ${JSON.stringify(`Open run ${linkedRun}`)} && !button.disabled)`);
     const requests = productAPIRequests.slice(relationStart);
     for (const required of [detailPath, `/api/v1/security-agent-runs/${linkedRun}`, ...(kind === "session" ? [`/api/v1/sessions/${entity}/events`] : []), `/api/v1/security-agent-activity/${kind}/${entity}/runs`, `/api/v1/security-agent-runs/${linkedRun}/activity/${kind}`]) {
       assert.ok(requests.some(request => request.method === "GET" && request.path === required), `missing mounted ${kind} read ${required}`);
@@ -1826,13 +1850,13 @@ SELECT organization_id,workspace_id,environment_id,definition_id,trigger_id,'run
     await writeFile(screenshot, Buffer.from(capture.data, "base64"));
     console.log(`Activity ${kind} mounted roundtrip: ${JSON.stringify({ runID: linkedRun, entity, scope, requests, screenshot, seededPrerequisites: true, providerExecution: false })}`);
     if (kind === "session") {
-      const pageExpression = `[...document.querySelectorAll('.security-agent-activity__list button')].map(button => button.textContent.trim().replace(/^Open run /, ''))`;
+      const pageExpression = `[...document.querySelectorAll('.activity-records__list code')].map(code => code.textContent)`;
       const firstPage = [linkedRun, ...olderRuns.slice(1).reverse()];
       await waitForBrowserAction(cdp, `JSON.stringify(${pageExpression}) === ${JSON.stringify(JSON.stringify(firstPage))}`);
-      await clickBrowserText(cdp, "Next related page");
+      await clickBrowserAria(cdp, "Next related page");
       await waitForBrowserAction(cdp, `JSON.stringify(${pageExpression}) === ${JSON.stringify(JSON.stringify([olderRuns[0]]))}`);
-      await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Next related page' && button.disabled)`);
-      await clickBrowserText(cdp, "Previous related page");
+      await waitForBrowserAction(cdp, `document.querySelector('[aria-label="Next related page"]')?.disabled === true`);
+      await clickBrowserAria(cdp, "Previous related page");
       await waitForBrowserAction(cdp, `JSON.stringify(${pageExpression}) === ${JSON.stringify(JSON.stringify(firstPage))}`);
       const validLocation = await browserCurrentURL(cdp);
       const wrongScopeStart = productAPIRequests.length;
@@ -1892,6 +1916,7 @@ SELECT organization_id,workspace_id,environment_id,run_id,step_id,action_key,inp
     await waitForBrowserScope(cdp, scope);
     await waitForBrowserText(cdp, new RegExp(runID));
     await clickBrowserAria(cdp, `Open run ${runID}`);
+    await clickBrowserText(cdp, "Execution");
     await waitForScopeOverlap(() => response !== undefined || failure !== undefined, "recorded action response missing");
     if (failure) throw failure;
     assert.equal(response.status, 200);
@@ -2075,19 +2100,21 @@ UPDATE zasp_security_agent_approvals SET state='pending',requester_id='${evidenc
   await clickBrowserText(cdp, "Security agents");
   await waitForBrowserScope(cdp, scope);
   await clickBrowserAria(cdp, `Open run ${runID}`);
+  await clickBrowserText(cdp, "Related records");
   for (const [label, route, entity] of [
     [`Open audit record ${auditID}`, "/administration/audit-log", auditID],
     [`Open run ${runID}`, "/protect/security-agents", runID],
     [`Open audit record ${auditID}`, "/administration/audit-log", auditID],
   ]) {
-    await clickBrowserText(cdp, label);
+    await clickBrowserAria(cdp, label);
     await waitForBrowserAction(cdp, `location.pathname === ${JSON.stringify(route)} && new URLSearchParams(location.search).get('entity_id') === ${JSON.stringify(entity)}`);
     const location = await cdp.send("Runtime.evaluate", { expression: `({path:location.pathname,query:Object.fromEntries(new URLSearchParams(location.search))})`, returnByValue: true });
     assert.deepEqual(location.result?.value, { path: route, query: { entity_id: entity, organization_id: organizationID, workspace_id: workspaceID, environment_id: environmentID } });
     await waitForBrowserScope(cdp, scope);
+    if (route === "/protect/security-agents") await clickBrowserText(cdp, "Related records");
   }
   // Settle the initial detail before establishing the reload response boundary.
-  await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === ${JSON.stringify(`Open run ${runID}`)} && !button.disabled)`);
+  await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === ${JSON.stringify(`Open run ${runID}`)} && !button.disabled)`);
   let auditReloadResponse, auditReloadFailure;
   const auditReloadIDs = new Map();
   cdp.on("Network.responseReceived", event => {
@@ -2107,18 +2134,19 @@ UPDATE zasp_security_agent_approvals SET state='pending',requester_id='${evidenc
   assert.equal(auditReloadResponse.body.id, auditID);
   assert.equal(auditReloadResponse.body.run_id, runID);
   await waitForBrowserText(cdp, /approval_decided/);
-  await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === ${JSON.stringify(`Open run ${runID}`)} && !button.disabled)`);
+  await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === ${JSON.stringify(`Open run ${runID}`)} && !button.disabled)`);
   await cdp.send("Runtime.evaluate", { expression: "history.back()" });
   await waitForBrowserAction(cdp, `location.pathname === '/protect/security-agents' && new URLSearchParams(location.search).get('entity_id') === ${JSON.stringify(runID)}`);
   const backScope = await cdp.send("Runtime.evaluate", { expression: "Object.fromEntries(new URLSearchParams(location.search))", returnByValue: true });
   assert.deepEqual(backScope.result?.value, { entity_id: runID, organization_id: organizationID, workspace_id: workspaceID, environment_id: environmentID });
-  await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === ${JSON.stringify(`Open audit record ${auditID}`)} && !button.disabled)`);
+  await clickBrowserText(cdp, "Related records");
+  await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === ${JSON.stringify(`Open audit record ${auditID}`)} && !button.disabled)`);
   await cdp.send("Runtime.evaluate", { expression: "history.forward()" });
   await waitForBrowserAction(cdp, `location.pathname === '/administration/audit-log' && new URLSearchParams(location.search).get('entity_id') === ${JSON.stringify(auditID)}`);
   const forwardScope = await cdp.send("Runtime.evaluate", { expression: "Object.fromEntries(new URLSearchParams(location.search))", returnByValue: true });
   assert.deepEqual(forwardScope.result?.value, { entity_id: auditID, organization_id: organizationID, workspace_id: workspaceID, environment_id: environmentID });
   await waitForBrowserText(cdp, /approval_decided/);
-  await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === ${JSON.stringify(`Open run ${runID}`)} && !button.disabled)`);
+  await waitForBrowserAction(cdp, `[...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === ${JSON.stringify(`Open run ${runID}`)} && !button.disabled)`);
   const auditRequests = productAPIRequests.slice(auditReadStart);
   for (const required of [
     `/api/v1/security-agent-audit-events/${auditID}`,
@@ -2138,14 +2166,15 @@ UPDATE zasp_security_agent_approvals SET state='pending',requester_id='${evidenc
   const allAudits = [auditID, ...additionalAudits].sort();
   const beforeAuditPaging = await approvalSnapshot();
   const auditPagingStart = productAPIRequests.length;
-  await clickBrowserText(cdp, `Open run ${runID}`);
-  const auditCardExpression = `[...document.querySelectorAll('section.card')].find(card => card.querySelector('.card__title')?.textContent === 'Related audit records')`;
-  const auditPageExpression = `(() => {const card=${auditCardExpression};return [...(card?.querySelectorAll('.security-agent-activity__list button') ?? [])].map(button=>button.textContent.trim().replace(/^Open audit record /,''));})()`;
+  await clickBrowserAria(cdp, `Open run ${runID}`);
+  await clickBrowserText(cdp, "Related records");
+  const auditCardExpression = `document.querySelector('section[aria-label="Related audit records"]')`;
+  const auditPageExpression = `(() => {const card=${auditCardExpression};return [...(card?.querySelectorAll('.activity-records__list code') ?? [])].map(code=>code.textContent);})()`;
   await waitForBrowserAction(cdp, `JSON.stringify(${auditPageExpression}) === ${JSON.stringify(JSON.stringify(allAudits.slice(0, 20)))}`);
-  await waitForBrowserAction(cdp, `(() => {const card=${auditCardExpression};const button=[...(card?.querySelectorAll('button') ?? [])].find(button=>button.textContent.trim()==='Next related page');if(!button || button.disabled)return false;button.click();return true;})()`);
+  await waitForBrowserAction(cdp, `(() => {const button=${auditCardExpression}?.querySelector('[aria-label="Next related page"]');if(!button || button.disabled)return false;button.click();return true;})()`);
   await waitForBrowserAction(cdp, `JSON.stringify(${auditPageExpression}) === ${JSON.stringify(JSON.stringify(allAudits.slice(20)))}`);
-  await waitForBrowserAction(cdp, `(() => {const card=${auditCardExpression};return [...(card?.querySelectorAll('button') ?? [])].some(button=>button.textContent.trim()==='Next related page' && button.disabled);})()`);
-  await waitForBrowserAction(cdp, `(() => {const card=${auditCardExpression};const button=[...(card?.querySelectorAll('button') ?? [])].find(button=>button.textContent.trim()==='Previous related page');if(!button || button.disabled)return false;button.click();return true;})()`);
+  await waitForBrowserAction(cdp, `${auditCardExpression}?.querySelector('[aria-label="Next related page"]')?.disabled === true`);
+  await waitForBrowserAction(cdp, `(() => {const button=${auditCardExpression}?.querySelector('[aria-label="Previous related page"]');if(!button || button.disabled)return false;button.click();return true;})()`);
   await waitForBrowserAction(cdp, `JSON.stringify(${auditPageExpression}) === ${JSON.stringify(JSON.stringify(allAudits.slice(0, 20)))}`);
   const relationReads = [
     ...["finding", "attack_path", "session", "audit"].map(kind => `/api/v1/security-agent-runs/${runID}/activity/${kind}?limit=20`),
@@ -3149,9 +3178,10 @@ VALUES('${organizationID}','${workspaceID}','${environmentID}','${integrationID}
   const cdp=browser.cdp, scope="pid_10000001-0000-4000-8000-000000000001/pid_10000002-0000-4000-8000-000000000002/pid_10000003-0000-4000-8000-000000000003";
   await navigateBrowser(cdp,`${publicOrigin}/api/v1/session/start?return_to=%2Fpolicies`);await waitForBrowserScope(cdp,scope);
   assert.equal(observedSessionCookie,true);
-  await waitForBrowserText(cdp,/Durable scoped runtime controls/);
+  await waitForBrowserText(cdp,/Manage rules that monitor or block runtime actions/);
   console.log(`audit policy create readiness: ${JSON.stringify({disabled:await browserTextControlDisabled(cdp,"Create policy")})}`);
   await clickBrowserText(cdp,"Create policy");
+  await clickBrowserText(cdp,"Save draft");
   try { await waitForBrowserText(cdp,/Production runtime policy/); }
   catch(error) {
     try { console.log(`audit policy create failure state: ${JSON.stringify({disabled:await browserTextControlDisabled(cdp,"Create policy"),mutationWitnesses:auditMutationWitnesses.read().filter(witness=>witness.family==="policy").length})}`); }
@@ -4456,6 +4486,7 @@ SELECT jsonb_build_object(
 	await waitForBrowserText(cdp, /Resource version 2/);
 	await clickBrowserText(cdp, "Enable supervised execution");
 	await waitForBrowserText(cdp, /Resource version 3/);
+	await clickBrowserText(cdp, "Simulate and run");
 	await waitForBrowserText(cdp, /Start supervised run/);
 	await clickBrowserAria(cdp, "Close");
 
@@ -4822,6 +4853,7 @@ async function exerciseHomeDailyOperations(cdp, publicOrigin, dsn, approvalID, r
 	await waitForBrowserText(cdp, /Security agents/);
 	assert.doesNotMatch(await browserBodyText(cdp), /pid_9a000001-0000-4000-8000-000000000001|Foreign daily ops stale sensor/, "Home daily-ops route crossed tenant scope");
 	await clickBrowserAria(cdp, `Open run ${runID}`);
+	await clickBrowserText(cdp, "Execution");
 	assert.match(await waitForBrowserText(cdp, /No plan has been persisted/), /needs_human/);
 	await clickBrowserAria(cdp, "Close");
 
@@ -6816,21 +6848,30 @@ async function assertTypedInventoryBrowserState(cdp, publicOrigin) {
   await navigateBrowser(cdp, `${publicOrigin}/discovery/assets`);
   await waitForBrowserText(cdp, /Support agent/);
   await clickBrowserAria(cdp, "Open Support agent");
-  let detail = await waitForBrowserText(cdp, /Canonical record/);
-  assert.match(detail, /Source authority/);
-  assert.match(detail, /2 source observations/);
+  await waitForBrowserText(cdp, /Record summary/);
+  await clickBrowserText(cdp, "Evidence");
+  let detail = await waitForBrowserText(cdp, /Evidence and freshness/);
+  assert.match(detail, /Source observations\s+2/);
   assert.match(await browserCurrentURL(cdp), /inventory=pid_21000001-0000-4000-8000-000000000001/);
   await reloadBrowser(cdp);
-  detail = await waitForBrowserText(cdp, /Canonical record/);
+  detail = await waitForBrowserText(cdp, /Record summary/);
   assert.match(detail, /Support agent/);
   assert.match(await browserCurrentURL(cdp), /inventory=pid_21000001-0000-4000-8000-000000000001/);
   await navigateBrowser(cdp, `${publicOrigin}/inventory/repositories`);
   await waitForBrowserText(cdp, /Automation repository/);
   await clickBrowserAria(cdp, "Open Automation repository");
-  await waitForBrowserText(cdp, /Canonical record/);
+  await waitForBrowserText(cdp, /Record summary/);
   const repositoryID = new URL(await browserCurrentURL(cdp)).searchParams.get("inventory");
   assert.match(repositoryID ?? "", /^pid_[0-9a-f-]{36}$/);
   await navigateBrowser(cdp, `${publicOrigin}/inventory/tools?inventory=${repositoryID}`);
+  await waitForBrowserText(cdp, /Record summary/);
+  await clickBrowserText(cdp, "Evidence");
+  await waitForBrowserAction(cdp, `(() => {
+    const summary = [...document.querySelectorAll('.drawer summary')].find(element => element.textContent === 'Record identifiers');
+    if (!summary) return false;
+    summary.click();
+    return true;
+  })()`);
   detail = await waitForBrowserText(cdp, /Canonical record/);
   assert.match(detail, /Automation repository/);
   assert.ok(detail.includes(repositoryID), "legacy repository link did not preserve its canonical identity");
@@ -7263,6 +7304,10 @@ async function clickBrowserAria(cdp, label) {
 async function fillBrowserLabel(cdp, label, value) {
   await waitForBrowserAction(cdp, `(() => { const text = ${JSON.stringify(label)}; const value = ${JSON.stringify(value)}; const label = [...document.querySelectorAll('label')].find((candidate) => [...candidate.querySelectorAll('span')].some((span) => span.textContent?.trim() === text)); const control = label?.querySelector('input,textarea,select'); if (!control) return false; const prototype = control instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : control instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(prototype, 'value').set.call(control, value); control.dispatchEvent(new Event('input', { bubbles: true })); control.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   await cdp.send("Runtime.evaluate", { expression: "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))", awaitPromise: true, returnByValue: true });
+}
+
+async function filterBrowserPolicies(cdp, value) {
+  await waitForBrowserAction(cdp, `(() => { const control = document.querySelector('input[aria-label="Filter policies"]'); if (!control) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(control, ${JSON.stringify(value)}); control.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 }
 
 async function waitForBrowserAction(cdp, expression) {

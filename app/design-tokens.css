@@ -10,7 +10,7 @@
   --blue-hover: var(--action-hover);
   --blue-soft: #eff4fe;
   --blue-text: #366fae;
-  --bg: #ffffff;
+  --bg: #f8f9fc;
   --surface: #ffffff;
   --surface2: #f6f6f8;
   --text: #303030;
@@ -37,10 +37,11 @@
   --action-bg: #0064ed;
   --action-hover: #0056d8;
   --action-border: var(--action-bg);
-  --sidebar-width: 276px;
+  --sidebar-width: 244px;
   --sidebar-collapsed-width: 68px;
   --header-height: 64px;
-  --page-gutter: 20px;
+  --page-gutter: clamp(16px, 2vw, 32px);
+  --detail-gutter: clamp(16px, 2.5vw, 28px);
   --control-height: 36px;
   --filter-height: 38px;
   --row-height: 52px;
@@ -54,7 +55,7 @@
   --blue-hover: #91b8ff;
   --blue-soft: #28354c;
   --blue-text: #a5c3ff;
-  --bg: #1b1c21;
+  --bg: #17181d;
   --surface: #1b1c21;
   --surface2: #26272e;
   --text: #ededf0;

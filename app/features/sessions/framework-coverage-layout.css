@@ -29,6 +29,7 @@
 .coverage-results { min-width: 0; }
 .coverage-overview { padding: 1.25rem; }
 .coverage-heading, .coverage-matches { justify-content: space-between; }
+.coverage-heading > div { min-width: 0; overflow-wrap: anywhere; }
 .coverage-heading h2 { margin: 0; color: var(--text); font-size: 1.125rem; line-height: 1.4; font-weight: 600; }
 .coverage-heading p { margin: .25rem 0 0; color: var(--muted); font-size: .875rem; }
 .coverage-metrics {
@@ -49,7 +50,7 @@
 .coverage-matches span, .coverage-muted { color: var(--muted); }
 .coverage-no-matches { margin: 0; padding: 1.25rem; border-block-start: 1px solid var(--border); color: var(--muted); }
 .coverage-table-wrap { border-end-start-radius: var(--radius-panel); border-end-end-radius: var(--radius-panel); }
-.coverage-table { table-layout: fixed; white-space: normal; }
+.coverage-table.data-table { table-layout: fixed; white-space: normal; }
 .coverage-table > thead > tr > th:first-child { width: 36%; }
 .coverage-table > thead > tr > th:nth-child(2) { width: 17%; }
 .coverage-table > thead > tr > th:nth-child(3) { width: 25%; }
@@ -57,33 +58,85 @@
   padding: .75rem 1rem;
   overflow-wrap: anywhere;
 }
-.coverage-table > tbody > .coverage-control-row > th { background: var(--surface); }
+.coverage-table > tbody > .coverage-control-row > th { padding: 0; background: var(--surface); }
 .coverage-table > tbody > .coverage-control-row > td { font-size: .875rem; }
 .coverage-table > tbody > .coverage-control-row:hover > :is(td, th) { background: var(--hover); }
 .coverage-table .coverage-control-toggle {
-  justify-content: flex-start;
-  max-width: 100%;
-  padding: .25rem .375rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .625rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .625rem 1rem;
   text-align: start;
   white-space: normal;
+  overflow-wrap: anywhere;
   line-height: 1.35;
 }
-.coverage-control-toggle > svg { flex: none; transform: rotate(-90deg); }
+.coverage-table .coverage-control-toggle:focus-visible { outline-offset: -3px; }
+.coverage-control-toggle > svg { color: var(--muted); transform: rotate(-90deg); }
 .coverage-control-toggle[aria-expanded="true"] > svg { transform: none; }
-.coverage-control-toggle > span { min-width: 0; }
+.coverage-control-label { min-width: 0; }
 .coverage-upstream-id, .coverage-title { display: block; }
-.coverage-upstream-id { font: .75rem/1.5 var(--font-geist-mono); color: var(--muted); }
-.coverage-title { margin-top: .125rem; color: var(--blue-text); font-size: .9375rem; font-weight: 500; }
+.coverage-upstream-id { color: var(--muted); font: .75rem/1.5 var(--font-geist-mono), monospace; }
+.coverage-title { margin-top: .125rem; color: var(--text); font-size: .9375rem; font-weight: 600; }
+.coverage-control-toggle:is(:hover, :focus-visible, [aria-expanded="true"]) .coverage-title { color: var(--blue-text); }
 .coverage-mobile-label { display: none; }
 .coverage-verification { gap: .375rem; }
 .coverage-table .coverage-verification time { white-space: normal; }
-.coverage-table > tbody > .coverage-detail-row > td { padding: 1rem 1.25rem; background: var(--surface2); }
-.coverage-details { display: grid; justify-items: start; gap: .875rem; min-width: 0; max-width: 80ch; }
-.coverage-details > :is(ul, p, dl), .coverage-details dd { margin: 0; }
-.coverage-details details, .coverage-details code { max-width: 100%; overflow-wrap: anywhere; }
-.coverage-details summary { cursor: pointer; color: var(--blue-text); }
-.coverage-details dd { margin-top: .125rem; }
-.coverage-facts { display: flex; flex-wrap: wrap; gap: .75rem 2rem; }
+.coverage-table.data-table > tbody > .coverage-detail-row > td {
+  padding: 1rem 1.25rem 1.25rem;
+  border-block-end: 1px solid var(--border);
+  background: var(--surface2);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.coverage-details { display: grid; gap: .875rem; min-width: 0; }
+.coverage-facts, .coverage-detail-columns { display: grid; gap: .75rem 1.5rem; }
+.coverage-facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); margin: 0; }
+.coverage-facts dd { margin: .125rem 0 0; }
+.coverage-detail-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.coverage-detail-group {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: .625rem;
+  min-width: 0;
+  padding: .875rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+.coverage-detail-group > :is(h3, p), .coverage-details details p { margin: 0; }
+.coverage-detail-group > h3 { font-size: .875rem; font-weight: 600; line-height: 1.4; }
+.coverage-detail-group > .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.coverage-reference-credit { display: block; margin-block-start: .125rem; color: var(--muted); }
+.coverage-details details, .coverage-source-references { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.coverage-detail-group > details { width: 100%; }
+.coverage-details summary, .coverage-evidence-list summary { width: fit-content; cursor: pointer; color: var(--blue-text); }
+.coverage-details details[open] > summary, .coverage-evidence-list details[open] > summary { margin-block-end: .375rem; }
+.coverage-evidence-list { min-width: 0; justify-self: stretch; padding: 0; margin: 0; }
+.coverage-evidence-list > li::marker { content: ""; }
+.coverage-evidence-list > li { padding: .625rem 0; border-block-start: 1px solid var(--border); }
+.coverage-evidence-list > li:last-child { padding-block-end: 0; }
+.coverage-evidence-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: .125rem .75rem; }
+.coverage-evidence-summary time, .coverage-evidence-rule { color: var(--muted); font-size: .8125rem; }
+.coverage-table .coverage-evidence-summary time { white-space: normal; }
+.coverage-evidence-list details { margin-block-start: .375rem; }
+.coverage-source-references .coverage-evidence-list { margin-block-start: .625rem; }
+.coverage-surface-table { width: 100%; border-collapse: collapse; }
+.coverage-surface-table caption { margin-block-end: .375rem; color: var(--muted); text-align: start; }
+.coverage-table .coverage-details .coverage-surface-table :is(th, td) {
+  height: auto;
+  padding: .375rem .625rem .375rem 0;
+  border-block-end: 1px solid var(--border);
+  background: transparent;
+  font-size: .8125rem;
+  text-align: start;
+  vertical-align: top;
+}
+.coverage-surface-table th { font-weight: 500; }
 .coverage-pagination { justify-content: flex-end; padding: .875rem 1.25rem; font-size: .875rem; }
 .coverage-details .coverage-pagination { padding: 0; }
 
@@ -92,7 +145,7 @@
 }
 
 @container (max-width: 43rem) {
-  .coverage-table-wrap { overflow: visible; }
+  .coverage-table-wrap.table-scroll { overflow: visible; }
   .coverage-table, .coverage-table > tbody, .coverage-table > tbody > tr { display: block; }
   .coverage-table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .coverage-table > tbody > .coverage-control-row {
@@ -105,6 +158,7 @@
     padding: .1875rem 0;
     border: 0;
   }
+  .coverage-table .coverage-control-toggle { padding: .375rem 0; }
   .coverage-table > tbody > .coverage-control-row > td {
     display: grid;
     grid-template-columns: minmax(6.5rem, .6fr) minmax(0, 1.4fr);
@@ -114,7 +168,8 @@
   }
   .coverage-control-row td > :not(.coverage-mobile-label) { grid-column: 2; }
   .coverage-mobile-label { display: block; grid-column: 1; color: var(--muted); font-size: .8125rem; }
-  .coverage-table > tbody > .coverage-detail-row > td { display: block; }
+  .coverage-table.data-table > tbody > .coverage-detail-row > td { display: block; height: auto; padding-inline: 1rem; }
+  .coverage-detail-columns { grid-template-columns: minmax(0, 1fr); }
   .coverage-matches { align-items: start; flex-direction: column; gap: .25rem; }
 }
 
@@ -125,6 +180,8 @@
   .coverage-metrics > div + div { padding-inline-start: .625rem; }
   .coverage-metrics dd span { display: block; }
   .coverage-matches, .coverage-pagination { padding-inline: 1rem; }
+  .coverage-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .coverage-facts > :last-child { grid-column: 1 / -1; }
 }
 
 @container (max-width: 19rem) {

@@ -33,7 +33,7 @@ describe("investigating relationship evidence", () => {
     render(<RelationshipExplorer read={async () => page([observation])} rootID={agent} rootLabel="Research agent" />);
     expect(await screen.findByText("Graph projection pending", { exact: true })).toBeVisible();
     expect(summary("source-evidence")).toBeVisible();
-    expect(screen.getByText(/1 of 1 relationships loaded/)).toBeVisible();
+    expect(screen.getByText("1 relationship loaded · Both directions")).toBeVisible();
   });
 
   it("keeps parallel grants, loads the next page and follows an incoming branch with the keyboard", async () => {
@@ -46,11 +46,12 @@ describe("investigating relationship evidence", () => {
     const more = screen.getByRole("button", { name: "Load more for Research agent" });
     more.focus();
     await user.keyboard("{Enter}");
-    expect(await screen.findByText(/2 of 2 relationships loaded/)).toBeVisible();
+    expect(await screen.findByText("2 relationships loaded · Both directions")).toBeVisible();
     expect(summary("binding/B")).toHaveTextContent("Configured");
     expect(summary("binding/A")).toHaveTextContent("Removed");
     summary("binding/A").focus();
     await user.keyboard("{Enter}");
+    await user.click(screen.getByText("Verification history (2)"));
     expect(screen.getByText("present → removed", { exact: false })).toBeVisible();
     expect(within(screen.getByRole("table", { name: "Before and after verification" })).getByText("policies/project/pilot")).toBeVisible();
     expect(screen.getByText(pid(8))).toBeVisible();
@@ -69,6 +70,18 @@ describe("investigating relationship evidence", () => {
     expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ rootID: agent, state: "removed" }), expect.any(AbortSignal));
   });
 
+  it("shows one directional load summary for the selected tool", async () => {
+    const toolGrant = { ...grant, to: { ...grant.to, kind: "tool" as const, name: "ticket-triage" } };
+    const read = vi.fn<RelationshipReader>(async query => query.direction === "outgoing" ? page([]) : page([toolGrant]));
+    render(<RelationshipExplorer read={read} rootID={file} rootLabel="ticket-triage" direction="incoming" />);
+    const selected = screen.getByRole("region", { name: "Selected object" });
+    expect(await within(selected).findByText("1 relationship loaded · Incoming")).toBeVisible();
+    await userEvent.click(within(selected).getByRole("button", { name: "What can this object reach?" }));
+    expect(await within(selected).findByText("Relationships loaded · Incoming 1 · Outgoing 0")).toBeVisible();
+    expect(screen.queryByText(/of [01] relationships loaded/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Research agent to ticket-triage/ })).toHaveLength(1);
+  });
+
   it("compares an AWS run readback with its actual prior record after an independent sync", async () => {
     const runID = pid(9);
     const check = { coverage: "complete", source: "iam:ListAttachedRolePolicies", record_id: "policy/read", state: "removed" as const };
@@ -85,6 +98,7 @@ describe("investigating relationship evidence", () => {
     expect(before).toHaveTextContent("presentRecorded in the same runpolicy/read");
     expect(before.querySelector("time")).toBeNull();
     expect(after.querySelector("time")).toHaveAttribute("datetime", first);
+    await userEvent.click(screen.getByText("Verification history (2)"));
     expect(screen.getByText(pid(8))).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Open Zasp run " + runID }));
     expect(navigate).toHaveBeenCalledWith(expect.stringContaining("entity_id=" + runID));
@@ -99,6 +113,7 @@ describe("investigating relationship evidence", () => {
     await waitFor(() => expect(summary("binding/B")).toHaveTextContent("Configured · Observed activity"));
     expect(summary("binding/A")).not.toHaveTextContent("Observed activity");
     await userEvent.click(summary("binding/B"));
+    await userEvent.click(screen.getByText("Verification history (1)"));
     expect(screen.getByText("data access log", { exact: false })).toBeVisible();
   });
 
@@ -124,7 +139,7 @@ describe("investigating relationship evidence", () => {
     const view = render(<RelationshipExplorer read={read} rootID={agent} rootLabel="Research agent" />);
     await waitFor(() => expect(read).toHaveBeenCalled());
     view.rerender(<RelationshipExplorer read={read} rootID={identity} rootLabel="Scoped reader" />);
-    await screen.findByText(/1 of 1 relationships loaded/);
+    await screen.findByText("1 relationship loaded · Both directions");
     await act(async () => { finish(page([removed])); });
     expect(summary("binding/A")).toBeUndefined();
     await userEvent.click(screen.getByRole("button", { name: "Which agents can reach this resource?" }));

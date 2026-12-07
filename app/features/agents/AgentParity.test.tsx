@@ -94,17 +94,20 @@ describe("agent credential inventory", () => {
     const onNavigate = vi.fn();
     view(api({ getAgentRelationships: async () => relationships }), onNavigate);
     await user.click(await screen.findByRole("button", { name: "Open Active agent" }));
+    await user.click(await screen.findByRole("tab", { name: "Relationships" }));
     const list = await screen.findByRole("list", { name: "Identities and credentials" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent("support-agent-role · IAM role · AWS");
-    expect(items[1]).toHaveTextContent(`${ids.hidden} · not readable with your access`);
+    expect(within(items[0]).getByText("IAM role · AWS")).toBeVisible();
+    expect(within(items[1]).getByText(ids.hidden)).toBeVisible();
+    expect(within(items[1]).getByText("Identity name requires additional access")).toBeVisible();
     const link = within(list).getByRole("link", { name: "Open identity support-agent-role" });
     expect(link).toHaveAttribute("href", `/identities?inventory=${ids.role}`);
     await user.click(link);
     expect(onNavigate).toHaveBeenCalledWith(`/identities?inventory=${ids.role}`);
     // The account that contains the agent is a relationship, not a credential.
     expect(within(list).queryByText(/123456789012/)).toBeNull();
+    await user.click(screen.getByText("Recorded relationships (3)"));
     expect(screen.getByText(/contains · 123456789012 → Active agent/)).toBeVisible();
   });
 
@@ -112,6 +115,7 @@ describe("agent credential inventory", () => {
     const user = userEvent.setup();
     view(api());
     await user.click(await screen.findByRole("button", { name: "Open Active agent" }));
+    await user.click(await screen.findByRole("tab", { name: "Relationships" }));
     expect(await screen.findByText("No identity or credential is recorded for this agent.")).toBeVisible();
   });
 
@@ -156,6 +160,7 @@ describe("agent evidence pack", () => {
     const getAgentEvidencePack = vi.fn(async () => pack());
     view(api({ getAgentEvidencePack }));
     await user.click(await screen.findByRole("button", { name: "Open Active agent" }));
+    await user.click(await screen.findByRole("tab", { name: "Evidence" }));
     await user.click(await screen.findByRole("button", { name: "Download evidence pack" }));
     expect(await screen.findByText("Evidence pack downloaded as JSON and Markdown.")).toBeVisible();
     expect(getAgentEvidencePack).toHaveBeenCalledWith(ids.active);
@@ -167,6 +172,7 @@ describe("agent evidence pack", () => {
     downloads();
     view(api({ getAgentEvidencePack: async () => pack({ findings: { status: "not_permitted", items: [] }, security_agent_runs: { status: "not_permitted", items: [] }, red_team_runs: { status: "truncated", items: [{ id: ids.testRun, definition_id: ids.test } as never] } }) }));
     await user.click(await screen.findByRole("button", { name: "Open Active agent" }));
+    await user.click(await screen.findByRole("tab", { name: "Evidence" }));
     await user.click(await screen.findByRole("button", { name: "Download evidence pack" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Not complete — Findings: not readable with your access; Security Agent actions: not readable with your access; Red team results: more records than the pack holds.");
   });
@@ -176,13 +182,14 @@ describe("agent evidence pack", () => {
     const saved = downloads();
     const { unmount } = view(api({ getAgentEvidencePack: async () => { throw new Error("unavailable"); } }));
     await user.click(await screen.findByRole("button", { name: "Open Active agent" }));
+    await user.click(await screen.findByRole("tab", { name: "Evidence" }));
     await user.click(await screen.findByRole("button", { name: "Download evidence pack" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The evidence pack could not be generated. Retry.");
     expect(saved).toHaveLength(0);
     unmount();
     view(api());
     await user.click(await screen.findByRole("button", { name: "Open Active agent" }));
-    await screen.findByRole("heading", { name: "Activity" });
+    await user.click(await screen.findByRole("tab", { name: "Evidence" }));
     expect(screen.queryByRole("button", { name: "Download evidence pack" })).toBeNull();
   });
 
@@ -223,6 +230,7 @@ describe("retained agent evidence pack", () => {
     const download = vi.fn(async () => new Blob(["# pack"], { type: "text/plain" }));
     view(retainedAPI({ requestRetainedEvidencePack: request, downloadRetainedEvidencePack: download }));
     await user.click(await screen.findByRole("button", { name: "Open Active agent" }));
+    await user.click(await screen.findByRole("tab", { name: "Evidence" }));
     await user.click(await screen.findByRole("button", { name: "Request retained evidence pack" }));
     expect(request).toHaveBeenCalledWith(ids.active, expect.stringMatching(/^evidence-pack-/));
     expect(await screen.findByText(/queued for the export worker/)).toBeVisible();
@@ -243,6 +251,7 @@ describe("retained agent evidence pack", () => {
     let attempt = 0;
     view(retainedAPI({ requestRetainedEvidencePack: async (_id, key) => { keys.push(key); attempt += 1; if (attempt === 1) throw refuse("fresh_auth_required", 403); if (attempt === 2) throw refuse("forbidden", 403); return job; } }));
     await user.click(await screen.findByRole("button", { name: "Open Active agent" }));
+    await user.click(await screen.findByRole("tab", { name: "Evidence" }));
     await user.click(await screen.findByRole("button", { name: "Request retained evidence pack" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Sign in again, then request the retained pack");
     await user.click(screen.getByRole("button", { name: "Request retained evidence pack" }));

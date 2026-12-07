@@ -13,7 +13,7 @@ import { WorkforceInventory } from "./WorkforceInventory";
 import { reviewAPI } from "../../../apps/web/api/inventory-review";
 import { InventoryReview } from "./InventoryReview";
 import { AgentPosture } from "./AgentPosture";
-import { InventoryRelationships } from "./InventoryRelationships";
+import { InventoryRelationshipPanel } from "./InventoryRelationships";
 import { postureAPI } from "../../../apps/web/api/agent-posture";
 import { aiBillOfMaterials } from "./ai-bom";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
@@ -29,9 +29,9 @@ import { useOptionalSession } from "../../auth/SessionProvider";
 import { activityLink, repositoryInventoryPath } from "../../domain/activity-links";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
-import { Button, Card, Drawer, Field, MetricGrid, PageHeader } from "../../components/ui";
-import { TableFilter, TablePagination, usePagedRows } from "../../components/table-tools";
-import { SectionTabs } from "../../components/section-tabs";
+import { Badge, Button, Card, Drawer, Field, MetricGrid, PageHeader } from "../../components/ui";
+import { PagedTable, TableFilter, TablePagination, usePagedRows } from "../../components/table-tools";
+import { SectionTabs, useDetailTabs, type PageSection } from "../../components/section-tabs";
 import type { MCPInventoryAPI } from "../tools/MCPServersView";
 import { scopedAddonFromSearch } from "../../domain/addon-links";
 import { AddonReviews, LocalScanHelp, addonFromSearch } from "../tools/AddonReviews";
@@ -44,6 +44,7 @@ import { Time, formatTime } from "../../components/time";
 import { AttributionSection, locationLabel } from "./attribution";
 import { OverviewFindings } from "../risk/OverviewFindings";
 import { GitHubRepositoryCoverage } from "../workflows/GitHubRepositoryCoverage";
+import "./inventory-detail.css";
 
 export type ProductionAgentSecurityAPI = {
   listAgents(signal?: AbortSignal): Promise<readonly InventorySummary[]>;
@@ -471,15 +472,241 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
       } else setMutationError("The response was interrupted. Retry reuses the exact ownership change.");
     } finally { setSaving(false); }
   };
+  const isAgentInventory = category === "agent";
+  const showLocation = rows.some((row) => row.attribution?.location);
   const inventoryTable = pageView?.showRows === false ? null
     : current && pageView?.allowSetup !== false && rows.length === 0 && !initialDetailID && category !== "repository"
-    ? <CaptureGettingStarted kind={inventoryGuide[category]} onNavigate={onNavigate} />
-    : <Card>{pageView?.browsing && visibleRows.length === 0 ? <p>No agents to display on this page.</p> : rows.length === 0 ? <p>No records in this scope.</p> : visibleRows.length === 0 ? <p>{filter === "unmanaged" ? "No unmanaged agents in this scope." : filter === "inactive" ? "No inactive agents in this scope. An agent with no activity source is reported as unknown, not inactive." : "Every agent found in this scope was dismissed."}</p> : <>{!pageView?.browsing && <TableFilter paged={paged} label={`Filter ${title}`} placeholder="Filter by name, source or owner" />}<div className="table-scroll"><table className="data-table"><thead><tr><th>Name</th><th>Source</th><th>Location</th>{category === "agent" && <th>Found by</th>}{category === "agent" && <th>Status</th>}{category === "agent" && <th>Activity</th>}<th>Owner</th><th>Freshness</th><th>Last seen</th></tr></thead><tbody>{displayedRows.map((item) => <tr key={item.id}><td><button className="row-title" title={item.name} aria-label={`Open ${item.name}`} onClick={() => open(item)}>{item.name}</button></td><td><span className="provider-cell"><ProviderLogo provider={item.provider} /><span className="cell-copy" title={sourceLabel(item)}>{sourceLabel(item)}</span></span></td><td>{locationLabel(item)}</td>{category === "agent" && <td>{discoveryMethodLabels[item.discovery.method]}</td>}{category === "agent" && <td>{managementStateLabels[item.management_state]}</td>}{category === "agent" && <td>{activityLabel(item)}</td>}<td>{item.owner || "Unowned"}</td><td>{item.freshness_state}</td><td><Time value={item.last_seen} /></td></tr>)}</tbody></table></div>{!pageView?.browsing && <TablePagination paged={paged} label={title} />}</>}</Card>;
+      ? <CaptureGettingStarted kind={inventoryGuide[category]} onNavigate={onNavigate} />
+      : <Card>
+        {pageView?.browsing && visibleRows.length === 0 ? <p>No agents to display on this page.</p>
+          : rows.length === 0 ? <p>No records in this scope.</p>
+          : visibleRows.length === 0 ? <p>{filter === "unmanaged" ? "No unmanaged agents in this scope." : filter === "inactive" ? "No inactive agents in this scope. An agent with no activity source is reported as unknown, not inactive." : "Every agent found in this scope was dismissed."}</p>
+          : <>
+            {!pageView?.browsing && <TableFilter paged={paged} label={`Filter ${title}`} placeholder="Filter by name, source or owner" />}
+            <div className="table-scroll">
+              <table className={isAgentInventory ? "data-table agent-inventory-table" : "data-table"}>
+                <thead><tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Source</th>
+                  {showLocation && <th scope="col">Location</th>}
+                  {isAgentInventory && <><th scope="col">Found by</th><th scope="col">Status</th><th scope="col">Activity</th></>}
+                  <th scope="col">Owner</th>
+                  <th scope="col">Freshness</th>
+                  <th scope="col">Last seen</th>
+                </tr></thead>
+                <tbody>{displayedRows.map((item) => <tr key={item.id}>
+                  <td><button type="button" className="row-title" title={item.name} aria-label={`Open ${item.name}`} onClick={() => open(item)}>{item.name}</button></td>
+                  <td><span className="provider-cell"><ProviderLogo provider={item.provider} /><span className="cell-copy" title={sourceLabel(item)}>{sourceLabel(item)}</span></span></td>
+                  {showLocation && <td className="inventory-location-cell">{locationLabel(item) || "—"}</td>}
+                  {isAgentInventory && <>
+                    <td>{discoveryMethodLabels[item.discovery.method]}</td>
+                    <td>{managementStateLabels[item.management_state]}</td>
+                    <td className="inventory-activity-cell">{activityLabel(item)}</td>
+                  </>}
+                  <td className="inventory-owner-cell">{inventoryOwner(item.owner)}</td>
+                  <td>{item.freshness_state}</td>
+                  <td><Time value={item.last_seen} /></td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+            {!pageView?.browsing && <TablePagination paged={paged} label={title} />}
+          </>}
+      </Card>;
   const discoveredInventory = <>{pageView?.message}{inventoryTable}{pageView?.navigation}</>;
-  return <div className={category === "tool" ? undefined : "page"}>{category !== "tool" && <PageHeader title={title} description="Authorized canonical inventory." actions={pageView?.actions} />}{detailError && <div role="alert">Inventory detail unavailable</div>}{category === "agent" && !pageView?.browsing && rows.length > 0 && <div role="group" aria-label="Agent filter" className="page-actions"><Button aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All agents ({rows.length - dismissedCount})</Button><Button aria-pressed={filter === "unmanaged"} onClick={() => setFilter("unmanaged")}>Unmanaged ({unmanagedCount})</Button><Button aria-pressed={filter === "inactive"} onClick={() => setFilter("inactive")}>Inactive ({inactiveCount})</Button>{dismissedCount > 0 && <Button aria-pressed={filter === "dismissed"} onClick={() => setFilter("dismissed")}>Dismissed ({dismissedCount})</Button>}</div>}{category === "agent" && api.listWorkforce ? <SectionTabs sections={[{id:"discovered",label:"Discovered agents",content:discoveredInventory},{id:"workforce",label:"Security workforce",content:<WorkforceInventory list={api.listWorkforce} onViewSecurityAgents={purposeSession?.hasCapability("security-agents.read") ? () => onNavigate("/protect/security-agents") : undefined} />}]}/> : discoveredInventory}{selected && <Drawer open title={selected.summary.name} closeDisabled={saving} onClose={close}><div className="detail-content">{category === "agent" && agentContext && api.getPosture && <AgentPosture key={"posture-" + selected.summary.id} agent={selected.summary.id} capabilities={agentContext.capabilities} getPosture={api.getPosture} />}{category === "agent" && api.reviewEvidence && <InventoryReview key={"review-" + selected.summary.id} id={selected.summary.id} purposes={["agent_discovery_verify","agent_purpose_draft"]} review={api.reviewEvidence} />}<h3>Canonical record</h3><code>{selected.summary.id}</code><h3>Ownership</h3><p>{selected.summary.owner || "Unowned"} · {selected.summary.team || "No team"}</p>{repositoryIntegration && purposeSession?.status === "authenticated" && purposeSession.hasCapability("integrations.read") &&
-  <GitHubRepositoryCoverage key={selected.summary.id} integrationID={repositoryIntegration} repositoryID={selected.summary.id} scope={purposeSession}
-    canWrite={purposeSession.hasCapability("integrations.write")} onNavigate={onNavigate} />}
-<AttributionSection item={selected.summary} disabled={saving || pending !== null} onAssign={canWrite && category === "agent" ? (suggestedOwner, suggestedTeam) => { setOwner(suggestedOwner); if (suggestedTeam !== null) setTeam(suggestedTeam); } : undefined} />{canWrite && category === "agent" && <section aria-label="Agent ownership controls"><Field label="Owner" value={owner} disabled={saving || pending !== null} maxLength={128} onChange={(event) => setOwner(event.target.value)} /><Field label="Team" value={team} disabled={saving || pending !== null} maxLength={128} onChange={(event) => setTeam(event.target.value)} /><Field label="Tags" hint="Comma-separated, up to 32 tags." value={tags} disabled={saving || pending !== null} maxLength={2078} onChange={(event) => setTags(event.target.value)} />{selected.summary.discovery.method !== "declared" && <div className="checkbox-field"><label><input type="checkbox" checked={notAnAgent} disabled={saving || pending !== null} onChange={(event) => setNotAnAgent(event.target.checked)} /> Not an agent</label><small>Marks this as a false positive and removes it from the agent list. An owner and team are needed so the decision has a name on it.</small></div>}<Button disabled={saving} onClick={() => void save()}>{pending ? "Retry ownership change" : "Save ownership"}</Button></section>}{mutationError && <p role="alert">{mutationError}</p>}<h3>Evidence and freshness</h3><p>{selected.summary.evidence_id} · observed <Time value={selected.summary.observed_at} /> · {selected.summary.freshness_state}</p><h3>How it was found</h3><p>{sourceLabel(selected.summary)} · {discoveryMethodLabels[selected.summary.discovery.method]}{category === "agent" ? ` · ${selected.summary.management_state === "dismissed" ? "Dismissed: marked as not an agent" : selected.summary.management_state === "unmanaged" ? "Unmanaged: no owner has claimed this agent" : "Managed"}` : ""}</p>{category === "agent" && <>{purposeSession?.status === "authenticated" && purposeSession.hasCapability("policies.write") && <Button onClick={() => onNavigate(activityLink({ kind: "purpose", id: selected.summary.id }, purposeSession))}>Review agent purpose</Button>}<h3>Activity</h3><p>{activityLabel(selected.summary)}{selected.summary.activity_state === "unknown" ? ". No runtime session or provider log names this agent, so whether it is in use is not known." : selected.summary.activity_state === "inactive" && selected.summary.last_activity_at === null ? ". The provider reports its execution role unused for 90 days." : ""}</p></>}{selected.summary.discovery.signals.length > 0 && <ul aria-label="Discovery signals">{selected.summary.discovery.signals.map((signal) => <li key={signal}><code>{signal}</code>{signal.startsWith("egress:") ? " — seen at run time: this workload resolved the service's name and connected to it" : signal.startsWith("invoke:") ? " — seen in the provider's audit log: this identity invoked a model" : signal.startsWith("surface:") ? " — the platform's own API lists this under one of its AI features" : signal.startsWith("iam:") ? " — the roles or policies of the identity it runs as allow model calls" : signal.startsWith("model:") ? " — the platform's API names the model provider this serves or calls" : ""}</li>)}</ul>}{category === "agent" && bomEnabled && selected.summary.discovery.signals.length > 0 && <p><Button onClick={() => downloadAIBillOfMaterials(selected.summary)}>Download AI bill of materials</Button></p>}{category === "agent" && api.getAgentEvidencePack && <section aria-label="Evidence pack"><h3>Evidence pack</h3>{!evidenceEnabled && <p>Generating new evidence packs is unavailable on this organization’s plan.</p>}<p>One document for an auditor: how this agent was found, its findings with framework references, Security Agent actions with approvals, and red team results. It holds what you can read.</p><Button disabled={!evidenceEnabled || packState.busy} onClick={() => void downloadEvidencePack(selected.summary)}>{packState.busy && packState.agent === selected.summary.id ? "Generating evidence pack…" : "Download evidence pack"}</Button>{packState.agent === selected.summary.id && packState.error && <p role="alert">{packState.error}</p>}{packState.agent === selected.summary.id && packState.notice && <p role="status">{packState.notice}</p>}{api.requestRetainedEvidencePack && <div aria-label="Retained evidence pack"><p>A retained pack is stored as a compliance export: it is captured once, kept until it expires and can be downloaded again. It needs fresh authentication and the compliance permissions. Security Agent runs owned by the workflow executor are only in the pack generated above.</p><Button disabled={!evidenceEnabled || retained.busy} onClick={() => void requestRetainedPack(selected.summary)}>Request retained evidence pack</Button>{retained.agent === selected.summary.id && retained.job && <div aria-label="Retained evidence pack status"><p><code>{retained.job.id}</code> · {retained.job.status === "pending" ? "queued for the export worker" : retained.job.status === "completed" ? "stored" : `failed: ${retained.job.failure_code ?? "unavailable"}`} · expires <Time value={retained.job.expires_at} /></p><Button disabled={retained.busy} onClick={() => void refreshRetainedPack()}>Refresh retained pack status</Button>{retained.job.status === "completed" && <><Button disabled={retained.busy} onClick={() => void downloadRetainedPack(selected.summary, "json")}>Download retained JSON</Button><Button disabled={retained.busy} onClick={() => void downloadRetainedPack(selected.summary, "human")}>Download retained Markdown</Button><Button disabled={retained.busy} onClick={() => void downloadRetainedPack(selected.summary, "csv")}>Download retained CSV</Button></>}</div>}{retained.agent === selected.summary.id && retained.error && <p role="alert">{retained.error}</p>}{retained.agent === selected.summary.id && retained.notice && <p role="status">{retained.notice}</p>}</div>}</section>}<InventoryRelationships key={"relationships-" + selected.summary.id} item={selected.summary} onNavigate={onNavigate} /><h3>Source authority</h3><p>{selected.sources.length} source observation{selected.sources.length === 1 ? "" : "s"} · confidence {selected.summary.confidence_basis_points / 100}%</p>{category === "agent" && mcpAPI && <AgentAccessPanel key={"access-" + selected.summary.id} api={mcpAPI} agentID={selected.summary.id} />}{category === "agent" && agentContext && <AgentContextDetail value={agentContext} agentID={selected.summary.id} onNavigate={onNavigate} />}</div></Drawer>}</div>;
+
+  const item = selected?.summary;
+  const editable = category === "agent" && canWrite;
+  const formDisabled = saving || pending !== null;
+  const ownership = item && editable && <>
+    <section aria-label="Agent ownership controls">
+      <h3 className="inventory-section-title">Agent ownership</h3>
+      <div className="inventory-form-grid">
+        <Field label="Owner" value={owner} disabled={formDisabled} maxLength={128} onChange={(event) => setOwner(event.target.value)} />
+        <Field label="Team" value={team} disabled={formDisabled} maxLength={128} onChange={(event) => setTeam(event.target.value)} />
+      </div>
+      <Field label="Tags" hint="Comma-separated, up to 32 tags." value={tags} disabled={formDisabled} maxLength={2078} onChange={(event) => setTags(event.target.value)} />
+      {item.discovery.method !== "declared" && <div className="checkbox-field">
+        <label><input type="checkbox" checked={notAnAgent} disabled={formDisabled} onChange={(event) => setNotAnAgent(event.target.checked)} /> Not an agent</label>
+        <small>Marks this as a false positive and removes it from the agent list. An owner and team are required.</small>
+      </div>}
+    </section>
+    <AttributionSection item={item} disabled={formDisabled} onAssign={(suggestedOwner, suggestedTeam) => {
+      setOwner(suggestedOwner);
+      if (suggestedTeam !== null) setTeam(suggestedTeam);
+    }} />
+    {mutationError && <p role="alert">{mutationError}</p>}
+  </>;
+  const evidencePack = item && category === "agent" && api.getAgentEvidencePack && <section aria-label="Evidence pack">
+    <h3 className="inventory-section-title">Evidence pack</h3>
+    {!evidenceEnabled && <p>Generating new evidence packs is unavailable on this organization’s plan.</p>}
+    <p>Download the discovery evidence, findings, Security Agent actions, and red team results available to you.</p>
+    <div className="button-row">
+      <Button disabled={!evidenceEnabled || packState.busy} onClick={() => void downloadEvidencePack(item)}>
+        {packState.busy && packState.agent === item.id ? "Generating evidence pack…" : "Download evidence pack"}
+      </Button>
+      {api.requestRetainedEvidencePack && <Button disabled={!evidenceEnabled || retained.busy} onClick={() => void requestRetainedPack(item)}>Request retained evidence pack</Button>}
+    </div>
+    {packState.agent === item.id && packState.error && <p role="alert">{packState.error}</p>}
+    {packState.agent === item.id && packState.notice && <p role="status">{packState.notice}</p>}
+    {api.requestRetainedEvidencePack && <>
+      <details className="inventory-disclosure">
+        <summary>About retained packs</summary>
+        <p>A retained pack is a compliance export that you can download until it expires. Requesting one requires fresh authentication and compliance permissions. Runs owned by the workflow executor are included in the direct download.</p>
+      </details>
+      {retained.agent === item.id && retained.job && <div aria-label="Retained evidence pack status">
+        <p><code>{retained.job.id}</code> · {retained.job.status === "pending" ? "queued for the export worker" : retained.job.status === "completed" ? "stored" : `failed: ${retained.job.failure_code ?? "unavailable"}`} · expires <Time value={retained.job.expires_at} /></p>
+        <div className="button-row">
+          <Button disabled={retained.busy} onClick={() => void refreshRetainedPack()}>Refresh retained pack status</Button>
+          {retained.job.status === "completed" && <>
+            <Button disabled={retained.busy} onClick={() => void downloadRetainedPack(item, "json")}>Download retained JSON</Button>
+            <Button disabled={retained.busy} onClick={() => void downloadRetainedPack(item, "human")}>Download retained Markdown</Button>
+            <Button disabled={retained.busy} onClick={() => void downloadRetainedPack(item, "csv")}>Download retained CSV</Button>
+          </>}
+        </div>
+      </div>}
+      {retained.agent === item.id && retained.error && <p role="alert">{retained.error}</p>}
+      {retained.agent === item.id && retained.notice && <p role="status">{retained.notice}</p>}
+    </>}
+  </section>;
+  const canReviewPurpose = category === "agent" && purposeSession?.status === "authenticated" && purposeSession.hasCapability("policies.write");
+
+  return <div className={category === "tool" ? undefined : "page"}>
+    {category !== "tool" && <PageHeader title={title} description="Authorized canonical inventory." actions={pageView?.actions} />}
+    {detailError && <div role="alert">Inventory detail unavailable</div>}
+    {category === "agent" && !pageView?.browsing && rows.length > 0 && <div role="group" aria-label="Agent filter" className="page-actions">
+      <Button aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All agents ({rows.length - dismissedCount})</Button>
+      <Button aria-pressed={filter === "unmanaged"} onClick={() => setFilter("unmanaged")}>Unmanaged ({unmanagedCount})</Button>
+      <Button aria-pressed={filter === "inactive"} onClick={() => setFilter("inactive")}>Inactive ({inactiveCount})</Button>
+      {dismissedCount > 0 && <Button aria-pressed={filter === "dismissed"} onClick={() => setFilter("dismissed")}>Dismissed ({dismissedCount})</Button>}
+    </div>}
+    {category === "agent" && api.listWorkforce ? <SectionTabs sections={[
+      { id: "discovered", label: "Discovered agents", content: discoveredInventory },
+      { id: "workforce", label: "Security workforce", content: <WorkforceInventory list={api.listWorkforce} onViewSecurityAgents={purposeSession?.hasCapability("security-agents.read") ? () => onNavigate("/protect/security-agents") : undefined} /> },
+    ]} /> : discoveredInventory}
+    {selected && item && <InventoryRecordDrawer key={item.id} value={selected} context={agentContext} onClose={close}
+      closeDisabled={saving} ownership={ownership}
+      ownershipAction={editable && <Button type="submit" form={`inventory-ownership-${item.id}`} variant="primary" disabled={saving}>{pending ? "Retry ownership change" : "Save ownership"}</Button>}
+      onSaveOwnership={() => void save()}
+      purposeAction={canReviewPurpose && <Button onClick={() => onNavigate(activityLink({ kind: "purpose", id: item.id }, purposeSession))}>Review agent purpose</Button>}
+      repositoryCoverage={repositoryIntegration && purposeSession?.status === "authenticated" && purposeSession.hasCapability("integrations.read") &&
+        <GitHubRepositoryCoverage integrationID={repositoryIntegration} repositoryID={item.id} scope={purposeSession}
+          canWrite={purposeSession.hasCapability("integrations.write")} onNavigate={onNavigate} />}
+      posture={category === "agent" && agentContext && api.getPosture && <AgentPosture agent={item.id} capabilities={agentContext.capabilities} getPosture={api.getPosture} />}
+      access={category === "agent" && mcpAPI && <AgentAccessPanel api={mcpAPI} agentID={item.id} />}
+      review={canReviewPurpose && api.reviewEvidence && <InventoryReview id={item.id} purposes={["agent_discovery_verify", "agent_purpose_draft"]} review={api.reviewEvidence} />}
+      billOfMaterials={category === "agent" && bomEnabled && item.discovery.signals.length > 0 &&
+        <Button onClick={() => downloadAIBillOfMaterials(item)}>Download AI bill of materials</Button>}
+      evidencePack={evidencePack} onNavigate={onNavigate} />}
+  </div>;
+}
+
+function InventoryRecordDrawer({ value, context, onClose, closeDisabled, ownership, ownershipAction, onSaveOwnership, purposeAction, repositoryCoverage, posture, access, review, billOfMaterials, evidencePack, onNavigate }: {
+  value: InventoryDetail;
+  context: AgentContext | null;
+  onClose(): void;
+  closeDisabled: boolean;
+  ownership: ReactNode;
+  ownershipAction: ReactNode;
+  onSaveOwnership(): void;
+  purposeAction: ReactNode;
+  repositoryCoverage: ReactNode;
+  posture: ReactNode;
+  access: ReactNode;
+  review: ReactNode;
+  billOfMaterials: ReactNode;
+  evidencePack: ReactNode;
+  onNavigate(path: string): void;
+}) {
+  const item = value.summary;
+  const sections: (PageSection | false)[] = [
+    { id: "overview", label: "Overview", content: <div className="inventory-detail-stack">
+      <section aria-label="Record summary">
+        <h3 className="inventory-section-title">Record summary</h3>
+        <dl className="detail-facts inventory-facts">
+          <div><dt>Owner</dt><dd>{item.owner || "Unowned"}</dd></div>
+          <div><dt>Team</dt><dd>{item.team || "No team"}</dd></div>
+          <div><dt>Last seen</dt><dd><Time value={item.last_seen} /></dd></div>
+          <div><dt>How it was found</dt><dd>{discoveryMethodLabels[item.discovery.method]}</dd></div>
+          {item.kind === "agent" && <div><dt>Activity</dt><dd>{activityLabel(item)}</dd></div>}
+          {ownership && item.attribution?.location && <div><dt>Location</dt><dd>{locationLabel(item)}</dd></div>}
+        </dl>
+        {item.management_state === "dismissed" && <p>Dismissed: marked as not an agent.</p>}
+        {item.management_state === "unmanaged" && <p>Unmanaged: no owner has claimed this agent.</p>}
+        {item.kind === "agent" && item.activity_state === "unknown" && <p>No runtime session or provider log names this agent, so whether it is in use is not known.</p>}
+        {item.kind === "agent" && item.activity_state === "inactive" && item.last_activity_at === null && <p>The provider reports its execution role unused for 90 days.</p>}
+      </section>
+      {!ownership && <AttributionSection item={item} />}
+    </div> },
+    { id: "relationships", label: "Relationships", content: <div className="inventory-detail-stack">
+      <InventoryRelationshipPanel item={item} onNavigate={onNavigate} />
+      {context && <AgentRelationshipEvidence value={context} agentID={item.id} onNavigate={onNavigate} />}
+    </div> },
+    Boolean(context || posture || access) && { id: "access", label: "Access", content: <div className="inventory-detail-stack">
+      {posture}
+      {context && <AgentCapabilityEvidence value={context} />}
+      {access && <details className="inventory-disclosure">
+        <summary>Model permissions, tools, and data access</summary>
+        {access}
+      </details>}
+    </div> },
+    !!context?.sessions.length && { id: "activity", label: "Activity", content: <AgentSessionEvidence sessions={context.sessions} /> },
+    { id: "evidence", label: "Evidence", content: <div className="inventory-detail-stack">
+      <section aria-label="Evidence and freshness">
+        <h3 className="inventory-section-title">Evidence and freshness</h3>
+        <dl className="detail-facts inventory-facts">
+          <div><dt>Observed</dt><dd><Time value={item.observed_at} /></dd></div>
+          <div><dt>Freshness</dt><dd className="inventory-capitalize">{item.freshness_state}</dd></div>
+          <div><dt>Confidence</dt><dd>{item.confidence_basis_points / 100}%</dd></div>
+          <div><dt>Source observations</dt><dd>{value.sources.length}</dd></div>
+        </dl>
+        <details className="inventory-disclosure">
+          <summary>Record identifiers</summary>
+          <dl>
+            <div><dt>Canonical record</dt><dd><code>{item.id}</code></dd></div>
+            <div><dt>Evidence</dt><dd><code>{item.evidence_id}</code></dd></div>
+          </dl>
+        </details>
+        {item.discovery.signals.length > 0 && <details className="inventory-disclosure">
+          <summary>Discovery signals ({item.discovery.signals.length})</summary>
+          <ul aria-label="Discovery signals">
+            {item.discovery.signals.map((signal) => <li key={signal}>
+              <code>{signal}</code>{discoverySignalDescription(signal)}
+            </li>)}
+          </ul>
+        </details>}
+        {billOfMaterials && <div className="button-row">{billOfMaterials}</div>}
+      </section>
+      {review}
+      {evidencePack}
+    </div> },
+    Boolean(ownership) && { id: "ownership", label: "Ownership", content: <form id={`inventory-ownership-${item.id}`} className="inventory-detail-stack" onSubmit={(event) => {
+      event.preventDefault();
+      onSaveOwnership();
+    }}>{ownership}</form> },
+    Boolean(repositoryCoverage) && { id: "integration", label: "Integration", content: repositoryCoverage },
+  ];
+
+  const { navigation, panels, active } = useDetailTabs(sections, "overview");
+  return <Drawer open title={item.name} closeDisabled={closeDisabled} onClose={onClose}
+    navigation={navigation} headerMeta={<div className="inventory-header-meta">
+      <ProviderLogo provider={item.provider} /><span>{sourceLabel(item)}</span>
+      {item.kind === "agent" && <Badge tone={item.management_state === "unmanaged" ? "warning" : "neutral"}>{managementStateLabels[item.management_state]}</Badge>}
+    </div>}
+    footer={active === "ownership" ? ownershipAction : purposeAction}>
+    {panels}
+  </Drawer>;
+}
+
+function discoverySignalDescription(signal: string): string {
+  const descriptions: Readonly<Record<string, string>> = {
+    egress: "Workload DNS and network connection observed at runtime.",
+    invoke: "The provider’s audit log recorded a model invocation by this identity.",
+    surface: "The provider’s API lists this object under one of its AI features.",
+    iam: "The workload identity’s roles or policies allow model calls.",
+    model: "The provider’s API names the model service this object serves or calls.",
+  };
+  const description = descriptions[signal.split(":")[0]];
+  return description ? ` · ${description}` : "";
 }
 
 const evidencePackStatusLabels = { complete: "complete", truncated: "more records than the pack holds", not_permitted: "not readable with your access", browser_session_required: "needs a browser session", unavailable: "could not be read" } as const;
@@ -514,12 +741,16 @@ export const managementStateLabels = { managed: "Managed", unmanaged: "Unmanaged
 export const discoveryMethodLabels = { declared: "Declared by owner", provider_api: "Provider record", inferred: "Inferred from signals" } as const;
 const platformLabels: Readonly<Record<string, string>> = { bedrock_agent: "Bedrock agent", agentcore_runtime: "AgentCore runtime", lambda_function: "Lambda function", iam_role: "IAM role", ec2_instance: "EC2 instance", kubernetes_workload: "workload", kubernetes_agent: "workload", github_repository: "repository", entra_agent_identity: "Entra agent identity", copilot_studio: "Copilot Studio agent", agentforce: "Agentforce agent", vertex_ai_agent_engine: "Vertex AI Agent Engine", conversational_agents: "Conversational Agents agent", gemini_enterprise: "Gemini Enterprise agent", cloud_run_service: "Cloud Run service", cloud_function: "Cloud Function", service_account: "service account" };
 
-// The provider that reported the object and, for an agent, the kind of thing
-// it is there: "AWS · Bedrock agent", "Okta · SaaS assistant".
+function inventoryOwner(owner: string): ReactNode {
+  const domainStart = owner.indexOf("@") + 1;
+  return domainStart > 1 ? <>{owner.slice(0, domainStart)}<wbr />{owner.slice(domainStart)}</> : owner || "Unowned";
+}
+
 function inventoryRowText(item: InventorySummary): string {
   return `${item.name} ${sourceLabel(item)} ${locationLabel(item)} ${item.owner} ${item.team} ${item.tags.join(" ")}`;
 }
 
+// For agents, include the kind of object the provider reported.
 export function sourceLabel(item: InventorySummary): string {
   const provider = providerLabels[item.provider];
   if (item.kind !== "agent") return provider;
@@ -542,12 +773,65 @@ async function loadAgentContext(api: ProductionAgentSecurityAPI, id: string, sig
 
 const credentialKindLabels: Readonly<Record<string, string>> = { aws_role: "IAM role", aws_user: "IAM user", kubernetes_service_account: "Kubernetes service account", github_app: "GitHub App", okta_application: "Okta application", entra_service_principal: "Entra service principal", gcp_service_account: "Google Cloud service account" };
 
-function AgentContextDetail({ value, agentID, onNavigate }: { value: AgentContext; agentID: string; onNavigate(path: string): void }) {
-  const blocked = value.capabilities.filter((capability) => capability.state === "blocked");
-  // The identities and credentials the agent acts with: its uses_identity
-  // relationships. An identity the caller may not read has no name.
+function AgentRelationshipEvidence({ value, agentID, onNavigate }: { value: AgentContext; agentID: string; onNavigate(path: string): void }) {
   const credentials = value.relationships.filter((relationship) => relationship.type === "uses_identity" && relationship.from_id === agentID);
-  return <><h3>Identities and credentials</h3>{credentials.length === 0 ? <p>No identity or credential is recorded for this agent.</p> : <ul aria-label="Identities and credentials">{credentials.map((relationship) => <li key={relationship.id}>{relationship.to ? <><a href={`/identities?inventory=${relationship.to_id}`} aria-label={`Open identity ${relationship.to.name}`} onClick={(event) => { event.preventDefault(); onNavigate(`/identities?inventory=${relationship.to_id}`); }}>{relationship.to.name}</a> · {credentialKindLabels[relationship.to.source_kind] ?? relationship.to.source_kind.replaceAll("_", " ")} · {providerLabels[relationship.to.provider]}</> : <><code>{relationship.to_id}</code> · not readable with your access</>} · evidence <code>{relationship.evidence_id}</code></li>)}</ul>}<h3>Effective capabilities</h3>{value.capabilities.length === 0 ? <p>No capability evidence recorded.</p> : <ul>{value.capabilities.map((capability) => <li key={`${capability.category}/${capability.target_id}/${capability.outcome}`}>{capability.category} · {capability.state} · {capability.outcome} <code>{capability.target_id}</code> · evidence {capability.evidence_ids.map((id) => <code key={id}>{id}</code>)}</li>)}</ul>}<h3>Relationships</h3>{value.relationships.length === 0 ? <p>No Agent relationships recorded.</p> : <ul>{value.relationships.map((relationship) => <li key={relationship.id}>{relationship.type} · {relationship.from ? relationship.from.name : <code>{relationship.from_id}</code>} → {relationship.to ? relationship.to.name : <code>{relationship.to_id}</code>} · evidence <code>{relationship.evidence_id}</code></li>)}</ul>}<h3>Sessions</h3>{value.sessions.length === 0 ? <p>No observed sessions.</p> : <ul>{value.sessions.map((session) => <li key={session.id}><code>{session.id}</code> · started <Time value={session.started_at} /></li>)}</ul>}<h3>Runtime policy coverage</h3><p>{blocked.length === 0 ? "No blocking capability evidence is active." : `${blocked.length} capability ${blocked.length === 1 ? "is" : "are"} covered by active blocking evidence.`}</p></>;
+  return <section aria-label="Identities and credentials">
+    <h3 className="inventory-section-title">Identities and credentials</h3>
+    {credentials.length === 0 ? <p>No identity or credential is recorded for this agent.</p> :
+      <ul className="inventory-record-list" aria-label="Identities and credentials">
+        {credentials.map((relationship) => <li key={relationship.id}>
+          {relationship.to ? <>
+            <a href={`/identities?inventory=${relationship.to_id}`} aria-label={`Open identity ${relationship.to.name}`} onClick={(event) => {
+              event.preventDefault();
+              onNavigate(`/identities?inventory=${relationship.to_id}`);
+            }}>{relationship.to.name}</a>
+            <span>{credentialKindLabels[relationship.to.source_kind] ?? relationship.to.source_kind.replaceAll("_", " ")} · {providerLabels[relationship.to.provider]}</span>
+          </> : <><code>{relationship.to_id}</code><span>Identity name requires additional access</span></>}
+          <small>Evidence <code>{relationship.evidence_id}</code></small>
+        </li>)}
+      </ul>}
+    {value.relationships.length > 0 && <details className="inventory-disclosure">
+      <summary>Recorded relationships ({value.relationships.length})</summary>
+      <PagedTable items={value.relationships} pageSize={8} label="recorded relationships" placeholder="Source, target, or relationship"
+        text={(relationship) => `${relationship.from?.name ?? relationship.from_id} ${relationship.type} ${relationship.to?.name ?? relationship.to_id}`}
+        head={<tr><th scope="col">Relationship</th><th scope="col">Evidence</th></tr>}
+        row={(relationship) => <tr key={relationship.id}>
+          <td>{relationship.type} · {relationship.from?.name ?? <code>{relationship.from_id}</code>} → {relationship.to?.name ?? <code>{relationship.to_id}</code>}</td>
+          <td><code>{relationship.evidence_id}</code></td>
+        </tr>} />
+    </details>}
+  </section>;
+}
+
+function AgentCapabilityEvidence({ value }: { value: AgentContext }) {
+  const blocked = value.capabilities.filter((capability) => capability.state === "blocked").length;
+  return <section aria-label="Effective capabilities">
+    <h3 className="inventory-section-title">Effective capabilities</h3>
+    {value.capabilities.length === 0 ? <p>No capability evidence recorded.</p> :
+      <details className="inventory-disclosure">
+        <summary>Capability records ({value.capabilities.length})</summary>
+        <PagedTable items={value.capabilities} pageSize={8} label="capabilities" placeholder="Capability, state, or target"
+          text={(capability) => `${capability.category} ${capability.state} ${capability.outcome} ${capability.target_id}`}
+          head={<tr><th scope="col">Capability</th><th scope="col">Target</th><th scope="col">Evidence</th></tr>}
+          row={(capability) => <tr key={`${capability.category}/${capability.target_id}/${capability.outcome}`}>
+            <td>{capability.category} · {capability.state} · {capability.outcome}</td>
+            <td><code>{capability.target_id}</code></td>
+            <td>{capability.evidence_ids.map((id) => <div key={id}><code>{id}</code></div>)}</td>
+          </tr>} />
+      </details>}
+    <h3 className="inventory-section-title">Runtime policy coverage</h3>
+    <p>{blocked === 0 ? "No blocking capability evidence is active." : `${blocked} ${blocked === 1 ? "capability is" : "capabilities are"} covered by active blocking evidence.`}</p>
+  </section>;
+}
+
+function AgentSessionEvidence({ sessions }: { sessions: AgentContext["sessions"] }) {
+  return <section aria-label="Sessions">
+    <h3 className="inventory-section-title">Sessions</h3>
+    <Card><PagedTable items={sessions} pageSize={8} label="sessions" placeholder="Session ID" text={(session) => session.id}
+      head={<tr><th scope="col">Session</th><th scope="col">Started</th></tr>}
+      row={(session) => <tr key={session.id}><td><code>{session.id}</code></td><td><Time value={session.started_at} /></td></tr>} />
+    </Card>
+  </section>;
 }
 
 const PRODUCT_ID = /^pid_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

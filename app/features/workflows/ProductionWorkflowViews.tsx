@@ -9,7 +9,9 @@ import type { ConnectorManifest, Integration, IntegrationAuthorization, Integrat
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
 import { useOptionalSession, useSession } from "../../auth/SessionProvider";
-import { Badge, Button, Card, EmptyState, Field, LoadingState, Modal, PageHeader } from "../../components/ui";
+import { Badge, Button, Card, Drawer, EmptyState, Field, LoadingState, Modal, PageHeader, Select } from "../../components/ui";
+import { SectionTabs } from "../../components/section-tabs";
+import { PagedTable } from "../../components/table-tools";
 import { AgentPurposeDraft } from "../policies/AgentPurposeDraft";
 import "../policies/policy-forms.css";
 import { PolicyDefinitionFields, defaultPolicyDefinition, validDefinition, type PolicyDefinition } from "../policies/PolicyDefinitionFields";
@@ -67,7 +69,10 @@ function FeedbackLine({ value }: { value: Feedback }) {
 }
 
 function PolicyRiskField({ label, value, disabled, onChange }: { label: string; value: Policy["risk"] | ""; disabled: boolean; onChange(value: Policy["risk"] | ""): void }) {
-  return <label className="field"><span>{label}</span><select value={value} disabled={disabled} onChange={event => onChange(event.target.value as Policy["risk"] | "")}><option value="">Unknown (not annotated)</option>{["low", "medium", "high", "critical"].map(risk => <option key={risk} value={risk}>{risk}</option>)}</select></label>;
+  return <Select label={label} value={value ?? ""} disabled={disabled} onChange={event => onChange(event.target.value as Policy["risk"] | "")}>
+    <option value="">Unspecified</option>
+    {["low", "medium", "high", "critical"].map(risk => <option key={risk} value={risk}>{risk[0].toUpperCase() + risk.slice(1)}</option>)}
+  </Select>;
 }
 
 export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }: { canWrite: boolean; initialAgent?: string; initialPolicy?: string }) {
@@ -76,6 +81,7 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
   const api = useMemo(() => createPoliciesAPI(client), [client]);
   const mutation = useRetainedWorkflowMutation<PolicyMutationIntent>("policies");
   const query = useAPIQuery("workflow:policies", api.listPolicies);
+  const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<Versioned<Policy> | null>(null);
   const [policyID, setPolicyID] = useState("policy-production");
   const [name, setName] = useState("Production runtime policy");
@@ -90,6 +96,10 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
 	const [simulation, setSimulation] = useState<DiscoveryLoad<PolicySimulation>>({ status: "idle" });
 	const [decisions, setDecisions] = useState<DiscoveryLoad<readonly RuntimeDecision[]>>({ status: "idle" });
 	const decisionHistoryGeneration = useRef(0);
+  const policyHeading = useRef<HTMLHeadingElement>(null);
+  const selectedPolicyID = selected?.value.id;
+
+  useLayoutEffect(() => { policyHeading.current?.focus(); }, [selectedPolicyID]);
 
   useEffect(() => {
     if (!initialPolicy) return;
@@ -118,6 +128,7 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
     } finally { setBusy(false); }
   };
   const applyMutation = (result: PolicyMutationResult) => {
+    if (result.kind === "created") setCreating(false);
     setEditedDefinition(null);
     setConfirmDelete(false);
     setSimulation({ status: "idle" });
@@ -142,7 +153,7 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
 			() => { if (decisionHistoryGeneration.current === generation) setDecisions({ status: "error" }); },
 		);
 	};
-	const open = (id: string) => void run(async () => { const current = await api.getPolicy(id); setEditedDefinition(null); setSelected(current); setEditName(current.value.name); setEditRisk(current.value.risk ?? ""); setSimulation({ status: "idle" }); loadDecisions(id); });
+	const open = (id: string) => void run(async () => { const current = await api.getPolicy(id); setEditedDefinition(null); setConfirmDelete(false); setSelected(current); setEditName(current.value.name); setEditRisk(current.value.risk ?? ""); setSimulation({ status: "idle" }); loadDecisions(id); });
 	const simulate = () => selected && void run(async () => {
 		setSimulation({ status: "loading" });
 		try { setSimulation({ status: "success", value: await api.simulatePolicy(selected.value.id) }); }
@@ -162,14 +173,76 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
   const sessionScope = session.status === "authenticated" && session.hasCapability("sessions.read") ? session : undefined;
   const policyIDValid = /^policy-[a-z0-9-]+$/.test(policyID);
 
-  return <div className="page policies-page"><PageHeader title="Policies" description="Durable scoped runtime controls with version checks and audit receipts." />
-    <FeedbackLine value={feedback} /><QueryBoundary status={query.status} label="policies" onRetry={query.retry} disabled={mutation.isUnresolved} />
-    {mutation.canRetry && <p role="alert">The response was lost. The exact operation and idempotency key are retained. <Button disabled={busy} onClick={retryMutation}>Retry retained policy operation</Button></p>}
-    {canWrite && <Card title="Create policy"><div className="policy-form-body"><div className="policy-fields policy-fields--identity"><Field label="Policy ID" value={policyID} disabled={mutation.isUnresolved} pattern="policy-[a-z0-9-]+" hint="Starts with policy- followed by lowercase letters, digits or hyphens." error={policyID && !policyIDValid ? "Use the form policy-name, for example policy-production." : undefined} onChange={(event) => setPolicyID(event.target.value)} /><Field label="Name" value={name} disabled={mutation.isUnresolved} maxLength={128} onChange={(event) => setName(event.target.value)} /><PolicyRiskField label="Policy risk" value={risk} disabled={busy || mutation.isUnresolved} onChange={setRisk} /></div><PolicyDefinitionFields label="New policy" value={definition} onChange={setDefinition} disabled={busy || mutation.isUnresolved} templates /><Button variant="primary" disabled={busy || mutation.isUnresolved || !policyIDValid || !name || !validDefinition(definition)} onClick={create}>Create policy</Button></div></Card>}
-    <AgentPurposeDraft key={initialAgent ?? "choose-agent"} initialAgent={initialAgent} canManage={canWrite} disabled={busy || mutation.isUnresolved} onCreate={createDraft} />
-    <Card title="Authorized policies">{query.data?.length ? <div className="connection-list">{query.data.map((policy) => <button type="button" key={policy.id} disabled={busy || mutation.isUnresolved} onClick={() => open(policy.id)} aria-label={`Open ${policy.name}`}><strong>{policy.name}</strong><span>{policy.action}</span><span>{policy.rollout}</span></button>)}</div> : query.status === "empty" ? <EmptyState title="No policies" description="Create the first scoped runtime policy when write access is enabled." /> : null}</Card>
-		{selected && <Card title={`Policy detail · ${selected.value.id}`}><div className="policy-form-body"><p><Badge tone="info">{selected.value.rollout}</Badge> Version {selected.version}</p><p>Rollout changes the policy in this Environment. Review its conditions and runtime decisions before enforcement. Sensors → Devices shows the cohort and acknowledged revision for each managed device’s signed ticket rule.</p><div className="policy-fields"><Field label="Policy name" value={editName} disabled={!canWrite || busy || mutation.isUnresolved} onChange={(event) => setEditName(event.target.value)} /><PolicyRiskField label="Edit policy risk" value={editRisk} disabled={!canWrite || busy || mutation.isUnresolved} onChange={setEditRisk} /></div>{canWrite && selected.value.rollout === "draft" && <PolicyDefinitionFields label="Draft policy" value={editedDefinition ?? selected.value} onChange={setEditedDefinition} disabled={busy || mutation.isUnresolved} />}<p>{selected.value.conditions.map((condition) => `${condition.field} ${condition.operator} ${condition.value}`).join(", ")}</p>{canWrite && <div className="button-row"><Button disabled={busy || mutation.isUnresolved || (editedDefinition !== null && !validDefinition(editedDefinition))} onClick={update}>Save changes</Button><Button disabled={busy || mutation.isUnresolved || simulation.status === "loading"} onClick={simulate}>Simulate against runtime history</Button>{selected.value.rollout === "draft" && <Button disabled={busy || mutation.isUnresolved} onClick={() => rollout("monitor")}>Roll to monitor</Button>}{selected.value.rollout === "monitor" && <Button variant="primary" disabled={busy || mutation.isUnresolved} onClick={() => rollout("enforced")}>Enforce policy</Button>}{selected.value.rollout === "enforced" && <Button disabled={busy || mutation.isUnresolved} title="Restore the preceding monitor state for an unedited enforcement revision" onClick={() => rollout("monitor")}>Return to monitor</Button>}{(selected.value.rollout === "monitor" || selected.value.rollout === "enforced") && <Button disabled={busy || mutation.isUnresolved} onClick={disable}>Disable policy</Button>}{confirmDelete ? <><Button variant="danger" disabled={busy || mutation.isUnresolved} onClick={remove}>Confirm delete of {selected.value.id}</Button><Button disabled={busy} onClick={() => setConfirmDelete(false)}>Keep policy</Button></> : <Button variant="danger" disabled={busy || mutation.isUnresolved} onClick={() => setConfirmDelete(true)}>Delete policy</Button>}</div>}{canWrite && <ScopedReplay key={`${selected.value.id}/${selected.version}`} policy={selected.value} version={selected.version} sessionScope={sessionScope} disabled={busy || mutation.isUnresolved} runReplay={input => api.replayPolicy(selected.value.id, input)} />}{simulation.status === "loading" && <LoadingState label="Simulating policy…" />}{simulation.status === "error" && <p role="alert">Policy simulation is unavailable.</p>}{simulation.status === "success" && simulation.value && <div><p>{simulation.value.matches} matched historical actions · {simulation.value.would_block} would block</p><p>This preview evaluates up to 100 indexed events in this Environment. Scoped replay evaluates up to 5,000 indexed events for a selected agent, time window and policy revision.</p><PolicyExampleSessions ids={simulation.value.example_session_ids} scope={sessionScope} /></div>}</div></Card>}
-		{selected && <Card title="Runtime decision history">{decisions.status === "loading" && <LoadingState label="Loading policy decisions…" />}{decisions.status === "error" && <p role="alert">Runtime decision history is unavailable. <Button disabled={busy} onClick={() => loadDecisions(selected.value.id)}>Retry</Button></p>}{decisions.status === "success" && decisions.value?.length ? <ul>{decisions.value.map((decision) => <li key={decision.id}><strong>{decision.result} · {decision.at}</strong><span>{decision.correlation_id}</span></li>)}</ul> : decisions.status === "success" ? <EmptyState title="No runtime decisions" description="This policy has no durable runtime decisions in the current tenant scope." /> : null}</Card>}
+  const locked = busy || mutation.isUnresolved;
+  const notice = <><FeedbackLine value={feedback} />{mutation.canRetry && <div className="policy-retry" role="alert">
+    The response was lost. The exact operation and idempotency key are retained.
+    <Button disabled={busy} onClick={retryMutation}>Retry retained policy operation</Button>
+  </div>}</>;
+
+  return <div className="page policies-page">
+    <PageHeader title="Policies" description="Manage rules that monitor or block runtime actions in this environment."
+      actions={canWrite && <Button variant="primary" disabled={locked} onClick={() => { setFeedback(null); setCreating(true); }}>Create policy</Button>} />
+    {!creating && notice}
+    <QueryBoundary status={query.status} label="policies" onRetry={query.retry} disabled={mutation.isUnresolved} />
+    {selected && <Card title={<h2 ref={policyHeading} tabIndex={-1}>{selected.value.name}</h2>}
+      action={<Button variant="ghost" disabled={busy} onClick={() => { setSelected(null); setConfirmDelete(false); }}>Close policy details</Button>}>
+      <div className="policy-form-body">
+        <div className="policy-detail-meta"><Badge tone="info">{selected.value.rollout}</Badge><span>Version {selected.version}</span><code>{selected.value.id}</code></div>
+        <SectionTabs key={selected.value.id} sections={[
+          { id: "rule", label: "Rule", content: <div className="policy-stack">
+            <div className="policy-fields"><Field label="Policy name" value={editName} disabled={!canWrite || locked} onChange={event => setEditName(event.target.value)} /><PolicyRiskField label="Edit policy risk" value={editRisk} disabled={!canWrite || locked} onChange={setEditRisk} /></div>
+            {canWrite && selected.value.rollout === "draft"
+              ? <PolicyDefinitionFields value={editedDefinition ?? selected.value} onChange={setEditedDefinition} disabled={locked} />
+              : <dl className="detail-facts"><div><dt>Trigger</dt><dd>{selected.value.trigger}</dd></div><div><dt>Action</dt><dd>{selected.value.action}</dd></div><div><dt>Conditions</dt><dd>{selected.value.conditions.map(condition => `${condition.field} ${condition.operator} ${condition.value}`).join(", ")}</dd></div><div><dt>Failure mode</dt><dd>{selected.value.failure_mode}</dd></div></dl>}
+            {canWrite && <div className="policy-form-actions"><Button variant="primary" disabled={locked || (editedDefinition !== null && !validDefinition(editedDefinition))} onClick={update}>Save changes</Button></div>}
+          </div> },
+          canWrite && { id: "test", label: "Test", content: <div className="policy-stack">
+            <div><Button disabled={locked || simulation.status === "loading"} onClick={simulate}>Simulate against runtime history</Button></div>
+            {simulation.status === "loading" && <LoadingState label="Simulating policy…" />}
+            {simulation.status === "error" && <p role="alert">Policy simulation is unavailable.</p>}
+            {simulation.status === "success" && simulation.value && <div className="policy-stack"><strong>{simulation.value.matches} matched historical actions · {simulation.value.would_block} would block</strong><p>Simulation checks up to 100 events. Scoped replay checks up to 5,000 events for a selected agent, time window and revision.</p><PolicyExampleSessions ids={simulation.value.example_session_ids} scope={sessionScope} /></div>}
+            <ScopedReplay key={`${selected.value.id}/${selected.version}`} policy={selected.value} version={selected.version} sessionScope={sessionScope} disabled={locked} runReplay={input => api.replayPolicy(selected.value.id, input)} />
+          </div> },
+          { id: "decisions", label: "Runtime decisions", content: <>
+            {decisions.status === "loading" && <LoadingState label="Loading policy decisions…" />}
+            {decisions.status === "error" && <p role="alert">Runtime decision history is unavailable. <Button disabled={busy} onClick={() => loadDecisions(selected.value.id)}>Retry</Button></p>}
+            {decisions.status === "success" && (decisions.value?.length ? <ul className="policy-decisions">{decisions.value.map(decision => <li key={decision.id}><strong>{decision.result} · {decision.at}</strong><code>{decision.correlation_id}</code></li>)}</ul> : <p>No runtime decisions</p>)}
+          </> },
+          canWrite && { id: "rollout", label: "Rollout", content: <div className="policy-stack">
+            <p>Review the rule and runtime decisions before enforcing it in this environment. Open Sensors → Devices to check delivery to managed devices.</p>
+            <div className="button-row">
+              {selected.value.rollout === "draft" && <Button variant="primary" disabled={locked} onClick={() => rollout("monitor")}>Roll to monitor</Button>}
+              {selected.value.rollout === "monitor" && <Button variant="primary" disabled={locked} onClick={() => rollout("enforced")}>Enforce policy</Button>}
+              {selected.value.rollout === "enforced" && <Button disabled={locked} title="Restore the preceding monitor state for an unedited enforcement revision" onClick={() => rollout("monitor")}>Return to monitor</Button>}
+              {(selected.value.rollout === "monitor" || selected.value.rollout === "enforced") && <Button disabled={locked} onClick={disable}>Disable policy</Button>}
+              {confirmDelete ? <><Button variant="danger" disabled={locked} onClick={remove}>Confirm delete of {selected.value.id}</Button><Button disabled={busy} onClick={() => setConfirmDelete(false)}>Keep policy</Button></> : <Button variant="danger" disabled={locked} onClick={() => setConfirmDelete(true)}>Delete policy</Button>}
+            </div>
+          </div> },
+        ]} />
+      </div>
+    </Card>}
+    <SectionTabs key={initialAgent ?? "all-policies"} initial={initialAgent ? "purpose" : "rules"} sections={[
+      { id: "rules", label: "All policies", content: query.data?.length ? <Card className="policy-table">
+        <PagedTable items={query.data} text={policy => `${policy.name} ${policy.id} ${policy.action} ${policy.rollout}`} label="policies" placeholder="Filter by name, ID, or status"
+          head={<tr><th scope="col">Policy</th><th scope="col">Action</th><th scope="col">Rollout</th></tr>}
+          row={policy => <tr key={policy.id}><td><button type="button" className="row-title" disabled={locked} onClick={() => open(policy.id)} aria-label={`Open ${policy.name}`}>{policy.name}</button></td><td>{policy.action === "block" ? "Block" : "Monitor"}</td><td><Badge tone={policy.rollout === "enforced" ? "success" : "neutral"}>{policy.rollout}</Badge></td></tr>} />
+        </Card> : query.status === "empty" && <Card>
+          <EmptyState title="No policies" description={canWrite ? "Create a policy to start monitoring runtime actions." : "No runtime policies have been created in this environment."} />
+        </Card> },
+      { id: "purpose", label: "Agent purpose", content: <AgentPurposeDraft key={initialAgent ?? "choose-agent"} initialAgent={initialAgent} canManage={canWrite} disabled={locked} onCreate={createDraft} /> },
+    ]} />
+    {canWrite && creating && <Drawer open title="Create policy" onClose={() => setCreating(false)} closeDisabled={busy}
+      footer={<><Button variant="ghost" onClick={() => setCreating(false)} disabled={busy}>Cancel</Button><Button variant="primary" disabled={locked || !policyIDValid || !name || !validDefinition(definition)} onClick={create}>Save draft</Button></>}>
+      <div className="policies-page policy-create"><div className="policy-form-body">
+        {notice}
+        <div className="policy-fields policy-fields--identity">
+          <Field label="Name" value={name} disabled={locked} maxLength={128} onChange={event => setName(event.target.value)} />
+          <Field label="Policy ID" value={policyID} disabled={locked} pattern="policy-[a-z0-9-]+" hint="Use policy- followed by lowercase letters, numbers or hyphens." error={policyID && !policyIDValid ? "Use the form policy-name, for example policy-production." : undefined} onChange={event => setPolicyID(event.target.value)} />
+          <PolicyRiskField label="Policy risk" value={risk} disabled={locked} onChange={setRisk} />
+        </div>
+        <PolicyDefinitionFields value={definition} onChange={setDefinition} disabled={locked} templates />
+      </div></div>
+    </Drawer>}
   </div>;
 }
 

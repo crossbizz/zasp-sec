@@ -208,7 +208,7 @@ describe("Zasp application", () => {
     const result = await screen.findByRole("link", { name: "Open Production payment agent" });
     expect(result).toHaveAttribute("href", `/discovery/assets?inventory=${id}`);
     await userEvent.click(result);
-    expect(await screen.findByRole("heading", { name: "Canonical record" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Record summary" })).toBeVisible();
     expect(window.location.search).toBe(`?inventory=${id}`);
   });
 
@@ -239,8 +239,10 @@ describe("Zasp application", () => {
 		expect(screen.getByRole("link", { name: "Integrations" })).toBeVisible();
 		expect(screen.getByRole("button", { name: "Create policy" })).toBeVisible();
 		await userEvent.click(await screen.findByRole("button", { name: "Open Production policy" }));
-		expect(await screen.findByText("Policy detail · policy-production")).toBeVisible();
+		expect(await screen.findByRole("heading", { name: "Production policy" })).toBeVisible();
+		await userEvent.click(screen.getByRole("tab", { name: "Test" }));
 		expect(screen.getByRole("button", { name: "Simulate against runtime history" })).toBeVisible();
+		await userEvent.click(screen.getByRole("tab", { name: "Runtime decisions" }));
 		expect(await screen.findByText("No runtime decisions")).toBeVisible();
 		await userEvent.click(screen.getByRole("link", { name: "Integrations" }));
 		expect(await screen.findByRole("heading", { name: "Integrations" })).toBeVisible();
@@ -347,7 +349,9 @@ describe("Zasp application", () => {
 		});
 		render(<ZaspApp client={client} />);
 		await userEvent.click(await screen.findByRole("button", { name: "Create policy" }));
+		await userEvent.click(screen.getByRole("button", { name: "Save draft" }));
 		expect(await screen.findByRole("button", { name: "Retry retained policy operation" })).toBeVisible();
+		await userEvent.click(screen.getByRole("button", { name: "Close" }));
 		expect(screen.getByRole("button", { name: "Open Existing policy" })).toBeDisabled();
 		await userEvent.click(screen.getByRole("link", { name: "Integrations" }));
 		expect(await screen.findByRole("heading", { name: "Integrations" })).toBeVisible();
@@ -443,13 +447,13 @@ describe("Zasp application", () => {
 		});
 		render(<ZaspApp client={client} />);
 		await userEvent.click(await screen.findByRole("button", { name: "Open Production policy" }));
-		expect(await screen.findByText("Policy detail · policy-production")).toBeVisible();
+		expect(await screen.findByRole("heading", { name: "Production policy" })).toBeVisible();
 		await userEvent.selectOptions(screen.getByRole("combobox", { name: "Authorized scope" }), `${stagingWorkspace}/${stagingEnvironment}`);
 		expect(await screen.findByText("Switching authorized scope…")).toBeVisible();
-		expect(screen.queryByText("Policy detail · policy-production")).not.toBeInTheDocument();
+		expect(screen.queryByRole("heading", { name: "Production policy" })).not.toBeInTheDocument();
 		releaseReconciliation?.();
 		expect(await screen.findByRole("button", { name: "Open Staging policy" })).toBeVisible();
-		expect(screen.queryByText("Policy detail · policy-production")).not.toBeInTheDocument();
+		expect(screen.queryByRole("heading", { name: "Production policy" })).not.toBeInTheDocument();
 	});
 
 	it.each(["initial", "popstate"])("blocks %s navigation to a capability-hidden production route before fetching", async (mode) => {

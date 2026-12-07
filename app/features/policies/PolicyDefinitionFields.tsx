@@ -1,6 +1,7 @@
 "use client";
 
 import type { Policy } from "../../../apps/web/api/generated";
+import { Plus, X } from "lucide-react";
 import { Button, Field, Select } from "../../components/ui";
 
 export type PolicyDefinition = Pick<Policy, "trigger" | "conditions" | "action" | "failure_mode">;
@@ -18,8 +19,8 @@ export function validDefinition(value: PolicyDefinition): boolean {
       condition.value === condition.value.trim() && !/[\r\n]/.test(condition.value) && !condition.value.includes(String.fromCharCode(0)) && new TextEncoder().encode(condition.value).length <= 256);
 }
 
-export function PolicyDefinitionFields({ value, onChange, disabled, label, templates = false }: {
-  value: PolicyDefinition; onChange(value: PolicyDefinition): void; disabled: boolean; label: string; templates?: boolean;
+export function PolicyDefinitionFields({ value, onChange, disabled, templates = false }: {
+  value: PolicyDefinition; onChange(value: PolicyDefinition): void; disabled: boolean; templates?: boolean;
 }) {
   const change = (patch: Partial<PolicyDefinition>) => onChange({ trigger: value.trigger, conditions: value.conditions, action: value.action, failure_mode: value.failure_mode, ...patch });
   const setCondition = (index: number, patch: Partial<Policy["conditions"][number]>) =>
@@ -34,38 +35,37 @@ export function PolicyDefinitionFields({ value, onChange, disabled, label, templ
     }
   }
 
-  return <fieldset className="policy-section" disabled={disabled}><legend>{label} match and action</legend>
+  return <fieldset className="policy-section" disabled={disabled}><legend>Match and action</legend>
     <div className="policy-stack">
-    <div className="policy-fields">
-    {templates && <Select label="Fill conditions from a provider template" value="" onChange={event => selectTemplate(event.target.value)}>
-      <option value="">Choose a template</option>
-      <option value="prompt">Claude Enterprise · prompt</option><option value="tool">Claude Enterprise · any tool frame</option>
-      {toolOrigins.map(origin => <option key={origin} value={origin}>Claude Enterprise · {origin.replace("_", " ")} tools</option>)}
-    </Select>}
-    <Select label={label + " trigger"} value={value.trigger} onChange={event => change({ trigger: event.target.value })}>
-      {triggers.map(trigger => <option key={trigger}>{trigger}</option>)}
-    </Select>
-    </div>
-    <div className="policy-conditions">
-    <p>All conditions must match.</p>
-    {value.conditions.map((condition, index) => <div className="policy-condition" key={index}>
-      <Select label={`${label} condition ${index + 1} field`} value={condition.field} onChange={event => setCondition(index, { field: event.target.value })}>
-        {fields.map(field => <option key={field}>{field}</option>)}
-      </Select>
-      <Field label={`${label} condition ${index + 1} equals`} value={condition.value} maxLength={256}
-        onChange={event => setCondition(index, { value: event.target.value })} />
-      {value.conditions.length > 1 && <Button aria-label={`Remove ${label.toLowerCase()} condition ${index + 1}`} onClick={() => change({ conditions: value.conditions.filter((_, i) => i !== index) })}>Remove condition</Button>}
-    </div>)}
-    <Button disabled={value.conditions.length >= 32} onClick={() => change({ conditions: [...value.conditions, { field: "resource", operator: "equals", value: "" }] })}>Add {label.toLowerCase()} condition</Button>
-    </div>
-    <div className="policy-fields">
-    <Select label={label + " action"} value={value.action} onChange={event => change({ action: event.target.value as Policy["action"] })}>
-      <option value="monitor">Monitor match</option><option value="block">Block when enforced</option>
-    </Select>
-    <Select label={label + " failure mode"} value={value.failure_mode} onChange={event => change({ failure_mode: event.target.value as Policy["failure_mode"] })}>
-      <option value="open">Open</option><option value="closed">Closed</option>
-    </Select>
-    </div>
+      <div className="policy-fields">
+        <Select label="Trigger" value={value.trigger} onChange={event => change({ trigger: event.target.value })}>
+          {triggers.map(trigger => <option key={trigger} value={trigger}>{trigger[0].toUpperCase() + trigger.slice(1)}</option>)}
+        </Select>
+        {templates && <Select label="Provider template" value="" onChange={event => selectTemplate(event.target.value)}>
+          <option value="">Choose a template</option>
+          <option value="prompt">Claude Enterprise · prompt</option><option value="tool">Claude Enterprise · any tool frame</option>
+          {toolOrigins.map(origin => <option key={origin} value={origin}>Claude Enterprise · {origin.replace("_", " ")} tools</option>)}
+        </Select>}
+      </div>
+      <section className="policy-conditions" aria-label="Conditions">
+        <div className="policy-conditions__heading"><strong>Conditions</strong><span>All conditions must match.</span></div>
+        {value.conditions.map((condition, index) => <div className="policy-condition" key={index} role="group" aria-label={`Condition ${index + 1}`}>
+          <Select label="Field" value={condition.field} onChange={event => setCondition(index, { field: event.target.value })}>
+            {fields.map(field => <option key={field}>{field}</option>)}
+          </Select>
+          <Field label="Equals" value={condition.value} maxLength={256} onChange={event => setCondition(index, { value: event.target.value })} />
+          {value.conditions.length > 1 && <Button type="button" className="policy-condition__remove" variant="ghost" icon={<X aria-hidden="true" />} aria-label={`Remove condition ${index + 1}`} onClick={() => change({ conditions: value.conditions.filter((_, i) => i !== index) })} />}
+        </div>)}
+        <Button type="button" variant="ghost" icon={<Plus aria-hidden="true" />} disabled={value.conditions.length >= 32} onClick={() => change({ conditions: [...value.conditions, { field: "resource", operator: "equals", value: "" }] })}>Add condition</Button>
+      </section>
+      <div className="policy-fields">
+        <Select label="Action" value={value.action} onChange={event => change({ action: event.target.value as Policy["action"] })}>
+          <option value="monitor">Monitor match</option><option value="block">Block when enforced</option>
+        </Select>
+        <Select label="Failure mode" value={value.failure_mode} onChange={event => change({ failure_mode: event.target.value as Policy["failure_mode"] })}>
+          <option value="open">Open</option><option value="closed">Closed</option>
+        </Select>
+      </div>
     </div>
   </fieldset>;
 }

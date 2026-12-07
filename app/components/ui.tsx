@@ -1,6 +1,6 @@
 "use client";
 
-import { X, Search, ChevronDown, Check, AlertTriangle, Inbox, LoaderCircle, Info, MoreHorizontal } from "lucide-react";
+import { X, Search, ChevronDown, Check, AlertTriangle, Inbox, LoaderCircle, MoreHorizontal } from "lucide-react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
 import { Children, forwardRef, isValidElement, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -133,7 +133,7 @@ export function Card({ children, className = "", id, title, action }: { children
 }
 
 export function PageHeader({ title, description, eyebrow, actions }: { title: string; description?: string; eyebrow?: string; actions?: ReactNode }) {
-  return <div className="page-header"><div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<div className="page-title-row"><h1>{title}</h1>{description && <span className="page-info" title={description}><Info size={16} aria-hidden="true" /></span>}</div>{description && <p>{description}</p>}</div>{actions && <div className="page-actions">{actions}</div>}</div>;
+  return <div className="page-header"><div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{description && <p>{description}</p>}</div>{actions && <div className="page-actions">{actions}</div>}</div>;
 }
 
 export function MetricGrid({ metrics, columns = 4 }: { metrics: Array<{ label: string; value: ReactNode; note?: string; tone?: "danger" | "success" | "brand" | "warning"; onClick?: () => void }>; columns?: number }) {
@@ -150,8 +150,8 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
   return <span className={`badge badge--${tone}`}>{children}</span>;
 }
 
-export function Tabs({ tabs, active, onChange }: { tabs: Array<{ id: string; label: string; count?: number }>; active: string; onChange: (id: string) => void }) {
-  return <div className="tabs" role="tablist">{tabs.map((tab, index) => <button key={tab.id} type="button" role="tab" aria-selected={active === tab.id} tabIndex={active === tab.id ? 0 : -1} className={active === tab.id ? "active" : ""} onClick={() => onChange(tab.id)} onKeyDown={(event) => {
+export function Tabs({ tabs, active, onChange, idPrefix, label }: { tabs: Array<{ id: string; label: string; count?: number }>; active: string; onChange: (id: string) => void; idPrefix?: string; label?: string }) {
+  return <div className="tabs" role="tablist" aria-label={label}>{tabs.map((tab, index) => <button key={tab.id} id={idPrefix && `${idPrefix}-tab-${tab.id}`} type="button" role="tab" aria-controls={idPrefix && `${idPrefix}-panel-${tab.id}`} aria-selected={active === tab.id} tabIndex={active === tab.id ? 0 : -1} className={active === tab.id ? "active" : ""} onClick={() => onChange(tab.id)} onKeyDown={(event) => {
     const next = event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index - 1 + tabs.length) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
     if (next < 0) return;
     event.preventDefault(); onChange(tabs[next].id);
@@ -184,10 +184,24 @@ export function Field({ label, error, hint, ...control }: FieldProps) {
   return <label className="field"><span>{label}</span>{element}{hint && <small>{hint}</small>}{error && <small className="field-error">{error}</small>}</label>;
 }
 
-export function Drawer({ open, title, children, onClose, closeDisabled = false, width = "wide" }: { open: boolean; title: string; children: ReactNode; onClose: () => void; closeDisabled?: boolean; width?: "medium" | "wide" }) {
+export function Drawer({ open, title, children, onClose, closeDisabled = false, width = "wide", headerMeta, navigation, footer }: {
+  open: boolean; title: string; children: ReactNode; onClose: () => void; closeDisabled?: boolean;
+  width?: "medium" | "wide"; headerMeta?: ReactNode; navigation?: ReactNode; footer?: ReactNode;
+}) {
   const { dialogRef, layerRef } = useAccessibleDialog(open, closeDisabled, onClose);
   if (!open || typeof document === "undefined") return null;
-  return createPortal(<div ref={layerRef} data-dialog-layer style={{ position: "relative" }}><button type="button" tabIndex={-1} aria-label="Close details" className="overlay" disabled={closeDisabled} onClick={onClose} /><aside ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={`drawer drawer--${width}`}><div className="drawer__header"><h2>{title}</h2><button type="button" className="icon-button" disabled={closeDisabled} title={closeDisabled ? "A change is still being saved. Close is available when it finishes." : "Close"} onClick={onClose} aria-label="Close"><X /></button></div><div className="drawer__body">{children}</div></aside></div>, document.body);
+  return createPortal(<div ref={layerRef} data-dialog-layer style={{ position: "relative" }}>
+    <button type="button" tabIndex={-1} aria-label="Close details" className="overlay" disabled={closeDisabled} onClick={onClose} />
+    <aside ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={`drawer drawer--${width}`}>
+      <header className="drawer__header">
+        <div className="drawer__heading"><h2>{title}</h2>{headerMeta && <div className="drawer__meta">{headerMeta}</div>}</div>
+        <button type="button" className="icon-button" disabled={closeDisabled} title={closeDisabled ? "A change is still being saved. Close is available when it finishes." : "Close"} onClick={onClose} aria-label="Close"><X aria-hidden="true" /></button>
+      </header>
+      {navigation && <div className="drawer__navigation">{navigation}</div>}
+      <div className="drawer__body">{children}</div>
+      {footer && <footer className="drawer__footer">{footer}</footer>}
+    </aside>
+  </div>, document.body);
 }
 
 export function Modal({ open, title, children, onClose, closeDisabled = false, footer, size = "medium" }: { open: boolean; title: string; children: ReactNode; onClose: () => void; closeDisabled?: boolean; footer?: ReactNode; size?: "medium" | "large" | "full" }) {

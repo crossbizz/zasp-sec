@@ -44,6 +44,8 @@ describe("production application inventory", () => {
     rendered.rerender(view(application.id));
     const drawer = await screen.findByRole("dialog", { name: application.name });
     expect(within(drawer).getByText(application.owner)).toBeVisible();
+    await user.click(within(drawer).getByRole("tab", { name: "Assets" }));
+    await user.click(within(drawer).getByText("View evidence"));
     expect(within(drawer).getByText(member.evidence_id)).toBeVisible();
     await user.click(within(drawer).getByRole("button", { name: member.name }));
     expect(navigate).toHaveBeenCalledWith(`${repositoryInventoryPath}?inventory=${member.id}`);
@@ -91,6 +93,7 @@ describe("production application inventory", () => {
     </APIProvider>;
     const rendered = render(view(appOne.id));
     let drawer = await screen.findByRole("dialog", { name: appOne.name });
+    await user.click(within(drawer).getByRole("tab", { name: "Assets" }));
     expect(within(drawer).getByRole("button", { name: member.name })).toBeVisible();
     const imageButton = within(drawer).getByRole("button", { name: image.name });
     await user.click(imageButton);
@@ -101,6 +104,7 @@ describe("production application inventory", () => {
 
     rendered.rerender(view(appTwo.id));
     drawer = await screen.findByRole("dialog", { name: appTwo.name });
+    await user.click(within(drawer).getByRole("tab", { name: "Assets" }));
     expect(within(drawer).getByRole("button", { name: secondRepository.name })).toBeVisible();
     await user.click(within(drawer).getByRole("button", { name: image.name }));
     expect(await within(drawer).findByRole("alert")).toHaveTextContent("Asset details could not be refreshed");
@@ -133,7 +137,10 @@ describe("production application inventory", () => {
       <ProductionApplicationsView scope={scope} selectedID={selectedID} canReadFindings onNavigate={vi.fn()} />
     </APIProvider>;
     const rendered = render(view(linkedApp.id));
-    const lineage = await screen.findByRole("region", { name: "Verified build lineage" });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: "Build lineage" }));
+    const lineage = screen.getByRole("region", { name: "Verified build lineage" });
+    await user.click(within(lineage).getByText("View build evidence"));
     expect(within(lineage).getByText(`${member.name} → ${workload.name}`)).toBeVisible();
     expect(within(lineage).getByText(proof.image_digest)).toBeVisible();
     expect(within(lineage).getByText(proof.receipt)).toBeVisible();
@@ -147,6 +154,7 @@ describe("production application inventory", () => {
     render(view(otherApplication.id));
     const drawer = await screen.findByRole("dialog", { name: otherApplication.name });
     expect(within(drawer).getByText("Unassigned")).toBeVisible();
+    await userEvent.click(within(drawer).getByRole("tab", { name: "Assets" }));
     expect(within(drawer).getByText("No linked inventory assets are visible in this scope.")).toBeVisible();
     expect(within(drawer).getByRole("button", { name: "Open application findings" })).toBeVisible();
     expect(fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual([`/api/v1/applications/${otherApplication.id}`]);

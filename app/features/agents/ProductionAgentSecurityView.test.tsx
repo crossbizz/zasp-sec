@@ -193,7 +193,10 @@ describe("production typed inventory API", () => {
     try {
       window.history.replaceState({}, "", `/inventory/tools?inventory=${ids.first}`);
       const { rerender } = render(view("/inventory/tools"));
-      expect(await screen.findByRole("dialog", { name: repo.summary.name }, inventoryWait)).toHaveTextContent(ids.first);
+      let drawer = await screen.findByRole("dialog", { name: repo.summary.name }, inventoryWait);
+      await user.click(within(drawer).getByRole("tab", { name: "Evidence" }));
+      await user.click(within(drawer).getByText("Record identifiers"));
+      expect(within(drawer).getByText(ids.first)).toBeVisible();
       await user.click(screen.getByRole("button", { name: "Close" }));
       expect(await screen.findByRole("button", { name: "Open Support MCP tool" }, inventoryWait)).toBeVisible();
       expect(screen.queryByRole("button", { name: `Open ${repo.summary.name}` })).not.toBeInTheDocument();
@@ -203,7 +206,10 @@ describe("production typed inventory API", () => {
       expect(await screen.findByRole("heading", { name: "Repositories" }, inventoryWait)).toBeVisible();
       expect(screen.queryByRole("button", { name: "Open Support MCP tool" })).not.toBeInTheDocument();
       await user.click(await screen.findByRole("button", { name: `Open ${repo.summary.name}` }, inventoryWait));
-      expect(await screen.findByRole("dialog", { name: repo.summary.name }, inventoryWait)).toHaveTextContent(ids.first);
+      drawer = await screen.findByRole("dialog", { name: repo.summary.name }, inventoryWait);
+      await user.click(within(drawer).getByRole("tab", { name: "Evidence" }));
+      await user.click(within(drawer).getByText("Record identifiers"));
+      expect(within(drawer).getByText(ids.first)).toBeVisible();
       expect(window.location.pathname + window.location.search).toBe(`${repositoryInventoryPath}?inventory=${ids.first}`);
       expect(get.mock.calls.filter(([path]) => path === "/api/v1/tools/{id}")).toHaveLength(2);
     } finally {
@@ -370,10 +376,16 @@ describe("production typed inventory API", () => {
     };
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={api} onNavigate={() => undefined} /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Open First" }));
-    for (const heading of ["Effective capabilities", "Relationships", "Sessions", "Runtime policy coverage"]) expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
+    await user.click(await screen.findByRole("tab", { name: "Access" }));
+    expect(screen.getByRole("heading", { name: "Runtime policy coverage" })).toBeVisible();
+    await user.click(screen.getByText("Capability records (1)"));
     expect(screen.getByText(/identity_assume.*blocked.*assume/)).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Relationships" }));
+    await user.click(screen.getByText("Recorded relationships (1)"));
     expect(screen.getByText(/uses_identity/)).toBeVisible();
-    expect(screen.getByText(new RegExp(ids.session))).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Activity" }));
+    expect(screen.getByRole("heading", { name: "Sessions" })).toBeVisible();
+    expect(screen.getByText(ids.session)).toBeVisible();
     expect(getAgentCapabilities).toHaveBeenCalledWith(ids.first, expect.any(AbortSignal));
     expect(getAgentRelationships).toHaveBeenCalledWith(ids.first, expect.any(AbortSignal));
     expect(listAgentSessions).toHaveBeenCalledWith(ids.first, expect.any(AbortSignal));
@@ -392,12 +404,20 @@ describe("production typed inventory API", () => {
     };
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={api} canWrite onNavigate={() => undefined} /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Open First" }));
-    await user.type(await screen.findByLabelText("Owner"), "security");
+    await user.click(await screen.findByRole("tab", { name: "Ownership" }));
+    await user.type(screen.getByLabelText("Owner"), "security");
     await user.type(screen.getByLabelText("Team"), "platform");
     await user.type(screen.getByRole("textbox", { name: /^Tags/ }), "production, critical");
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    expect(screen.queryByRole("button", { name: "Save ownership" })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Ownership" }));
+    expect(screen.getByLabelText("Owner")).toHaveValue("security");
     await user.click(screen.getByRole("button", { name: "Save ownership" }));
     await waitFor(() => expect(updateAgent).toHaveBeenCalledWith(ids.first, 1, { owner: "security", team: "platform", tags: ["critical", "production"] }, expect.stringMatching(/^agent_/)));
-    expect(await screen.findByText("security · platform")).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    const overview = screen.getByRole("region", { name: "Record summary" });
+    expect(within(overview).getByText("security")).toBeVisible();
+    expect(within(overview).getByText("platform")).toBeVisible();
   });
 
   it("labels agents found by Microsoft and Salesforce", async () => {
@@ -442,8 +462,10 @@ describe("production typed inventory API", () => {
     await user.click(screen.getByRole("button", { name: "Unmanaged (1)" }));
     expect(screen.queryByRole("button", { name: "Open Declared" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open Shadow" }));
-    expect(await screen.findByRole("heading", { name: "How it was found" })).toBeVisible();
+    expect(await screen.findByText("How it was found")).toBeVisible();
     expect(screen.getByText(/Unmanaged: no owner has claimed this agent/)).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Evidence" }));
+    await user.click(screen.getByText("Discovery signals (1)"));
     expect(screen.getByRole("list", { name: "Discovery signals" })).toHaveTextContent("app:chatgpt");
   });
 
@@ -468,10 +490,12 @@ describe("production typed inventory API", () => {
     expect(screen.getByRole("row", { name: /support-bot.*Google Cloud · Cloud Run service.*Inferred from signals.*Unmanaged/ })).toBeVisible();
     expect(screen.getByRole("row", { name: /Expense helper.*Google Cloud · Gemini Enterprise agent.*Provider record.*Unmanaged/ })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Open support-bot" }));
+    await user.click(await screen.findByRole("tab", { name: "Evidence" }));
+    await user.click(screen.getByText("Discovery signals (3)"));
     const items = (await screen.findByRole("list", { name: "Discovery signals" })).querySelectorAll("li");
     expect(items[0]).toHaveTextContent(/^env:anthropic$/);
-    expect(items[1]).toHaveTextContent("iam:vertex_ai_user — the roles or policies of the identity it runs as allow model calls");
-    expect(items[2]).toHaveTextContent("invoke:vertex_ai_model — seen in the provider's audit log: this identity invoked a model");
+    expect(items[1]).toHaveTextContent("iam:vertex_ai_user · The workload identity’s roles or policies allow model calls.");
+    expect(items[2]).toHaveTextContent("invoke:vertex_ai_model · The provider’s audit log recorded a model invocation by this identity.");
   });
 
   it("says a runtime egress signal was seen by the node sensor", async () => {
@@ -488,14 +512,16 @@ describe("production typed inventory API", () => {
     window.history.replaceState({}, "", "/discovery/assets");
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={api} onNavigate={() => undefined} /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Open shop/support-bot" }));
+    await user.click(await screen.findByRole("tab", { name: "Evidence" }));
+    await user.click(screen.getByText("Discovery signals (5)"));
     const signals = await screen.findByRole("list", { name: "Discovery signals" });
     const items = signals.querySelectorAll("li");
-    expect(items[0]).toHaveTextContent("egress:anthropic — seen at run time: this workload resolved the service's name and connected to it");
+    expect(items[0]).toHaveTextContent("egress:anthropic · Workload DNS and network connection observed at runtime.");
     expect(items[1]).toHaveTextContent(/^env:openai$/);
-    expect(items[2]).toHaveTextContent("invoke:bedrock_model — seen in the provider's audit log: this identity invoked a model");
+    expect(items[2]).toHaveTextContent("invoke:bedrock_model · The provider’s audit log recorded a model invocation by this identity.");
     // The two signal classes a SaaS platform's own API states.
-    expect(items[3]).toHaveTextContent("model:openai — the platform's API names the model provider this serves or calls");
-    expect(items[4]).toHaveTextContent("surface:model_serving — the platform's own API lists this under one of its AI features");
+    expect(items[3]).toHaveTextContent("model:openai · The provider’s API names the model service this object serves or calls.");
+    expect(items[4]).toHaveTextContent("surface:model_serving · The provider’s API lists this object under one of its AI features.");
   });
 
   it("dismisses a found agent with the checkbox and never shows the reserved tag in the Tags field", async () => {
@@ -511,16 +537,17 @@ describe("production typed inventory API", () => {
     window.history.replaceState({}, "", "/discovery/assets");
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={api} canWrite onNavigate={() => undefined} /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Open Shadow" }));
-    const checkbox = await screen.findByRole("checkbox", { name: "Not an agent" });
+    await user.click(await screen.findByRole("tab", { name: "Ownership" }));
+    const checkbox = screen.getByRole("checkbox", { name: "Not an agent" });
     expect(checkbox).not.toBeChecked();
-    expect(screen.getByText(/An owner and team are needed so the decision has a name on it\./)).toBeVisible();
+    expect(screen.getByText(/An owner and team are required\./)).toBeVisible();
     expect(screen.getByRole("textbox", { name: /^Tags/ })).toHaveValue("critical");
     expect(screen.queryByRole("button", { name: /^Dismissed/ })).toBeNull();
 
     await user.click(checkbox);
     await user.click(screen.getByRole("button", { name: "Save ownership" }));
     await waitFor(() => expect(updateAgent).toHaveBeenLastCalledWith(ids.second, 1, { owner: "security", team: "platform", tags: ["critical", "not-an-agent"] }, expect.stringMatching(/^agent_/)));
-    expect(await screen.findByText(/Dismissed: marked as not an agent/)).toBeVisible();
+    expect(within(screen.getByRole("dialog", { name: "Shadow" })).getByText("Dismissed")).toBeVisible();
     expect(screen.getByRole("checkbox", { name: "Not an agent" })).toBeChecked();
     expect(screen.getByRole("textbox", { name: /^Tags/ })).toHaveValue("critical");
 
@@ -528,7 +555,7 @@ describe("production typed inventory API", () => {
     await user.click(screen.getByRole("checkbox", { name: "Not an agent" }));
     await user.click(screen.getByRole("button", { name: "Save ownership" }));
     await waitFor(() => expect(updateAgent).toHaveBeenLastCalledWith(ids.second, 2, { owner: "security", team: "platform", tags: ["critical"] }, expect.stringMatching(/^agent_/)));
-    expect(await screen.findByText(/Okta · SaaS assistant · Inferred from signals · Managed/)).toBeVisible();
+    expect(within(screen.getByRole("dialog", { name: "Shadow" })).getByText("Managed")).toBeVisible();
   });
 
   it("keeps the reserved tag out of the Tags field of an agent that arrives dismissed, and out of what a person types", async () => {
@@ -549,7 +576,8 @@ describe("production typed inventory API", () => {
     expect(screen.queryByRole("heading", { name: "Discover your first agent" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Dismissed (1)" }));
     await user.click(screen.getByRole("button", { name: "Open Shadow" }));
-    expect(await screen.findByRole("checkbox", { name: "Not an agent" })).toBeChecked();
+    await user.click(await screen.findByRole("tab", { name: "Ownership" }));
+    expect(screen.getByRole("checkbox", { name: "Not an agent" })).toBeChecked();
     const tags = screen.getByRole("textbox", { name: /^Tags/ });
     expect(tags).toHaveValue("critical");
     // Typing the reserved tag does not smuggle it past the checkbox.
@@ -577,14 +605,15 @@ describe("production typed inventory API", () => {
     expect(screen.getByRole("button", { name: "All agents (2)" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Dismissed/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open Declared" }));
-    expect(await screen.findByLabelText("Owner")).toHaveValue("security");
+    await user.click(await screen.findByRole("tab", { name: "Ownership" }));
+    expect(screen.getByLabelText("Owner")).toHaveValue("security");
     expect(screen.queryByRole("checkbox", { name: "Not an agent" })).toBeNull();
     writer.unmount();
 
     window.history.replaceState({}, "", "/discovery/assets");
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={api} onNavigate={() => undefined} /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Open Shadow" }));
-    expect(await screen.findByRole("heading", { name: "How it was found" })).toBeVisible();
+    expect(await screen.findByText("How it was found")).toBeVisible();
     expect(screen.queryByRole("checkbox", { name: "Not an agent" })).toBeNull();
   });
 
@@ -618,7 +647,7 @@ describe("production typed inventory API", () => {
     expect(screen.queryByRole("button", { name: "Open Declared" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open Shadow" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open Report job" }));
-    expect(await screen.findByText(/AWS · Lambda function · Inferred from signals · Dismissed: marked as not an agent/)).toBeVisible();
+    expect(await screen.findByText(/Dismissed: marked as not an agent/)).toBeVisible();
   });
 
   it("opens a linked tool in the Tools tab and shows its provider without agent-only columns", async () => {

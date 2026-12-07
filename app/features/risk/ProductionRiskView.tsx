@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { activityLink, type ActivityScope } from "../../domain/activity-links";
 import type { AttackPath, BreakOption, Finding, InventorySummary } from "../../../apps/web/api/generated";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
 import { Badge, Button, Card, Drawer, Field, PageHeader } from "../../components/ui";
+import { useDetailTabs, type PageSection } from "../../components/section-tabs";
 import { PagedTable, TableFilter, TablePagination, usePagedRows } from "../../components/table-tools";
 import { discoveryMethodLabels, managementStateLabels, sourceLabel } from "../agents/ProductionAgentSecurityView";
 import { AttributionFacts, locationLabel } from "../agents/attribution";
@@ -21,11 +22,12 @@ import { AttackPathEvidence, FindingRelationshipEvidence, PathBreakOptions } fro
 import { Time } from "../../components/time";
 import { CaptureGettingStarted } from "../onboarding/CaptureGettingStarted";
 import { FindingQueueView, readFindingQueuePosition, writeFindingQueuePosition, type FindingQueuePosition } from "./FindingQueueView";
-import { FindingGroupEvidence, FindingHandoff } from "./FindingGroupEvidence";
+import { FindingGroupEvidence, FindingHandoff, FindingRefinement } from "./FindingGroupEvidence";
 import { FindingVerification } from "./FindingVerification";
 import { FindingTicketReference } from "./FindingTicketReference";
 import { isGroupedFinding, type FindingQueueFilters } from "../../../apps/web/api/finding-queue";
 import { fixLocation } from "./fix-links";
+import "./risk-detail.css";
 
 export function ProductionRiskView({ path, canWrite, api: suppliedAPI, remediationAPI: suppliedRemediationAPI, canRemediate = false, onNavigate = navigateInBrowser, selectedID, selectedOccurrenceID, activityScope, canReadRuns = false, initialFilters }: { path: "/violations" | "/exposure/attack-paths"; canWrite: boolean; canReadRuns?: boolean; api?: ProductionRiskAPI; remediationAPI?: FindingRemediationAPI; canRemediate?: boolean; onNavigate?: (path: string) => void; selectedID?: string; selectedOccurrenceID?: string; activityScope?: ActivityScope; initialFilters?: FindingQueueFilters }) {
   const { client, queryScopeKey, queryGeneration } = useAPI();
@@ -54,6 +56,9 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
   const [mutationError, setMutationError] = useState<string | null>(null);
 	const [ticketID, setTicketID] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [acceptanceOpen, setAcceptanceOpen] = useState(false);
+  const [initialTab, setInitialTab] = useState("overview");
+  const acceptanceToggle = useRef<HTMLButtonElement>(null);
   const detailRequest = useRef<AbortController | null>(null);
 	const { invalidate } = useAPI();
   const update = useRetainedWorkflowMutation<{ id: string; status: "under_review" | "open"; version: string }>("finding:update", canWrite);
@@ -66,9 +71,10 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
     detailRequest.current = null;
   }, []);
 
-  const open = useCallback(async (finding: Pick<Finding, "id">, occurrenceID?: string) => {
+  const open = useCallback(async (finding: Pick<Finding, "id">, occurrenceID?: string, tab = occurrenceID ? "evidence" : "overview") => {
     detailRequest.current?.abort(); const controller = new AbortController(); detailRequest.current = controller;
     setDetail(null); setSelectedOccurrence(occurrenceID); setReason("");
+    setInitialTab(tab); setAcceptanceOpen(false);
 		setDetailState("loading"); setMutationError(null); setTicketID(null);
     try {
       const value = await api.getFinding(finding.id, controller.signal);
@@ -116,7 +122,6 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
     onNavigate(activityLink({ kind: "finding", id }, activityScope));
     writeFindingQueuePosition({ ...position, drawer: true });
   };
-  const markUnderReview = () => changeStatus("under_review");
   // Reopen returns an accepted, resolved or under-review finding to open.
   const changeStatus = async (status: "under_review" | "open") => {
     if (!canWrite || !detail || locked) return;
@@ -131,7 +136,8 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
     setMutationError(null);
     try {
       const result = await accept.execute({ id: detail.value.id, reason, version: detail.version }, (intent, attempt) => api.acceptFindingRisk(intent.id, intent.reason, intent.version, attempt));
-      setDetail({ value: result.value, version: result.version }); setReason(""); invalidate(["risk:findings"]);
+      setDetail({ value: result.value, version: result.version }); setReason(""); setAcceptanceOpen(false); invalidate(["risk:findings"]);
+      acceptanceToggle.current?.focus();
     } catch (error) { setMutationError(message(error, "Risk acceptance failed.")); }
   };
 	const createTicket = async () => {
@@ -174,6 +180,7 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
   if (query.status === "error") return <RiskState title="Findings" alert="Findings are unavailable." retry={() => void query.retry()} />;
   const detailAgent = agentAttribution.data ?? (detailAgentID ? agents[detailAgentID] : undefined);
   const group = detail && isGroupedFinding(detail.value) ? detail.value : undefined;
+  const guidance = detail && guidanceFor(detail.value);
   const describeFinding = (finding: Finding) => {
     const agent = finding.agent_id ? agents[finding.agent_id] : undefined;
     return { title: findingTitle(finding), owner: finding.owner || agent?.owner, location: finding.location || (agent && locationLabel(agent)) };
@@ -181,33 +188,166 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
 	return <div className="page"><PageHeader title="Findings" description="Review security issues and the evidence behind them in this environment." />{query.status === "stale" && <div role="alert" className="form-error">Showing stale findings. Retry before making decisions.</div>}
     {api.listFindingQueue && (queueOpened || !selectedID) ? <FindingQueueView list={api.listFindingQueue} readAdvisoryInventory={api.readAdvisoryInventory} reviewAdvisorySourceLink={canWrite ? api.reviewAdvisorySourceLink : undefined} describeFinding={describeFinding} onOpen={openFromQueue} onNavigate={onNavigate} authority={queueAuthority} restore={restore} drawerOpen={Boolean(selectedID || detail)} initialFilters={initialFilters} />
       : query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="findings" onNavigate={onNavigate} /> : <Card>{selectedID ? <><p><span className="label">Linked finding</span> <code>{selectedID}</code></p><div className="button-row"><Button disabled={locked} onClick={() => void open({ id: selectedID }, selectedOccurrenceID)}>Reload linked finding</Button><Button disabled={locked} onClick={() => onNavigate("/violations")}>All findings</Button></div></> : findings.length === 0 ? <p>The last successful refresh returned no findings.</p> : <><TableFilter paged={paged} label="Filter findings" placeholder="Filter by finding, agent, owner or source" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Finding</th><th>Agent</th><th>Owner</th><th>Source</th><th>Location</th><th>Severity</th><th>Status</th><th>Updated</th></tr></thead><tbody>{paged.rows.map((finding) => { const agent = finding.agent_id ? agents[finding.agent_id] : undefined; return <tr key={finding.id}><td><button className="row-title" aria-label={`Open ${findingTitle(finding)}`} onClick={() => void open(finding)}>{findingTitle(finding)}</button></td><td>{agent ? agent.name : <span className="muted">—</span>}</td><td>{agent ? agent.owner || <span className="muted">No owner</span> : <span className="muted">—</span>}</td><td>{agent ? sourceLabel(agent) : <span className="muted">—</span>}</td><td>{agent && locationLabel(agent) || <span className="muted">—</span>}</td><td><Badge tone={finding.severity}>{finding.severity}</Badge></td><td>{finding.status.replace("_", " ")}</td><td><Time value={finding.updated_at} /></td></tr>; })}</tbody></table></div><TablePagination paged={paged} label="Findings" /></>}</Card>}
-    {detailState === "loading" && <p role="status">Loading finding detail…</p>}{detailState === "error" && <p role="alert">{mutationError}</p>}{detail && <Drawer open title={findingTitle(detail.value)} closeDisabled={locked} onClose={close}>
-      {group && <FindingGroupEvidence finding={group} selectedOccurrence={selectedOccurrence} controls={group.source === "code_cloud" && session?.status === "authenticated" ? {
-        canWrite,
-        canReview: session.permissions.includes("manage_workflows"),
-        actorID: session.principal.id,
-        onChanged(receiptID) {
-          setOccurrenceReceipt({ findingID: group.id, id: receiptID });
-          invalidate(["risk:findings"]);
-          void open(group, selectedOccurrence);
-        },
-      } : undefined} />}
-      {occurrenceReceipt?.findingID === group?.id && occurrenceReceipt && <p role="status">Occurrence change recorded · Receipt <code>{occurrenceReceipt.id}</code></p>}
-      <FindingDetail finding={detail.value} agent={detailAgent} loadingAgent={agentAttribution.status === "loading"} onNavigate={onNavigate} activityScope={activityScope} locked={locked} />
-      {(group || detail.value.ticket_verification_request) && <FindingVerification finding={detail.value} />}
-      {group && activityScope && <FindingHandoff finding={group} scope={activityScope} guidance={guidanceFor(detail.value)} />}
-      {group && activityScope && <div className="button-row">
-        <Button type="button" disabled={locked} onClick={() => onNavigate(fixLocation(group.id, activityScope))}>Open in Fix</Button>
-        <Button type="button" disabled={locked} onClick={() => void open(group, selectedOccurrence)}>Reload finding evidence</Button>
-        <a href={activityLink({ kind: "finding", id: group.id }, activityScope)}>Finding link</a>
+    {detailState === "loading" && <p role="status">Loading finding detail…</p>}
+    {detailState === "error" && <p role="alert">{mutationError}</p>}
+    {detail && guidance && <RiskDetailDrawer
+      key={detail.value.id}
+      title={findingTitle(detail.value)}
+      closeDisabled={locked}
+      onClose={close}
+      initial={initialTab}
+      headerMeta={<div className="risk-detail-meta">
+        <Badge tone={detail.value.severity}>{detail.value.severity}</Badge>
+        <Badge tone={detail.value.status === "under_review" ? "info" : "neutral"}>{detail.value.status.replaceAll("_", " ")}</Badge>
+        <span>Version {detail.value.version}</span>
       </div>}
-      {api.readRelationships && (detail.value.path_id || detail.value.agent_id) && <FindingRelationshipEvidence key={detail.value.id}
-        pathID={detail.value.path_id} agentID={detail.value.agent_id} agentName={detailAgent?.name} api={api} activityScope={activityScope} onNavigate={canReadRuns ? onNavigate : undefined} />}{canRemediate && findingRemediation(detail.value) && <FindingRemediation finding={detail.value} api={remediationAPI} disabled={false} scope={activityScope} onNavigate={onNavigate} />}{activityScope && detailState === "idle" && <SecurityAgentActivityPanel direction="runs" kind="finding" entityID={detail.value.id} scope={activityScope} permitted={canReadRuns} disabled={locked} onNavigate={onNavigate} />}{canWrite && <section aria-label="Finding controls"><h3>Create ticket</h3><div className="button-row"><Button disabled={locked || ticketID !== null} onClick={() => void createTicket()}>{detail.value.pending_ticket_key && ticketID === null ? "Retry ticket creation" : "Create ticket"}</Button></div>{ticketID && <p>Ticket <FindingTicketReference id={ticketID} /> created.</p>}<h3>Change status</h3><div className="button-row"><Button disabled={locked || detail.value.status === "under_review"} onClick={() => void markUnderReview()}>Mark under review</Button>{detail.value.status !== "open" && <Button disabled={locked} onClick={() => void changeStatus("open")}>Reopen finding</Button>}</div>{detail.value.source !== "code_cloud" && <><h3>Accept risk</h3><Field multiline label="Risk acceptance reason" value={reason} disabled={locked} maxLength={512} onChange={(event) => setReason(event.target.value)} /><Button variant="danger" disabled={locked || reason.length < 1 || reason.trim() !== reason} onClick={() => void acceptRisk()}>Accept risk</Button></>}</section>}{mutationError && <p role="alert">{mutationError}</p>}{ticket.canRetry && <Button onClick={() => void retryTicket()}>Retry retained ticket creation</Button>}{update.canRetry && <Button onClick={() => void update.retry()}>Retry retained finding update</Button>}{accept.canRetry && <Button onClick={() => void accept.retry()}>Retry retained risk acceptance</Button>}{locked && <p role="status">Reconciling finding change…</p>}</Drawer>}</div>;
+      sections={[
+        { id: "overview", label: "Overview", content: <div className="risk-detail-overview">
+          {group ? <FindingRefinement finding={group} /> : <section className="risk-detail-section"><h3>Why</h3><p>{guidance.why}</p></section>}
+          <FindingOverview finding={detail.value} agent={detailAgent} loadingAgent={agentAttribution.status === "loading"} onNavigate={onNavigate} activityScope={activityScope} locked={locked} />
+        </div> },
+        { id: "evidence", label: "Evidence", content: <>
+          {occurrenceReceipt?.findingID === group?.id && occurrenceReceipt && <p role="status">Occurrence change recorded · Receipt <code>{occurrenceReceipt.id}</code></p>}
+          {group && <FindingGroupEvidence finding={group} selectedOccurrence={selectedOccurrence} controls={group.source === "code_cloud" && session?.status === "authenticated" ? {
+            canWrite,
+            canReview: session.permissions.includes("manage_workflows"),
+            actorID: session.principal.id,
+            onChanged(receiptID) {
+              setOccurrenceReceipt({ findingID: group.id, id: receiptID });
+              invalidate(["risk:findings"]);
+              void open(group, selectedOccurrence, "evidence");
+            },
+          } : undefined} />}
+          <FindingEvidence finding={detail.value} />
+          {group && activityScope && <div className="risk-detail-section-actions">
+            <Button variant="secondary" disabled={locked} onClick={() => void open(group, selectedOccurrence, "evidence")}>Reload finding evidence</Button>
+            <a href={activityLink({ kind: "finding", id: group.id }, activityScope)}>Finding link</a>
+          </div>}
+        </> },
+        api.readRelationships && Boolean(detail.value.path_id || detail.value.agent_id) && {
+          id: "relationships", label: "Relationships", content: <FindingRelationshipEvidence
+            pathID={detail.value.path_id} agentID={detail.value.agent_id} agentName={detailAgent?.name} api={api}
+            activityScope={activityScope} onNavigate={!locked && canReadRuns ? onNavigate : undefined} />,
+        },
+        { id: "fix", label: "Fix & verify", content: <>
+          <section className="risk-detail-section"><h3>Fix</h3><p>{guidance.fix}</p><h3>Verify</h3><p>{guidance.verify}</p></section>
+          {(group || detail.value.ticket_verification_request) && <FindingVerification finding={detail.value} compact />}
+          {group && activityScope && <FindingHandoff finding={group} scope={activityScope} guidance={guidance} />}
+          {canRemediate && findingRemediation(detail.value) && <FindingRemediation
+            finding={detail.value} api={remediationAPI} disabled={locked} scope={activityScope} onNavigate={onNavigate} />}
+        </> },
+        canReadRuns && activityScope && { id: "activity", label: "Activity", content: <SecurityAgentActivityPanel
+          direction="runs" kind="finding" entityID={detail.value.id} scope={activityScope} permitted disabled={locked} onNavigate={onNavigate} /> },
+      ]}
+      footer={(canWrite || (group && activityScope) || mutationError) && <div className="risk-detail-footer">
+        {mutationError && <p role="alert" className="form-error">{mutationError}</p>}
+        {locked && <p role="status">Reconciling finding change…</p>}
+        {ticketID && <p role="status">Ticket <FindingTicketReference id={ticketID} /> created.</p>}
+        <div className="risk-detail-section-actions" aria-label="Finding actions" role="group">
+          {group && activityScope && <Button variant="primary" disabled={locked} onClick={() => onNavigate(fixLocation(group.id, activityScope))}>Open in Fix</Button>}
+          {canWrite && <>
+            <Button variant={group && activityScope ? "secondary" : "primary"} disabled={locked}
+              onClick={() => void changeStatus(detail.value.status === "open" ? "under_review" : "open")}>
+              {detail.value.status === "open" ? "Mark under review" : "Reopen finding"}
+            </Button>
+            {(detail.value.status === "accepted" || detail.value.status === "resolved") && <Button disabled={locked} onClick={() => void changeStatus("under_review")}>Mark under review</Button>}
+            {!ticketID && <Button disabled={locked} onClick={() => void createTicket()}>{detail.value.pending_ticket_key ? "Retry ticket creation" : "Create ticket"}</Button>}
+            {detail.value.source !== "code_cloud" && <Button ref={acceptanceToggle} variant="ghost" disabled={locked} aria-expanded={acceptanceOpen} onClick={() => setAcceptanceOpen(!acceptanceOpen)}>Accept risk…</Button>}
+          </>}
+          {ticket.canRetry && <Button onClick={() => void retryTicket()}>Retry retained ticket creation</Button>}
+          {update.canRetry && <Button onClick={() => void update.retry()}>Retry retained finding update</Button>}
+          {accept.canRetry && <Button onClick={() => void accept.retry()}>Retry retained risk acceptance</Button>}
+        </div>
+        {acceptanceOpen && canWrite && detail.value.source !== "code_cloud" && <form
+          className="risk-detail-acceptance"
+          onSubmit={(event) => { event.preventDefault(); void acceptRisk(); }}
+        >
+          <Field multiline label="Risk acceptance reason" value={reason} disabled={locked} maxLength={512} rows={2} onChange={(event) => setReason(event.target.value)} />
+          <div className="risk-detail-section-actions">
+            <Button type="button" variant="ghost" disabled={locked} onClick={() => { setAcceptanceOpen(false); acceptanceToggle.current?.focus(); }}>Cancel</Button>
+            <Button type="submit" variant="danger" disabled={locked || reason.length < 1 || reason.trim() !== reason}>Accept risk</Button>
+          </div>
+        </form>}
+      </div>}
+    />}
+  </div>;
 }
 
-function FindingDetail({ finding, agent, loadingAgent, onNavigate, activityScope, locked }: { finding: Finding; agent?: InventorySummary; loadingAgent: boolean; onNavigate: (path: string) => void; activityScope?: ActivityScope; locked: boolean }) {
-  const guidance = guidanceFor(finding);
-  return <div className="detail-content"><p className="detail-meta"><Badge tone={finding.severity}>{finding.severity}</Badge> · {finding.status.replace("_", " ")} · version {finding.version}</p>{finding.rule && <p><span className="label">Rule</span> <code>{finding.rule}</code></p>}{finding.agent_id && <section aria-label="Affected agent"><h3>Affected agent</h3>{agent ? <><dl className="detail-facts"><div><dt>Agent</dt><dd>{agent.name}</dd></div><div><dt>Owner</dt><dd>{agent.owner || "No owner assigned"}</dd></div><div><dt>Team</dt><dd>{agent.team || "No team"}</dd></div><div><dt>Where it runs</dt><dd>{sourceLabel(agent)}</dd></div><AttributionFacts item={agent} /><div><dt>How it was found</dt><dd>{discoveryMethodLabels[agent.discovery.method]}</dd></div><div><dt>Management</dt><dd>{managementStateLabels[agent.management_state]}</dd></div><div><dt>Last seen</dt><dd><Time value={agent.last_seen} /></dd></div></dl><div className="button-row"><Button disabled={locked} onClick={() => onNavigate(`/discovery/assets?inventory=${agent.id}`)}>Open Agents</Button></div></> : loadingAgent ? <p role="status">Loading agent attribution…</p> : <p>Agent <code>{finding.agent_id}</code>. Its record is not readable in this scope.</p>}</section>}{finding.acceptance_reason && <><h3>Acceptance reason</h3><p>{finding.acceptance_reason}</p></>}<h3>Why</h3><p>{guidance.why}</p>{finding.risk_factors.length === 0 ? <p>No risk factors recorded.</p> : <dl>{finding.risk_factors.map((factor) => <div key={`${factor.name}/${factor.evidence_id}`}><dt>{factor.name}</dt><dd><span className="label">Evidence</span> <code>{factor.evidence_id}</code></dd></div>)}</dl>}<h3>Evidence</h3><ul>{finding.evidence_ids.map((id) => <li key={id}><code>{id}</code></li>)}</ul><h3>Path</h3>{finding.path_id ? <><p>Evidence-backed attack path <code>{finding.path_id}</code></p><Button disabled={locked || !activityScope} onClick={() => { if (activityScope) onNavigate(activityLink({ kind: "attack_path", id: finding.path_id! }, activityScope)); }}>Open attack path</Button></> : <p>No evidence-backed attack path is linked to this finding.</p>}<h3>Fix</h3><p>{guidance.fix}</p><h3>Verify</h3><p>{guidance.verify}</p>{finding.frameworks && finding.frameworks.length > 0 && <><h3>Framework references</h3><ul aria-label="Framework references">{finding.frameworks.map((reference) => <li key={`${reference.framework}:${reference.control}`}>{frameworkNames[reference.framework]} {reference.control}: {reference.title}</li>)}</ul></>}</div>;
+function RiskDetailDrawer({ title, headerMeta, sections, initial, closeDisabled, onClose, footer }: {
+  title: string;
+  headerMeta?: ReactNode;
+  sections: readonly (PageSection | false | null | undefined)[];
+  initial: string;
+  closeDisabled?: boolean;
+  onClose: () => void;
+  footer?: ReactNode;
+}) {
+  const { navigation, panels } = useDetailTabs(sections, initial);
+  return <Drawer open title={title} closeDisabled={closeDisabled} onClose={onClose} headerMeta={headerMeta} navigation={navigation} footer={footer}>
+    <div className="risk-detail">{panels}</div>
+  </Drawer>;
+}
+
+function FindingOverview({ finding, agent, loadingAgent, onNavigate, activityScope, locked }: { finding: Finding; agent?: InventorySummary; loadingAgent: boolean; onNavigate: (path: string) => void; activityScope?: ActivityScope; locked: boolean }) {
+  const pathID = finding.path_id;
+  return <>
+    {finding.agent_id && <section className="risk-detail-section" aria-label="Affected agent">
+      <div className="risk-detail-overview__heading">
+        <h3>Affected agent</h3>
+        {agent && <Button variant="secondary" disabled={locked} onClick={() => onNavigate(`/discovery/assets?inventory=${agent.id}`)}>Open agent</Button>}
+      </div>
+      {agent ? <>
+        <dl className="detail-facts">
+          <div><dt>Agent</dt><dd>{agent.name}</dd></div>
+          <div><dt>Owner</dt><dd>{agent.owner || "No owner assigned"}</dd></div>
+          <div><dt>Team</dt><dd>{agent.team || "No team"}</dd></div>
+          <div><dt>Where it runs</dt><dd>{sourceLabel(agent)}</dd></div>
+        </dl>
+        <details className="risk-detail-disclosure">
+          <summary>Agent attribution</summary>
+          <dl className="detail-facts">
+            <AttributionFacts item={agent} />
+            <div><dt>How it was found</dt><dd>{discoveryMethodLabels[agent.discovery.method]}</dd></div>
+            <div><dt>Management</dt><dd>{managementStateLabels[agent.management_state]}</dd></div>
+            <div><dt>Last seen</dt><dd><Time value={agent.last_seen} /></dd></div>
+          </dl>
+        </details>
+      </> : loadingAgent ? <p role="status">Loading agent attribution…</p> : <p>Agent <code>{finding.agent_id}</code>. Its record is not readable in this scope.</p>}
+    </section>}
+    {pathID && <section className="risk-detail-section" aria-label="Linked attack path">
+      <div className="risk-detail-overview__heading">
+        <h3>Linked attack path</h3>
+        <Button variant="secondary" disabled={locked || !activityScope} onClick={() => {
+          if (activityScope) onNavigate(activityLink({ kind: "attack_path", id: pathID }, activityScope));
+        }}>Open attack path</Button>
+      </div>
+    </section>}
+    {finding.acceptance_reason && <section className="risk-detail-section"><h3>Acceptance reason</h3><p>{finding.acceptance_reason}</p></section>}
+  </>;
+}
+
+function FindingEvidence({ finding }: { finding: Finding }) {
+  return <section className="risk-detail-section" aria-label="Finding evidence">
+    <h3>Evidence references</h3>
+    {finding.rule && <p><span className="label">Rule</span> <code>{finding.rule}</code></p>}
+    {finding.path_id && <p><span className="label">Path</span> <code>{finding.path_id}</code></p>}
+    {finding.risk_factors.length > 0 && <dl className="detail-facts">{finding.risk_factors.map((factor) => <div key={`${factor.name}/${factor.evidence_id}`}>
+      <dt>{factor.name}</dt><dd><code>{factor.evidence_id}</code></dd>
+    </div>)}</dl>}
+    <EvidenceReferences ids={finding.evidence_ids} />
+    {!!finding.frameworks?.length && <details className="risk-detail-disclosure">
+      <summary>Framework references</summary>
+      <ul aria-label="Framework references">{finding.frameworks.map((reference) => <li key={`${reference.framework}:${reference.control}`}>{frameworkNames[reference.framework]} {reference.control}: {reference.title}</li>)}</ul>
+    </details>}
+  </section>;
+}
+
+function EvidenceReferences({ ids }: { ids: readonly string[] }) {
+  if (ids.length === 1) return <p><span className="label">Evidence ID</span> <code>{ids[0]}</code></p>;
+  return ids.length > 0 ? <details className="risk-detail-disclosure">
+    <summary>Evidence IDs ({ids.length})</summary>
+    <ul>{ids.map(id => <li key={id}><code>{id}</code></li>)}</ul>
+  </details> : <p>No evidence references recorded.</p>;
 }
 
 type FindingGuidance = Readonly<{ why: string; fix: string; verify: string }>;
@@ -334,14 +474,36 @@ function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope,
   const paths = query.data ?? [];
   return <div className="page"><PageHeader title="Attack Paths" description="Review how connected assets and permissions could expose your environment." />{query.status === "stale" && <div role="alert" className="form-error">Showing stale attack paths.</div>}
     {query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="paths" onNavigate={onNavigate} /> : <Card>{selectedID ? <><p>Linked attack path <code>{selectedID}</code></p><Button onClick={() => onNavigate("/exposure/attack-paths")}>All attack paths</Button></> : paths.length === 0 ? <p>The last successful refresh returned no attack paths.</p> : <PagedTable items={paths} text={(path) => JSON.stringify(path)} label="attack paths" placeholder="Filter by path ID, node ID or state" head={<tr><th>Path</th><th>State</th><th>Nodes</th><th>Updated</th></tr>} row={(path) => <tr key={path.id}><td><button className="row-title" aria-label={`Open attack path ${path.id}`} onClick={() => void open(path)}>{path.entry_id} → {path.sink_id}</button></td><td>{path.state}</td><td>{path.node_ids.length}</td><td><Time value={path.updated_at} /></td></tr>} />}</Card>}
-    {selectedPathID === null ? null : <section className="card path-detail" aria-label="Attack path detail">
-    <header><h2>Attack path detail</h2><Button onClick={selectedID ? () => onNavigate("/exposure/attack-paths") : close}>Close</Button></header>
-    {detailError ? <p role="alert">{detailError}</p> : detail ? <>
-      <AttackPathEvidence key={detail.id} path={detail} nodes={nodes} read={api.readRelationships} activityScope={activityScope} onNavigate={canReadRuns ? onNavigate : undefined} />
-      {activityScope && <SecurityAgentActivityPanel direction="runs" kind="attack_path" entityID={detail.id} scope={activityScope} permitted={canReadRuns} onNavigate={onNavigate} />}
-    </> : <p role="status">Loading path detail…</p>}
-    <PathBreakOptions options={options} error={optionsError} nodes={nodes} />
-  </section>}</div>;
+    {selectedPathID !== null && <RiskDetailDrawer
+      key={selectedPathID}
+      title="Attack path detail"
+      initial="path"
+      onClose={selectedID ? () => onNavigate("/exposure/attack-paths") : close}
+      headerMeta={detail && <div className="risk-detail-meta">
+        <Badge tone={detail.state === "blocked" ? "success" : "neutral"}>{detail.state}</Badge>
+        <span>{detail.node_ids.length} {detail.node_ids.length === 1 ? "step" : "steps"}</span>
+        {detail.state === "blocked" && <span>Blocked edge {detail.blocked_edge}</span>}
+      </div>}
+      sections={[
+        { id: "path", label: "Path", content: detailError ? <p role="alert">{detailError}</p> : detail
+          ? <AttackPathEvidence key={detail.id} path={detail} nodes={nodes} read={api.readRelationships} activityScope={activityScope} onNavigate={canReadRuns ? onNavigate : undefined} showDetails={false} />
+          : <p role="status">Loading path detail…</p> },
+        { id: "break-options", label: "Break options", content: <PathBreakOptions options={options} error={optionsError} nodes={nodes} /> },
+        detail && { id: "evidence", label: "Evidence", content: <section className="risk-detail-section" aria-label="Path evidence">
+          <h3>Path evidence</h3>
+          <dl className="detail-facts">
+            <div><dt>Path ID</dt><dd><code>{detail.id}</code></dd></div>
+            <div><dt>Version</dt><dd>{detail.version}</dd></div>
+            <div><dt>Created</dt><dd><Time value={detail.created_at} /></dd></div>
+            <div><dt>Updated</dt><dd><Time value={detail.updated_at} /></dd></div>
+          </dl>
+          <EvidenceReferences ids={detail.evidence_ids} />
+        </section> },
+        detail && canReadRuns && activityScope && { id: "activity", label: "Activity", content: <SecurityAgentActivityPanel
+          direction="runs" kind="attack_path" entityID={detail.id} scope={activityScope} permitted onNavigate={onNavigate} /> },
+      ]}
+    />}
+  </div>;
 }
 
 function RiskState({ title, status, alert, retry }: { title: string; status?: string; alert?: string; retry?: () => void }) {

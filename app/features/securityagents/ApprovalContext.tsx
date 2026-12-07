@@ -1,16 +1,18 @@
 import type { SecurityAgentApproval } from "../../../apps/web/api/generated";
 import { Time } from "../../components/time";
 
-export function ApprovalContextFields({ value, id }: { value: SecurityAgentApproval; id?: string }) {
+export function ApprovalContextFields({ value, id, compact = false }: { value: SecurityAgentApproval; id?: string; compact?: boolean }) {
   const context = value.approval_context;
   return <span id={id} className="approval-context-fields">
-    <span>Action: {context?.action ?? "unavailable"}</span>
-    <span>Agent: {context?.agent_id ?? "unavailable"}</span>
-    <span>Target: {context?.target_id ?? "unavailable"}</span>
-    <span>Requester: {context?.requester.state === "available" ? context.requester.id : context ? "withheld" : "unavailable"}</span>
-    <span>Run: {value.run_id}</span>
+    {(!compact || context) && <>
+      <span>Action: {context?.action ?? "unavailable"}</span>
+      <span>Agent: {context?.agent_id ?? "unavailable"}</span>
+      <span>Target: {context?.target_id ?? "unavailable"}</span>
+      <span>Requester: {context?.requester.state === "available" ? context.requester.id : context ? "withheld" : "unavailable"}</span>
+    </>}
+    {!compact && <span>Run: {value.run_id}</span>}
     {value.manual_trigger && <span>Manual intent: {value.manual_trigger.intent_digest} · version {value.manual_trigger.version}</span>}
-    <span>Expires: <Time value={value.expires_at} /></span>
+    {!compact && <span>Expires: <Time value={value.expires_at} /></span>}
   </span>;
 }
 
@@ -18,7 +20,8 @@ export function ApprovalContext({ value }: { value: SecurityAgentApproval }) {
   const context = value.approval_context;
   return <section className="approval-context" aria-label="Persisted approval context">
     <h3>Approval context</h3>
-    <ApprovalContextFields value={value} />
+    {!context && <p>Recorded approval context is unavailable.</p>}
+    {(context || value.manual_trigger) && <ApprovalContextFields value={value} compact />}
     {context?.action === "update_finding_response" && context.finding_response && <section aria-label="Proposed finding response">
       <h3>Proposed finding response</h3>
       <p>Assignee: {context.finding_response.assignee_id}</p>
@@ -46,14 +49,16 @@ export function ApprovalContext({ value }: { value: SecurityAgentApproval }) {
       <p>{value.attack_lab.limits.cpu} CPU · {value.attack_lab.limits.memory} memory · {value.attack_lab.limits.ephemeral_storage} ephemeral storage · {value.attack_lab.limits.timeout_seconds} seconds</p>
       <p>Distinct operator approval is required in both autonomy modes. Sandbox cleanup is mandatory; this action never marks a finding remediated.</p>
     </section>}
-    <h3>Reason</h3>
-    <p>{context ? "This persisted plan step requires operator approval." : "No persisted approval reason is available."}</p>
-    <p>{context ? `Risk: ${context.risk.class} (action catalog)` : "Risk: unavailable"}</p>
-    {context && <p>Catalog {context.catalog_version} · plan {context.plan_hash}</p>}
-    <section className="security-agent-rationale" aria-label="Approval AI rationale">
-      <h3>AI rationale</h3>
-      <p className="security-agent-rationale__disclaimer">AI-generated explanation. This does not authorize any action.</p>
-      <p>{context?.rationale?.state === "available" ? context.rationale.summary : context?.rationale?.state === "withheld" ? "AI rationale was withheld by the redaction policy." : "No AI rationale is available for this approval."}</p>
-    </section>
+    {context && <>
+      <h3>Reason</h3>
+      <p>This persisted plan step requires operator approval.</p>
+      <p>Risk: {context.risk.class} (action catalog)</p>
+      <p>Catalog {context.catalog_version} · plan {context.plan_hash}</p>
+      <details className="security-detail__step" aria-label="Approval AI rationale">
+        <summary>AI rationale</summary>
+        <p className="security-agent-rationale__disclaimer">AI-generated explanation. This does not authorize any action.</p>
+        <p>{context.rationale?.state === "available" ? context.rationale.summary : context.rationale?.state === "withheld" ? "AI rationale was withheld by the redaction policy." : "No AI rationale is available for this approval."}</p>
+      </details>
+    </>}
   </section>;
 }

@@ -194,8 +194,9 @@ for (theme of ['light', 'dark']) {
   const firstRow = page.getByRole('button', { name: 'Open Support agent', exact: true });
   await firstRow.click();
   await page.getByRole('dialog', { name: 'Support agent', exact: true }).waitFor();
-  await page.getByRole('heading', { name: 'Canonical record', exact: true }).waitFor();
-  await capture('Agent details', '/discovery/assets', 'Drawer', page.getByRole('heading', {name:'Canonical record', exact:true}));
+  const summary = page.getByRole('heading', { name: 'Record summary', exact: true });
+  await summary.waitFor();
+  await capture('Agent details', '/discovery/assets', 'Drawer', summary);
   const dialog = page.getByRole('dialog');
   audit.push({title:'Agent details',theme,viewport:viewport.width,drawer:await inspectDrawer(page,dialog)});
   await page.keyboard.press('Shift+Tab');

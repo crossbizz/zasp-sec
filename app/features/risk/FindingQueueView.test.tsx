@@ -246,7 +246,9 @@ describe("production findings queue", () => {
     await user.click(opener);
     const drawer = await screen.findByRole("dialog", { name: "Advisory 1" });
     expect(within(drawer).getByText(/current workload reports the matching dependency/)).toBeVisible();
+    await user.click(within(drawer).getByText("Decision details", { selector: "summary" }));
     expect(within(drawer).getByText("code-cloud-v1")).toBeVisible();
+    await user.click(within(drawer).getByRole("tab", { name: "Fix & verify" }));
     await user.click(within(drawer).getByRole("button", { name: "Preview fix instructions" }));
     const handoff = within(drawer).getByRole("textbox", { name: "Fix instructions" }) as HTMLTextAreaElement;
     expect(handoff.value).toContain(groups[0].id);

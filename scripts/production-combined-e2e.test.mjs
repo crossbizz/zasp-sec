@@ -1582,7 +1582,7 @@ test("combined production E2E owns every local boundary and fixed assertion", as
     "/administration/audit-log", "Audit exports unavailable", "/compliance/evidence",
     "/administration/data-retention", "Data deletion unavailable", "/administration/external-data-flows", "identity-provider",
     "/administration/system-health", "production administration lifecycle and hidden provider/export mutations proven",
-    "/violations", "/exposure/attack-paths", "Production credential exposure 0001", "Ranked break option evidence",
+    "/violations", "/exposure/attack-paths", "Production credential exposure 0001", "Path evidence was not rendered",
     "lostFindingResponseKeys", "Finding status updated through committed-response recovery", "Accepted production exception",
     "PAT risk mutation and zero browser receipts proven", "risk pagination, detail, recovery, acceptance, and persistence proven",
     "Injected authoritative refetch failure", "receipt ACK did not follow authoritative refetch", "findings.write downgrade retained an interactive mutation or retry",

@@ -247,8 +247,8 @@ function FixReview({ finding, category, scope, canRemediate, canReadRuns, remedi
       {finding.production_verification?.length || finding.ticket_verification_request ? <FindingVerification finding={finding} /> :
         <section aria-label="Production verification"><h3>Production verification</h3><p>{docs.check}</p></section>}
     </div>
-    {history && canReadRuns && <Drawer open title="Fix history" onClose={() => setHistory(false)}>
-      <SecurityAgentActivityPanel direction="runs" kind="finding" entityID={finding.id} scope={scope} permitted={canReadRuns} onNavigate={onNavigate} showRunState />
+    {history && canReadRuns && <Drawer open title="Fix history" width="medium" headerMeta={finding.title} onClose={() => setHistory(false)}>
+      <SecurityAgentActivityPanel direction="runs" kind="finding" entityID={finding.id} scope={scope} permitted={canReadRuns} onNavigate={onNavigate} showRunState embedded />
     </Drawer>}
   </Card>;
 }

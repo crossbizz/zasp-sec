@@ -23,6 +23,7 @@
   container-type: inline-size;
 }
 .compliance-page > .page-header { margin: 0; }
+.compliance-import-status { overflow-wrap: anywhere; }
 .compliance-navigation,
 .compliance-actions,
 .compliance-section-heading {
@@ -102,6 +103,7 @@
 .compliance-control-id { font-variant-numeric: tabular-nums; }
 .compliance-control-table td > small { margin-top: 5px; }
 .compliance-control-table .badge, .compliance-records li::first-letter { text-transform: capitalize; }
+.compliance-control-table .badge { max-width: 100%; white-space: normal; line-height: 1.25; text-align: start; }
 .compliance-records {
   list-style: none;
   margin: 0;

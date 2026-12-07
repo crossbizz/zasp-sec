@@ -8,11 +8,13 @@ import type { CodeCloudApplicationDetail, CodeCloudApplicationMember } from "../
 import { loadAllCursorPages } from "../../../apps/web/api/pagination";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
+import { useDetailTabs } from "../../components/section-tabs";
 import { PagedTable } from "../../components/table-tools";
 import { Time } from "../../components/time";
 import { Button, Card, Drawer, PageHeader } from "../../components/ui";
 import { activityLink, applicationInventoryPath, findingApplicationLink, repositoryInventoryPath, type ActivityScope } from "../../domain/activity-links";
 import { InventoryAssetDetail } from "./InventoryAssetDetail";
+import "./inventory-detail.css";
 
 const memberLabels = { repository: "Repository", workload: "Workload", image: "Image", agent: "Agent", asset: "Cloud asset", tool: "Tool" } as const;
 const inventoryPaths = {
@@ -49,15 +51,8 @@ export function ProductionApplicationsView({ scope, selectedID, canReadFindings,
       <Button type="button" onClick={close}>Back to applications</Button>
       {detail.status === "loading" || detail.status === "idle" ? <p role="status">Loading authorized application…</p>
         : detail.status !== "success" || !detail.data ? <p role="alert">The application is unavailable in this scope.</p>
-          : <Drawer open title={detail.data.application.name} onClose={close}>
-            <section aria-label="Application ownership">
-              <h3>Owner</h3><p>{detail.data.application.owner || "Unassigned"}</p>
-              <p>Updated <Time value={detail.data.application.updated_at} /></p>
-              {canReadFindings && <Button type="button" onClick={() => onNavigate(findingApplicationLink(selectedID, scope))}>Open application findings</Button>}
-            </section>
-            <ApplicationMembers key={selectedID} detail={detail.data} onNavigate={onNavigate} />
-            <ApplicationBuildLineage detail={detail.data} />
-          </Drawer>}
+          : <ApplicationDrawer key={selectedID} detail={detail.data} onNavigate={onNavigate} onClose={close}
+            onOpenFindings={canReadFindings ? () => onNavigate(findingApplicationLink(selectedID, scope)) : undefined} />}
     </> : list.status === "loading" || list.status === "idle" ? <p role="status">Loading authorized applications…</p>
       : list.status === "forbidden" ? <p role="alert">Applications are unavailable in this scope.</p>
         : !list.data ? <div role="alert">
@@ -71,6 +66,32 @@ export function ProductionApplicationsView({ scope, selectedID, canReadFindings,
                   <td>{application.owner || "Unassigned"}</td><td>{application.asset_count}</td><td><Time value={application.updated_at} /></td></tr>} />
             </Card>}
   </div>;
+}
+
+function ApplicationDrawer({ detail, onNavigate, onClose, onOpenFindings }: {
+  detail: CodeCloudApplicationDetail;
+  onNavigate(path: string): void;
+  onClose(): void;
+  onOpenFindings?(): void;
+}) {
+  const { application, build_lineage: lineage } = detail;
+  const { navigation, panels } = useDetailTabs([
+    { id: "overview", label: "Overview", content: <section aria-label="Application summary">
+      <h3 className="inventory-section-title">Application summary</h3>
+      <dl className="detail-facts inventory-facts">
+        <div><dt>Owner</dt><dd>{application.owner || "Unassigned"}</dd></div>
+        <div><dt>Updated</dt><dd><Time value={application.updated_at} /></dd></div>
+        <div><dt>Linked assets</dt><dd>{application.asset_count}</dd></div>
+      </dl>
+    </section> },
+    { id: "members", label: "Assets", content: <ApplicationMembers detail={detail} onNavigate={onNavigate} /> },
+    !!lineage && (lineage.items.length > 0 || !lineage.complete) && { id: "lineage", label: "Build lineage", content: <ApplicationBuildLineage detail={detail} /> },
+  ], "overview");
+
+  return <Drawer open width="medium" title={application.name} onClose={onClose} navigation={navigation}
+    footer={onOpenFindings && <Button type="button" onClick={onOpenFindings}>Open application findings</Button>}>
+    {panels}
+  </Drawer>;
 }
 
 function ApplicationMembers({ detail, onNavigate }: { detail: CodeCloudApplicationDetail; onNavigate(path: string): void }) {
@@ -88,19 +109,25 @@ function ApplicationMembers({ detail, onNavigate }: { detail: CodeCloudApplicati
     onNavigate(`${inventoryPaths[member.kind]}?inventory=${encodeURIComponent(member.id)}`);
   }
 
-  return <section aria-label="Authorized members">
-    <h3>Authorized members</h3>
+  return <section aria-label="Authorized members" className="inventory-detail-stack">
+    <h3 className="inventory-section-title">Authorized members</h3>
     {detail.members.length === 0 && <p>No linked inventory assets are visible in this scope.</p>}
     {!detail.complete && <p>Showing {detail.members.length} of {detail.application.asset_count} linked assets in this scope.</p>}
-    <ul>{detail.members.map(member => <li key={member.id}>
-      <button type="button" className="row-title" onClick={event => openMember(member, event.currentTarget)}>{member.name}</button>
-      <p>{memberLabels[member.kind]} · Observed <Time value={member.observed_at} /></p>
-      <p>Evidence <code>{member.evidence_id}</code></p>
-    </li>)}</ul>
     {selectedAsset && <InventoryAssetDetail key={selectedAsset.id} asset={selectedAsset} client={client} onNavigate={onNavigate} onClose={() => {
       setSelectedAssetID(undefined);
       assetTrigger.current?.focus();
     }} />}
+    {detail.members.length > 0 && <Card>
+      <PagedTable items={detail.members} pageSize={8} label="application assets" placeholder="Asset name or type"
+        text={member => `${member.name} ${memberLabels[member.kind]}`}
+        head={<tr><th scope="col">Asset</th><th scope="col">Type</th><th scope="col">Observed</th><th scope="col">Evidence</th></tr>}
+        row={member => <tr key={member.id}>
+          <td className="inventory-asset-cell"><button type="button" className="row-title" onClick={event => openMember(member, event.currentTarget)}>{member.name}</button></td>
+          <td>{memberLabels[member.kind]}</td>
+          <td><Time value={member.observed_at} /></td>
+          <td className="inventory-evidence-cell"><details><summary>View evidence</summary><code>{member.evidence_id}</code></details></td>
+        </tr>} />
+    </Card>}
   </section>;
 }
 
@@ -110,13 +137,23 @@ function ApplicationBuildLineage({ detail }: { detail: CodeCloudApplicationDetai
   const names = new Map(detail.members.map(member => [member.id, member.name]));
 
   return <section aria-label="Verified build lineage">
-    <h3>Verified build lineage</h3>
-    <ul>{lineage.items.map(link => <li key={link.receipt}>
-      <p>{names.get(link.repository_id)} → {names.get(link.workload_id)}</p>
-      <p>Commit <code>{link.commit}</code></p>
-      <p>Image digest <code>{link.image_digest}</code></p>
-      <p>Build receipt <code>{link.receipt}</code></p>
-    </li>)}</ul>
+    <h3 className="inventory-section-title">Verified build lineage</h3>
     {!lineage.complete && <p>Additional authorized evidence may be outside this response.</p>}
+    {lineage.items.length > 0 && <Card>
+      <PagedTable items={lineage.items} pageSize={8} label="verified builds" placeholder="Repository, workload, or commit"
+        text={link => `${names.get(link.repository_id)} ${names.get(link.workload_id)} ${link.commit}`}
+        head={<tr><th scope="col">Build path</th><th scope="col">Build evidence</th></tr>}
+        row={link => <tr key={link.receipt}>
+          <td>{names.get(link.repository_id)} → {names.get(link.workload_id)}</td>
+          <td className="inventory-lineage-cell"><details>
+            <summary>View build evidence</summary>
+            <dl>
+              <div><dt>Commit</dt><dd><code>{link.commit}</code></dd></div>
+              <div><dt>Image digest</dt><dd><code>{link.image_digest}</code></dd></div>
+              <div><dt>Build receipt</dt><dd><code>{link.receipt}</code></dd></div>
+            </dl>
+          </details></td>
+        </tr>} />
+    </Card>}
   </section>;
 }

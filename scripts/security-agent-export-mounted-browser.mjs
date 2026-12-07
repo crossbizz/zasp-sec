@@ -112,6 +112,7 @@ export async function runSecurityAgentExportMountedBrowser({ sql, author, login,
   await clickBrowserText(cdp,"Validate definition"); await waitForBrowserText(cdp,/Resource version 3/);
   await clickBrowserText(cdp,"Enable supervised execution"); await waitForBrowserText(cdp,/Resource version 4/);
   await record("activated",cdp,await read("/api/v1/security-agent-execution-controls"));
+  await clickBrowserText(cdp,"Simulate and run");
   await clickBrowserText(cdp,"Start supervised run");
   await waitForBrowserAction(cdp,`[...document.querySelectorAll('button')].some(button=>button.getAttribute('aria-label')?.startsWith('Open run ')) && document.querySelector('[aria-label="Close"]')?.disabled === false`);
   await clickBrowserAria(cdp,"Close");
@@ -127,7 +128,7 @@ export async function runSecurityAgentExportMountedBrowser({ sql, author, login,
   const stepID = await sql(`SELECT step_id FROM zasp_sa_export_links WHERE run_id='${run.id}'`); assert.match(stepID,productID);
   const exportPath = `/api/v1/security-agent-runs/${run.id}/steps/${stepID}/export`;
   const pending = await read(exportPath); assert.equal(pending.state,"pending");
-  await route("/protect/security-agents"); await clickBrowserAria(cdp,`Open run ${run.id}`); await waitForBrowserText(cdp,/Evidence export/); await record("pending-export",cdp,pending);
+  await route("/protect/security-agents"); await clickBrowserAria(cdp,`Open run ${run.id}`); await clickBrowserText(cdp,"Execution"); await waitForBrowserText(cdp,/Evidence export/); await record("pending-export",cdp,pending);
   await step("capture"); await step("settle");
   const job = await read(exportPath); assert.equal(job.state,"completed"); assert.equal(job.cleanup_state,"retained");
   const state = JSON.parse(await readFile(path.join(storeDirectory,"state.json"),"utf8")); assert.equal(state.version,1);
@@ -177,7 +178,7 @@ export async function runSecurityAgentExportMountedBrowser({ sql, author, login,
   assert.equal((await readdir(downloads)).some(name=>name.endsWith(".crdownload")),false);
   await record("downloads",cdp,{files,package:job.artifact,objectVersion:objects[0].version_id});
   await restart();
-  await route("/protect/security-agents"); await clickBrowserAria(cdp,`Open run ${run.id}`); await waitForBrowserText(cdp,/Export completed/);
+  await route("/protect/security-agents"); await clickBrowserAria(cdp,`Open run ${run.id}`); await clickBrowserText(cdp,"Execution"); await waitForBrowserText(cdp,/Export completed/);
   assert.deepEqual(await read(exportPath),job,"API/worker restart changed export status");
   const restartedDownloads=path.join(downloads,"restart");await mkdir(restartedDownloads,{mode:0o700});
   await cdp.send("Browser.setDownloadBehavior",{behavior:"allow",downloadPath:restartedDownloads,eventsEnabled:true});

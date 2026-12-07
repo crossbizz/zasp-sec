@@ -53,6 +53,6 @@ export function AttributionSection({ item, onAssign, disabled }: { item: Invento
   if (!attribution) return null;
   const owner = attribution.suggested_owner; const team = attribution.suggested_team;
   return <section aria-label="Location and creator"><h3>Location and creator</h3><dl className="detail-facts"><AttributionFacts item={item} /></dl>
-    {onAssign && owner && <div className="button-row"><Button disabled={disabled} onClick={() => onAssign(owner.value, team ? team.value : null)}>Assign suggested owner</Button><small>Fills the owner{team ? " and team" : ""} below. Save ownership to record it.</small></div>}
+    {onAssign && owner && <div className="button-row"><Button type="button" disabled={disabled} onClick={() => onAssign(owner.value, team ? team.value : null)}>Assign suggested owner</Button><small>Fills the owner{team ? " and team" : ""} fields. Save ownership to record the change.</small></div>}
   </section>;
 }

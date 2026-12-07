@@ -11,6 +11,7 @@ export async function captureWorkflows({page, open, capture}) {
   }
 
   await open('/policies');
+  await page.getByRole('tab', {name:'Agent purpose', exact:true}).click();
   await page.getByRole('button', {name:'Review agent purpose', exact:true}).click();
   await page.getByRole('combobox', {name:/^Agent(?: |$)/}).selectOption(id(100));
   await page.getByLabel('Filter tools by name', {exact:true}).fill('Platform tool 2');
@@ -21,6 +22,7 @@ export async function captureWorkflows({page, open, capture}) {
 
   await open('/policies');
   await page.getByRole('button', {name:'Open Review unapproved tool calls', exact:true}).click();
+  await page.getByRole('tab', {name:'Test', exact:true}).click();
   await page.getByLabel('Replay agent ID', {exact:true}).fill(id(100));
   await page.getByLabel('Replay from (UTC)', {exact:true}).fill('2026-11-15T11:00');
   await page.getByLabel('Replay to (UTC, exclusive)', {exact:true}).fill('2026-11-15T12:00');

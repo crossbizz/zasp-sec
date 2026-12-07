@@ -1,0 +1,250 @@
+.inventory-header-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.inventory-header-meta .provider-logo {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  flex-basis: 20px;
+}
+
+.inventory-header-meta .provider-logo img {
+  width: 18px;
+  height: 18px;
+}
+
+.inventory-detail-stack {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.inventory-detail-stack > * {
+  min-width: 0;
+}
+
+.inventory-section-title {
+  margin: 0 0 10px;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.inventory-section-title:not(:first-child) {
+  margin-top: 16px;
+}
+
+.inventory-detail-stack > .inventory-section-title {
+  margin-bottom: 0;
+}
+
+.inventory-facts {
+  margin-bottom: 10px;
+}
+
+.inventory-disclosure {
+  padding: 0 12px;
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.inventory-disclosure > summary {
+  padding: 9px 0;
+  color: var(--ink);
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.inventory-disclosure[open] > summary {
+  margin-bottom: 6px;
+}
+
+.inventory-disclosure > .table-scroll {
+  margin: 0 -12px;
+}
+
+.inventory-disclosure > .table-toolbar,
+.inventory-disclosure > .table-pagination {
+  margin-inline: -12px;
+}
+
+.inventory-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.inventory-record-list {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.inventory-record-list > li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.inventory-record-list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.inventory-record-list > li > small {
+  margin-inline-start: auto;
+}
+
+.inventory-asset-cell .row-title,
+.inventory-evidence-cell,
+.inventory-lineage-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.inventory-evidence-cell { min-width: 125px; }
+.inventory-lineage-cell { min-width: 180px; }
+
+.inventory-evidence-cell summary,
+.inventory-lineage-cell summary,
+.workforce-purpose summary {
+  cursor: pointer;
+}
+
+.inventory-lineage-cell dl {
+  margin-block: 8px;
+}
+
+.inventory-capitalize {
+  display: inline-block;
+}
+
+.inventory-capitalize::first-letter {
+  text-transform: uppercase;
+}
+
+.workforce-table {
+  min-width: 560px;
+  white-space: normal;
+}
+
+.workforce-table tbody th,
+.workforce-table td {
+  padding: 12px 16px;
+  background: var(--surface);
+  vertical-align: top;
+  font-size: .875rem;
+}
+
+.workforce-table thead th {
+  padding-inline: 16px;
+}
+
+.workforce-table tbody th {
+  min-width: 145px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.workforce-table tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.workforce-table :is(th, td):nth-child(2),
+.workforce-table :is(th, td):nth-child(3) {
+  width: 15%;
+  min-width: 110px;
+}
+
+.workforce-purpose {
+  max-width: 70ch;
+  overflow-wrap: anywhere;
+}
+
+.workforce-purpose dl {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface2);
+}
+
+.workforce-purpose dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.workforce-purpose dd {
+  margin: 0;
+}
+
+@media (max-width: 620px) {
+  .inventory-form-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .inventory-record-list > li > small {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+}
+
+.agent-inventory-table :is(th, td) {
+  padding-inline: 10px;
+}
+
+.agent-inventory-table td {
+  font-size: .875rem;
+}
+
+.agent-inventory-table .row-title {
+  max-width: 190px;
+}
+
+.data-table.agent-inventory-table .provider-cell {
+  min-width: 124px;
+  max-width: 174px;
+  column-gap: 6px;
+}
+
+.agent-inventory-table .provider-cell .cell-copy {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.agent-inventory-table :is(.inventory-location-cell, .inventory-activity-cell, .inventory-owner-cell) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.agent-inventory-table .inventory-location-cell {
+  min-width: 102px;
+  max-width: 150px;
+}
+
+.agent-inventory-table .inventory-activity-cell {
+  min-width: 90px;
+  max-width: 144px;
+  overflow-wrap: normal;
+}
+
+.agent-inventory-table .inventory-owner-cell {
+  min-width: 108px;
+  max-width: 130px;
+}

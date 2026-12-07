@@ -79,8 +79,8 @@ export function ExistingTestEvidence({ value, ...history }: TestHistoryProps & {
       <p>Proof digest: {verification.proof_digest}</p>
       <TestAttempt label="Before test attempt" historyLabel="Open before test run" value={verification.before} {...history} />
       <TestAttempt label="After test attempt" historyLabel="Open after test run" value={verification.after} {...history} />
-      {verification.checks.length > 0 ? <div style={{ overflowX: "auto" }}>
-        <table>
+      {verification.checks.length > 0 ? <div className="table-scroll">
+        <table className="data-table">
           <caption>Recorded check comparison</caption>
           <thead><tr>
             <th scope="col">Category</th><th scope="col">Check ID</th>

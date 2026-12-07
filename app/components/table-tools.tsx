@@ -56,8 +56,8 @@ export function TablePagination<T>({ paged, label }: { paged: PagedRows<T>; labe
 
 // A whole table with its filter box and pages: head is the header row, row
 // renders one item.
-export function PagedTable<T>({ items, text, label, placeholder, head, row }: { items: readonly T[]; text: (item: T) => string; label: string; placeholder: string; head: React.ReactNode; row: (item: T) => React.ReactNode }) {
-  const paged = usePagedRows(items, text);
+export function PagedTable<T>({ items, text, label, placeholder, head, row, pageSize }: { items: readonly T[]; text: (item: T) => string; label: string; placeholder: string; head: React.ReactNode; row: (item: T) => React.ReactNode; pageSize?: number }) {
+  const paged = usePagedRows(items, text, pageSize);
   return <>
     <TableFilter paged={paged} label={`Filter ${label}`} placeholder={placeholder} />
     <div className="table-scroll"><table className="data-table"><thead>{head}</thead><tbody>{paged.rows.map(row)}</tbody></table></div>

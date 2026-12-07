@@ -9,7 +9,7 @@ export function FrameworkSurfaceReview({scope, applicability}: {scope: string; a
   if ([...reviewed].some(surface => !known.has(surface))) return null;
   return <details>
     <summary>Applicability by product surface</summary>
-    <table>
+    <table className="coverage-surface-table">
       <caption>Release scope by surface. Evidence totals cover the category across this Environment.</caption>
       <thead><tr><th scope="col">Product surface</th><th scope="col">Review status</th></tr></thead>
       <tbody>{surfaces.map(surface => <tr key={surface.id}>

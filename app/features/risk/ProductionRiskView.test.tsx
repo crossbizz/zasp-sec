@@ -83,6 +83,7 @@ describe("production risk views", () => {
     const api = fixtureAPI();
     const view = render(<APIProvider client={client}><ProductionRiskView path={pathname} api={api} canWrite={false} canReadRuns onNavigate={navigate} selectedID={direct ? entity.id : undefined} activityScope={activityScope} /></APIProvider>);
     if (!direct) await userEvent.click(await screen.findByRole("button", { name: kind === "finding" ? `Open ${finding.title}` : `Open attack path ${path.id}` }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Activity" }));
     await userEvent.click(await screen.findByRole("button", { name: `Open run ${runID}` }));
     expect(requests.map(request => new URL(request.url).pathname)).toEqual([`/api/v1/security-agent-activity/${kind}/${entity.id}/runs`]);
     expect(navigate).toHaveBeenCalledWith(`/protect/security-agents?entity_id=${runID}&organization_id=${activityScope.organizationID}&workspace_id=${activityScope.workspaceID}&environment_id=${activityScope.environmentID}`);
@@ -107,6 +108,7 @@ describe("production risk views", () => {
     const runID = "pid_78000009-0000-4000-8000-000000000009";
     const client = createAPIClient({ fetch: async () => new Response(JSON.stringify({ items: [{ id: runID, agent_id: finding.agent_id, state: "queued", evidence_ids: [finding.evidence_ids[0]], definition_version: 1, version: 1 }], coverage: "partial" }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }) });
     render(<APIProvider client={client}><ProductionRiskView path="/violations" api={fixtureAPI({ updateFinding: () => pending.promise })} canWrite canReadRuns onNavigate={vi.fn()} selectedID={finding.id} activityScope={activityScope} /></APIProvider>);
+    await userEvent.click(await screen.findByRole("tab", { name: "Activity" }));
     expect(await screen.findByRole("button", { name: `Open run ${runID}` })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Mark under review" }));
     expect(screen.getByRole("button", { name: `Open run ${runID}` })).toBeDisabled();
@@ -131,7 +133,9 @@ describe("production risk views", () => {
       return { value: finding, version: '"1"' };
     });
     renderRisk("/violations", fixtureAPI({ listFindings: list, getFinding: get }), false, vi.fn(), finding.id);
-    expect(await screen.findByRole("dialog", { name: finding.title })).toHaveTextContent(finding.evidence_ids[0]);
+    const dialog = await screen.findByRole("dialog", { name: finding.title });
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Evidence" }));
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent(finding.evidence_ids[0]);
     expect(get).toHaveBeenCalledWith(finding.id, expect.any(AbortSignal));
     expect(list).not.toHaveBeenCalled();
     expect(screen.queryByRole("heading", { name: "Start collecting finding evidence" })).not.toBeInTheDocument();
@@ -142,9 +146,10 @@ describe("production risk views", () => {
     const get = vi.fn(async (id: string) => { expect(id).toBe(path.id); return path; });
     const options = vi.fn(fixtureAPI().getAttackPathBreakOptions);
     renderRisk("/exposure/attack-paths", fixtureAPI({ listAttackPaths: list, getAttackPath: get, getAttackPathBreakOptions: options }), false, vi.fn(), path.id);
-    const dialog = await screen.findByRole("region", { name: "Attack path detail" });
-    await waitFor(() => expect(dialog).toHaveTextContent("1. Remove node"));
-    expect(within(dialog).getAllByRole("button", { pressed: true })).toHaveLength(1);
+    const dialog = await screen.findByRole("dialog", { name: "Attack path detail" });
+    await waitFor(() => expect(within(dialog).getAllByRole("button", { pressed: true })).toHaveLength(1));
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Break options" }));
+    await waitFor(() => expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("1. Remove node"));
     expect(options).toHaveBeenCalledWith(path, expect.any(AbortSignal));
     expect(list).not.toHaveBeenCalled();
     expect(screen.queryByRole("heading", { name: "Map relationships for attack paths" })).not.toBeInTheDocument();
@@ -156,12 +161,16 @@ describe("production risk views", () => {
 		const createTicket = vi.fn(fixtureAPI().createFindingTicket);
     renderRisk("/violations", fixtureAPI({ updateFinding: update, acceptFindingRisk: accept, createFindingTicket: createTicket }), true);
     await userEvent.click(await screen.findByRole("button", { name: "Open Public tool access" }));
-    expect(await screen.findByRole("dialog", { name: "Public tool access" })).toHaveTextContent(finding.evidence_ids[0]);
+    const dialog = await screen.findByRole("dialog", { name: "Public tool access" });
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Evidence" }));
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent(finding.evidence_ids[0]);
 		await userEvent.click(screen.getByRole("button", { name: "Create ticket" }));
 		await waitFor(() => expect(createTicket).toHaveBeenCalledWith(finding.id, '"1"', expect.objectContaining({ idempotencyKey: expect.any(String) })));
 		expect(await screen.findByText("Ticket SEC-1234 created.")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Mark under review" }));
     await waitFor(() => expect(update).toHaveBeenCalledWith(finding.id, "under_review", '"1"', expect.objectContaining({ idempotencyKey: expect.any(String) })));
+    expect(screen.queryByRole("textbox", { name: "Risk acceptance reason" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Accept risk…" }));
     const reason = screen.getByRole("textbox", { name: "Risk acceptance reason" });
     expect(reason).toHaveAttribute("maxlength", "512");
     await userEvent.type(reason, "Approved exception");
@@ -175,6 +184,8 @@ describe("production risk views", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open Agent has no guardrail attached" }));
     const dialog = await screen.findByRole("dialog", { name: "Agent has no guardrail attached" });
     expect(dialog).toHaveTextContent("runs without a guardrail");
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Evidence" }));
+    await userEvent.click(within(dialog).getByText("Framework references", { selector: "summary" }));
     expect(within(dialog).getByRole("list", { name: "Framework references" })).toHaveTextContent("OWASP LLM Top 10 LLM01: Prompt InjectionEU AI Act Article 15: Accuracy, robustness and cybersecurity");
   });
 
@@ -187,6 +198,8 @@ describe("production risk views", () => {
     const view = render(<APIProvider><QueryScope><ProductionRiskView path="/violations" api={riskAPI} remediationAPI={remediationAPI} canRemediate canWrite={false} onNavigate={vi.fn()} activityScope={activityScope} /></QueryScope></APIProvider>);
     await userEvent.click(await screen.findByRole("button", { name: "Open Agent has no guardrail attached" }));
     const dialog = await screen.findByRole("dialog", { name: "Agent has no guardrail attached" });
+    expect(remediationAPI.listRemediationAgents).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Fix & verify" }));
     const section = await within(dialog).findByRole("region", { name: "Fix with a Security Agent" });
     await userEvent.type(within(section).getByLabelText("Guardrail identifier or ARN"), "gr1abc");
     await userEvent.type(within(section).getByLabelText("Guardrail version"), "3");
@@ -200,6 +213,7 @@ describe("production risk views", () => {
     render(<APIProvider><QueryScope><ProductionRiskView path="/violations" api={riskAPI} remediationAPI={silent} canWrite={false} onNavigate={vi.fn()} activityScope={activityScope} /></QueryScope></APIProvider>);
     await userEvent.click(await screen.findByRole("button", { name: "Open Agent has no guardrail attached" }));
     const plain = await screen.findByRole("dialog", { name: "Agent has no guardrail attached" });
+    await userEvent.click(within(plain).getByRole("tab", { name: "Fix & verify" }));
     expect(within(plain).queryByRole("region", { name: "Fix with a Security Agent" })).toBeNull();
     expect(silent.listRemediationAgents).not.toHaveBeenCalled();
   });
@@ -209,11 +223,16 @@ describe("production risk views", () => {
     renderRisk("/violations", fixtureAPI(), false, navigate);
     await userEvent.click(await screen.findByRole("button", { name: "Open Public tool access" }));
     const dialog = await screen.findByRole("dialog", { name: "Public tool access" });
-    for (const heading of ["Why", "Evidence", "Path", "Fix", "Verify"]) expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("Public input");
-    expect(dialog).toHaveTextContent(finding.evidence_ids[0]);
-    expect(dialog).toHaveTextContent(finding.path_id);
-    expect(dialog).toHaveTextContent("approved integration allowlist");
+    expect(within(dialog).getByRole("heading", { name: "Why" })).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Evidence" }));
+    const evidence = within(dialog).getByRole("tabpanel");
+    expect(evidence).toHaveTextContent("Public input");
+    expect(evidence).toHaveTextContent(finding.evidence_ids[0]);
+    expect(evidence).toHaveTextContent(finding.path_id);
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Fix & verify" }));
+    for (const heading of ["Fix", "Verify"]) expect(within(dialog).getByRole("heading", { name: heading })).toBeVisible();
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("approved integration allowlist");
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Overview" }));
     await userEvent.click(screen.getByRole("button", { name: "Open attack path" }));
     expect(navigate).toHaveBeenCalledWith("/exposure/attack-paths?entity_id=pid_30000001-0000-4000-8000-000000000001&organization_id=pid_10000001-0000-4000-8000-000000000001&workspace_id=pid_10000002-0000-4000-8000-000000000002&environment_id=pid_10000003-0000-4000-8000-000000000003");
   });
@@ -222,7 +241,7 @@ describe("production risk views", () => {
     renderRisk("/violations", fixtureAPI());
     await userEvent.click(await screen.findByRole("button", { name: "Open Public tool access" }));
     expect(await screen.findByRole("dialog", { name: "Public tool access" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Accept risk" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept risk…" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Create ticket" })).not.toBeInTheDocument();
   });
 
@@ -260,9 +279,10 @@ describe("production risk views", () => {
   it("renders API attack-path order, evidence, and ranked path-local break options", async () => {
     renderRisk("/exposure/attack-paths", fixtureAPI());
     await userEvent.click(await screen.findByRole("button", { name: `Open attack path ${path.id}` }));
-    const dialog = await screen.findByRole("region", { name: "Attack path detail" });
-    expect(dialog).toHaveTextContent(path.entry_id);
-    expect(dialog).toHaveTextContent("1. Remove node");
+    const dialog = await screen.findByRole("dialog", { name: "Attack path detail" });
+    await waitFor(() => expect(dialog).toHaveTextContent(path.entry_id));
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Break options" }));
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("1. Remove node");
     expect(dialog).not.toHaveTextContent(/ticket|rerun|simulate/i);
   });
 
@@ -283,6 +303,7 @@ describe("production risk views", () => {
       [path.sink_id]: { kind: "asset", name: "Pilot resource", sourceKind: "gcp_resource" },
     }) }));
     await userEvent.click(await screen.findByRole("button", { name: "Open Public tool access" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Relationships" }));
     const graph = await screen.findByRole("region", { name: "Focused relationship graph" });
     expect(await within(graph).findByRole("button", { name: "Pilot agent" })).toBeVisible();
     expect(getAttackPath).toHaveBeenCalledWith(finding.path_id, expect.any(AbortSignal));
@@ -300,9 +321,10 @@ describe("production risk views", () => {
       [path.entry_id]: { kind: "agent", name: "Pilot agent", sourceKind: "gcp_agent" },
     }) }));
     await userEvent.click(await screen.findByRole("button", { name: "Open Public tool access" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Relationships" }));
     const graph = await screen.findByRole("region", { name: "Focused relationship graph" });
     expect(within(graph).getByRole("button", { name: "Object outside your access" })).toBeDisabled();
-    await screen.findByText(/0 of 0 relationships loaded/);
+    await screen.findByText(/No relationships loaded/);
     expect(readRelationships.mock.calls.map(([query]) => query.rootID)).toEqual([path.entry_id]);
   });
 
@@ -320,6 +342,7 @@ describe("production risk views", () => {
     for (const step of steps.slice(2)) expect(step).toBe("Object outside your access");
     expect(describePathNodes).toHaveBeenCalledWith(path.node_ids, expect.any(AbortSignal));
     // The fix names its target.
+    await userEvent.click(screen.getByRole("tab", { name: "Break options" }));
     expect(await screen.findByText(/Remove node at support/)).toBeVisible();
   });
 
@@ -353,15 +376,16 @@ describe("production risk views", () => {
     }));
     await userEvent.click(await screen.findByRole("button", { name: `Open attack path ${path.id}` }));
 
-    const dialog = screen.getByRole("region", { name: "Attack path detail" });
-    expect(dialog).toHaveTextContent("Loading path detail…");
-    expect(dialog).toHaveTextContent("Loading break options…");
+    const dialog = screen.getByRole("dialog", { name: "Attack path detail" });
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("Loading path detail…");
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Break options" }));
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("Loading break options…");
     await act(async () => detail.resolve(path));
-    await waitFor(() => expect(dialog).toHaveTextContent(path.entry_id));
-    expect(dialog).toHaveTextContent("Loading break options…");
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("Loading break options…");
     await act(async () => options.reject(new Error("Break-option provider unavailable")));
     expect(await screen.findByText("Break-option provider unavailable")).toHaveAttribute("role", "alert");
-    expect(dialog).toHaveTextContent(path.entry_id);
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Path" }));
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent(path.entry_id);
   });
 
   it("aborts finding detail on route unmount and ignores a late response", async () => {
@@ -393,6 +417,6 @@ describe("production risk views", () => {
     view.rerender(<APIProvider><QueryScope><ProductionRiskView path="/violations" api={api} canWrite={false} /></QueryScope></APIProvider>);
     expect(signals.every((signal) => signal.aborted)).toBe(true);
     await act(async () => { detail.resolve(path); options.resolve([]); });
-    expect(screen.queryByRole("region", { name: "Attack path detail" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Attack path detail" })).not.toBeInTheDocument();
   });
 });

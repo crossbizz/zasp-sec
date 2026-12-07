@@ -16,6 +16,8 @@ it("lays out two differently evidenced routes between the same objects and group
   const { nodes, edges } = vi.mocked(ReactFlow).mock.calls[0][0] as { nodes: Node[]; edges: Edge[] };
   expect(nodes.map(n => n.id)).toEqual(["group:Microsoft", "agent", "file"]);
   expect(nodes.every(n => Number.isFinite(n.position.x) && Number.isFinite(n.position.y))).toBe(true);
+  expect(nodes[1].position.x).toBeLessThan(nodes[2].position.x);
+  expect(nodes[1].handles?.map(handle => handle.position)).toEqual(["right", "left"]);
   expect(edges.map(e => e.id)).toEqual(["grant-a", "grant-b"]);
   expect(edges[0].data?.points).not.toEqual(edges[1].data?.points);
   expect(edges.map(e => e.label)).toEqual(["Read · removed", "Read · configured"]);

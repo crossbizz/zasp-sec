@@ -26,25 +26,23 @@ function importError(error: unknown): string {
 
 export function FrameworkOnboarding({ client, boundary, onImported }: Props) {
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
   if (!boundary.permitted || !boundary.canImportFramework || !boundary.isCurrent()) return null;
   return <>
     <Button type="button" icon={<FileUp size={16} aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setOpen(true)}>Import framework</Button>
-    <Drawer title="Import framework" width="medium" open={open} closeDisabled={busy} onClose={() => setOpen(false)}>
-      {open && <FrameworkImportForm client={client} boundary={boundary} busy={busy} setBusy={setBusy} onImported={edition => {
-        setOpen(false);
-        onImported(edition);
-      }} />}
-    </Drawer>
+    {open && <FrameworkImportDrawer client={client} boundary={boundary} onClose={() => setOpen(false)} onImported={edition => {
+      setOpen(false);
+      onImported(edition);
+    }} />}
   </>;
 }
 
-function FrameworkImportForm({ client, boundary, busy, setBusy, onImported }: Props & { busy: boolean; setBusy(value: boolean): void }) {
+function FrameworkImportDrawer({ client, boundary, onClose, onImported }: Props & { onClose(): void }) {
   const [file, setFile] = useState<File | null>(null);
   const [pack, setPack] = useState<FrameworkImportInput | null>(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const fileHint = useId(), setupTitle = useId(), previewTitle = useId();
+  const formID = useId(), fileHint = useId(), setupTitle = useId(), previewTitle = useId();
   useEffect(() => () => request.current?.abort(), []);
 
   useEffect(() => {
@@ -90,35 +88,42 @@ function FrameworkImportForm({ client, boundary, busy, setBusy, onImported }: Pr
     }
   }
 
-  return <form className="framework-import" onSubmit={event => { event.preventDefault(); void publish(); }}>
-    <section aria-labelledby={setupTitle}>
-      <h3 id={setupTitle} className="framework-import__heading">Framework file</h3>
-      <p>Enter your framework’s name, edition, source, license and control IDs in the JSON template.</p>
-      <a href="/templates/framework-edition.json" download="framework-edition.json">Download JSON template</a>
-      <label className="field framework-import__file">
-        <span>Choose a JSON file</span>
-        <input type="file" accept=".json,application/json" disabled={busy} aria-describedby={fileHint} onChange={event => choose(event.target.files?.[0] ?? null)} />
-      </label>
-      <span id={fileHint} className="muted">Up to 1,000 controls · 512 KiB maximum</span>
-    </section>
-    {error && <p role="alert">{error}</p>}
-    {pack && <section aria-labelledby={previewTitle}>
-      <h3 id={previewTitle} className="framework-import__heading">Review edition</h3>
-      <dl className="framework-import__fields">
-        <dt>Framework</dt><dd>{pack.name}</dd>
-        <dt>Framework key</dt><dd><code>{pack.key}</code></dd>
-        <dt>Edition</dt><dd>{pack.edition}</dd>
-        <dt>Source</dt><dd>{pack.source_url}</dd>
-        <dt>License</dt><dd>{pack.license}</dd>
-      </dl>
-      <div className="framework-import__controls">
-        <strong>{pack.controls.length.toLocaleString()} {pack.controls.length === 1 ? "control" : "controls"}</strong>
-        <ul>{pack.controls.slice(0, 5).map(control => <li key={control.id}><code>{control.id}</code> {control.title}</li>)}</ul>
-        {pack.controls.length > 5 && <small>Showing the first 5 controls.</small>}
-      </div>
-      <p>Members with compliance access in <strong>{boundary.organizationReference || boundary.organizationID}</strong> will see this edition across its environments. Once imported, revisions need a new edition value.</p>
-    </section>}
-    {!boundary.fresh && <p>Renew your sign-in to publish an edition. {boundary.reauthenticate && <Button type="button" onClick={boundary.reauthenticate}>Renew sign-in</Button>}</p>}
-    <div><Button type="submit" variant="primary" disabled={!pack || busy || !boundary.fresh}>{busy ? "Importing edition…" : "Import edition"}</Button></div>
-  </form>;
+  const footer = <>
+    <Button type="button" disabled={busy} onClick={onClose}>Cancel</Button>
+    <Button type="submit" form={formID} variant="primary" disabled={!pack || busy || !boundary.fresh}>{busy ? "Importing edition…" : "Import edition"}</Button>
+  </>;
+  return <Drawer title="Import framework" width="medium" open closeDisabled={busy} onClose={onClose} footer={footer}>
+    <form id={formID} className="framework-import" onSubmit={event => { event.preventDefault(); void publish(); }}>
+      <section aria-labelledby={setupTitle}>
+        <h3 id={setupTitle} className="framework-import__heading">Framework file</h3>
+        <p>Enter your framework’s name, edition, source, license and control IDs in the JSON template.</p>
+        <a href="/templates/framework-edition.json" download="framework-edition.json">Download JSON template</a>
+        <div className="framework-import__upload">
+          <label className="field">
+            <span>Choose a JSON file</span>
+            <input type="file" accept=".json,application/json" disabled={busy} aria-describedby={fileHint} onChange={event => choose(event.target.files?.[0] ?? null)} />
+          </label>
+          <small className="muted" id={fileHint}>Up to 1,000 controls · 512 KiB maximum</small>
+        </div>
+      </section>
+      {error && <p role="alert">{error}</p>}
+      {!boundary.fresh && <div className="framework-import__notice"><p>Renew your sign-in to publish an edition.</p>{boundary.reauthenticate && <Button type="button" onClick={boundary.reauthenticate}>Renew sign-in</Button>}</div>}
+      {pack && <section className="framework-import__review" aria-labelledby={previewTitle}>
+        <h3 id={previewTitle} className="framework-import__heading">Review edition</h3>
+        <dl className="framework-import__fields">
+          <dt>Framework</dt><dd>{pack.name}</dd>
+          <dt>Framework key</dt><dd><code>{pack.key}</code></dd>
+          <dt>Edition</dt><dd>{pack.edition}</dd>
+          <dt>Source</dt><dd>{pack.source_url}</dd>
+          <dt>License</dt><dd>{pack.license}</dd>
+        </dl>
+        <div className="framework-import__controls">
+          <strong>{pack.controls.length.toLocaleString()} {pack.controls.length === 1 ? "control" : "controls"}</strong>
+          <ul className="framework-import__control-list">{pack.controls.slice(0, 5).map(control => <li key={control.id}><code>{control.id}</code> {control.title}</li>)}</ul>
+          {pack.controls.length > 5 && <small>Showing the first 5 controls.</small>}
+        </div>
+        <p>Members with compliance access in <strong>{boundary.organizationReference || boundary.organizationID}</strong> will see this edition across its environments. Once imported, revisions need a new edition value.</p>
+      </section>}
+    </form>
+  </Drawer>;
 }

@@ -72,6 +72,21 @@ describe("organization framework import", () => {
     expect(post).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+  it("cancels a preview and restores focus to the import action", async () => {
+    const { post } = setup();
+    const trigger = screen.getByRole("button", { name: "Import framework" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    file(template);
+    await screen.findByText("Review edition");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
+    expect(screen.queryByText("Review edition")).toBeNull();
+    expect(screen.getByRole("button", { name: "Import edition" })).toBeDisabled();
+  });
   it("keeps an immutable-edition conflict editable through a replacement file", async () => {
     const { post, onImported } = setup();
     post.mockResolvedValueOnce({error: { code: "operation_conflict", message: "Conflict", correlation_id: boundary.principalID, retryable: false }, response: new Response(null, { status: 409 })});

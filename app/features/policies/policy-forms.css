@@ -6,8 +6,14 @@
 }
 .policies-page .card > .policy-form-body {
   margin: 16px;
+}
+.policies-page .card > .policy-form-body,
+.policy-create {
   container: policy-form / inline-size;
 }
+.policy-create .policy-form-body > .policy-fields { padding-bottom: 4px; }
+.policy-create .policy-form-body .field { margin: 0; }
+.policy-create .field :is(input, select) { min-height: 40px; }
 .policies-page .policy-form-body > .button,
 .policies-page .policy-stack > .button,
 .policies-page .policy-conditions > .button {
@@ -29,7 +35,7 @@
   min-width: 0;
 }
 .policies-page .policy-fields--identity {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .8fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(8rem, .65fr);
 }
 .policies-page .policy-section {
   min-width: 0;
@@ -47,17 +53,28 @@
 .policies-page .policy-conditions {
   display: grid;
   min-width: 0;
-  gap: 10px;
-  padding-block: 14px;
-  border-block: 1px solid var(--border);
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface2);
 }
-.policies-page .policy-conditions > p {
-  font-size: 13px;
-}
+.policy-conditions__heading { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.policy-conditions__heading span { color: var(--muted); font-size: 13px; }
 .policies-page .policy-condition:has(> .button) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--control-height);
   align-items: end;
 }
+.policy-condition__remove { padding-inline: 0; }
+.policy-table th:nth-child(2), .policy-table th:nth-child(3) { width: 20%; }
+.policy-table .row-title { max-width: min(100%, 48ch); white-space: normal; overflow-wrap: anywhere; }
+.policy-detail-meta, .policy-retry, .policy-form-actions { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.policy-detail-meta :is(span:not(.badge), code) { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.policies-page > .card + .page-tabs { margin-top: 20px; }
+.policy-form-actions { justify-content: flex-end; }
+.policy-retry { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); }
+.policy-decisions { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.policy-decisions li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .policies-page .policy-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
@@ -97,16 +114,11 @@
 .policies-page .policy-suggestions { display: grid; gap: 12px; }
 .policies-page .policy-suggestion-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-@container policy-form (max-width: 52rem) {
+@container policy-form (max-width: 38rem) {
   .policies-page .policy-fields--identity { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container policy-form (max-width: 32rem) {
-  .policies-page .policy-fields,
-  .policies-page .policy-condition,
-  .policies-page .policy-condition:has(> .button) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .policies-page .policy-condition > .button { justify-self: start; }
+  .policies-page .policy-fields { grid-template-columns: minmax(0, 1fr); }
   .policies-page .policy-section { padding: 12px; }
 }
 

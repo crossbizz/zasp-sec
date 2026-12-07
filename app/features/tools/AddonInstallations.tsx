@@ -46,13 +46,13 @@ export function AddonInstallations({
       )}
       {result.data &&
         (result.data.items.length ? (
-          <table>
+          <div className="table-scroll"><table className="data-table">
             <thead>
               <tr>
-                <th>Device and cohort</th>
-                <th>Installation</th>
-                <th>Inventory evidence</th>
-                <th>Reported</th>
+                <th scope="col">Device and cohort</th>
+                <th scope="col">Installation</th>
+                <th scope="col">Inventory evidence</th>
+                <th scope="col">Reported</th>
               </tr>
             </thead>
             <tbody>
@@ -101,7 +101,7 @@ export function AddonInstallations({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         ) : (
           <p>
             No matching installation was reported in the available device
