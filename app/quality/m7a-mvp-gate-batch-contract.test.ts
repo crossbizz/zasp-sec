@@ -11,10 +11,10 @@ describe("M7A-85 through M7A-101 Security Agent MVP gate", () => {
     for (const operation of ["listSecurityActions", "getSecurityAgentExecutionControls", "setSecurityAgentExecutionControl", "getSecurityAgentActivation", "activateSecurityAgent", "simulateSecurityAgent", "runSecurityAgent", "listSecurityAgentRuns", "getSecurityAgentRun", "cancelSecurityAgentRun", "listSecurityAgentApprovals", "getSecurityAgentApproval", "decideSecurityAgentApproval"]) expect(securityAgents).toContain(operation);
     const home = read("app/features/agents/ProductionAgentSecurityView.tsx");
     const app = read("app/components/ZaspApp.tsx");
-    const productionApp = read("app/components/ZaspProductionApp.tsx");
+    const productionRoutes = read("app/domain/production-routes.ts");
     expect(app).not.toContain('{ path: "/protect/approvals"');
-    expect(productionApp).toContain('{ path: "/integrations/sensors"');
-    expect(productionApp).toContain('{ path: "/protect/approvals"');
+    expect(productionRoutes).toContain('{ path: "/integrations/sensors"');
+    expect(productionRoutes).toContain('{ path: "/protect/approvals"');
     for (const value of ["Pending approvals", "Needs human", "Failed or inconclusive", "Recent containment", "Stale launch coverage"]) expect(home).toContain(value);
   });
 

@@ -1,11 +1,11 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { runAPIConfigurationCheck } from "./api-start.mjs";
+import { localPostHogEnvironment, runAPIConfigurationCheck } from "./api-start.mjs";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     if (process.argv.length !== 2) throw new Error("API configuration check refused");
-    const result = await runAPIConfigurationCheck(process.env);
+    const result = await runAPIConfigurationCheck(await localPostHogEnvironment(process.env));
     if (result.signal) process.kill(process.pid, result.signal);
     else {
       process.stdout.write(result.status === 0

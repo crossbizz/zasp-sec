@@ -212,6 +212,10 @@ posthog:
   host: ""           # HTTPS ingestion origin, e.g. https://us.i.posthog.com
   existingSecret: "" # Secret with the PostHog project key under "project-key"
   egressCIDRs: []    # Addresses of the configured ingestion host
+  browserEnabled: false
+  replaySampleRate: 0.10 # Fraction of browser sessions to record. Use 0 to disable replay.
+  errorTracking: true
+  featureFlags: true
 telemetry:
   replicas: 2
   backend: none

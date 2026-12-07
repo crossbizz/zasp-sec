@@ -19,8 +19,8 @@ test("private upload grants and the ingress allow exactly the configured worker 
   Object.assign(base.ingress, { host: "ui.test.invalid", tlsSecretName: "ui-cert" });
   base.global.publicOrigin = "https://ui.test.invalid";
   const valuesFile = join(chart, "values.json");
-  async function render(worker) {
-    await writeFile(valuesFile, JSON.stringify({ ...base, privateAddonWorker: worker }));
+  async function render(worker, posthog = base.posthog) {
+    await writeFile(valuesFile, JSON.stringify({ ...base, privateAddonWorker: worker, posthog }));
     const { stdout } = await promisify(execFile)("helm", ["template", "private-pilot", chart, "-f", valuesFile]);
     const ingress = loadAll(stdout).find(item => item?.metadata?.name === "zasp-product");
     return ingress.metadata.annotations["nginx.ingress.kubernetes.io/configuration-snippet"];
@@ -30,6 +30,19 @@ test("private upload grants and the ingress allow exactly the configured worker 
   const scope = [id,id,id].join("/");
   const cfg = {scope, origin: "https://worker.test.invalid:8443", resultCredentialID: id};
   assert.match(await render(cfg), /connect-src 'self' https:\/\/worker\.test\.invalid:8443;/);
+  const browser = {...base.posthog, host: "https://eu.i.posthog.com", browserEnabled: true};
+  assert.match(await render(cfg, browser), /connect-src 'self' https:\/\/worker\.test\.invalid:8443;/);
+  const enabled = {...browser, enabled: true};
+  const csp = await render(cfg, enabled);
+  assert.match(csp, /connect-src 'self' https:\/\/worker\.test\.invalid:8443 https:\/\/eu\.i\.posthog\.com https:\/\/eu-assets\.i\.posthog\.com;/);
+  assert.doesNotMatch(csp, /worker-src|blob:/);
+  assert.doesNotMatch(csp, /script-src[^;]*posthog/);
+  const replayOff = await render(base.privateAddonWorker, {...enabled, replaySampleRate: 0, host: "https://analytics.test.invalid:8443"});
+  assert.match(replayOff, /connect-src 'self' https:\/\/analytics\.test\.invalid:8443;/);
+  assert.doesNotMatch(replayOff, /worker-src|blob:/);
+  for (const host of ["http://example.test", "https://*.example.test", "https://example.test:65536", "https://example.test/path", "https://example.test; https://another.test"]) {
+    await assert.rejects(render(cfg, {...enabled, host}), /posthog\.host/);
+  }
   for (const invalid of [{origin:"https://*.test.invalid"}, {origin:"https://worker.test.invalid/path"}, {origin:"https://worker.test.invalid:65536"}, {scope:""}, {resultCredentialID:"invalid"}, {retained:"false"}]) {
     await assert.rejects(render({...cfg,...invalid}), /privateAddonWorker/);
   }

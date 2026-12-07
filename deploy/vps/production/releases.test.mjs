@@ -21,6 +21,7 @@ test('the PostHog project key and ingestion egress belong only to the enabled pr
   assert.deepEqual(vars, [
     {name: 'ZASP_POSTHOG_HOST', value: host},
     {name: 'ZASP_POSTHOG_PROJECT_KEY', valueFrom: {secretKeyRef: {name: 'ingestion', key: 'project-key'}}},
+    {name: 'ZASP_POSTHOG_ERROR_TRACKING', value: 'true'},
   ]);
   assert.ok(rows.filter(r => r !== api).every(r => !JSON.stringify(r).includes('ZASP_POSTHOG_')));
   const policies = rows.filter(r => r.kind === 'NetworkPolicy' && JSON.stringify(r.spec).includes(cidr));
@@ -29,6 +30,24 @@ test('the PostHog project key and ingestion egress belong only to the enabled pr
   assert.deepEqual(policies[0].spec.egress.find(rule => JSON.stringify(rule).includes(cidr)), {
     to: [{ipBlock: {cidr}}], ports: [{protocol: 'TCP', port: 8443}],
   });
+
+  const browserRows = await renderVpsFixture('compatibility', [...args, ...enabled, ...ranges,
+    '--set', 'posthog.browserEnabled=true,posthog.replaySampleRate=0,posthog.errorTracking=false,posthog.featureFlags=false']);
+  const browserAPI = browserRows.find(r => r.kind === 'Deployment' && r.metadata.name === 'agentsec-api');
+  const browserVars = browserAPI.spec.template.spec.containers[0].env.filter(e => e.name.startsWith('ZASP_POSTHOG_'));
+  assert.deepEqual(browserVars, [...vars.slice(0, 2),
+    {name: 'ZASP_POSTHOG_ERROR_TRACKING', value: 'false'},
+    {name: 'ZASP_POSTHOG_BROWSER_ENABLED', value: 'true'},
+    {name: 'ZASP_POSTHOG_REPLAY_SAMPLE_RATE', value: '0'},
+    {name: 'ZASP_POSTHOG_FEATURE_FLAGS', value: 'false'},
+  ]);
+  assert.ok(browserRows.filter(r => r !== browserAPI).every(r => !JSON.stringify(r).includes('ZASP_POSTHOG_')));
+
+  const serverRows = await renderVpsFixture('compatibility', [...args, ...enabled, ...ranges,
+    '--set', 'posthog.errorTracking=false']);
+  const serverAPI = serverRows.find(r => r.kind === 'Deployment' && r.metadata.name === 'agentsec-api');
+  const serverVars = serverAPI.spec.template.spec.containers[0].env.filter(e => e.name.startsWith('ZASP_POSTHOG_'));
+  assert.deepEqual(serverVars, [...vars.slice(0, 2), {name: 'ZASP_POSTHOG_ERROR_TRACKING', value: 'false'}]);
 });
 
 test('reserves the four peer namespaces independently of product Helm releases', async () => {

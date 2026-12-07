@@ -523,8 +523,10 @@ func newComposition(dependencies Dependencies, exports http.Handler, compliance 
 	if err != nil {
 		return nil, errors.Join(ErrInvalidComposition, err)
 	}
-	router.(*operationRouter).authorizer = dependencies.Authorizer
-	return router, nil
+	productRouter := router.(*operationRouter)
+	productRouter.authorizer = dependencies.Authorizer
+	productRouter.operationTelemetry, _ = dependencies.WorkflowTelemetry.(operationTelemetry)
+	return productRouter, nil
 }
 
 func requiresFreshAuthentication(operationID string) bool {

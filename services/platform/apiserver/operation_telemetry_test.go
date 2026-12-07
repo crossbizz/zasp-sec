@@ -1,0 +1,137 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/zasp-ai/zasp-sec/services/platform/domain"
+	"github.com/zasp-ai/zasp-sec/services/platform/producttelemetry"
+)
+
+type operationTelemetryRecorder struct {
+	operations []producttelemetry.Operation
+}
+
+func (*operationTelemetryRecorder) TryTrack(domain.Scope, producttelemetry.Event) {}
+
+func (r *operationTelemetryRecorder) TryTrackOperation(_ domain.Scope, _ domain.ProductID, operation producttelemetry.Operation) {
+	r.operations = append(r.operations, operation)
+}
+
+func TestProductRouterTracksAuthenticatedOperationOutcomes(t *testing.T) {
+	recorder := &operationTelemetryRecorder{}
+	deps := auditExportCompositionDependencies()
+	deps.WorkflowTelemetry = recorder
+	deps.Risk = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("panic") {
+			panic("private exception")
+		}
+		w.Write([]byte("private response"))
+	})
+	router, err := NewComposition(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := fixtureRequestIdentity(t)
+	server := newTestMiddleware(t, router, func(context.Context, Credential) (RequestIdentity, error) { return identity, nil })
+	serve := func(method, path, credential string, scope, prefetch, nested bool, expectedStatus int) {
+		t.Helper()
+		r := httptest.NewRequest(method, "https://app.zasp.test"+path, nil)
+		if credential == "web" {
+			r.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: "private-session"})
+		} else if credential == "api" {
+			r.Header.Set("Authorization", "Bearer private-token")
+		}
+		if scope {
+			r.Header.Set(expectedScopeHeader, expectedScopeValue(identity.Scope))
+		}
+		if prefetch {
+			r.Header.Set("Purpose", "prefetch")
+		}
+		if nested {
+			r = r.WithContext(context.WithValue(r.Context(), productRouterContextKey{}, router))
+		}
+		w := httptest.NewRecorder()
+		server.ServeHTTP(w, r)
+		if w.Code != expectedStatus {
+			t.Fatalf("status=%d, want %d: %s", w.Code, expectedStatus, w.Body.String())
+		}
+	}
+
+	serve(http.MethodGet, "/api/v1/findings", "web", true, false, false, 200)
+	serve(http.MethodGet, "/api/v1/findings?panic=public-test", "api", false, false, false, 500)
+	serve(http.MethodGet, "/api/v1/findings", "web", false, false, false, 409)
+	serve(http.MethodGet, "/api/v1/findings", "", false, false, false, 401)
+	serve(http.MethodGet, "/api/v1/findings", "web", true, true, false, 200)
+	serve(http.MethodGet, "/api/v1/findings", "web", true, false, true, 200)
+	// The fixture lacks endpoint-machine permission, which is checked independently.
+	serve(http.MethodPost, "/api/v1/device-enrollments/exchange", "api", false, false, false, 403)
+
+	if len(recorder.operations) != 3 {
+		t.Fatalf("unexpected operations: %#v", recorder.operations)
+	}
+	for index, want := range []struct {
+		surface string
+		status  int
+	}{{"web", 200}, {"api", 500}, {"web", 409}} {
+		got := recorder.operations[index]
+		if got.Name != "listFindings" || got.Method != http.MethodGet || got.Surface != want.surface || got.Status != want.status || got.Duration < 0 {
+			t.Fatalf("operation = %#v, wanted %v", got, want)
+		}
+	}
+}
+
+func TestSessionBootstrapReturnsBrowserAnalyticsOnlyAfterAuthentication(t *testing.T) {
+	repository, err := NewPostgresRepository(newPersistentJSONDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := strings.Repeat("private-signing-key", 2)
+	for _, enabled := range []bool{false, true} {
+		tracker, err := producttelemetry.NewPostHogWithOptions("https://analytics.example", "phc_fixture", producttelemetry.PostHogOptions{
+			IdentityKey: []byte(key), BrowserEnabled: enabled, ReplaySampleRate: 0.15, FeatureFlags: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Test response wiring without contacting the configured analytics host.
+		tracker.Close()
+		cookie := fixtureCookiePolicy()
+		cookie.WorkflowTelemetry = tracker
+		provider := CallbackProviderFunc(func(context.Context, string, string) (SessionGrant, error) { return SessionGrant{}, nil })
+		handlers, _, err := NewProductionHandlers(repository, provider, http.NotFoundHandler(), cookie)
+		if err != nil {
+			t.Fatal(err)
+		}
+		router, err := NewComposition(handlers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := newTestMiddleware(t, router, repository.Authenticate)
+		for _, authenticated := range []bool{false, true} {
+			r := httptest.NewRequest(http.MethodGet, "https://app.zasp.test/api/v1/session/bootstrap", nil)
+			if authenticated {
+				r.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: "session-a"})
+			}
+			w := httptest.NewRecorder()
+			server.ServeHTTP(w, r)
+			header := w.Header().Get("X-Zasp-Analytics")
+			if w.Header().Get("Cache-Control") != "no-store" || (authenticated && w.Code != 200) || (!authenticated && w.Code != 401) || strings.Contains(header, key) {
+				t.Fatalf("unexpected bootstrap response: %d %s", w.Code, w.Body.String())
+			}
+			if enabled && authenticated {
+				var config map[string]any
+				if json.Unmarshal([]byte(header), &config) != nil || len(config) != 6 || config["distinctId"] == "" || config["token"] != "phc_fixture" ||
+					config["host"] != "https://analytics.example" || config["replaySampleRate"] != 0.15 || config["errorTracking"] != false || config["featureFlags"] != true {
+					t.Fatalf("browser configuration header = %q", header)
+				}
+			} else if header != "" {
+				t.Fatal("exposed analytics configuration for a disabled or unauthorized request")
+			}
+		}
+	}
+}

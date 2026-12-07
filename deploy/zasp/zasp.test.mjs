@@ -254,6 +254,29 @@ test("up installs, creates the first administrator from the configuration and st
   } finally { box.done(); }
 });
 
+test("local start activates PostHog aliases only when configured to opt in", () => {
+  const box = localBox("POSTHOG_API_KEY=phc_local_fixture\nPOSTHOG_HOST=https://us.posthog.com\n");
+  try {
+    const recorder = join(box.bin, "posthog-stack");
+    writeFileSync(recorder, `#!${bash}
+printf '%s %s\\n' "\${ZASP_POSTHOG_HOST:-unset}" "\${ZASP_POSTHOG_PROJECT_KEY:-unset}"
+`, { mode: 0o755 });
+    const environment = { ZASP_LOCAL_STACK_SCRIPT: recorder };
+    const disabled = box.run(["start"], environment);
+    assert.equal(disabled.status, 0, output(disabled));
+    assert.equal(disabled.stdout.trim(), "unset unset");
+    const enabled = box.run(["start"], { ...environment, ZASP_POSTHOG_ENABLED: "true" });
+    assert.equal(enabled.status, 0, output(enabled));
+    assert.equal(enabled.stdout.trim(), "https://us.i.posthog.com phc_local_fixture");
+    const canonical = box.run(["start"], {
+      ...environment, ZASP_POSTHOG_ENABLED: "true",
+      ZASP_POSTHOG_HOST: "https://analytics.example.test", ZASP_POSTHOG_PROJECT_KEY: "phc_canonical_fixture",
+    });
+    assert.equal(canonical.status, 0, output(canonical));
+    assert.equal(canonical.stdout.trim(), "https://analytics.example.test phc_canonical_fixture");
+  } finally { box.done(); }
+});
+
 test("up without the first administrator's settings stops after the schema and says what to run", () => {
   const box = localBox();
   try {
@@ -664,6 +687,20 @@ test("the evaluation chart injects the opt-in PostHog project key only into the 
       assert.deepEqual(vars, container.name === "api" ? [
         { name: "ZASP_POSTHOG_HOST", value: host },
         { name: "ZASP_POSTHOG_PROJECT_KEY", valueFrom: { secretKeyRef: { name: "ingestion", key: "project-key" } } },
+        { name: "ZASP_POSTHOG_ERROR_TRACKING", value: "true" },
+      ] : [], container.name);
+    }
+
+    const browser = render(box, [...settings, "--set", "posthog.enabled=true,posthog.browserEnabled=true"]);
+    assert.equal(browser.status, 0, browser.stderr);
+    const browserPod = pod(browser.documents);
+    for (const container of [...browserPod.initContainers, ...browserPod.containers]) {
+      const vars = (container.env ?? []).filter(entry => /^ZASP_POSTHOG_(BROWSER|REPLAY|ERROR|FEATURE)/.test(entry.name));
+      assert.deepEqual(vars, container.name === "api" ? [
+        { name: "ZASP_POSTHOG_ERROR_TRACKING", value: "true" },
+        { name: "ZASP_POSTHOG_BROWSER_ENABLED", value: "true" },
+        { name: "ZASP_POSTHOG_REPLAY_SAMPLE_RATE", value: "0.1" },
+        { name: "ZASP_POSTHOG_FEATURE_FLAGS", value: "true" },
       ] : [], container.name);
     }
   } finally { box.done(); }

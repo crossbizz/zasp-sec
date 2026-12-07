@@ -38,8 +38,9 @@ type Operation struct {
 }
 
 type operationRouter struct {
-	operations []registeredOperation
-	authorizer RequestAuthorizer
+	operations         []registeredOperation
+	authorizer         RequestAuthorizer
+	operationTelemetry operationTelemetry
 }
 
 type registeredOperation struct {
@@ -110,6 +111,10 @@ func (router *operationRouter) ServeHTTP(writer http.ResponseWriter, request *ht
 		}
 		pathMatched = true
 		if operation.method == request.Method {
+			if capture := newOperationCapture(writer, request, operation, router.operationTelemetry); capture != nil {
+				writer = capture
+				defer capture.finish()
+			}
 			if len(operation.security) > 0 && !requestHasCredentialKind(request, operation.security) {
 				writeRouterError(writer, request, http.StatusUnauthorized, "authentication_required", "Authentication required")
 				return

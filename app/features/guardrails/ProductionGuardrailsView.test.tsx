@@ -9,6 +9,11 @@ import { SessionProvider } from "../../auth/SessionProvider";
 import { createGuardrailPolicyAPI, GuardrailPolicyConflict, type GuardrailPolicyAPI } from "./guardrail-policy-api";
 import { ProductionGuardrailsView } from "./ProductionGuardrailsView";
 
+const captureConsoleInteraction = vi.hoisted(() => vi.fn());
+vi.mock("../../analytics/browser", async importOriginal => ({
+  ...await importOriginal<typeof import("../../analytics/browser")>(), captureConsoleInteraction,
+}));
+
 const environmentID = "pid_10000003-0000-4000-8000-000000000003";
 
 function policy(version: number, modes: Partial<Record<string, GuardrailMode>> = {}): GuardrailPolicy {
@@ -97,6 +102,7 @@ describe("Guardrails page", () => {
   });
 
   it("shows how a gateway asks for a decision, with a token that can do nothing else", async () => {
+    captureConsoleInteraction.mockClear();
     const user = userEvent.setup();
     const onNavigate = vi.fn();
     show({ getPolicy: async () => policy(0), savePolicy: vi.fn() }, true, onNavigate);
@@ -108,6 +114,7 @@ describe("Guardrails page", () => {
     expect(screen.getByText(/it is not stored/)).toBeInTheDocument();
     // The setup is one tab of the page.
     await user.click(screen.getByRole("tab", { name: "Set up" }));
+    expect(captureConsoleInteraction.mock.calls).toEqual([["guardrails_section_viewed", "setup"]]);
     await user.click(screen.getByRole("button", { name: "API Access" }));
     expect(onNavigate).toHaveBeenCalledWith("/administration/api-access");
   });

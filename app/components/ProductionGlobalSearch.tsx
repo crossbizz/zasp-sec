@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { requireAPIData, type APIClient } from "../../apps/web/api/client";
 import { decodeGlobalSearchPage } from "../../apps/web/api/decoders";
 import type { SearchResult } from "../../apps/web/api/generated";
+import { captureConsoleInteraction } from "../analytics/browser";
 import { activityLink, type ActivityScope } from "../domain/activity-links";
 import { InventoryAssetDetail } from "../features/agents/InventoryAssetDetail";
 import { Button, Card, SearchBox } from "./ui";
@@ -70,7 +71,11 @@ export function ProductionGlobalSearch({ client, scope, resultsHost, routes, onN
   async function submit(event: FormEvent) {
     event.preventDefault();
     dismiss();
-    if (!safeQuery.test(query)) { setState("invalid"); return; }
+    if (!safeQuery.test(query)) {
+      setState("invalid");
+      captureConsoleInteraction("search_completed", "invalid");
+      return;
+    }
     const controller = new AbortController();
     request.current = controller;
     setState("loading");
@@ -79,8 +84,12 @@ export function ProductionGlobalSearch({ client, scope, resultsHost, routes, onN
       if (controller.signal.aborted || request.current !== controller) return;
       setResults(page.items);
       setState("ready");
+      captureConsoleInteraction("search_completed", page.items.length ? "results" : "empty");
     } catch {
-      if (!controller.signal.aborted) setState("error");
+      if (!controller.signal.aborted && request.current === controller) {
+        setState("error");
+        captureConsoleInteraction("search_completed", "error");
+      }
     }
   }
 
@@ -100,11 +109,16 @@ export function ProductionGlobalSearch({ client, scope, resultsHost, routes, onN
   function resultControl(result: SearchResult) {
     const path = resultRoutes[result.type];
     if (!routes.some(route => route.path === path)) return <strong>{result.name}</strong>;
-    if (result.type === "asset") return <Button aria-label={`Open ${result.name}`} onClick={() => { dismiss(); setAsset(result); }}>{result.name}</Button>;
+    if (result.type === "asset") return <Button aria-label={`Open ${result.name}`} onClick={() => {
+      captureConsoleInteraction("search_result_opened", "asset");
+      dismiss();
+      setAsset(result);
+    }}>{result.name}</Button>;
     const href = result.type === "finding" ? activityLink({ kind: "finding", id: result.id }, scope) : `${path}?inventory=${result.id}`;
     return <a href={href} aria-label={`Open ${result.name}`} onClick={event => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
       event.preventDefault();
+      captureConsoleInteraction("search_result_opened", result.type);
       closeAndFocus();
       setQuery("");
       onNavigate(href);

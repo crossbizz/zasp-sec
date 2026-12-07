@@ -7,6 +7,11 @@ import { APIProvider } from "../../api/APIProvider";
 import { repositoryInventoryPath } from "../../domain/activity-links";
 import { createProductionAgentSecurityAPI, inventoryDetailIDFromSearch, ProductionAgentSecurityView, type ProductionAgentSecurityAPI } from "./ProductionAgentSecurityView";
 
+const captureConsoleInteraction = vi.hoisted(() => vi.fn());
+vi.mock("../../analytics/browser", async importOriginal => ({
+  ...await importOriginal<typeof import("../../analytics/browser")>(), captureConsoleInteraction,
+}));
+
 const ids = {
   first: "pid_10000001-0000-4000-8000-000000000001",
   second: "pid_10000002-0000-4000-8000-000000000002",
@@ -185,6 +190,7 @@ describe("production typed inventory API", () => {
   });
 
   it("reloads an exact stable detail URL and rejects ambiguous detail queries", async () => {
+    captureConsoleInteraction.mockClear();
     const value = summary(ids.first, "First");
     const detail = { summary: value, sources: [], evidence: [] } as never;
     const getAgent = vi.fn(async () => detail);
@@ -199,6 +205,7 @@ describe("production typed inventory API", () => {
     const navigate = vi.fn();
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={api} onNavigate={navigate} /></APIProvider>);
     expect(await screen.findByRole("dialog", { name: "First" })).toBeVisible();
+    expect(captureConsoleInteraction.mock.calls).toEqual([["inventory_detail_opened", "agent"]]);
     expect(getAgent).toHaveBeenCalledWith(ids.first, expect.any(AbortSignal));
     expect(inventoryDetailIDFromSearch(`?inventory=${ids.first}&extra=1`)).toBe("");
     await userEvent.click(screen.getByRole("button", { name: "Close" }));

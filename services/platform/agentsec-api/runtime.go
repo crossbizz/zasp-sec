@@ -125,6 +125,10 @@ type RuntimeConfig struct {
 	GCPCollectorVersion         string
 	PostHogHost                 string
 	PostHogProjectKey           string
+	PostHogBrowserEnabled       bool
+	PostHogReplaySampleRate     float64
+	PostHogErrorTracking        bool
+	PostHogFeatureFlags         bool
 	NangoBaseURL                string
 	NangoServiceSecretReference string
 	NangoEnvironment            string
@@ -160,7 +164,7 @@ func loadRuntimeConfig(getenv func(string) string) (RuntimeConfig, error) {
 		return RuntimeConfig{}, err
 	}
 	var fileErr error
-	getenv, fileErr = runtimesecret.FromFiles(getenv, "ZASP_POSTGRES_DSN", "ZASP_STYTCH_SECRET", "ZASP_STYTCH_WEBHOOK_SECRET", "ZASP_WORKFLOW_SIGNING_KEY", "ZASP_TOKEN_REVEAL_KEY", "ZASP_MANAGED_ENROLLMENT_KEY", "ZASP_SECURITY_AGENT_POSTGRES_DSN", "ZASP_APPROVAL_MAINTENANCE_POSTGRES_DSN", "ZASP_POSTHOG_PROJECT_KEY")
+	getenv, fileErr = runtimesecret.FromFiles(getenv, "ZASP_POSTGRES_DSN", "ZASP_STYTCH_SECRET", "ZASP_STYTCH_WEBHOOK_SECRET", "ZASP_WORKFLOW_SIGNING_KEY", "ZASP_TOKEN_REVEAL_KEY", "ZASP_MANAGED_ENROLLMENT_KEY", "ZASP_SECURITY_AGENT_POSTGRES_DSN", "ZASP_APPROVAL_MAINTENANCE_POSTGRES_DSN")
 	if fileErr != nil {
 		return RuntimeConfig{}, fileErr
 	}
@@ -242,8 +246,10 @@ func loadRuntimeConfig(getenv func(string) string) (RuntimeConfig, error) {
 		GitHubFixMode:                 getenv("ZASP_GITHUB_FIX_MODE"),
 		MicrosoftCollectorVersion:     getenv("ZASP_DISCOVERY_MICROSOFT_COLLECTOR_VERSION"), SalesforceCollectorVersion: getenv("ZASP_DISCOVERY_SALESFORCE_COLLECTOR_VERSION"),
 		SaaSCollectorVersion: getenv("ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION"), GCPCollectorVersion: getenv("ZASP_DISCOVERY_GCP_COLLECTOR_VERSION"),
-		PostHogHost: getenv("ZASP_POSTHOG_HOST"), PostHogProjectKey: getenv("ZASP_POSTHOG_PROJECT_KEY"),
 		NangoBaseURL: getenv("ZASP_NANGO_BASE_URL"), NangoServiceSecretReference: getenv("ZASP_NANGO_SERVICE_SECRET_REFERENCE"), NangoEnvironment: getenv("ZASP_NANGO_ENVIRONMENT"),
+	}
+	if err := config.loadPostHog(getenv); err != nil {
+		return RuntimeConfig{}, err
 	}
 	revealKey := getenv("ZASP_TOKEN_REVEAL_KEY")
 	decodedRevealKey, revealKeyErr := base64.RawURLEncoding.DecodeString(revealKey)
@@ -273,8 +279,9 @@ func validRuntimeConfig(config RuntimeConfig) bool {
 	if config.AttackLabWorkflow != "" && config.AttackLabWorkflow != "enabled" {
 		return false
 	}
-	if config.PostHogHost != "" || config.PostHogProjectKey != "" {
-		if producttelemetry.ValidatePostHogConfig(config.PostHogHost, config.PostHogProjectKey) != nil {
+	if config.PostHogHost != "" || config.PostHogProjectKey != "" || config.PostHogBrowserEnabled {
+		if producttelemetry.ValidatePostHogConfig(config.PostHogHost, config.PostHogProjectKey) != nil ||
+			!(0 <= config.PostHogReplaySampleRate && config.PostHogReplaySampleRate <= 1) {
 			return false
 		}
 	}
