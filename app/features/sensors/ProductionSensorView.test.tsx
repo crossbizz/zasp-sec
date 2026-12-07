@@ -97,14 +97,16 @@ describe("production sensor management", () => {
     await user.selectOptions(screen.getByLabelText("Sensor kind"), "tetragon");
     await user.selectOptions(screen.getByLabelText("Sensor kind"), "otlp");
     expect(screen.getByLabelText("Runtime sensor pairing")).toHaveValue("");
+    expect(screen.getByText("Pairing cannot be changed. Create a new enrollment to choose another runtime sensor.")).toBeVisible();
     await user.selectOptions(screen.getByLabelText("Runtime sensor pairing"), sensorID);
     await user.type(screen.getByLabelText("Sensor name"), paired.name);
     await user.click(screen.getByRole("button", { name: "Create enrollment" }));
     expect(await screen.findByText(token)).toBeVisible();
-    expect(screen.queryByText("sensorAgent.enabled=true")).not.toBeInTheDocument();
-    expect(screen.getByText("OTLP ingestion boundary")).toBeVisible();
+    expect(screen.queryByText("Helm setup instructions")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Runtime sensor pairing")).not.toBeInTheDocument();
+    await user.click(screen.getByText("OTLP setup instructions"));
+    expect(screen.getByLabelText("OTLP enrollment binding")).toHaveTextContent(`enrollment_binding=${enrollment.enrollment_binding}`);
     expect(createSensor).toHaveBeenCalledWith({ name: paired.name, kind: "otlp", mode: "metadata_only", runtime_sensor_id: sensorID }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) }));
-    expect(screen.getByText("Pairing cannot be changed. Create a new enrollment to choose another runtime sensor.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Done" }));
     await user.click(screen.getByRole("button", { name: "Enroll sensor" }));
     await user.selectOptions(screen.getByLabelText("Sensor kind"), "otlp");
@@ -127,23 +129,99 @@ describe("production sensor management", () => {
 
   it("reveals enrollment material once and clears it from the document on close", async () => {
     const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
     const createSensor = vi.fn(sensorAPI().createSensor);
     render(<ProductionSensorView api={sensorAPI({ createSensor, listSensors: async () => [] })} canWrite fresh onReauthenticate={() => undefined} />);
     await user.click(await screen.findByRole("button", { name: "Enroll sensor" }));
     await user.type(screen.getByLabelText("Sensor name"), "production-runtime");
     await user.click(screen.getByRole("button", { name: "Create enrollment" }));
-    expect(await screen.findByText(token)).toBeVisible();
-    expect(screen.getByText("Helm deployment boundary")).toBeVisible();
-    expect(screen.getByText("sensorAgent.enabled=true")).toBeVisible();
-    expect(screen.getByText("sensorAgent.tokenSecretName=<pre-created-secret-name>")).toBeVisible();
-    expect(screen.getByText(`sensorAgent.enrollmentBinding=${enrollment.enrollment_binding}`)).toBeVisible();
-    expect(document.body.innerHTML).not.toContain("--set sensorAgent.token=");
+    const dialog = await screen.findByRole("dialog", { name: "Sensor enrollment created" });
+    expect(within(dialog).getByText(token)).toBeVisible();
+    expect(within(dialog).queryByLabelText("Sensor name")).not.toBeInTheDocument();
+    const copyToken = within(dialog).getByRole("button", { name: "Copy token" });
+    expect(copyToken).toHaveFocus();
+    await user.click(copyToken);
+    expect(writeText).toHaveBeenNthCalledWith(1, token);
+    expect(await within(dialog).findByText("Token copied to clipboard.")).toBeVisible();
+
+    const instructions = within(dialog).getByText("Helm setup instructions");
+    expect(instructions.closest("details")).not.toHaveAttribute("open");
+    await user.click(instructions);
+    const command = within(dialog).getByLabelText("Helm deployment command").textContent;
+    expect(command).toContain("helm upgrade --install zasp-tetragon deploy/staging/tetragon");
+    expect(command).toContain("helm upgrade --install zasp deploy/staging/product");
+    const settings = command?.split("\n").filter((line) => line.includes("sensorAgent."));
+    expect(settings).toHaveLength(3);
+    expect(settings).toEqual(expect.arrayContaining([
+      expect.stringContaining("sensorAgent.enabled=true"),
+      expect.stringContaining("sensorAgent.tokenSecretName=<pre-created-secret-name>"),
+      expect.stringContaining(`sensorAgent.enrollmentBinding=${enrollment.enrollment_binding}`),
+    ]));
+    expect(command).not.toContain(token);
+    expect(command).not.toContain("sensorAgent.token=");
+    const preview = within(dialog).getByText("View command");
+    expect(preview.closest("details")).not.toHaveAttribute("open");
+    await user.click(within(dialog).getByRole("button", { name: "Copy deployment command" }));
+    expect(writeText).toHaveBeenNthCalledWith(2, command);
+    expect(await within(dialog).findByText("Deployment command copied to clipboard.")).toBeVisible();
+    await user.click(preview);
+    expect(within(dialog).getByLabelText("Helm deployment command")).toBeVisible();
     expect(createSensor).toHaveBeenCalledWith({ name: "production-runtime", kind: "tetragon", mode: "metadata_only" }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) }));
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText(token)).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain(token);
+  });
+
+  it("keeps management available for a pending sensor when coverage fails", async () => {
+    const user = userEvent.setup();
+    const pending = { ...sensor, state: "pending" as const, last_heartbeat_at: null };
+    const getSensorCoverage = vi.fn(sensorAPI().getSensorCoverage).mockRejectedValueOnce(new Error("coverage unavailable"));
+    const deleteSensor = vi.fn(sensorAPI().deleteSensor);
+    render(<ProductionSensorView api={sensorAPI({ getSensor: async () => ({ value: pending, version: '"4"' }), listSensors: async () => [pending], getSensorCoverage, deleteSensor })} canWrite fresh onReauthenticate={() => undefined} />);
+    await user.click(await screen.findByRole("button", { name: "Open production-runtime" }));
+    const dialog = screen.getByRole("dialog", { name: pending.name });
+    expect(await within(dialog).findByText("Awaiting the first heartbeat.")).toBeVisible();
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Heartbeat coverage is unavailable.");
+    expect(within(dialog).getByRole("button", { name: "Delete sensor" })).toBeEnabled();
+    await user.click(within(dialog).getByRole("button", { name: "Retry coverage" }));
+    expect(await within(dialog).findByText("healthy")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Delete sensor" }));
+    expect(deleteSensor).toHaveBeenCalledWith(sensorID, '"4"', expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) }));
+  });
+
+  it("offers a detail retry and requires an authoritative version before showing controls", async () => {
+    const user = userEvent.setup();
+    const getSensor = vi.fn(sensorAPI().getSensor).mockRejectedValueOnce(new Error("detail unavailable"));
+    const getSensorCoverage = vi.fn(sensorAPI().getSensorCoverage);
+    render(<ProductionSensorView api={sensorAPI({ getSensor, getSensorCoverage })} canWrite fresh onReauthenticate={() => undefined} />);
+    await user.click(await screen.findByRole("button", { name: "Open production-runtime" }));
+    const dialog = screen.getByRole("dialog", { name: sensor.name });
+    const retry = await within(dialog).findByRole("button", { name: "Retry sensor details" });
+    expect(within(dialog).queryByRole("button", { name: "Delete sensor" })).not.toBeInTheDocument();
+    expect(getSensorCoverage).not.toHaveBeenCalled();
+    await user.click(retry);
+    expect(await within(dialog).findByText("healthy")).toBeVisible();
+    expect(getSensor).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getByRole("button", { name: "Delete sensor" })).toBeEnabled();
+  });
+
+  it("clears a one-time token on fresh-auth expiry and keeps it cleared after reauthentication", async () => {
+    const user = userEvent.setup();
+    const api = sensorAPI({ listSensors: async () => [] });
+    const view = render(<ProductionSensorView api={api} canWrite fresh onReauthenticate={() => undefined} />);
+    await user.click(await screen.findByRole("button", { name: "Enroll sensor" }));
+    await user.type(screen.getByLabelText("Sensor name"), sensor.name);
+    await user.click(screen.getByRole("button", { name: "Create enrollment" }));
+    expect(await screen.findByText(token)).toBeVisible();
+    view.rerender(<ProductionSensorView api={api} canWrite fresh={false} onReauthenticate={() => undefined} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The one-time token was cleared");
+    expect(screen.queryByText(token)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument();
+    view.rerender(<ProductionSensorView api={api} canWrite fresh onReauthenticate={() => undefined} />);
+    expect(screen.queryByText(token)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();
   });
 
   it("does not retry or fabricate a token after an ambiguous create response", async () => {
@@ -174,6 +252,10 @@ describe("production sensor management", () => {
     await user.click(screen.getByRole("button", { name: "Rotate enrollment token" }));
     expect(await screen.findByText(token)).toBeVisible();
     expect(rotateSensorToken).toHaveBeenCalledWith(sensorID, '"5"', expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) }));
+    const receipt = screen.getByRole("dialog", { name: "Enrollment token rotated" });
+    expect(within(receipt).queryByRole("button", { name: "Delete sensor" })).not.toBeInTheDocument();
+    await user.click(within(receipt).getByRole("button", { name: "Done" }));
+    expect(screen.queryByText(token)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete sensor" }));
     await waitFor(() => expect(deleteSensor).toHaveBeenCalledWith(sensorID, '"5"', expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) })));
     expect(screen.queryByRole("dialog", { name: /runtime/ })).not.toBeInTheDocument();

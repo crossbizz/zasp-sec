@@ -23,7 +23,7 @@ describe("M6 gate and M7 session-foundation completion batch", () => {
     for (const label of ["Monitor", "Enforce", "Disabled", "Simulate policy"]) expect(policiesView).toContain(label);
     for (const label of ["Console login sessions", "Agent runtime evidence is separate", "Revoke session"]) expect(sessionsView).toContain(label);
     const runtimeView = await readFile(resolve(root, "app/features/sessions/RuntimeSessionsView.tsx"), "utf8");
-    for (const label of ["Runtime session investigations", "Structured filters", "confidence_counts", "Search indexing status"]) expect(runtimeView).toContain(label);
+    for (const label of ["Runtime session investigations", 'aria-label="Session filters"', "More filters", "confidence_counts", "Search indexing status"]) expect(runtimeView).toContain(label);
   });
 
   it("keeps all session operations in the generated product contract", async () => {

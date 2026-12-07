@@ -58,11 +58,17 @@ describe("MCP servers", () => {
   });
 
   it("lists each server with how it was found, its tools, its users and the registry's decision", async () => {
+    const user = userEvent.setup();
     render(<APIProvider><MCPServersPanel api={fixtureAPI()} canWrite={false} /></APIProvider>);
     const table = await screen.findByRole("table", { name: "MCP servers" });
-    const gatewayRow = within(table).getByRole("row", { name: /host:gw-1\.gateway\.example/ });
+    const gatewayRow = within(table).getByRole("row", { name: /^tools\b/ });
+    expect(within(gatewayRow).getByText("3 tools")).toBeVisible();
+    await user.click(within(gatewayRow).getByText("Server details"));
+    expect(within(gatewayRow).getByText(gateway.identity)).toBeVisible();
     for (const text of ["tools", "AgentCore gateway", "https://gw-1.gateway.example", "None declared", "run_query · execute", "and 2 more", "support", "Unapproved"]) expect(gatewayRow).toHaveTextContent(text);
-    const trackerRow = within(table).getByRole("row", { name: /package:@acme\/tracker-mcp/ });
+    const trackerRow = within(table).getByRole("row", { name: /^tracker\b/ });
+    await user.click(within(trackerRow).getByText("Server details"));
+    expect(within(trackerRow).getByText(tracker.identity)).toBeVisible();
     for (const text of ["tracker", "Repository configuration", "npx @acme/tracker-mcp (no version)", "Local process", "Not listed", "No agent", "Blocked"]) expect(trackerRow).toHaveTextContent(text);
     expect(screen.getByText("2 found · 1 unapproved in use")).toBeVisible();
     // Reading is not deciding.
@@ -74,13 +80,14 @@ describe("MCP servers", () => {
     const put = vi.fn(async (identity: string, status: "approved" | "blocked" | "unapproved", expectedVersion: number) => entry(identity, status, status === "unapproved" ? 0 : expectedVersion + 1));
     render(<APIProvider><MCPServersPanel api={fixtureAPI({ putMCPRegistryEntry: put })} canWrite /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Approve tools" }));
-    await waitFor(() => expect(screen.getByRole("row", { name: /host:gw-1/ })).toHaveTextContent("Approved"));
+    await waitFor(() => expect(screen.getByRole("row", { name: /^tools\b/ })).toHaveTextContent("Approved"));
+    expect(within(screen.getByRole("row", { name: /^tools\b/ })).getByRole("status")).toHaveTextContent("Registry decision saved.");
     // The gateway had no decision (version 0); the blocked package was read at version 4.
     await user.click(screen.getByRole("button", { name: "Clear the decision for tracker" }));
-    await waitFor(() => expect(screen.getByRole("row", { name: /package:@acme/ })).toHaveTextContent("Unapproved"));
+    await waitFor(() => expect(screen.getByRole("row", { name: /^tracker\b/ })).toHaveTextContent("Unapproved"));
     // A second decision for the gateway carries the version the first one returned.
     await user.click(screen.getByRole("button", { name: "Block tools" }));
-    await waitFor(() => expect(screen.getByRole("row", { name: /host:gw-1/ })).toHaveTextContent("Blocked"));
+    await waitFor(() => expect(screen.getByRole("row", { name: /^tools\b/ })).toHaveTextContent("Blocked"));
     expect(put.mock.calls.map((call) => call.slice(0, 3))).toEqual([["host:gw-1.gateway.example", "approved", 0], ["package:@acme/tracker-mcp", "unapproved", 4], ["host:gw-1.gateway.example", "blocked", 1]]);
   });
 
@@ -90,7 +97,7 @@ describe("MCP servers", () => {
     render(<APIProvider><MCPServersPanel api={fixtureAPI({ putMCPRegistryEntry: put })} canWrite /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Approve tools" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The decision changed elsewhere");
-    expect(screen.getByRole("row", { name: /host:gw-1/ })).toHaveTextContent("Unapproved");
+    expect(screen.getByRole("row", { name: /^tools\b/ })).toHaveTextContent("Unapproved");
   });
 
   it("sends the exact requests of the contract", async () => {
@@ -173,6 +180,8 @@ describe("Tools & MCP page", () => {
     tools.unmount();
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={api} mcpAPI={fixtureAPI()} onNavigate={() => undefined} /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Open support" }));
+    await user.click(await screen.findByRole("tab", { name: "Access" }));
+    await user.click(screen.getByText("Model permissions, tools, and data access"));
     expect(await screen.findByText("3 granted · 1 used in the last 7 days · 1 unused")).toBeVisible();
   });
 });

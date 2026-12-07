@@ -2,10 +2,115 @@
   overflow-wrap: anywhere;
 }
 
+.fix-page .card > .fix-review {
+  margin: 0;
+  padding: 16px;
+}
+
+.fix-review__status {
+  margin: 0 0 10px;
+}
+
+.fix-review > .detail-facts {
+  gap: 8px 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.fix-review__fact-wide {
+  grid-column: 1 / -1;
+}
+
+.fix-review > section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.fix-review > section > h3,
+.fix-review__handoff > h4 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.fix-review__handoff {
+  margin-top: 14px;
+}
+
+.fix-page .fix-read-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface2);
+  overflow-wrap: anywhere;
+}
+
+.fix-read-state p {
+  flex: 1 1 230px;
+  min-width: 0;
+  margin: 0;
+}
+
+.fix-groups > .fix-read-state {
+  margin-block: 14px;
+}
+
+.fix-groups .data-table {
+  table-layout: fixed;
+  white-space: normal;
+}
+
+.fix-groups .data-table th:first-child {
+  width: 43%;
+}
+
+.fix-groups .data-table :is(th, td, .badge) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.fix-review > .fix-read-state {
+  margin-block: 12px 16px;
+}
+
 .fix-review__locations {
   display: grid;
-  gap: 8px;
-  padding-inline-start: 20px;
+  padding: 0;
+  border-block: 1px solid var(--border);
+  list-style: none;
+}
+
+.fix-review__locations > li {
+  min-width: 0;
+  padding-block: 8px;
+}
+
+.fix-review__locations > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.fix-review__locations small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.fix-review__full-location {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.fix-review__full-location > code {
+  display: block;
+  margin-top: 4px;
 }
 
 .fix-review__handoff pre {
@@ -16,4 +121,10 @@
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .fix-review > .detail-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

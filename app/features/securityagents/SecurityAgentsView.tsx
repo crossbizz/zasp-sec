@@ -732,6 +732,7 @@ function ApprovalDetail({ value, api, activityScope, canReadRuns = false, onNavi
   const operatorAttackLab = value.attack_lab !== undefined && value.approval_context?.action === "start_attack_lab";
   const approvalAuthority = value.reversible || operatorAttackLab || canApproveIrreversible;
   const [busy, setBusy] = useState(false); const [error, setError] = useState(false);
+  const [decisionRecorded, setDecisionRecorded] = useState(false);
   const [contextRead, setContextRead] = useState<{ id: string; version: number; pending: boolean; failed: boolean; value?: SecurityAgentApproval } | null>(null);
   const contextRequest = useRef<AbortController | null>(null);
   useEffect(() => () => contextRequest.current?.abort(), [value.id]);
@@ -751,7 +752,7 @@ function ApprovalDetail({ value, api, activityScope, canReadRuns = false, onNavi
   };
   const decide = async (decision?: "approved" | "rejected" | "cancelled") => {
     onDecisionBoundary();
-    setBusy(true); setError(false);
+    setBusy(true); setError(false); setDecisionRecorded(false);
     try {
       let receipt: WorkflowReceipt<SecurityAgentApproval>;
       if (mutation.canRetry) receipt = await mutation.retry<WorkflowReceipt<SecurityAgentApproval>>();
@@ -760,6 +761,7 @@ function ApprovalDetail({ value, api, activityScope, canReadRuns = false, onNavi
         receipt = await mutation.execute({ id: value.id, version: value.version, decision }, (intent, attempt) => api.decideSecurityAgentApproval(intent.id, intent.version, intent.decision, attempt));
       }
       onDecided(receipt.value);
+      setDecisionRecorded(true);
     } catch { setError(true); } finally { onDecisionBoundary(); setBusy(false); }
   };
   const context = currentRead?.value ?? value;
@@ -806,6 +808,7 @@ function ApprovalDetail({ value, api, activityScope, canReadRuns = false, onNavi
     headerMeta={<><Badge tone={value.state === "approved" ? "success" : value.state === "rejected" || value.state === "expired" ? "critical" : "info"}>{value.state}</Badge><span>Version {value.version}</span></>}
     navigation={navigation} footer={footer}>
     {error && <p className="security-detail__alert" role="alert">{mutation.canRetry ? "The decision response was lost. Retry reuses the exact approval, version, decision, and idempotency key." : "The approval changed or could not be decided. Reopen it to load current authority."}</p>}
+    {decisionRecorded && <p className="success-banner" role="status">Approval decision recorded.</p>}
     {panels}
   </Drawer>;
 }
@@ -836,6 +839,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
   const readGeneration = useRef(0);
   useEffect(() => () => { reads.abort(); readGeneration.current++; }, [reads]);
   const [error, setError] = useState<boolean | "activation-readback">(false);
+  const [openingDetail, setOpeningDetail] = useState<"definition" | "run" | "approval" | null>(null);
   const createMutation = useRetainedWorkflowMutation<SecurityAgentCreateIntent>("security-agent:create");
   const detailMutation = useRetainedWorkflowMutation<SecurityAgentDetailIntent>(`security-agent:${selected?.value.id ?? "none"}`);
   const runMutation = useRetainedWorkflowMutation<SecurityAgentRunCancelIntent>(`security-agent-run:${selectedRun?.run.id ?? "none"}`, canWrite);
@@ -852,6 +856,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     readGeneration.current++; setCancellation(null);
     detailRead.current?.abort();
     const controller = new AbortController(); detailRead.current = controller;
+    setOpeningDetail("run");
     setError(false); setSelected(null); setSelectedApproval(null); setSelectedRun(null);
     try {
       const value = await api.getSecurityAgentRun(id, controller.signal);
@@ -859,6 +864,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
       if (value.run.id !== id) throw new TypeError("Run detail identity mismatch");
       setSelectedRun(value);
     } catch { if (!controller.signal.aborted && detailRead.current === controller) setError(true); }
+    finally { if (!controller.signal.aborted && detailRead.current === controller) setOpeningDetail(null); }
   }, [api]);
   useEffect(() => { if (!autoLoad || initialRunID) return; let active = true; const controller = new AbortController(); const listGeneration = definitionListGeneration.current; void loadSecurityAgentSnapshot(api, canManageControls, controller.signal, catalogAvailable).then((value) => { if (active) { if (definitionListGeneration.current === listGeneration) setAgents(value.agents); setTemplates(value.templates); setActions(value.actions ?? []); setRuns(value.runs ?? []); setApprovals(value.approvals ?? []); setControls(value.controls); } }, () => { if (active) setError(true); }); return () => { active = false; controller.abort(); }; }, [api, autoLoad, canManageControls, catalogAvailable, initialRunID]);
   useEffect(() => {
@@ -870,6 +876,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     const minimumVersion = receiptVersion ?? agents.find((item) => item.id === id)?.pendingReceiptVersion;
     readGeneration.current++;
     detailRead.current?.abort(); const controller = new AbortController(); detailRead.current = controller;
+    setOpeningDetail("definition");
     setError(false); setSelectedRun(null); setSelectedApproval(null); setSelected(null); setSelectedActivation(null);
     if (receiptVersion !== undefined) {
       definitionListGeneration.current++;
@@ -893,11 +900,12 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
         setAgents((items) => items.filter((item) => item.id !== id));
       }
       setError(minimumVersion !== undefined ? "activation-readback" : true);
-    }
+    } finally { if (!controller.signal.aborted && detailRead.current === controller) setOpeningDetail(null); }
   };
   const openApproval = useCallback(async (id: string) => {
     readGeneration.current++;
     detailRead.current?.abort(); const controller = new AbortController(); detailRead.current = controller;
+    setOpeningDetail("approval");
     setError(false); setSelected(null); setSelectedRun(null); setSelectedApproval(null);
     try {
       const value = await api.getSecurityAgentApproval(id, controller.signal);
@@ -905,6 +913,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
       if (value.id !== id) throw new TypeError("Approval detail identity mismatch");
       setSelectedApproval(value);
     } catch { if (!controller.signal.aborted && detailRead.current === controller) setError(true); }
+    finally { if (!controller.signal.aborted && detailRead.current === controller) setOpeningDetail(null); }
   }, [api]);
   useEffect(() => {
     let active = true;
@@ -946,10 +955,29 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     return () => { window.clearInterval(timer); window.removeEventListener("online", refresh); window.removeEventListener("focus", refresh); };
   }, [selectedRunID, mutationLocked, refreshRun]);
   const pendingApprovals = approvals.filter((approval) => approval.state === "pending"); const approvalHistory = approvals.filter((approval) => approval.state !== "pending");
+  const linkedRecord = initialRunID ?? initialApprovalID;
+  const detailError = error === "activation-readback" ? "Activation receipt confirmed. The current definition could not be verified."
+    : initialRunID ? "This run could not be loaded."
+      : initialApprovalID ? "This approval could not be loaded."
+        : "Security Agent data is unavailable. Try opening the record again or refresh the page.";
   return <div className="page"><PageHeader title={surface === "approvals" ? "Security Agent approvals" : "Security agents"} description="Tenant-scoped response definitions, redacted plans, supervised approvals, autonomous actions, outcomes, and verification." actions={!initialRunID && surface === "all" && canWrite && catalogAvailable ? <Button variant="primary" disabled={mutationLocked} onClick={() => setBuilder(true)}>Create Security Agent</Button> : undefined} />
-    {initialRunID && <Card title="Linked Security Agent run"><p><code>{initialRunID}</code></p>{!selectedRun && !error && <p>Open the run to inspect its current authority.</p>}{onNavigate && <Button disabled={mutationLocked} onClick={() => onNavigate("/protect/security-agents")}>All Security Agent runs</Button>}<Button disabled={mutationLocked} onClick={() => void openRun(initialRunID)}>Reload linked run</Button></Card>}
-    {error && <p role="alert">{error === "activation-readback" ? "Activation receipt confirmed. The current definition could not be verified." : "Security Agent data is unavailable. Retry the page to load current tenant authority."}</p>}
-    {initialApprovalID && <Card title="Linked containment approval"><p><code>{initialApprovalID}</code></p><Button disabled={mutationLocked} onClick={() => void openApproval(initialApprovalID)}>Reload approval</Button></Card>}
+    {linkedRecord ? <Card title={initialRunID ? "Linked Security Agent run" : "Linked Security Agent approval"}>
+      <div className="security-agent-linked">
+        <p><code>{linkedRecord}</code></p>
+        {openingDetail && <p role="status">Loading {openingDetail}…</p>}
+        {error && <p className="security-detail__alert" role="alert">{detailError}</p>}
+        <div className="security-detail__actions">
+          {onNavigate && <Button variant="ghost" disabled={mutationLocked} onClick={() => onNavigate(initialRunID ? "/protect/security-agents" : "/protect/approvals")}>
+            {initialRunID ? "Back to Security Agents" : "All approvals"}
+          </Button>}
+          {initialRunID && <Button variant={error ? "primary" : "secondary"} disabled={mutationLocked} onClick={() => void openRun(initialRunID)}>Reload linked run</Button>}
+          {initialApprovalID && <Button variant={error ? "primary" : "secondary"} disabled={mutationLocked} onClick={() => void openApproval(initialApprovalID)}>Reload approval</Button>}
+        </div>
+      </div>
+    </Card> : <>
+      {openingDetail && <p role="status">Loading Security Agent {openingDetail}…</p>}
+      {error && <p className="security-detail__alert" role="alert">{detailError}</p>}
+    </>}
     {!initialApprovalID && !initialRunID && (surface === "all" ? <SectionTabs stacked={!tabbed} active={activeSection} onChange={setActiveSection} sections={[
       { id: "agents", label: "Agents", count: agents.length, content: <>{!catalogAvailable && <p role="status">Environment catalog access is unavailable. Creating definitions requires catalog access; permitted resources remain available.</p>}{builder && canWrite && catalogAvailable && <Builder templates={templates} actions={actions} canReadTests={canReadTests} api={api} environmentID={environmentID} mutation={createMutation} onCreated={(value) => { setAgents((items) => [value, ...items]); setBuilder(false); }} />}<Card title="Security Agent definitions">{agents.length ? <div className="connection-list">{agents.map((agent) => <button type="button" key={agent.id} disabled={mutationLocked} aria-label={`Open ${agent.name}`} onClick={() => void open(agent.id)}><strong>{agent.name}</strong><span>{agent.trigger_kind}</span><span>{agent.pendingReceiptVersion !== undefined ? "Status unavailable" : agent.enabled ? "enabled" : "disabled"}</span></button>)}</div> : <EmptyState title="No Security Agent definitions" description="Create one from a locally supported template." />}</Card></> },
       tabbed && catalogAvailable && { id: "studio", label: "Workflow Studio", content: activeSection === "studio" && <SecurityAgentStudio canWrite={canWrite} fresh={fresh} reauthenticate={onReauthenticate} /> },

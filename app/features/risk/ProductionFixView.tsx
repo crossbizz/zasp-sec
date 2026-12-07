@@ -18,6 +18,7 @@ import { findingSurfaces, type FindingOccurrence } from "../../../apps/web/api/f
 import { loadAllCursorPages } from "../../../apps/web/api/pagination";
 import { fixLocation, fixPath } from "./fix-links";
 import { createFindingRemediationAPI } from "./remediation-api";
+import { compactFindingLocation } from "./finding-location";
 import "./fix.css";
 
 const categories = [
@@ -88,7 +89,9 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
   const finding = detail.data;
   const category = finding ? categoryOf(finding) : selectedCategory;
   const loadingProposals = planReadEnabled && (planQuery.status === "idle" || planQuery.status === "loading");
-  const needsContainerLinkage = category === "containers" && !loadingProposals && !planQuery.data?.items.some((proposal) => proposal.category === "containers");
+  const needsContainerLinkage = category === "containers" && (!planReadEnabled || planQuery.data !== undefined) &&
+    !planQuery.data?.items.some((proposal) => proposal.category === "containers");
+  const proposalsUnavailable = planReadEnabled && (planQuery.status === "error" || planQuery.status === "forbidden");
   const groups = list.data ?? [];
   const tabs = categories.map((entry) => ({
     ...entry,
@@ -99,13 +102,16 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
     (category !== "code" || !codeSource || String(group.source) === codeSource));
   const paged = usePagedRows(rows, findingSearchText);
 
-  return <div className="page">
+  return <div className="page fix-page">
     <PageHeader title="Fix" description="Review changes and follow them through verification." />
     {selectedID ? <>
       <Button onClick={() => onNavigate(fixPath)}>Back to Fix</Button>
       {detail.status === "loading" || detail.status === "idle" ? <LoadingState label="Loading Fix review…" /> : finding && category ?
         <FixReview key={`${finding.id}/${finding.version}`} finding={finding} category={category} scope={scope} canRemediate={canRemediate && (!planReadEnabled || Boolean(planQuery.data))} canReadRuns={canReadRuns} remediationAPI={remediationAPI} onNavigate={onNavigate}
           needsContainerLinkage={needsContainerLinkage}
+          proposalNotice={proposalsUnavailable && <div className="fix-read-state" role="alert">
+            <p>Fix proposals could not be loaded.</p><Button onClick={() => void planQuery.retry()}>Retry fix proposals</Button>
+          </div>}
           proposedWork={loadingProposals
             ? <LoadingState label="Loading fix proposals…" />
             : planQuery.data && (planQuery.data.items.length > 0 || planQuery.data.attempts.length > 0)
@@ -117,10 +123,10 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
             }
           }} /> :
         finding ? <EmptyState title="No Fix candidate" description="This finding has no qualified change workflow." action={<Button onClick={() => onNavigate(activityLink({ kind: "finding", id: finding.id }, scope))}>Open finding</Button>} /> :
-        <div role="alert">The finding is unavailable in this scope. <Button onClick={() => void detail.retry()}>Retry</Button></div>}
+        <div className="fix-read-state" role="alert"><p>The finding is unavailable in this scope.</p><Button onClick={() => void detail.retry()}>Retry</Button></div>}
     </> : <>
       <Tabs tabs={tabs} active={selectedCategory} onChange={(id) => setCategory(id as Category)} />
-      <Card>
+      <Card className="fix-groups">
         <div className="table-toolbar">
           <Field type="search" label="Search Fix groups" value={paged.query} maxLength={128} onChange={(event) => paged.setQuery(event.target.value)} />
           {selectedCategory === "code" && <Select label="Code source" value={codeSource} onChange={(event) => setCodeSource(event.target.value)}>
@@ -128,7 +134,7 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
           </Select>}
         </div>
         {list.status === "loading" || list.status === "idle" ? <LoadingState label="Loading Fix groups…" /> : !list.data ?
-          <div role="alert">Fix groups are unavailable in this scope. <Button onClick={() => void list.retry()}>Retry</Button></div> :
+          <div className="fix-read-state" role="alert"><p>Fix groups are unavailable in this scope.</p><Button onClick={() => void list.retry()}>Retry</Button></div> :
           rows.length === 0 || paged.matched === 0 ? <EmptyState
             title={paged.query || selectedCategory === "code" && codeSource ? "No groups match these filters" : `No ${categories.find((entry) => entry.id === selectedCategory)?.label.toLowerCase()} groups available for review`}
             description={paged.query || selectedCategory === "code" && codeSource ? "Clear the filters to browse the available groups." : categories.find((entry) => entry.id === selectedCategory)?.empty}
@@ -165,9 +171,9 @@ function canSelect(occurrence: FindingOccurrence) {
   return occurrence.disposition === "active" && (occurrence.surface === "repository" || occurrence.surface === "ci") && Boolean(occurrence.revision);
 }
 
-function FixReview({ finding, category, scope, canRemediate, canReadRuns, remediationAPI, onNavigate, reload, validateReview, needsContainerLinkage, proposedWork }: {
+function FixReview({ finding, category, scope, canRemediate, canReadRuns, remediationAPI, onNavigate, reload, validateReview, needsContainerLinkage, proposalNotice, proposedWork }: {
   finding: Finding; category: Category; scope: ActivityScope; canRemediate: boolean; canReadRuns: boolean; remediationAPI: FindingRemediationAPI;
-  onNavigate(path: string): void; reload(): void; validateReview(): Promise<void>; needsContainerLinkage: boolean; proposedWork?: ReactNode;
+  onNavigate(path: string): void; reload(): void; validateReview(): Promise<void>; needsContainerLinkage: boolean; proposalNotice?: ReactNode; proposedWork?: ReactNode;
 }) {
   const [selectedIDs, setSelectedIDs] = useState<readonly string[]>([]);
   const [preview, setPreview] = useState(false);
@@ -181,6 +187,7 @@ function FixReview({ finding, category, scope, canRemediate, canReadRuns, remedi
   const docs = reviewCopy[category];
   const heading = categories.find((entry) => entry.id === category)?.label;
   const owner = finding.owner || "Unassigned";
+  const status = finding.status.replaceAll("_", " ");
   const canRequest = category === "cloud" && canRemediate && canRequestCloudChange(finding);
   const handoffLocations = category === "code" ? selected : isOpen(finding) ? occurrences.filter((item) => item.disposition === "active") : [];
   const instructions = [
@@ -207,14 +214,15 @@ function FixReview({ finding, category, scope, canRemediate, canReadRuns, remedi
 
   return <Card title={finding.title} action={category === "cloud" && canReadRuns && <Button onClick={() => setHistory(true)}>Fix history</Button>}>
     <div className="detail-content fix-review">
-      <p><Badge>{heading}</Badge> <Badge>{finding.status.replaceAll("_", " ")}</Badge></p>
+      <p className="fix-review__status"><Badge>{heading}</Badge> <Badge>{status.charAt(0).toUpperCase() + status.slice(1)}</Badge></p>
+      {proposalNotice}
       <dl className="detail-facts">
-        <div><dt>Finding</dt><dd>{finding.id}</dd></div>
         <div><dt>Owner</dt><dd>{owner}</dd></div>
         <div><dt>Application</dt><dd>{finding.application || "Unknown"}</dd></div>
         {finding.rule && <div><dt>Rule or advisory</dt><dd>{finding.rule}</dd></div>}
         <div><dt>Original severity</dt><dd>{finding.severity}</dd></div>
-        {finding.refinement && <div><dt>Evidence for review</dt><dd>{finding.refinement.reason}</dd></div>}
+        {finding.refinement && <div className="fix-review__fact-wide"><dt>Evidence for review</dt><dd>{finding.refinement.reason}</dd></div>}
+        <div className="fix-review__fact-wide"><dt>Finding</dt><dd><code>{finding.id}</code></dd></div>
       </dl>
       <div className="button-row">
         <Button onClick={() => onNavigate(activityLink({ kind: "finding", id: finding.id }, scope))}>Open finding</Button>
@@ -227,12 +235,17 @@ function FixReview({ finding, category, scope, canRemediate, canReadRuns, remedi
         {occurrences.length ? <ul aria-label="Affected locations" className="fix-review__locations">{occurrences.map((occurrence) => {
           const locationEligible = eligible.includes(occurrence);
           const disabled = !locationEligible || (revision !== undefined && occurrence.revision !== revision);
+          const location = compactFindingLocation(occurrence.location);
           return <li key={occurrence.id}>
-            {category === "code" ? <label>
-              <input type="checkbox" checked={selectedIDs.includes(occurrence.id)} disabled={disabled} onChange={() => toggle(occurrence)} /> {occurrence.location}
-            </label> : <strong>{occurrence.location}</strong>}
-            {" · "}{findingSurfaces[occurrence.surface]}{" · "}{occurrence.severity}{" · "}{occurrence.disposition.replaceAll("_", " ")}
-            {category === "code" && disabled && <span> · {locationEligible ? "Different revision" : "Unavailable for selection"}</span>}
+            {category === "code" ? <label title={occurrence.location}>
+              <input type="checkbox" aria-label={occurrence.location} checked={selectedIDs.includes(occurrence.id)} disabled={disabled} onChange={() => toggle(occurrence)} /> {location}
+            </label> : <strong title={occurrence.location}>{location}</strong>}
+            <small>{findingSurfaces[occurrence.surface]} · {occurrence.severity} · {occurrence.disposition.replaceAll("_", " ")}
+              {category === "code" && disabled && <> · {locationEligible ? "Different revision" : "Unavailable for selection"}</>}
+            </small>
+            {location !== occurrence.location && <details className="fix-review__full-location">
+              <summary>Full location</summary><code>{occurrence.location}</code>
+            </details>}
           </li>;
         })}</ul> : <p>{finding.location || "Location evidence is unavailable. Confirm scope with the owner."}</p>}
         {category === "code" && <p>{selected.length} of {occurrences.length} locations selected</p>}

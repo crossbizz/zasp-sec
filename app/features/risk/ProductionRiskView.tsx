@@ -53,6 +53,7 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
   const [selectedOccurrence, setSelectedOccurrence] = useState<string>();
   const [occurrenceReceipt, setOccurrenceReceipt] = useState<{ findingID: string; id: string }>();
   const [detailState, setDetailState] = useState<"idle" | "loading" | "error">("idle");
+  const [detailID, setDetailID] = useState<string>();
   const [mutationError, setMutationError] = useState<string | null>(null);
 	const [ticketID, setTicketID] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -73,7 +74,7 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
 
   const open = useCallback(async (finding: Pick<Finding, "id">, occurrenceID?: string, tab = occurrenceID ? "evidence" : "overview") => {
     detailRequest.current?.abort(); const controller = new AbortController(); detailRequest.current = controller;
-    setDetail(null); setSelectedOccurrence(occurrenceID); setReason("");
+    setDetail(null); setDetailID(finding.id); setSelectedOccurrence(occurrenceID); setReason("");
     setInitialTab(tab); setAcceptanceOpen(false);
 		setDetailState("loading"); setMutationError(null); setTicketID(null);
     try {
@@ -90,7 +91,7 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
   }, [api]);
   const clear = useCallback(() => {
     detailRequest.current?.abort(); detailRequest.current = null;
-    setDetail(null); setSelectedOccurrence(undefined); setReason(""); setMutationError(null); setDetailState("idle");
+    setDetail(null); setDetailID(undefined); setSelectedOccurrence(undefined); setReason(""); setMutationError(null); setDetailState("idle");
     setOccurrenceReceipt(undefined);
   }, []);
   useEffect(() => {
@@ -186,10 +187,13 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
     return { title: findingTitle(finding), owner: finding.owner || agent?.owner, location: finding.location || (agent && locationLabel(agent)) };
   };
 	return <div className="page"><PageHeader title="Findings" description="Review security issues and the evidence behind them in this environment." />{query.status === "stale" && <div role="alert" className="form-error">Showing stale findings. Retry before making decisions.</div>}
+    {detailState === "loading" && <p role="status">Loading finding detail…</p>}
+    {detailState === "error" && <div className="finding-queue__detail-error">
+      <p role="alert">{mutationError}</p>
+      {detailID && (queueOpened || !selectedID) && <Button type="button" onClick={() => void open({ id: detailID }, selectedOccurrence)}>Retry finding</Button>}
+    </div>}
     {api.listFindingQueue && (queueOpened || !selectedID) ? <FindingQueueView list={api.listFindingQueue} readAdvisoryInventory={api.readAdvisoryInventory} reviewAdvisorySourceLink={canWrite ? api.reviewAdvisorySourceLink : undefined} describeFinding={describeFinding} onOpen={openFromQueue} onNavigate={onNavigate} authority={queueAuthority} restore={restore} drawerOpen={Boolean(selectedID || detail)} initialFilters={initialFilters} />
       : query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="findings" onNavigate={onNavigate} /> : <Card>{selectedID ? <><p><span className="label">Linked finding</span> <code>{selectedID}</code></p><div className="button-row"><Button disabled={locked} onClick={() => void open({ id: selectedID }, selectedOccurrenceID)}>Reload linked finding</Button><Button disabled={locked} onClick={() => onNavigate("/violations")}>All findings</Button></div></> : findings.length === 0 ? <p>The last successful refresh returned no findings.</p> : <><TableFilter paged={paged} label="Filter findings" placeholder="Filter by finding, agent, owner or source" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Finding</th><th>Agent</th><th>Owner</th><th>Source</th><th>Location</th><th>Severity</th><th>Status</th><th>Updated</th></tr></thead><tbody>{paged.rows.map((finding) => { const agent = finding.agent_id ? agents[finding.agent_id] : undefined; return <tr key={finding.id}><td><button className="row-title" aria-label={`Open ${findingTitle(finding)}`} onClick={() => void open(finding)}>{findingTitle(finding)}</button></td><td>{agent ? agent.name : <span className="muted">—</span>}</td><td>{agent ? agent.owner || <span className="muted">No owner</span> : <span className="muted">—</span>}</td><td>{agent ? sourceLabel(agent) : <span className="muted">—</span>}</td><td>{agent && locationLabel(agent) || <span className="muted">—</span>}</td><td><Badge tone={finding.severity}>{finding.severity}</Badge></td><td>{finding.status.replace("_", " ")}</td><td><Time value={finding.updated_at} /></td></tr>; })}</tbody></table></div><TablePagination paged={paged} label="Findings" /></>}</Card>}
-    {detailState === "loading" && <p role="status">Loading finding detail…</p>}
-    {detailState === "error" && <p role="alert">{mutationError}</p>}
     {detail && guidance && <RiskDetailDrawer
       key={detail.value.id}
       title={findingTitle(detail.value)}
@@ -418,6 +422,7 @@ function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope,
   const [detailError, setDetailError] = useState<string | null>(null);
   const [optionsError, setOptionsError] = useState<string | null>(null);
   const [nodes, setNodes] = useState<Readonly<Record<string, PathNode>>>({});
+  const [attempt, setAttempt] = useState(0);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => {
     request.current?.abort();
@@ -431,6 +436,15 @@ function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope,
     api.describePathNodes(detail.node_ids, controller.signal).then((value) => { if (!controller.signal.aborted) setNodes(value); }, () => undefined);
     return () => controller.abort();
   }, [api, detail]);
+  const loadOptions = useCallback(async (path: AttackPath, controller: AbortController) => {
+    const current = () => !controller.signal.aborted && request.current === controller;
+    try {
+      const result = await api.getAttackPathBreakOptions(path, controller.signal);
+      if (current()) setOptions(result);
+    } catch (error) {
+      if (current()) setOptionsError(message(error, "Break options are unavailable."));
+    }
+  }, [api]);
   const open = async (path: AttackPath) => {
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
@@ -441,11 +455,7 @@ function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope,
       if (value.id !== path.id) throw new TypeError("Attack path detail identity mismatch");
       setDetail(value);
     }).catch(error => { if (isCurrent()) setDetailError(message(error, "Attack path detail is unavailable.")); });
-    const optionsRequest = api.getAttackPathBreakOptions(path, controller.signal).then(
-      (value) => { if (isCurrent()) setOptions(value); },
-      (error) => { if (isCurrent()) setOptionsError(message(error, "Break options are unavailable.")); },
-    );
-    await Promise.allSettled([detailRequest, optionsRequest]);
+    await Promise.allSettled([detailRequest, loadOptions(path, controller)]);
   };
   useEffect(() => {
     if (!selectedID) return;
@@ -458,17 +468,29 @@ function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope,
         if (!current()) return;
         if (value.id !== selectedID) throw new TypeError("Attack path detail identity mismatch");
         setDetail(value);
-        try {
-          const loaded = await api.getAttackPathBreakOptions(value, controller.signal);
-          if (current()) setOptions(loaded);
-        } catch (error) { if (current()) setOptionsError(message(error, "Break options are unavailable.")); }
+        await loadOptions(value, controller);
       }).catch(error => {
         if (current()) { setDetailError(message(error, "Attack path detail is unavailable.")); setOptionsError("Break options require an authorized path detail."); }
       });
     });
     return () => controller.abort();
-  }, [api, selectedID]);
+  }, [api, selectedID, attempt, loadOptions]);
   const close = () => { request.current?.abort(); request.current = null; setSelectedPathID(null); setDetail(null); setOptions(null); setDetailError(null); setOptionsError(null); };
+  const retryPath = () => {
+    if (selectedID) {
+      setDetailError(null); setOptionsError(null); setOptions(null);
+      setAttempt(value => value + 1);
+    } else {
+      const summary = query.data?.find(path => path.id === selectedPathID);
+      if (summary) void open(summary);
+    }
+  };
+  const retryOptions = () => {
+    const controller = request.current;
+    if (!detail || !controller || controller.signal.aborted) { retryPath(); return; }
+    setOptionsError(null); setOptions(null);
+    void loadOptions(detail, controller);
+  };
   if (!selectedID && (query.status === "loading" || query.status === "idle")) return <RiskState title="Attack Paths" status="Loading authorized attack paths…" />;
   if (query.status === "forbidden") return <RiskState title="Attack Paths" alert="Attack paths are not authorized in this scope." />;
   if (query.status === "error") return <RiskState title="Attack Paths" alert="Attack paths are unavailable." retry={() => void query.retry()} />;
@@ -486,10 +508,12 @@ function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope,
         {detail.state === "blocked" && <span>Blocked edge {detail.blocked_edge}</span>}
       </div>}
       sections={[
-        { id: "path", label: "Path", content: detailError ? <p role="alert">{detailError}</p> : detail
+        { id: "path", label: "Path", content: detailError ? <div className="risk-detail-feedback">
+          <p role="alert">{detailError}</p><Button type="button" onClick={retryPath}>Retry path detail</Button>
+        </div> : detail
           ? <AttackPathEvidence key={detail.id} path={detail} nodes={nodes} read={api.readRelationships} activityScope={activityScope} onNavigate={canReadRuns ? onNavigate : undefined} showDetails={false} />
           : <p role="status">Loading path detail…</p> },
-        { id: "break-options", label: "Break options", content: <PathBreakOptions options={options} error={optionsError} nodes={nodes} /> },
+        { id: "break-options", label: "Break options", content: <PathBreakOptions options={options} error={optionsError} nodes={nodes} onRetry={retryOptions} /> },
         detail && { id: "evidence", label: "Evidence", content: <section className="risk-detail-section" aria-label="Path evidence">
           <h3>Path evidence</h3>
           <dl className="detail-facts">

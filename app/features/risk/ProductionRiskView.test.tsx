@@ -370,9 +370,11 @@ describe("production risk views", () => {
   it("opens attack-path detail immediately and preserves independent partial loading and error truth", async () => {
     const detail = deferred<typeof path>();
     const options = deferred<readonly []>();
+    const getAttackPath = vi.fn(() => detail.promise);
+    const getAttackPathBreakOptions = vi.fn().mockReturnValueOnce(options.promise).mockResolvedValueOnce([]);
     renderRisk("/exposure/attack-paths", fixtureAPI({
-      getAttackPath: vi.fn(() => detail.promise),
-      getAttackPathBreakOptions: vi.fn(() => options.promise),
+      getAttackPath,
+      getAttackPathBreakOptions,
     }));
     await userEvent.click(await screen.findByRole("button", { name: `Open attack path ${path.id}` }));
 
@@ -384,8 +386,23 @@ describe("production risk views", () => {
     expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("Loading break options…");
     await act(async () => options.reject(new Error("Break-option provider unavailable")));
     expect(await screen.findByText("Break-option provider unavailable")).toHaveAttribute("role", "alert");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Retry break options" }));
+    expect(await within(dialog).findByText("No deterministic break options are available.")).toBeVisible();
+    expect(getAttackPath).toHaveBeenCalledTimes(1);
+    expect(getAttackPathBreakOptions).toHaveBeenCalledTimes(2);
     await userEvent.click(within(dialog).getByRole("tab", { name: "Path" }));
     expect(within(dialog).getByRole("tabpanel")).toHaveTextContent(path.entry_id);
+  });
+
+  it("retries a failed finding detail from its list row", async () => {
+    const getFinding = vi.fn(fixtureAPI().getFinding).mockRejectedValueOnce(new Error("Finding evidence unavailable"));
+    renderRisk("/violations", fixtureAPI({ getFinding }));
+    await userEvent.click(await screen.findByRole("button", { name: "Open Public tool access" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Finding evidence unavailable");
+    await userEvent.click(screen.getByRole("button", { name: "Retry finding" }));
+    expect(await screen.findByRole("dialog", { name: finding.title })).toBeVisible();
+    expect(getFinding).toHaveBeenCalledTimes(2);
+    expect(getFinding).toHaveBeenLastCalledWith(finding.id, expect.any(AbortSignal));
   });
 
   it("aborts finding detail on route unmount and ignores a late response", async () => {

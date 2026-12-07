@@ -64,12 +64,12 @@ function AdminStatusView({ surface, api: suppliedAPI, client }: { surface: "heal
         <p>Version {health.version} · Checked <Time value={health.status.fresh_at} /></p>
       </Card>
       <Card title="Components"><table className="data-table admin-status-table"><thead><tr><th scope="col">Component</th><th scope="col">Availability</th><th scope="col">Health</th><th scope="col">Checked</th></tr></thead><tbody>
-        {health.components.map(component => <tr key={component.id}><td>{component.id}</td><td>{component.required ? "Required" : "Optional"}</td><td><Badge tone={component.state === "healthy" ? "success" : "warning"}>{component.state}</Badge></td><td><Time value={component.fresh_at} /></td></tr>)}
+        {health.components.map(component => <tr key={component.id}><th scope="row">{component.id}</th><td data-label="Availability">{component.required ? "Required" : "Optional"}</td><td data-label="Health"><Badge tone={component.state === "healthy" ? "success" : "warning"}>{component.state}</Badge></td><td data-label="Checked"><Time value={component.fresh_at} /></td></tr>)}
       </tbody></table></Card>
       <ReleaseCoverage version={health.version} />
     </> : surface === "external" && (flows.length === 0 ? <EmptyState title="No external adapters registered" description="Registered adapters for this environment appear here." /> :
       <Card title="Registered adapters"><table className="data-table admin-status-table"><thead><tr><th scope="col">Adapter</th><th scope="col">Availability</th><th scope="col">Enabled</th><th scope="col">Health</th><th scope="col">Data categories</th></tr></thead><tbody>
-        {flows.map(flow => <tr key={flow.id}><td>{flow.id}</td><td>{flow.required ? "Required" : "Optional"}</td><td>{flow.enabled ? "Yes" : "No"}</td><td><Badge tone={flow.health === "healthy" ? "success" : "neutral"}>{flow.health}</Badge></td><td>{flow.categories.join(" · ") || "None"}</td></tr>)}
+        {flows.map(flow => <tr key={flow.id}><th scope="row">{flow.id}</th><td data-label="Availability">{flow.required ? "Required" : "Optional"}</td><td data-label="Enabled">{flow.enabled ? "Yes" : "No"}</td><td data-label="Health"><Badge tone={flow.health === "healthy" ? "success" : "neutral"}>{flow.health}</Badge></td><td data-label="Data categories">{flow.categories.join(" · ") || "None"}</td></tr>)}
       </tbody></table></Card>)}
   </div>;
 }

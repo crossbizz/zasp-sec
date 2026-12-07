@@ -610,7 +610,7 @@ describe("retained integration operations for existing records", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("Provider revocation is pending");
     const dialog = screen.getByRole("dialog", { name: "GitHub" });
-    expect(dialog).toHaveTextContent("revoking");
+    expect(within(dialog).getByText("Revoking", { exact: true })).toBeVisible();
     for (const button of within(dialog).getAllByRole("button", { name: "Close" })) expect(button).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Delete integration" })).toBeDisabled();

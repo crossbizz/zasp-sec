@@ -168,7 +168,7 @@
   text-transform: uppercase;
 }
 
-.workforce-table {
+.data-table.workforce-table {
   min-width: 560px;
   white-space: normal;
 }
@@ -224,6 +224,120 @@
 
 .workforce-purpose dd {
   margin: 0;
+}
+
+.data-table.mcp-inventory-table {
+  table-layout: fixed;
+  white-space: normal;
+}
+
+.mcp-inventory-table :is(th, td) {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.mcp-inventory-table thead th:first-child { width: 36%; }
+.mcp-inventory-table thead th:nth-child(3) { width: 14%; }
+.mcp-inventory-table thead th:last-child { width: 28%; }
+
+.mcp-inventory-table tbody th {
+  color: var(--text);
+  background: var(--surface);
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+.mcp-inventory-table tbody tr:last-child th { border-bottom: 0; }
+
+.mcp-server-details {
+  margin-top: 4px;
+  font-weight: 400;
+}
+
+.mcp-server-details summary {
+  padding-block: 4px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.mcp-server-details dl {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 4px;
+  padding: 10px;
+  border-radius: var(--radius-control);
+  background: var(--surface2);
+}
+
+.mcp-server-details dt { color: var(--muted); font-size: var(--text-meta); }
+.mcp-server-details dd { margin: 0; }
+
+.mcp-tool-tags, .mcp-registry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.mcp-tool-tags .badge {
+  white-space: normal;
+  text-align: start;
+  line-height: 1.4;
+}
+
+.mcp-registry-actions { margin-top: 8px; }
+.mcp-registry-feedback { margin: 6px 0 0; color: var(--muted); font-size: var(--text-meta); }
+.mcp-registry-feedback[role="alert"] { color: var(--critical); }
+
+@media (max-width: 680px) {
+  .data-table.inventory-record-table, .inventory-record-table tbody {
+    display: block;
+    min-width: 0;
+  }
+
+  .inventory-record-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .inventory-record-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+    padding: 14px 16px;
+  }
+
+  .inventory-record-table tbody tr + tr {
+    border-top: 1px solid var(--border);
+  }
+
+  .data-table.inventory-record-table tbody tr:hover td {
+    background: var(--surface);
+  }
+
+  .data-table.inventory-record-table tbody tr > :is(th, td) {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    height: auto;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .inventory-record-table tbody :is(th, td:last-child) {
+    grid-column: 1 / -1;
+  }
+
+  .inventory-record-table td[data-label]::before {
+    display: block;
+    margin-bottom: 2px;
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: var(--text-meta);
+  }
 }
 
 @media (max-width: 620px) {

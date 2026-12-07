@@ -262,6 +262,19 @@ describe("current compliance UI", () => {
     expect(reads.some(url => url.endsWith("/compliance/evidence/policy/policy-production?source_version=2"))).toBe(true);
     expect(reads.some(url => url.includes("security-agent"))).toBe(false);
   });
+  it("retries the same evidence source version after a temporary read failure", async () => {
+    const reads: string[] = [];
+    const client = complianceClient(async request => {
+      const url = new URL(request.url);
+      if (!url.pathname.endsWith("/policy/policy-production")) return undefined;
+      reads.push(url.search);
+      if (reads.length === 1) return response({ code: "dependency_unavailable", message: "Transient failure", correlation_id: principal, retryable: true }, 503);
+    });
+    render(<SessionsComplianceView surface="compliance" client={client} complianceBoundary={boundary} selectedSource={target} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry evidence source" }));
+    expect(await screen.findByRole("heading", { name: "Evidence source" })).toBeVisible();
+    expect(reads).toEqual(["?source_version=2", "?source_version=2"]);
+  });
   it.each([[409, "source_changed", "Evidence source changed", /Source changed/], [404, "not_found", "not_found", /Source unavailable/], [403, "forbidden", "forbidden", /Access denied/]] as const)("keeps deterministic detail denial %s", async (status, code, message, expected) => {
     render(<SessionsComplianceView surface="compliance" client={complianceClient(async request => new URL(request.url).pathname.endsWith("/policy/policy-production") ? response({ code, message, correlation_id: principal, retryable: false }, status) : undefined)} complianceBoundary={boundary} selectedSource={target} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(expected);

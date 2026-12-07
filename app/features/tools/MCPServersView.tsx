@@ -9,6 +9,7 @@ import { decodeAgentAccess, decodeMCPRegistryEntry, decodeMCPRegistryPage, decod
 import { loadAllCursorPages } from "../../../apps/web/api/pagination";
 import { useAPIQuery } from "../../api/query";
 import { Badge, Button, Card } from "../../components/ui";
+import "../agents/inventory-detail.css";
 import { CaptureGettingStarted } from "../onboarding/CaptureGettingStarted";
 
 export type MCPDecision = "approved" | "blocked" | "unapproved";
@@ -65,7 +66,7 @@ export function MCPServersPanel({ api, canWrite, onNavigate }: { api: MCPInvento
   const query = useAPIQuery("mcp:servers", load, true);
   const [decided, setDecided] = useState<Readonly<Record<string, MCPRegistryEntry>>>({});
   const [saving, setSaving] = useState("");
-  const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState<{ serverID: string; error: boolean; message: string } | null>(null);
   const versions = useMemo(() => {
     const result: Record<string, number> = {};
     for (const entry of query.data?.registry ?? []) result[entry.identity] = entry.version;
@@ -74,13 +75,15 @@ export function MCPServersPanel({ api, canWrite, onNavigate }: { api: MCPInvento
   }, [decided, query.data]);
   const decide = async (server: MCPServer, status: MCPDecision) => {
     if (!canWrite || saving !== "") return;
-    setSaving(server.identity); setError("");
+    setSaving(server.id); setFeedback(null);
     try {
       const entry = await api.putMCPRegistryEntry(server.identity, status, versions[server.identity] ?? 0);
       setDecided((current) => ({ ...current, [server.identity]: entry }));
+      setFeedback({ serverID: server.id, error: false, message: "Registry decision saved." });
     } catch (failure) {
-      setError(failure instanceof APIProductError && failure.status === 409 ? "The decision changed elsewhere. Reload and decide again." : "The decision was not saved.");
-      if (failure instanceof APIProductError && failure.status === 409) void query.retry();
+      const conflict = failure instanceof APIProductError && failure.status === 409;
+      setFeedback({ serverID: server.id, error: true, message: conflict ? "The decision changed elsewhere. Reload and decide again." : "The decision was not saved." });
+      if (conflict) void query.retry();
     } finally { setSaving(""); }
   };
   if (query.status === "loading" || query.status === "idle") return <Card title="MCP servers"><p role="status">Loading MCP servers…</p></Card>;
@@ -90,23 +93,48 @@ export function MCPServersPanel({ api, canWrite, onNavigate }: { api: MCPInvento
   const servers = query.data.servers.map((server) => decided[server.identity] ? { ...server, approval: decided[server.identity].status } : server);
   const unapproved = servers.filter((server) => server.approval === "unapproved" && server.agent_count > 0).length;
   return <Card title="MCP servers" action={<span>{servers.length} found · {unapproved} unapproved in use</span>}>
-    {error && <p role="alert" className="form-error">{error}</p>}
-    <div className="table-scroll"><table className="data-table" aria-label="MCP servers"><thead><tr><th>Server</th><th>Found by</th><th>Endpoint or command</th><th>Authentication</th><th>Tools</th><th>Used by</th><th>Registry</th>{canWrite && <th>Decision</th>}</tr></thead><tbody>
-        {servers.map((server) => <tr key={server.id}>
-          <td><strong>{server.name}</strong><br /><code>{server.identity}</code></td>
-          <td>{sourceLabels[server.source]}</td>
-          <td>{endpoint(server)}</td>
-          <td>{authLabels[server.auth]}</td>
-          <td>{server.tool_count === 0 ? "Not listed" : <>{server.tools.map((tool) => <span key={tool.id} title={`${tool.risk} tool`}><Badge tone={riskTone[tool.risk]}>{tool.name} · {tool.risk}</Badge> </span>)}{server.tool_count > server.tools.length && <span>and {server.tool_count - server.tools.length} more</span>}</>}</td>
-          <td>{server.agent_count === 0 ? "No agent" : <>{server.agents.map((agent) => agent.name).join(", ")}{server.agent_count > server.agents.length ? ` and ${server.agent_count - server.agents.length} more` : ""}</>}</td>
-          <td><Badge tone={approvalTone[server.approval]}>{approvalLabels[server.approval]}</Badge></td>
-          {canWrite && <td><div className="page-actions">
+    <table className="data-table inventory-record-table mcp-inventory-table" role="table" aria-label="MCP servers">
+      <thead><tr role="row">
+        <th scope="col" role="columnheader">Server</th><th scope="col" role="columnheader">Found by</th>
+        <th scope="col" role="columnheader">Usage</th><th scope="col" role="columnheader">Registry</th>
+      </tr></thead>
+      <tbody>{servers.map((server) => <tr key={server.id} role="row">
+        <th scope="row" role="rowheader">
+          <strong>{server.name}</strong>
+          <details className="mcp-server-details">
+            <summary>Server details</summary>
+            <dl>
+              <div><dt>Registry identity</dt><dd><code>{server.identity}</code></dd></div>
+              <div><dt>Endpoint or command</dt><dd>{endpoint(server)}</dd></div>
+              <div><dt>Authentication</dt><dd>{authLabels[server.auth]}</dd></div>
+              <div><dt>Tools</dt><dd>{server.tool_count === 0 ? "Not listed" : <div className="mcp-tool-tags">
+                {server.tools.map((tool) => <Badge key={tool.id} tone={riskTone[tool.risk]}>{tool.name} · {tool.risk}</Badge>)}
+                {server.tool_count > server.tools.length && <span>and {server.tool_count - server.tools.length} more</span>}
+              </div>}</dd></div>
+              <div><dt>Used by</dt><dd>{server.agent_count === 0 ? "No agent" : <>
+                {server.agents.map((agent) => agent.name).join(", ")}
+                {server.agent_count > server.agents.length ? ` and ${server.agent_count - server.agents.length} more` : ""}
+              </>}</dd></div>
+            </dl>
+          </details>
+        </th>
+        <td data-label="Found by">{sourceLabels[server.source]}</td>
+        <td data-label="Usage">
+          <div>{server.tool_count} {server.tool_count === 1 ? "tool" : "tools"}</div>
+          <small>{server.agent_count} {server.agent_count === 1 ? "agent" : "agents"}</small>
+        </td>
+        <td data-label="Registry">
+          <Badge tone={approvalTone[server.approval]}>{approvalLabels[server.approval]}</Badge>
+          {canWrite && <div className="mcp-registry-actions" aria-busy={saving === server.id}>
             {server.approval !== "approved" && <Button disabled={saving !== ""} aria-label={`Approve ${server.name}`} onClick={() => void decide(server, "approved")}>Approve</Button>}
             {server.approval !== "blocked" && <Button disabled={saving !== ""} aria-label={`Block ${server.name}`} onClick={() => void decide(server, "blocked")}>Block</Button>}
-            {server.approval !== "unapproved" && <Button disabled={saving !== ""} aria-label={`Clear the decision for ${server.name}`} onClick={() => void decide(server, "unapproved")}>Clear</Button>}
-          </div></td>}
-        </tr>)}
-      </tbody></table></div>
+            {server.approval !== "unapproved" && <Button disabled={saving !== ""} aria-label={`Clear the decision for ${server.name}`} onClick={() => void decide(server, "unapproved")}>Clear decision</Button>}
+          </div>}
+          {saving === server.id && <p className="mcp-registry-feedback" role="status">Saving decision…</p>}
+          {feedback?.serverID === server.id && <p className="mcp-registry-feedback" role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
+        </td>
+      </tr>)}</tbody>
+    </table>
   </Card>;
 }
 

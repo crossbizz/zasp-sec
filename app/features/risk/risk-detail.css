@@ -88,8 +88,28 @@
 .risk-detail-disclosure > summary { padding: 10px 12px; color: var(--ink); cursor: pointer; }
 .risk-detail-disclosure > summary small { margin-inline-start: 8px; color: var(--muted); }
 .risk-detail-disclosure > :not(summary) { margin: 0 12px 12px; }
+.risk-detail-full-location > summary { color: var(--muted); font-size: var(--text-meta); cursor: pointer; }
+.risk-detail-full-location > code { display: block; margin-top: 4px; }
 
 .risk-detail-section-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.risk-detail-feedback, .finding-queue__detail-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface2);
+  overflow-wrap: anywhere;
+}
+.risk-detail-section .risk-detail-feedback {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.finding-queue__detail-error { margin-block: 8px 14px; }
+.drawer__body .risk-detail-feedback p, .finding-queue__detail-error p { flex: 1 1 230px; min-width: 0; margin: 0; }
 .risk-detail-section > .risk-detail-section-actions { margin-top: 12px; }
 .drawer__body .risk-detail-section-actions > .button + .button { margin-left: 0; }
 .risk-detail-footer { display: grid; gap: 8px; width: 100%; }

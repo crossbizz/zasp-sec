@@ -78,7 +78,7 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
   const [evidence, setEvidence] = useState<readonly ComplianceEvidence[]>([]);
   const [detail, setDetail] = useState<ComplianceEvidenceDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; retryable: boolean } | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [framework, setFramework] = useState<"" | FrameworkID>("");
   const [controlID, setControlID] = useState("");
@@ -126,7 +126,9 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
           const nextEvidence = await api.listEvidence(controller.signal, complianceReadMode(nextControls));
           if (valid()) { setControls(nextControls); setEvidence(nextEvidence); }
         }
-      } catch (e) { if (valid()) setError(message(e)); }
+      } catch (e) {
+        if (valid()) setError({ text: message(e), retryable: !(e instanceof APIProductError) || e.product.retryable || e.status >= 500 });
+      }
       finally { if (valid()) setLoading(false); }
     });
     return () => { active = false; controller.abort(); };
@@ -218,7 +220,9 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
   if (loading && !showCatalog) return <div className="page compliance-page">{header}{views}<LoadingState label="Loading compliance evidence…" /></div>;
   if (selectedSource) return <div className="page compliance-page">{header}
     <div className="compliance-actions"><Button onClick={() => onNavigate ? onNavigate("/compliance/evidence") : window.location.assign("/compliance/evidence")}>Back to evidence</Button></div>
-    {error && <p role="alert">{error}</p>}
+    {error && <div className="compliance-read-feedback"><p role="alert">{error.text}</p>
+      {error.retryable && <Button onClick={() => setRevision(value => value + 1)}>Retry evidence source</Button>}
+    </div>}
     {detail && <Card className="evidence-source" title="Evidence source" action={<Badge tone={detail.freshness === "stale" ? "warning" : "success"}>{detail.freshness}</Badge>}>
       <dl className="evidence-source-fields">
         <div><dt>Source</dt><dd>{detail.record.target?.source_kind.replaceAll("_", " ")}</dd></div>
@@ -243,7 +247,7 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
         initial={preferredFramework || importedEdition ? undefined : selectedCatalog} preferredEdition={importedEdition}
         preferredFramework={preferredFramework} busy={busy} create={selector => void createJob(selector)} />
     ) : <>
-      {error && <div role="alert" className="compliance-actions">{error}<Button onClick={() => setRevision(v => v + 1)}>Retry evidence</Button></div>}
+      {error && <div className="compliance-read-feedback"><p role="alert">{error.text}</p><Button onClick={() => setRevision(v => v + 1)}>Retry evidence</Button></div>}
       {!error && <section className="compliance-evidence-panel" aria-labelledby="mapped-controls-heading">
         <header className="compliance-section-heading">
           <div><h2 id="mapped-controls-heading">Evidence controls</h2>

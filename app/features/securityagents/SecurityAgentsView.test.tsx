@@ -844,6 +844,7 @@ it("does not let an older run read overwrite a newer explicit reload", async () 
   const signals: (AbortSignal | undefined)[] = [];
   render(<SecurityAgentsView api={fixtureAPI({ getSecurityAgentRun: (_id, signal) => { signals.push(signal); return new Promise(resolve => pending.push(resolve)); } })} initialRunID={runID} canWrite={false} />);
   await waitFor(() => expect(pending).toHaveLength(1));
+  expect(screen.getByRole("status")).toHaveTextContent("Loading run");
   await userEvent.click(screen.getByRole("button", { name: "Reload linked run" }));
   await waitFor(() => expect(pending).toHaveLength(2));
   await act(async () => pending[1]({ ...runDetail, run: { ...run, version: 5 } }));
@@ -851,6 +852,18 @@ it("does not let an older run read overwrite a newer explicit reload", async () 
   await act(async () => pending[0](runDetail));
   expect(screen.getByRole("dialog")).toHaveTextContent("Version 5");
   expect(signals[0]?.aborted).toBe(true);
+});
+
+it("offers a linked run reload beside the read error and opens the same run", async () => {
+  const getSecurityAgentRun = vi.fn().mockRejectedValueOnce(new Error("Read unavailable")).mockResolvedValueOnce(runDetail);
+  render(<SecurityAgentsView api={fixtureAPI({ getSecurityAgentRun })} initialRunID={runID} canWrite={false} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("This run could not be loaded.");
+  const retry = screen.getByRole("button", { name: "Reload linked run" });
+  expect(retry).toHaveClass("button--primary");
+  await userEvent.click(retry);
+  expect(await screen.findByRole("dialog", { name: `Run ${runID}` })).toBeVisible();
+  expect(getSecurityAgentRun).toHaveBeenNthCalledWith(2, runID, expect.any(AbortSignal));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it.each(["approval", "definition"] as const)("abandons a pending run read when selecting a %s", async kind => {

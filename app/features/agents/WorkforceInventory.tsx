@@ -21,18 +21,18 @@ export function WorkforceInventory({ list, onViewSecurityAgents }: { list: Retur
       Workforce inventory is unavailable. <Button onClick={() => void query.retry()}>Retry inventory</Button>
     </p>}
     {query.status === "success" && query.data && query.data.items.length > 0 && <Card>
-      <table className="data-table workforce-table">
-        <thead><tr>
-          <th scope="col">Agent</th><th scope="col">Registration</th><th scope="col">Trigger</th><th scope="col">Locked purpose</th>
+      <table className="data-table inventory-record-table workforce-table" role="table" aria-label="Registered security agents">
+        <thead><tr role="row">
+          <th scope="col" role="columnheader">Agent</th><th scope="col" role="columnheader">Registration</th><th scope="col" role="columnheader">Trigger</th><th scope="col" role="columnheader">Locked purpose</th>
         </tr></thead>
-        <tbody>{query.data.items.map(agent => <tr key={agent.id + agent.source}>
-          <th scope="row">{agent.name}</th>
-          <td>{agent.source === "studio" ? "Custom Studio" : "Built-in workflow"}<small>Revision {agent.revision}</small></td>
-          <td>
+        <tbody>{query.data.items.map(agent => <tr role="row" key={agent.id + agent.source}>
+          <th scope="row" role="rowheader">{agent.name}</th>
+          <td data-label="Registration">{agent.source === "studio" ? "Custom Studio" : "Built-in workflow"}<small>Revision {agent.revision}</small></td>
+          <td data-label="Trigger">
             <span className="inventory-capitalize">{agent.trigger.replaceAll("_", " ")}</span>
             {agent.source === "studio" && agent.trigger === "finding_opened" && <small>{agent.trigger_receipts} opening receipts</small>}
           </td>
-          <td>
+          <td data-label="Locked purpose">
             <details className="workforce-purpose">
               <summary>{agent.mission}</summary>
               <dl>

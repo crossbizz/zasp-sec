@@ -116,6 +116,17 @@
   display: none;
 }
 
+.security-agent-linked {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.security-agent-linked > p {
+  margin: 0;
+}
+
 .security-detail__steps {
   display: grid;
   gap: 8px;

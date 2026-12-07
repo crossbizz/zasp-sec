@@ -102,7 +102,7 @@ function AuditLogBrowser({ api, boundary }: { api: AuditLogAPI | null; boundary:
     <details className="audit-filters" ref={filtersPanel}>
       <summary className="audit-filters__toggle">
         <strong>Filters</strong>
-        <Badge>{activeFilters.length} active</Badge>
+        {activeFilters.length > 0 && <Badge>{activeFilters.length} active</Badge>}
         <ChevronRight size={16} aria-hidden="true" />
       </summary>
       <form onSubmit={event => { event.preventDefault(); apply(); }}>
@@ -116,7 +116,7 @@ function AuditLogBrowser({ api, boundary }: { api: AuditLogAPI | null; boundary:
           <Field label="From (UTC, inclusive)" placeholder="2026-09-12T00:00:00.000000Z" value={draft.from ?? ""} onChange={event => change("from", event.target.value)} />
           <Field label="To (UTC, exclusive)" placeholder="2026-09-13T00:00:00.000000Z" value={draft.to ?? ""} onChange={event => change("to", event.target.value)} />
         </div>
-        <p>All filters must match. Actor and action are exact values, with case preserved. Use UTC timestamps ending Z, with up to six fractional digits. Blank filters include all retained organization audit records.</p>
+        <p className="audit-filters__help">Actor ID and action must match exactly. UTC dates must end in Z and can include up to six fractional digits.</p>
         {filterError && <p role="alert">{filterError}</p>}
         <div className="button-row audit-actions">
           <Button type="submit" variant="primary">Apply filters</Button>
@@ -130,7 +130,7 @@ function AuditLogBrowser({ api, boundary }: { api: AuditLogAPI | null; boundary:
       <p>The audit log updates live. Later pages can change as records are added, updated or removed. Refresh starts at the newest matching records. The selected scope binds your access and cursor for the organization-wide audit records.</p>
     </details>
     {loading && <LoadingState label="Loading matching audit events…" />}
-    {error && <div role="alert"><p>Matching audit events could not be loaded. {page ? "The last successful page is still shown." : "Results are unavailable, not empty."} Refresh starts a new browse if the cursor is no longer valid.</p><Button onClick={() => read({ ...query })}>{query.cursor ? "Retry next page" : "Retry page"}</Button></div>}
+    {error && <div className="audit-read-error" role="alert"><p>Matching audit events could not be loaded. {page ? "The last successful page is still shown." : "Results are unavailable, not empty."} Refresh starts a new browse if the cursor is no longer valid.</p><Button onClick={() => read({ ...query })}>{query.cursor ? "Retry next page" : "Retry page"}</Button></div>}
     {page && <>
       <p role="status">Showing {page.items.length} matching audit events</p>
       {page.items.length === 0 ? <EmptyState title="No matching audit events" /> : <div className="audit-activity">

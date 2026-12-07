@@ -204,6 +204,35 @@ func TestP7SensorAuthorizationPostgres(t *testing.T) {
 			t.Fatalf("stale effect committed: %q %v", name, err)
 		}
 	})
+	t.Run("manage enrollment before its first heartbeat", func(t *testing.T) {
+		const base = "/api/v1/sensors"
+		created := call("POST", base, `{"name":"Pending collector","kind":"tetragon","mode":"full"}`, "sensor-pending-management-create", 0)
+		var sensor ProductSensor
+		if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &sensor) != nil || !validProductID(sensor.ID) || sensor.State != "pending" || sensor.LastHeartbeatAt != nil {
+			t.Fatalf("create pending sensor status=%d", created.Code)
+		}
+		checker.allow[sensor.ID] = true
+		defer delete(checker.allow, sensor.ID)
+		path := base + "/" + sensor.ID
+		detail := call("GET", path, "", "", 0)
+		var selected ProductSensor
+		if detail.Code != 200 || json.Unmarshal(detail.Body.Bytes(), &selected) != nil || selected.ID != sensor.ID || selected.State != "pending" || selected.LastHeartbeatAt != nil || detail.Header().Get("ETag") != quoteVersion(selected.Version) || detail.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("read pending sensor status=%d", detail.Code)
+		}
+		response := call("GET", path+"/coverage", "", "", 0)
+		var coverage SensorCoverage
+		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &coverage) != nil || coverage.SensorID != sensor.ID || coverage.Status != "pending" || coverage.LastHeartbeat != nil || coverage.Capabilities == nil || len(coverage.Capabilities) != 0 {
+			t.Fatalf("read pending coverage status=%d", response.Code)
+		}
+		rotated := call("POST", path+"/rotate-token", `{}`, "sensor-pending-management-rotate", int(selected.Version))
+		if rotated.Code != 200 || json.Unmarshal(rotated.Body.Bytes(), &sensor) != nil || sensor.ID != selected.ID || rotated.Header().Get("ETag") != quoteVersion(sensor.Version) {
+			t.Fatalf("rotate pending sensor status=%d", rotated.Code)
+		}
+		removed := call("DELETE", path, "", "sensor-pending-management-delete", int(sensor.Version))
+		if removed.Code != 204 {
+			t.Fatalf("delete pending sensor status=%d", removed.Code)
+		}
+	})
 	t.Run("fresh checked mutations and audit are atomic", func(t *testing.T) {
 		for n, tc := range []struct {
 			name, method, path, body string

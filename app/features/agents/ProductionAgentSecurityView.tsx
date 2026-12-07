@@ -114,6 +114,12 @@ async function readAgentPage(client: APIClient, cursor?: string, signal?: AbortS
 }
 
 type InventoryCategory = "agent" | "tool" | "identity" | "runtime" | "repository";
+const inventoryDescriptions = {
+  agent: "Review discovered agents, ownership, and access.",
+  repository: "Review discovered source repositories and their GitHub connections.",
+  identity: "Review service identities and what they can access.",
+  runtime: "Review workloads and their connected resources.",
+};
 
 type ConnectedData =
   | { kind: "home"; value: HomeSummary }
@@ -358,6 +364,7 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
   // The reserved tag is the checkbox's, never the free-text field's.
   const populate = (summary: InventorySummary) => { setOwner(summary.owner); setTeam(summary.team); setTags(summary.tags.filter((tag) => tag !== NOT_AN_AGENT_TAG).join(", ")); setNotAnAgent(summary.tags.includes(NOT_AN_AGENT_TAG)); };
   const [mutationError, setMutationError] = useState("");
+  const [ownershipSaved, setOwnershipSaved] = useState(false);
   const [packState, setPackState] = useState<{ agent: string; busy: boolean; error: string; notice: string }>({ agent: "", busy: false, error: "", notice: "" });
   const [retained, setRetained] = useState<{ agent: string; job: ComplianceExport | null; busy: boolean; error: string; notice: string; key: string }>({ agent: "", job: null, busy: false, error: "", notice: "", key: "" });
   const retainedError = (error: unknown) => error instanceof APIProductError && error.status === 403 ? (error.product.code === "fresh_auth_required" ? "Sign in again, then request the retained pack: a new export needs fresh authentication." : "A retained pack needs the compliance, audit and view permissions.") : error instanceof APIProductError && error.status === 429 ? "The export quota of this Environment is used up. Try again after an export expires." : "The retained evidence pack request failed. Retry.";
@@ -446,16 +453,24 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
     detailRequest.current = null;
     if (initialDetailID) onNavigate(window.location.pathname);
     else setInventoryDetailURL("");
-    setSelected(null); setAgentContext(null); setMutationError("");
+    setSelected(null); setAgentContext(null); setMutationError(""); setOwnershipSaved(false);
   };
   const save = async () => {
     if (!canWrite || category !== "agent" || !selected || saving) return;
+    setOwnershipSaved(false);
     let retained = pending;
     if (!retained) {
       const dismissible = selected.summary.discovery.method !== "declared";
       const freeTags = tags.split(",").map((value) => value.trim()).filter((value) => value !== "" && value !== NOT_AN_AGENT_TAG);
       const canonicalTags = [...new Set(dismissible && notAnAgent ? [...freeTags, NOT_AN_AGENT_TAG] : freeTags)].sort();
-      if (owner.trim() !== owner || team.trim() !== team || owner.length < 1 || owner.length > 128 || team.length < 1 || team.length > 128 || canonicalTags.length > 32 || canonicalTags.some((value) => value.length > 64)) { setMutationError("Enter bounded ownership and canonical tags."); return; }
+      if (owner.trim() !== owner || team.trim() !== team || owner.length < 1 || owner.length > 128 || team.length < 1 || team.length > 128) {
+        setMutationError("Enter an owner and team of up to 128 characters, without leading or trailing spaces.");
+        return;
+      }
+      if (canonicalTags.length > 32 || canonicalTags.some((value) => value.length > 64)) {
+        setMutationError("Use up to 32 tags, each 64 characters or fewer.");
+        return;
+      }
       retained = { id: selected.summary.id, version: selected.summary.version, input: { owner, team, tags: canonicalTags }, key: `agent_${globalThis.crypto.randomUUID()}` };
       setPending(retained);
     }
@@ -463,7 +478,7 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
     try {
       const result = await api.updateAgent(retained.id, retained.version, retained.input, retained.key);
       const next = { ...selected, summary: result.agent };
-      setSelected(next); setMutatedRows((current) => ({ ...current, [result.agent.id]: result.agent })); setPending(null);
+      setSelected(next); setMutatedRows((current) => ({ ...current, [result.agent.id]: result.agent })); setPending(null); setOwnershipSaved(true);
     } catch (error) {
       if (error instanceof APIProductError && error.status === 409) {
         setPending(null);
@@ -525,7 +540,7 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
   const editable = category === "agent" && canWrite;
   const formDisabled = saving || pending !== null;
   const ownership = item && editable && <>
-    <section aria-label="Agent ownership controls">
+    <section aria-label="Agent ownership controls" onChange={() => setOwnershipSaved(false)}>
       <h3 className="inventory-section-title">Agent ownership</h3>
       <div className="inventory-form-grid">
         <Field label="Owner" value={owner} disabled={formDisabled} maxLength={128} onChange={(event) => setOwner(event.target.value)} />
@@ -538,10 +553,12 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
       </div>}
     </section>
     <AttributionSection item={item} disabled={formDisabled} onAssign={(suggestedOwner, suggestedTeam) => {
+      setOwnershipSaved(false);
       setOwner(suggestedOwner);
       if (suggestedTeam !== null) setTeam(suggestedTeam);
     }} />
     {mutationError && <p role="alert">{mutationError}</p>}
+    {ownershipSaved && <p role="status">Ownership saved.</p>}
   </>;
   const evidencePack = item && category === "agent" && api.getAgentEvidencePack && <section aria-label="Evidence pack">
     <h3 className="inventory-section-title">Evidence pack</h3>
@@ -578,7 +595,7 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
   const canReviewPurpose = category === "agent" && purposeSession?.status === "authenticated" && purposeSession.hasCapability("policies.write");
 
   return <div className={category === "tool" ? undefined : "page"}>
-    {category !== "tool" && <PageHeader title={title} description="Authorized canonical inventory." actions={pageView?.actions} />}
+    {category !== "tool" && <PageHeader title={title} description={inventoryDescriptions[category]} actions={pageView?.actions} />}
     {detailError && <div role="alert">Inventory detail unavailable</div>}
     {category === "agent" && !pageView?.browsing && rows.length > 0 && <div role="group" aria-label="Agent filter" className="page-actions">
       <Button aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All agents ({rows.length - dismissedCount})</Button>

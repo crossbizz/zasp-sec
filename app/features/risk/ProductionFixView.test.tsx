@@ -53,6 +53,30 @@ function codeDraftFixture() {
 }
 
 describe("production Fix review", () => {
+  it("distinguishes an unavailable proposal read from missing Dockerfile linkage", async () => {
+    const finding = { ...base, finding_type: "containers" } as const;
+    const read = vi.fn<FindingFixAPI["read"]>().mockRejectedValueOnce(new Error("Read unavailable")).mockResolvedValue({
+      items: [], attempts: [], writable_proposal_ids: [],
+    });
+    const { user } = fixture(finding, { fixAPI: { read, submit: vi.fn(), review: vi.fn() } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Fix proposals could not be loaded.");
+    expect(screen.queryByRole("heading", { name: "Link Dockerfile source and build evidence" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry fix proposals" }));
+    expect(await screen.findByRole("heading", { name: "Link Dockerfile source and build evidence" })).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an abbreviated Fix location available for selection and handoff", async () => {
+    const location = `registry.example.com/platform/support-api@sha256:${"a".repeat(64)}`;
+    const finding = { ...base, finding_type: "code", occurrences: [{ ...first, location }] } as const;
+    const { user } = fixture(finding);
+    await user.click(await screen.findByRole("checkbox", { name: location }));
+    await user.click(screen.getByText("Full location", { selector: "summary" }));
+    expect(screen.getByText(location, { selector: "code" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Review handoff" }));
+    expect(screen.getByRole("region", { name: "Handoff preview" })).toHaveTextContent(location);
+  });
+
   it("T-F10 scopes links, category counts and entry into the same finding", async () => {
     const finding = { ...base, finding_type: "dependencies", title: "Update package" } as const;
     const { user, onNavigate } = fixture(finding, { selected: false, listed: [finding, { ...base, id: id(7), finding_type: "code" }, { ...base, id: id(8), finding_type: "containers" }, { ...base, id: id(9), finding_type: "cloud" }, { ...base, id: id(10), finding_type: "dependencies", status: "resolved" }] });

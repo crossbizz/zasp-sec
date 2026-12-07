@@ -5,11 +5,10 @@ import { APITransportError, requireAPIData, type APIClient } from "../../../apps
 import type { RuntimeSession, RuntimeSessionPage, RuntimeSessionSearchStatus } from "../../../apps/web/api/generated";
 import { decodeRuntimeSessionPage } from "../../../apps/web/api/runtime-session-decoders";
 import { activityLink, type ActivityScope } from "../../domain/activity-links";
-import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeader, Select } from "../../components/ui";
+import { Badge, Button, Card, Drawer, EmptyState, Field, LoadingState, PageHeader, Select } from "../../components/ui";
 import { SessionsComplianceView } from "./SessionsComplianceView";
 import { createRuntimeSessionTimelineAPI, RuntimeSessionTimeline, verifyRuntimeSessionScope, type RuntimeSessionTimelineAPI, type RuntimeSessionActivity } from "./RuntimeSessionTimeline";
 import { createRuntimeSessionEvidenceAPI, type RuntimeSessionEvidenceAPI } from "./RuntimeSessionEvidence";
-import { InlineSessionDetail } from "./InlineSessionDetail";
 import { Time } from "../../components/time";
 import "./runtime-sessions.css";
 
@@ -153,7 +152,10 @@ export function RuntimeSessionsView({ api, timelineAPI, evidenceAPI, activity, e
       </section>
       <p className="runtime-session-note">Newly indexed activity may change results. Return to the first page to refresh.</p>
     </>}
-    {selection && selection.query === query && selection.api === api && timelineAPI && <InlineSessionDetail title="Runtime timeline" onClose={() => setSelection(null)}><RuntimeSessionTimeline key={selection.id} id={selection.id} enableInvestigation={enableInvestigation} api={timelineAPI} evidenceAPI={evidenceAPI} activity={activity} /></InlineSessionDetail>}
+    {selection && selection.query === query && selection.api === api && timelineAPI && <Drawer open title="Runtime timeline"
+      headerMeta={selection.id === "unattributed" ? "Unattributed evidence" : <code>{selection.id}</code>} onClose={() => setSelection(null)}>
+      <RuntimeSessionTimeline key={selection.id} id={selection.id} enableInvestigation={enableInvestigation} api={timelineAPI} evidenceAPI={evidenceAPI} activity={activity} />
+    </Drawer>}
   </div>;
 }
 

@@ -1,0 +1,3 @@
+.ai-controls .ai-policy-summary { padding: 0; border: 0; background: transparent; overflow-wrap: anywhere; }
+.ai-policy-details { display: grid; gap: 12px; }
+.ai-policy-details .ai-bindings .detail-facts { margin-top: 8px; }

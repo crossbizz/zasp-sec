@@ -120,14 +120,24 @@ describe("production runtime Sessions list", () => {
   });
 
   it("opens an authorized timeline and closes it when the submitted search changes", async () => {
+    const event = { id, session_id: null, agent_id: null, class: "runtime", action: "exec", label: "Worker evidence", evidence_id: id, source: "tetragon", confidence: "unattributed", at, projected_at: at } as const;
     const timelineAPI: RuntimeSessionTimelineAPI = {
       get: async () => item,
-      events: async () => ({ items: [{ id, session_id: null, agent_id: null, class: "runtime", action: "exec", label: "Worker evidence", evidence_id: id, source: "tetragon", confidence: "unattributed", at, projected_at: at }], page_info: { next_cursor: null, has_more: false } }),
+      events: async () => ({ items: [event], page_info: { next_cursor: null, has_more: false } }),
     };
-    render(<RuntimeSessionsView api={{ list: async () => page() }} timelineAPI={timelineAPI} />);
+    render(<RuntimeSessionsView api={{ list: async () => page() }} timelineAPI={timelineAPI} evidenceAPI={{ get: async () => event }} />);
     await screen.findByText("Unattributed evidence");
     await userEvent.click(screen.getByRole("button", { name: "Open runtime timeline unattributed" }));
     expect(await screen.findByText("Worker evidence")).toBeVisible();
+    const timeline = screen.getByRole("dialog", { name: "Runtime timeline" });
+    const evidenceLink = screen.getByRole("link", { name: `Open evidence ${id}` });
+    await userEvent.click(evidenceLink);
+    const evidence = await screen.findByRole("dialog", { name: "Evidence metadata" });
+    expect(timeline.closest("[data-dialog-layer]")).toHaveAttribute("aria-hidden", "true");
+    expect(evidence).toContainElement(document.activeElement as HTMLElement);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Evidence metadata" })).not.toBeInTheDocument();
+    await waitFor(() => expect(evidenceLink).toHaveFocus());
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Open runtime timeline unattributed" }));

@@ -70,6 +70,11 @@
 .policy-table .row-title { max-width: min(100%, 48ch); white-space: normal; overflow-wrap: anywhere; }
 .policy-detail-meta, .policy-retry, .policy-form-actions { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .policy-detail-meta :is(span:not(.badge), code) { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.policies-page .policy-form-body .button-row > .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.policy-feedback { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.policy-feedback > p { margin: 0; padding: 9px 12px; border-radius: var(--radius-control); }
+.policy-feedback > p[role="status"] { color: var(--success); background: var(--success-bg); }
+.policy-feedback > p[role="alert"] { color: var(--critical); background: var(--critical-bg); }
 .policies-page > .card + .page-tabs { margin-top: 20px; }
 .policy-form-actions { justify-content: flex-end; }
 .policy-retry { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); }

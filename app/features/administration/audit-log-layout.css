@@ -27,11 +27,26 @@
 .audit-filters__fields > .field { grid-column: span 2; margin: 0; }
 .audit-filters__fields > .field:nth-last-child(-n+2) { grid-column: span 3; }
 .audit-filters form > p { max-width: 76ch; }
+.audit-filters__help { margin: 8px 0 12px; color: var(--muted); font-size: 13px; }
 .audit-actions.button-row { margin: 0; }
 .audit-applied-filters { margin: 12px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .audit-results-about { margin: 10px 0 6px; color: var(--muted); font-size: 13px; }
 .audit-results-about summary { width: fit-content; padding-block: 4px; cursor: pointer; }
 .audit-results-about p { max-width: 76ch; margin: 5px 0 12px; }
+
+.audit-read-error {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--critical);
+  border-radius: var(--radius-control);
+  background: var(--critical-bg);
+}
+
+.audit-read-error > p { margin: 0; }
 
 .audit-activity {
   --audit-columns: minmax(0, 1fr) 112px 190px 20px;

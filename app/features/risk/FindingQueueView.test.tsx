@@ -153,6 +153,11 @@ function json(value: unknown, init?: ResponseInit) {
 }
 
 describe("production findings queue", () => {
+  it("leads with collection guidance when the unfiltered environment has no findings", async () => {
+    fixture([]);
+    expect(await screen.findByRole("heading", { name: "Start collecting finding evidence" })).toBeVisible();
+    expect(screen.queryByRole("searchbox", { name: "Filter findings" })).not.toBeInTheDocument();
+  });
   it("T-F04 counts both table units and reconciles the refinement breakdown", async () => {
     const user = userEvent.setup();
     fixture();
@@ -229,7 +234,9 @@ describe("production findings queue", () => {
     await user.click(opener);
     const drawer = await screen.findByRole("dialog", { name: title });
     await user.click(within(drawer).getByRole("tab", { name: "Evidence" }));
-    expect(within(drawer).getByText(location, { selector: "summary span" })).toBeVisible();
+    await user.click(within(drawer).getByTitle(location));
+    await user.click(within(drawer).getByText("Full location", { selector: "summary" }));
+    expect(within(drawer).getByText(location, { selector: "code" })).toBeVisible();
   });
 
   it("T-F04 offers to clear filters when the current scope has no matches", async () => {

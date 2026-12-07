@@ -7,6 +7,7 @@ import type { APIClient } from "../../../apps/web/api/client";
 import type { RecoveryBackup, RecoveryRestore } from "../../../apps/web/api/generated";
 import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeader } from "../../components/ui";
 import { createRecoveryAPI, type RecoveryAPI, type StartBackupInput, type StartRestoreInput } from "./api";
+import "./recovery-layout.css";
 
 type RetainedRecovery = Readonly<{
   backup: Readonly<{ id: string; retention_days: number; idempotency_key: string }> | null;
@@ -163,31 +164,33 @@ export function RecoveryOperationsView({ expectedScope, canWrite, fresh, onReaut
     setRetentionDays(30); setTargetEnvironment("recovery-rehearsal");
   };
   const unavailableLink = initialLink?.state === "invalid" || initialLink?.state === "scope_mismatch";
-  const backupAction = !fresh ? <Button disabled={!canWrite} onClick={onReauthenticate}>Reauthenticate to start backup</Button> : <Button variant="primary" disabled={!canWrite || busy || loading || reference !== null || retained.backup !== null || unavailableLink || backup !== null || !validRetentionDays(retentionDays)} onClick={() => void startBackup(false)}>Start signed backup</Button>;
-  return <div className="page">
-    <PageHeader eyebrow="Administration" title="Recovery operations" description="Create a signed tenant backup and validate it through an isolated restore rehearsal." actions={backupAction} />
+  const configuringBackup = canWrite && !unavailableLink && reference === null && retained.backup === null && backup === null;
+  const configuringRestore = canWrite && backup?.state === "succeeded" && restore === null && retained.restore === null && !reference?.restore;
+  const backupAction = configuringBackup && (!fresh ? <Button onClick={onReauthenticate}>Reauthenticate to start backup</Button> : <Button variant="primary" disabled={busy || loading || !validRetentionDays(retentionDays)} onClick={() => void startBackup(false)}>Start signed backup</Button>);
+  const viewingOperation = backup !== null || restore !== null || reference !== null;
+  return <div className="page recovery-page">
+    <PageHeader eyebrow="Administration" title="Recovery operations" description="Create a signed tenant backup and validate it through an isolated restore rehearsal." actions={backupAction || (viewingOperation && <Button disabled={busy || loading} onClick={() => void refresh()}>Refresh authoritative status</Button>)} />
     {unavailableLink && <p role="alert">{initialLink?.state === "scope_mismatch" ? "This recovery link belongs to a different scope." : "This recovery link is invalid."}</p>}
     {!canWrite && <p role="status">Recovery operations are read-only for this account.</p>}
-    <Card title="Backup settings"><Field label="Retention days" type="number" min={7} max={90} value={retentionDays} disabled={!canWrite || reference !== null || retained.backup !== null || backup !== null || busy || unavailableLink} onChange={(event) => setRetentionDays(Number(event.target.value))} /></Card>
+    {configuringBackup && <Card title="Backup settings"><Field label="Retention days" type="number" min={7} max={90} value={retentionDays} disabled={busy} onChange={(event) => setRetentionDays(Number(event.target.value))} /></Card>}
     {loading && <LoadingState label="Loading recovery state…" />}
     {!loading && backup === null && !error && !unavailableLink && <EmptyState title="No recovery operation in this scope" description="Start with a signed tenant backup." />}
     {backup && <RecoveryBackupCard value={backup} />}
-    {backup?.state === "succeeded" && <Card title="Restore rehearsal"><Field label="Recovery target" value={targetEnvironment} disabled={!canWrite || restore !== null || retained.restore !== null || Boolean(reference?.restore) || busy} onChange={(event) => setTargetEnvironment(event.target.value)} /><Button variant="primary" disabled={!canWrite || busy || restore !== null || retained.restore !== null || Boolean(reference?.restore) || (fresh && !validRecoveryTarget(targetEnvironment, expectedScope))} onClick={fresh ? () => void startRestore(false) : onReauthenticate}>{fresh ? "Start restore rehearsal" : "Reauthenticate to start restore"}</Button></Card>}
+    {configuringRestore && <Card title="Restore rehearsal"><Field label="Recovery target" value={targetEnvironment} disabled={busy} onChange={(event) => setTargetEnvironment(event.target.value)} /><Button variant="primary" disabled={busy || (fresh && !validRecoveryTarget(targetEnvironment, expectedScope))} onClick={fresh ? () => void startRestore(false) : onReauthenticate}>{fresh ? "Start restore rehearsal" : "Reauthenticate to start restore"}</Button></Card>}
     {restore && <RecoveryRestoreCard value={restore} />}
     {error && <p role="alert">{error}</p>}
     {ambiguous === "backup" && retained.backup && <Button disabled={!canWrite || busy} onClick={() => void startBackup(true)}>Retry retained backup</Button>}
     {ambiguous === "restore" && retained.restore && <Button disabled={!canWrite || busy || backup?.state !== "succeeded"} onClick={() => void startRestore(true)}>Retry retained restore</Button>}
-    {(backup !== null || restore !== null || reference !== null) && <Button disabled={busy || loading} onClick={() => void refresh()}>Refresh authoritative status</Button>}
     {(unavailableLink || reference !== null || retained.backup !== null) && <Button disabled={busy || loading} onClick={clearSelection}>Close recovery details</Button>}
   </div>;
 }
 
 function RecoveryBackupCard({ value }: { value: RecoveryBackup }) {
-  return <Card title={`Backup ${stateLabel(value.state)}`}><Badge tone={stateTone(value.state)}>{stateLabel(value.state)}</Badge><p>Reference {value.id}</p><p>Retention {value.retention_days} days · attempt {value.attempt}</p>{value.state === "failed" && <p role="alert">The backup did not complete. Review recovery worker health before retrying.</p>}</Card>;
+  return <Card title={`Backup ${stateLabel(value.state)}`} action={<Badge tone={stateTone(value.state)}>{stateLabel(value.state)}</Badge>}><p>Retention {value.retention_days} days · attempt {value.attempt}</p><p className="recovery-reference">Reference <code>{value.id}</code></p>{value.state === "failed" && <p role="alert">The backup did not complete. Review recovery worker health before retrying.</p>}</Card>;
 }
 
 function RecoveryRestoreCard({ value }: { value: RecoveryRestore }) {
-  return <Card title={`Restore ${stateLabel(value.state)}`}><Badge tone={stateTone(value.state)}>{stateLabel(value.state)}</Badge><p>Reference {value.id}</p><p>Target {value.target_environment} · attempt {value.attempt}</p>{value.observed_counts && <ul><li>{value.observed_counts.assets} assets</li><li>{value.observed_counts.findings} findings</li><li>{value.observed_counts.policies} policies</li></ul>}{value.cleanup_evidence?.state === "deleted" && <p>Temporary resources deleted</p>}{value.state === "failed_cleanup" && <p role="alert">Temporary recovery resources require manual cleanup. Follow the recovery runbook before another rehearsal.</p>}{value.state === "failed" && <p role="alert">The restore did not validate. Review recovery worker health and the public operation reference.</p>}</Card>;
+  return <Card title={`Restore ${stateLabel(value.state)}`} action={<Badge tone={stateTone(value.state)}>{stateLabel(value.state)}</Badge>}><p>Target {value.target_environment} · attempt {value.attempt}</p><p className="recovery-reference">Reference <code>{value.id}</code></p>{value.observed_counts && <ul className="recovery-counts"><li>{value.observed_counts.assets} assets</li><li>{value.observed_counts.findings} findings</li><li>{value.observed_counts.policies} policies</li></ul>}{value.cleanup_evidence?.state === "deleted" && <p>Temporary resources deleted</p>}{value.state === "failed_cleanup" && <p role="alert">Temporary recovery resources require manual cleanup. Follow the recovery runbook before another rehearsal.</p>}{value.state === "failed" && <p role="alert">The restore did not validate. Review recovery worker health and the public operation reference.</p>}</Card>;
 }
 
 function pollBackup(api: RecoveryAPI | null, initial: RecoveryBackup | null, delay: number, maximum: number, update: (value: RecoveryBackup) => void, fail: (message: string) => void): (() => void) | undefined {

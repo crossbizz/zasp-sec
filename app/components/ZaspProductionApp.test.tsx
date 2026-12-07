@@ -761,13 +761,14 @@ describe("production audit identity wiring", () => {
     });
     const view = render(<ZaspProductionApp />);
     try {
-      await screen.findByText("audit.original");
+      expect(await screen.findByText("Audit original")).toBeVisible();
       await userEvent.click(screen.getByRole("button", { name: "Next" }));
       await waitFor(() => expect(auditRequests).toHaveLength(2));
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Authorized scope" }), `${stagingWorkspace}/${stagingEnvironment}`);
       await waitFor(() => expect(screen.getByRole("combobox", { name: "Authorized scope" })).toHaveValue(`${stagingWorkspace}/${stagingEnvironment}`));
       await screen.findByLabelText("Action (exact)");
       expect(auditRequests[1].signal.aborted).toBe(true);
+      expect(screen.queryByText("Audit original")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.original")).not.toBeInTheDocument();
       expect(auditRequests).toHaveLength(2);
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Authorized scope" }), `${workspace}/${environment}`);
@@ -776,10 +777,11 @@ describe("production audit identity wiring", () => {
       expect(auditRequests).toHaveLength(2);
       expect(scopeMutations).toHaveLength(2);
       await act(async () => resolveOld(page("audit.obsolete")));
-      expect(await screen.findByText("audit.current")).toBeVisible();
+      expect(await screen.findByText("Audit current")).toBeVisible();
       expect(auditRequests).toHaveLength(3);
       expect(auditRequests[2].headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
       expect(Object.fromEntries(new URL(auditRequests[2].url).searchParams)).toEqual({ limit: "50" });
+      expect(screen.queryByText("Audit obsolete")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.obsolete")).not.toBeInTheDocument();
     } finally { view.unmount(); await act(async () => resolveOld(page("audit.obsolete"))); }
   });
@@ -794,9 +796,10 @@ describe("production audit identity wiring", () => {
       throw new Error(`Unexpected request ${path}`);
     });
     render(<ZaspProductionApp />);
-    await screen.findByText("audit.private");
+    expect(await screen.findByText("Audit private")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByRole("heading", { name: "Sign in to Zasp" })).toBeVisible();
+    expect(screen.queryByText("Audit private")).not.toBeInTheDocument();
     expect(screen.queryByText("audit.private")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
   });
@@ -815,15 +818,17 @@ describe("production audit identity wiring", () => {
     });
     render(<ZaspProductionApp />);
     try {
-      await screen.findByText("audit.original");
+      expect(await screen.findByText("Audit original")).toBeVisible();
       await userEvent.click(screen.getByRole("button", { name: "Next" }));
       await waitFor(() => expect(requests).toHaveLength(2));
       await userEvent.click(screen.getByRole("button", { name: "Invalidate test query cache" }));
       expect(requests[1].signal.aborted).toBe(true);
+      expect(screen.queryByText("Audit original")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.original")).not.toBeInTheDocument();
       await act(async () => resolveOld(page("audit.late")));
-      expect(await screen.findByText("audit.current")).toBeVisible();
+      expect(await screen.findByText("Audit current")).toBeVisible();
       expect(new URL(requests[2].url).searchParams.has("cursor")).toBe(false);
+      expect(screen.queryByText("Audit late")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.late")).not.toBeInTheDocument();
     } finally { await act(async () => resolveOld(page("audit.late"))); }
   });
@@ -851,7 +856,7 @@ describe("production audit identity wiring", () => {
     });
     render(<ZaspProductionApp />);
     try {
-      await screen.findByText("audit.original");
+      expect(await screen.findByText("Audit original")).toBeVisible();
       expect(auditRequests[0].headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
       expect(auditRequests[0].headers.has("X-CSRF-Token")).toBe(false);
       await userEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -863,10 +868,12 @@ describe("production audit identity wiring", () => {
       await act(async () => { releaseScopeResponse(); });
       await waitFor(() => expect(auditRequests[1].signal.aborted).toBe(true));
       await act(async () => resolveOld(page("audit.late")));
-      expect(await screen.findByText("audit.revalidated")).toBeVisible();
+      expect(await screen.findByText("Audit revalidated")).toBeVisible();
       expect(new URL(auditRequests[2].url).searchParams.has("cursor")).toBe(false);
+      expect(screen.queryByText("Audit original")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.original")).not.toBeInTheDocument();
       await act(async () => resolveOld(page("audit.late")));
+      expect(screen.queryByText("Audit late")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.late")).not.toBeInTheDocument();
       expect(screen.getByText("Audit exports unavailable")).toBeVisible();
       expect(screen.queryByRole("button", { name: /export|reauthenticate/i })).not.toBeInTheDocument();

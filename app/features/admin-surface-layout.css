@@ -2,6 +2,13 @@
 .identity-access .identity-grid h2[id] {
   scroll-margin-top: calc(var(--topbar) + 16px);
 }
+.identity-access :is(.identity-list small, .identity-grid p, .member-form p) { overflow-wrap: anywhere; }
+.identity-scim-credential { display: grid; justify-items: start; gap: 8px; }
+.identity-scim-credential code { min-width: 0; max-width: 100%; max-height: 10rem; overflow: auto; overflow-wrap: anywhere; user-select: all; }
+.identity-scim-credential [role="status"]:empty { margin-top: -8px; }
+.identity-access .identity-form-row:has(> .field:first-child + .button:last-child) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
 .release-checks-table.data-table {
   table-layout: fixed;
   white-space: normal;
@@ -11,6 +18,11 @@
 .release-checks-table th[scope="col"]:first-child { width: 25%; }
 .admin-status-table.data-table { white-space: normal; }
 .admin-status-table :is(th, td) { overflow-wrap: anywhere; }
+.admin-status-table tbody th[scope="row"], .release-checks-table tbody th[scope="row"] {
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+}
 
 .identity-grid .member-directory { grid-column: 1 / -1; min-width: 0; }
 .member-directory .card__header { align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -35,6 +47,8 @@
 .member-table th[scope="row"] { background: var(--surface); color: var(--text); }
 .member-table th[scope="row"] small { margin-top: 3px; font-size: .8125rem; }
 @media (max-width: 660px) {
+  .identity-access .identity-form-row:has(> .field:first-child + .button:last-child) { grid-template-columns: minmax(0, 1fr); }
+  .identity-access .identity-form-row:has(> .field:first-child + .button:last-child) .button { justify-self: start; }
   .member-directory .member-table { display: block; }
   .member-table thead {
     position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
@@ -52,4 +66,19 @@
     content: attr(data-label); display: block; font-size: .75rem; color: var(--muted);
   }
   .member-table td:last-child:has(button) { grid-column: 1 / -1; }
+  :is(.admin-status-table, .release-checks-table) { display: block; }
+  :is(.admin-status-table, .release-checks-table) thead {
+    position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  :is(.admin-status-table, .release-checks-table) tbody { display: block; }
+  :is(.admin-status-table, .release-checks-table) tbody tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px 16px; gap: 8px 12px; border-top: 1px solid var(--border);
+  }
+  :is(.admin-status-table, .release-checks-table) tbody :is(th[scope="row"], td) { height: auto; padding: 0; border: 0; }
+  :is(.admin-status-table, .release-checks-table) th[scope="row"] { grid-column: 1 / -1; }
+  :is(.admin-status-table, .release-checks-table) td[data-label]::before {
+    content: attr(data-label); display: block; font-size: .75rem; color: var(--muted);
+  }
 }

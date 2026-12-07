@@ -154,17 +154,18 @@ button.metric:hover { background: var(--hover); }
 .drawer__navigation { flex: none; min-width: 0; }
 .drawer__navigation .tabs { min-height: 44px; gap: 18px; padding-inline: var(--detail-gutter); }
 .drawer__navigation .tabs button { padding-block: 10px 9px; }
-.drawer__body { min-height: 0; flex: 1; padding: 20px var(--detail-gutter) 24px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.drawer__body { min-width: 0; min-height: 0; flex: 1; padding: 20px var(--detail-gutter) 24px; overflow-y: auto; overflow-wrap: anywhere; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .drawer__footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px var(--detail-gutter); border-top: 1px solid var(--border); background: var(--surface); }
 .drawer :is(.drawer__body, .drawer__footer) > .button, .drawer__footer .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .detail-panels, .detail-panels > [role="tabpanel"] { min-width: 0; }
 .detail-panels > [role="tabpanel"]:focus-visible { outline-offset: 4px; }
-.modal-layer { position: fixed; z-index: 90; inset: 0; display: grid; place-items: center; padding: 22px; }
-.modal { position: relative; z-index: 95; width: min(620px, 96vw); max-height: calc(100vh - 44px); display: flex; flex-direction: column; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow-overlay); animation: modal-in .18s ease-out; overflow: hidden; }
-.modal--large { width: min(1060px, 96vw); }
-.modal--full { width: min(1480px, 98vw); height: calc(100vh - 40px); }
-.modal__body { min-height: 0; padding: 20px; overflow-y: auto; overscroll-behavior: contain; flex: 1; }
-.modal__footer { min-height: 68px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; padding: 13px 20px; border-top: 1px solid var(--border); }
+.modal-layer { position: fixed; z-index: 90; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 22px; }
+.modal { position: relative; z-index: 95; min-width: 0; width: min(620px, 100%); max-height: calc(100dvh - 44px); display: flex; flex-direction: column; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow-overlay); animation: modal-in .18s ease-out; overflow: hidden; }
+.modal--large { width: min(1060px, 100%); }
+.modal--full { width: min(1480px, 100%); height: calc(100dvh - 44px); }
+.modal__body { min-width: 0; min-height: 0; padding: 20px var(--detail-gutter); overflow-y: auto; overflow-wrap: anywhere; overscroll-behavior: contain; flex: 1; }
+.modal__footer { flex: none; min-height: 68px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; padding: 13px var(--detail-gutter); border-top: 1px solid var(--border); }
+.modal__body pre, .drawer__body pre { max-inline-size: 100%; overflow-x: auto; }
 .modal__footer .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .toast { position: fixed; z-index: 110; right: 22px; bottom: 22px; display: flex; align-items: center; gap: 9px; min-width: 260px; max-width: 420px; padding: 12px 14px; border-radius: 9px; color: white; box-shadow: 0 12px 35px rgba(25, 28, 36, .22); }
 .toast--success { background: var(--green-bg); color: var(--green); border: 1px solid var(--green); }
@@ -347,7 +348,7 @@ button.metric:hover { background: var(--hover); }
 .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; }
 .session-types { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .production-app .card > form > p { margin: 16px 0; color: var(--muted); font-size: 13px; line-height: 20px; }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .control-option { max-width: 780px; display: flex; gap: 12px; align-items: flex-start; padding: 15px 0; border-bottom: 1px solid var(--border); }
 .control-option input { width: 19px; height: 19px; accent-color: var(--brand); }
 .control-option span { display: flex; flex-direction: column; gap: 7px; }

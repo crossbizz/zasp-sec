@@ -414,6 +414,7 @@ describe("production typed inventory API", () => {
     expect(screen.getByLabelText("Owner")).toHaveValue("security");
     await user.click(screen.getByRole("button", { name: "Save ownership" }));
     await waitFor(() => expect(updateAgent).toHaveBeenCalledWith(ids.first, 1, { owner: "security", team: "platform", tags: ["critical", "production"] }, expect.stringMatching(/^agent_/)));
+    expect(await screen.findByText("Ownership saved.")).toBeVisible();
     await user.click(screen.getByRole("tab", { name: "Overview" }));
     const overview = screen.getByRole("region", { name: "Record summary" });
     expect(within(overview).getByText("security")).toBeVisible();

@@ -22,6 +22,7 @@ import { useRetainedWorkflowMutation } from "./useRetainedWorkflowMutation";
 import { Time } from "../../components/time";
 import { isSaaSCallback } from "./saasSignIn";
 import { ConnectorCatalog } from "./ConnectorCatalog";
+import "./integration-layout.css";
 import { organizationPlanQuery, planConnectionUsage } from "../identity/OrganizationPlanView";
 import { organizationPlanMessage } from "../identity/organization-plan-errors";
 import { planPath } from "../../domain/production-routes";
@@ -157,7 +158,7 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
 	const simulate = () => selected && void run(async () => {
 		setSimulation({ status: "loading" });
 		try { setSimulation({ status: "success", value: await api.simulatePolicy(selected.value.id) }); }
-		catch (error) { setSimulation({ status: "error" }); throw error; }
+		catch { setSimulation({ status: "error" }); }
 	});
   const createDraft = (value: Policy) => void run(async () => {
     if (!canWrite || value.rollout !== "draft" || busy || mutation.isUnresolved) return;
@@ -174,15 +175,15 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
   const policyIDValid = /^policy-[a-z0-9-]+$/.test(policyID);
 
   const locked = busy || mutation.isUnresolved;
-  const notice = <><FeedbackLine value={feedback} />{mutation.canRetry && <div className="policy-retry" role="alert">
+  const notice = (feedback || mutation.canRetry) && <div className="policy-feedback"><FeedbackLine value={feedback} />{mutation.canRetry && <div className="policy-retry" role="alert">
     The response was lost. The exact operation and idempotency key are retained.
     <Button disabled={busy} onClick={retryMutation}>Retry retained policy operation</Button>
-  </div>}</>;
+  </div>}</div>;
 
   return <div className="page policies-page">
     <PageHeader title="Policies" description="Manage rules that monitor or block runtime actions in this environment."
       actions={canWrite && <Button variant="primary" disabled={locked} onClick={() => { setFeedback(null); setCreating(true); }}>Create policy</Button>} />
-    {!creating && notice}
+    {!creating && !selected && notice}
     <QueryBoundary status={query.status} label="policies" onRetry={query.retry} disabled={mutation.isUnresolved} />
     {selected && <Card title={<h2 ref={policyHeading} tabIndex={-1}>{selected.value.name}</h2>}
       action={<Button variant="ghost" disabled={busy} onClick={() => { setSelected(null); setConfirmDelete(false); }}>Close policy details</Button>}>
@@ -219,6 +220,7 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
             </div>
           </div> },
         ]} />
+        {!creating && notice}
       </div>
     </Card>}
     <SectionTabs key={initialAgent ?? "all-policies"} initial={initialAgent ? "purpose" : "rules"} sections={[
@@ -629,11 +631,12 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
   const connectionCount = plan ? planConnectionUsage(plan) : 0;
   const discoveryWriteAllowed = Boolean(discoveryPlanEnabled && canWrite && selected?.value.status === "active" && isFirstPartyConnector(selected.value.connector_key) && selectedManifest?.actions.includes("inventory_read"));
   const manualSyncAllowed = discoveryWriteAllowed && freshness.status === "success" && syncs.status === "success";
+  const configurationChanged = selected !== null && (name !== selected.value.name || Object.entries(configuration).some(([key, value]) => value !== selected.value.configuration[key]));
   return (
-    <div className="page">
+    <div className="page integrations-page">
       <PageHeader
         title="Integrations"
-        description="Durable connector configuration, provider authorization, and automatic inventory discovery."
+        description="Connect data sources, verify provider access, and check discovery syncs."
       />
       {plan && plan.status !== "legacy" && <Card title="Organization connection capacity">
         <p><strong>{connectionCount} of {plan.limits.discovery_connections} connections used</strong> ({plan.usage.reserved_connections} reserved)</p>
@@ -680,7 +683,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         ) : (integrations.status === "empty" || integrations.status === "success") && (!requireCatalogMatch || catalogReady) ? (
           <EmptyState
             title="No integrations"
-            description={discoveryPlanEnabled && canWrite ? "Choose a provider under Add a source to connect this environment." : discoveryPlanEnabled ? "Ask an environment administrator to connect a Nango source for this environment." : undefined}
+            description={discoveryPlanEnabled && canWrite ? "Choose a provider under Add a source to connect this environment." : discoveryPlanEnabled ? "Ask an environment administrator to connect a Nango source for this environment." : "Hosted discovery is unavailable on this organization’s plan."}
           />
         ) : null}
       </Card>
@@ -726,7 +729,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         }
       >
         {manifest && (
-          <div className="form-stack">
+          <div className="form-stack integration-dialog">
             {!mutation.canRetry && <FeedbackLine value={feedback} />}
             {mutation.canRetry && (
               <p role="alert">
@@ -797,18 +800,13 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
                   </Button>
                 )}
                 {oauthAuthorizationCandidate && selected?.value.connector_key === SAAS_CONNECTOR_KEY && !fresh && session?.status === "authenticated" && <Button onClick={session.reauthenticate}>Reauthenticate to start sign-in</Button>}
-                {activeSignIn && <section aria-label="Provider sign-in">
-                  <a href={activeSignIn.authorization.authorization_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Continue to provider</a>
-                  <p>Complete sign-in in the provider tab, then return here.</p>
-                  <Button variant="primary" disabled={busy || mutation.isUnresolved} onClick={finishSignIn}>Finish sign-in</Button>
-                  <Button disabled={busy || mutation.isUnresolved || !fresh} onClick={authorizeOAuth}>Start a new sign-in</Button>
-                </section>}
-                <Button
-                  disabled={busy || mutation.isUnresolved}
+                {(configurationChanged || mutation.isUnresolved) && <Button
+                  variant={configurationChanged && !activeSignIn && !referenceAuthorizationCandidate && !oauthAuthorizationCandidate ? "primary" : "secondary"}
+                  disabled={busy || mutation.isUnresolved || !configurationChanged || !name.trim()}
                   onClick={update}
                 >
                   Save changes
-                </Button>
+                </Button>}
                 <Button
                   variant="danger"
                   disabled={busy || mutation.isUnresolved}
@@ -822,7 +820,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         }
       >
         {visibleSelected && (
-          <div className="form-stack">
+          <div className="form-stack integration-dialog">
             {pendingReferenceConflict ? (
               <>
                 <FeedbackLine value={feedback} />
@@ -885,38 +883,46 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
                   )}
                 </p>
               )}
-            <p>
-              <Badge tone="info">{visibleSelected.value.status}</Badge> Version{" "}
-              {visibleSelected.version}
-            </p>
-            <Field
-              label="Integration name"
-              value={selected ? name : visibleSelected.value.name}
-              disabled={!canWrite || mutation.isUnresolved}
-              onChange={(event) => setName(event.target.value)}
-            />
-            {Object.entries(visibleConfiguration).map(([key, value]) => {
-              const reference = key.endsWith("_reference");
-              // The platform of a saas integration is what the integration is; it is not edited.
-              const fixed = visibleSelected.value.connector_key === SAAS_CONNECTOR_KEY && key === "platform";
-              return (
-                <Field
-                  key={key}
-                  label={key.replaceAll("_", " ")}
-                  value={reference ? "Configured reference" : value}
-                  disabled={!canWrite || mutation.isUnresolved || reference || fixed}
-                  onChange={
-                    reference
-                      ? undefined
-                      : (event) =>
-                          setConfiguration((current) => ({
-                            ...current,
-                            [key]: event.target.value,
-                          }))
-                  }
-                />
-              );
-            })}
+            <p className="integration-meta"><Badge tone={visibleSelected.value.status === "active" ? "success" : "neutral"}>{titleCase(visibleSelected.value.status.replaceAll("_", " "))}</Badge> Version {visibleSelected.version}</p>
+            {activeSignIn && <section className="integration-sign-in" aria-label="Provider sign-in">
+              <h3>Provider sign-in</h3>
+              <p>Complete sign-in in the provider tab, then return here.</p>
+              <a href={activeSignIn.authorization.authorization_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Continue to provider</a>
+              <div className="button-row">
+                <Button variant="primary" disabled={busy || mutation.isUnresolved} onClick={finishSignIn}>Finish sign-in</Button>
+                <Button disabled={busy || mutation.isUnresolved || !fresh} onClick={authorizeOAuth}>Start a new sign-in</Button>
+              </div>
+            </section>}
+            <div className="integration-configuration">
+              <Field
+                label="Integration name"
+                value={selected ? name : visibleSelected.value.name}
+                disabled={!canWrite || mutation.isUnresolved}
+                onChange={(event) => setName(event.target.value)}
+              />
+              {Object.entries(visibleConfiguration).map(([key, value]) => {
+                const reference = key.endsWith("_reference");
+                // The platform of a saas integration is what the integration is; it is not edited.
+                const fixed = visibleSelected.value.connector_key === SAAS_CONNECTOR_KEY && key === "platform";
+                return (
+                  <Field
+                    key={key}
+                    label={key.replaceAll("_", " ")}
+                    value={reference ? "Configured reference" : value}
+                    disabled={!canWrite || mutation.isUnresolved || reference || fixed}
+                    onChange={
+                      reference
+                        ? undefined
+                        : (event) =>
+                            setConfiguration((current) => ({
+                              ...current,
+                              [key]: event.target.value,
+                            }))
+                    }
+                  />
+                );
+              })}
+            </div>
             <p>
               {isSaaSSignInPending(visibleSelected.value, selectedManifest)
                 ? "Sign in to the platform to connect this integration. The provider's credentials stay with Nango and are never returned to this browser."
@@ -994,28 +1000,25 @@ function IntegrationDiscoveryPanel({ freshness, schedule, syncs, syncDetail, cad
 }) {
   const cadenceValue = Number(cadence);
   const cadenceValid = Number.isSafeInteger(cadenceValue) && cadenceValue >= 300 && cadenceValue <= 2_678_400;
-  return <section aria-label="Automatic discovery" className="form-stack">
-    <h3>Automatic discovery</h3>
-    <Button disabled={locked || freshness.status === "loading" || syncs.status === "loading"} onClick={onRefresh}>Refresh discovery status</Button>
+  return <section aria-label="Automatic discovery" className="form-stack integration-discovery">
+    <div className="integration-section-heading">
+      <h3>Automatic discovery</h3>
+      <div className="button-row">
+        {canSync && <Button variant="primary" disabled={locked} onClick={onSync}>Sync inventory now</Button>}
+        <Button disabled={locked || freshness.status === "loading" || syncs.status === "loading"} onClick={onRefresh}>Refresh discovery status</Button>
+      </div>
+    </div>
     {freshness.status === "loading" && <p>Loading discovery freshness…</p>}
     {freshness.status === "error" && <p>Discovery freshness is unavailable.</p>}
-    {freshness.status === "success" && freshness.value && <div aria-label="Projection freshness">
+    {freshness.status === "success" && freshness.value && <div className="integration-projections" aria-label="Projection freshness">
       <p>Risk projection: {freshness.value.value.projections.risk.state}</p>
       <p>Graph projection: {freshness.value.value.projections.graph.state}</p>
       <p>Search projection: {freshness.value.value.projections.search.state}</p>
-      {freshness.value.value.last_good && <p>Last good inventory: {freshness.value.value.last_good.discovered_count} discovered · {freshness.value.value.last_good.changed_count} changed · {freshness.value.value.last_good.removed_count} removed</p>}
+      {freshness.value.value.last_good && <p className="integration-last-sync">Last good inventory: {freshness.value.value.last_good.discovered_count} discovered · {freshness.value.value.last_good.changed_count} changed · {freshness.value.value.last_good.removed_count} removed</p>}
     </div>}
     {freshness.status === "success" && freshness.value && freshness.value.value.coverage_gaps.length > 0 && <>
       <h4>Agent discovery coverage</h4>
       <ul aria-label="Agent discovery coverage">{freshness.value.value.coverage_gaps.map((gap) => <li key={gap.service}>{coverageGapText(gap)}</li>)}</ul>
-    </>}
-    {canSync && <Button variant="primary" disabled={locked} onClick={onSync}>Sync inventory now</Button>}
-    <h3>Automatic sync schedule</h3>
-    {schedule.status === "loading" && <p>Loading automatic sync schedule…</p>}
-    {schedule.status === "error" && <p>Automatic sync schedule is unavailable.</p>}
-    {schedule.status === "success" && <>
-      {schedule.value ? <><p>Every {schedule.value.value.cadence_seconds} seconds · {schedule.value.value.time_zone}</p><p>Schedule state: {schedule.value.value.state}</p></> : <p>No automatic sync schedule.</p>}
-      {canWrite && <div className="form-stack"><Field label="Automatic sync cadence seconds" value={cadence} disabled={locked} onChange={(event) => onCadence(event.target.value)} /><div className="button-row"><Button disabled={locked || !cadenceValid} onClick={() => onSaveSchedule()}>Save automatic sync</Button>{schedule.value && <Button disabled={locked || !cadenceValid} onClick={() => onSaveSchedule(schedule.value?.value.state === "enabled" ? "disabled" : "enabled")}>{schedule.value.value.state === "enabled" ? "Disable" : "Enable"} automatic sync</Button>}{schedule.value && <Button variant="danger" disabled={locked} onClick={onDeleteSchedule}>Delete automatic sync</Button>}</div></div>}
     </>}
     <h3>Sync history</h3>
     {syncs.status === "loading" && <p>Loading sync history…</p>}
@@ -1024,6 +1027,15 @@ function IntegrationDiscoveryPanel({ freshness, schedule, syncs, syncDetail, cad
     {syncDetail.status === "loading" && <p>Loading sync detail…</p>}
     {syncDetail.status === "error" && <p>Sync detail is unavailable.</p>}
     {syncDetail.status === "success" && syncDetail.value && <p>Sync detail: {syncDetail.value.value.status} · {syncDetail.value.value.discovered_count} discovered · {syncDetail.value.value.changed_count} changed · {syncDetail.value.value.removed_count} removed</p>}
+    {schedule.status === "loading" && <p>Loading automatic sync schedule…</p>}
+    {schedule.status === "error" && <p>Automatic sync schedule is unavailable.</p>}
+    {schedule.status === "success" && <details className="integration-schedule">
+      <summary>Automatic sync schedule <span>{schedule.value ? `Every ${schedule.value.value.cadence_seconds} seconds · ${schedule.value.value.time_zone}` : "No automatic sync schedule."}</span></summary>
+      <div className="form-stack">
+        {schedule.value ? <p>Schedule state: {schedule.value.value.state}</p> : <p>Inventory syncs start manually until a schedule is enabled.</p>}
+        {canWrite && <><Field label="Automatic sync cadence seconds" value={cadence} disabled={locked} onChange={(event) => onCadence(event.target.value)} /><div className="button-row"><Button variant="primary" disabled={locked || !cadenceValid} onClick={() => onSaveSchedule()}>Save automatic sync</Button>{schedule.value && <Button disabled={locked || !cadenceValid} onClick={() => onSaveSchedule(schedule.value?.value.state === "enabled" ? "disabled" : "enabled")}>{schedule.value.value.state === "enabled" ? "Disable" : "Enable"} automatic sync</Button>}{schedule.value && <Button variant="danger" disabled={locked} onClick={onDeleteSchedule}>Delete automatic sync</Button>}</div></>}
+      </div>
+    </details>}
   </section>;
 }
 

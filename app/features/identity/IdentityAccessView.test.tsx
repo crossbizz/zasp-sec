@@ -98,6 +98,20 @@ describe("Identity & Access product surface", () => {
     expect(screen.getByText("No roles")).toBeInTheDocument();
   });
 
+  it("copies a newly created SCIM credential and clears it from view when hidden", async () => {
+    const user = userEvent.setup();
+    render(<IdentityAccessView api={fixtureAPI()} />);
+    await user.type(await screen.findByLabelText("SCIM display name"), "New SCIM provider");
+    await user.click(screen.getByRole("button", { name: "Add SCIM connection" }));
+    const credential = await screen.findByRole("region", { name: "New SCIM credential" });
+    await user.click(within(credential).getByRole("button", { name: "Copy token" }));
+    expect(await navigator.clipboard.readText()).toBe("scim_bearer_token_recoverable");
+    expect(await within(credential).findByText("Token copied to clipboard.")).toBeVisible();
+    await user.click(within(credential).getByRole("button", { name: "Hide token" }));
+    expect(screen.queryByText("scim_bearer_token_recoverable")).not.toBeInTheDocument();
+    expect(screen.getByText("New SCIM provider")).toBeVisible();
+  });
+
   it("renders one stable product error and atomically changes a member role", async () => {
     const user = userEvent.setup();
     const updateMemberRole = vi.fn(fixtureAPI().updateMemberRole);

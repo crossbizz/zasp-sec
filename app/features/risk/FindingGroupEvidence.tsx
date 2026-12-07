@@ -8,6 +8,7 @@ import { Time } from "../../components/time";
 import { Button, Field } from "../../components/ui";
 import { activityLink, type ActivityScope } from "../../domain/activity-links";
 import { FindingOccurrenceActions, type OccurrenceControls } from "./FindingOccurrenceActions";
+import { compactFindingLocation } from "./finding-location";
 
 const dispositions = { active: "Active", auto_ignored: "Auto-ignored", accepted_exception: "Accepted exception", verified: "Verified" } as const;
 
@@ -41,9 +42,13 @@ export function FindingGroupEvidence({ finding, selectedOccurrence, controls }: 
   const paged = usePagedRows(ordered, occurrence => occurrence.location, 6);
   return <section className="risk-detail-section" aria-label="Occurrences">
     <h3>Occurrences</h3>
-    {ordered.length === 0 ? <p>No individual observations were recorded for this finding.</p> : ordered.map(occurrence =>
-      <details key={occurrence.id} className="risk-detail-disclosure" hidden={!paged.rows.includes(occurrence)} open={occurrence.id === selectedOccurrence ? true : undefined}>
-        <summary><span>{occurrence.location}</span><small>{findingSurfaces[occurrence.surface]} · {dispositions[occurrence.disposition]}</small></summary>
+    {ordered.length === 0 ? <p>No individual observations were recorded for this finding.</p> : ordered.map(occurrence => {
+      const location = compactFindingLocation(occurrence.location);
+      return <details key={occurrence.id} className="risk-detail-disclosure" hidden={!paged.rows.includes(occurrence)} open={occurrence.id === selectedOccurrence ? true : undefined}>
+        <summary title={occurrence.location}><span>{location}</span><small>{findingSurfaces[occurrence.surface]} · {dispositions[occurrence.disposition]}</small></summary>
+        {location !== occurrence.location && <details className="risk-detail-full-location">
+          <summary>Full location</summary><code>{occurrence.location}</code>
+        </details>}
         <dl className="detail-facts">
           <div><dt>Occurrence ID</dt><dd><code>{occurrence.id}</code></dd></div>
           <div><dt>Original severity</dt><dd>{occurrence.original_severity ?? findingPriorities[occurrence.severity]}</dd></div>
@@ -58,8 +63,8 @@ export function FindingGroupEvidence({ finding, selectedOccurrence, controls }: 
           {occurrence.evidence_ids.map(id => <li key={id}><code>{id}</code></li>)}
         </ul>}
         {controls && <FindingOccurrenceActions finding={finding} occurrence={occurrence} controls={controls} />}
-      </details>
-    )}
+      </details>;
+    })}
     <TablePagination paged={paged} label="Occurrences" />
   </section>;
 }

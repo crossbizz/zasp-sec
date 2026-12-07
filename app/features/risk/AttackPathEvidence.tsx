@@ -7,6 +7,7 @@ import { RelationshipExplorer } from "./RelationshipExplorer";
 import type { RelationshipReader } from "../../../apps/web/api/relationship-graph";
 import type { AttackPath, BreakOption } from "../../../apps/web/api/generated";
 import { EvidenceGraph, type EvidenceEdge } from "../../components/EvidenceGraph";
+import { Button } from "../../components/ui";
 import type { PathNode, ProductionRiskAPI } from "./api";
 
 function pathNodeLabel(node: PathNode): string {
@@ -62,11 +63,12 @@ export function FindingRelationshipEvidence({ pathID, agentID, agentName, api, .
   </>;
 }
 
-export function PathBreakOptions({ options, nodes, error }: {
-  options: readonly BreakOption[] | null; nodes: Readonly<Record<string, PathNode>>; error: string | null;
+export function PathBreakOptions({ options, nodes, error, onRetry }: {
+  options: readonly BreakOption[] | null; nodes: Readonly<Record<string, PathNode>>; error: string | null; onRetry: () => void;
 }) {
   return <section className="risk-detail-section" aria-label="Break path"><h3>Break path</h3>
-    {error ? <p role="alert">{error}</p> : options === null ? <p role="status">Loading break options…</p>
+    {error ? <div className="risk-detail-feedback"><p role="alert">{error}</p><Button type="button" onClick={onRetry}>Retry break options</Button></div>
+      : options === null ? <p role="status">Loading break options…</p>
       : options.length === 0 ? <p>No deterministic break options are available.</p>
       : options.map(option => <details className="risk-detail-disclosure" key={option.kind + option.target_id}>
         <summary>{option.rank}. {option.kind === "remove_node" ? "Remove node" : "Enforce policy"} at {nodes[option.target_id]?.name ?? option.target_id}</summary>

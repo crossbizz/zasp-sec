@@ -6921,21 +6921,35 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   const scopePredicate = `sensor_row.organization_id='pid_10000001-0000-4000-8000-000000000001' AND sensor_row.workspace_id='pid_10000002-0000-4000-8000-000000000002' AND sensor_row.environment_id='pid_10000003-0000-4000-8000-000000000003'`;
   await navigateBrowser(cdp, `${publicOrigin}/integrations/sensors`);
   await waitForBrowserText(cdp, /Runtime sensors/);
-  await waitForBrowserText(cdp, /No runtime sensors/);
+  await waitForBrowserText(cdp, /Set up your first runtime sensor/);
   await clickBrowserText(cdp, "Enroll sensor");
   await waitForBrowserText(cdp, /Enroll runtime sensor/);
   await fillBrowserLabel(cdp, "Sensor name", "Production E2E sensor");
   await selectBrowserOption(cdp, "Sensor kind", "Tetragon");
   await selectBrowserOption(cdp, "Collection mode", "Metadata only");
   await clickBrowserText(cdp, "Create enrollment");
-  await waitForBrowserText(cdp, /Sensor enrollment created\. Copy the token before closing\./);
-  await waitForBrowserText(cdp, /Copy this token now/);
-  const helmBoundary = await waitForBrowserText(cdp, /Helm deployment boundary/);
-  assert.equal(helmBoundary.includes("sensorAgent.enabled=true"), true);
-  assert.equal(helmBoundary.includes("sensorAgent.tokenSecretName=<pre-created-secret-name>"), true);
-  assert.doesNotMatch(helmBoundary, /--set sensorAgent\.token=/);
   let firstCredential = await waitForBrowserTextMatch(cdp, sensorCredentialPattern);
   assert.equal(firstCredential.length, 81, "sensor enrollment token did not use the exact v1 wire shape");
+  const helmSetup = await cdp.send("Runtime.evaluate", {
+    expression: String.raw`(() => {
+      const dialog = document.querySelector('[role="dialog"][aria-label="Sensor enrollment created"]');
+      const setup = [...(dialog?.querySelectorAll('summary') ?? [])].find((summary) => summary.textContent?.trim() === "Helm setup instructions");
+      if (!setup) return null;
+      if (!setup.parentElement.open) setup.click();
+      const command = dialog.querySelector('[aria-label="Helm deployment command"]')?.textContent ?? "";
+      const actions = Array.from(dialog.querySelectorAll('button'), (button) => button.textContent?.trim());
+      return {
+        tokenCopy: actions.includes("Copy token"),
+        commandCopy: actions.includes("Copy deployment command"),
+        enabled: /sensorAgent\.enabled=true/.test(command),
+        secretName: /sensorAgent\.tokenSecretName=/.test(command),
+        binding: /sensorAgent\.enrollmentBinding=[0-9a-f]{64}/.test(command),
+        rawCredential: /zasp_sensor_v1\.|--set(?:-string)? sensorAgent\.token=/.test(command),
+      };
+    })()`,
+    returnByValue: true,
+  });
+  assert.deepEqual(helmSetup.result?.value, { tokenCopy: true, commandCopy: true, enabled: true, secretName: true, binding: true, rawCredential: false });
 
   const createdWitness = await command(path.join(postgresBin, "psql"), [dsn, "-At", "-c", `SELECT concat_ws('|',sensor_row.id,sensor_row.state,sensor_row.version,sensor_row.mode,count(token_row.id),min(token_row.token_generation),min(octet_length(token_row.locator_digest)),min(octet_length(token_row.salt)),min(octet_length(token_row.token_hash)),(SELECT count(*) FROM zasp_runtime_sensor_mutations mutation WHERE mutation.sensor_id=sensor_row.id AND mutation.result::text LIKE '%zasp_sensor_v1.%')) FROM zasp_sensors sensor_row JOIN zasp_sensor_tokens token_row ON (token_row.organization_id,token_row.workspace_id,token_row.environment_id,token_row.sensor_id)=(sensor_row.organization_id,sensor_row.workspace_id,sensor_row.environment_id,sensor_row.id) WHERE ${scopePredicate} AND sensor_row.name='Production E2E sensor' GROUP BY sensor_row.organization_id,sensor_row.workspace_id,sensor_row.environment_id,sensor_row.id,sensor_row.state,sensor_row.version,sensor_row.mode;`]);
   const [sensorID, ...createdAuthority] = createdWitness.stdout.trim().split("|");
@@ -6943,6 +6957,15 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   assert.deepEqual(createdAuthority, ["pending", "1", "metadata_only", "1", "1", "32", "32", "32", "0"], "sensor enrollment did not persist only exact hashed token authority");
   const enrollmentPersistence = await browserStorageHistoryAndCaches(cdp);
   assert.doesNotMatch(JSON.stringify(enrollmentPersistence), sensorCredentialPattern, "one-time enrollment token entered persistent browser state");
+
+  await clickBrowserText(cdp, "Check heartbeat");
+  await waitForBrowserTextMissing(cdp, firstCredential);
+  await waitForBrowserAction(cdp, `(() => {
+    const dialog = document.querySelector('[role="dialog"][aria-label="Production E2E sensor"]');
+    const actions = Array.from(dialog?.querySelectorAll('button:not([disabled])') ?? [], (button) => button.textContent?.trim());
+    return dialog?.innerText.includes('Awaiting the first heartbeat.') && actions.includes('Rotate enrollment token') && actions.includes('Delete sensor');
+  })()`);
+  await clickBrowserText(cdp, "Close");
 
   const [, firstLocatorValue, firstSecretValue] = firstCredential.split(".");
   const firstLocator = Buffer.from(firstLocatorValue, "base64url");
@@ -6952,8 +6975,6 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   await command(path.join(postgresBin, "psql"), [dsn, "-At", "-v", "ON_ERROR_STOP=1"], { input: `SELECT zasp_runtime_sensor_heartbeat(decode('${firstLocator.toString("hex")}','hex'),decode('${firstSecret.toString("hex")}','hex'),'event-ingest',1,'healthy','["file","network","process"]'::jsonb,'6.8.0',true,125,0);` });
   firstLocator.fill(0);
   firstSecret.fill(0);
-  await clickBrowserText(cdp, "Done");
-  await waitForBrowserTextMissing(cdp, firstCredential);
   await clickBrowserAria(cdp, "Open Production E2E sensor");
   let sensorDetail = await waitForBrowserText(cdp, /125 events\/s/);
   assert.match(sensorDetail, /healthy/);
@@ -6966,7 +6987,7 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   await clickBrowserText(cdp, "Save sensor");
   await waitForBrowserText(cdp, /Sensor settings saved\./);
   await clickBrowserText(cdp, "Rotate enrollment token");
-  await waitForBrowserText(cdp, /Enrollment token rotated\. Copy it before closing\./);
+  await waitForBrowserText(cdp, /Enrollment token rotated/);
   await waitForBrowserText(cdp, /Copy this token now/);
   let secondCredential = await waitForBrowserTextMatch(cdp, sensorCredentialPattern);
   assert.notEqual(secondCredential, firstCredential, "sensor rotation repeated the prior enrollment credential");
@@ -7019,7 +7040,7 @@ async function exerciseRuntimeEnrollmentPairing(cdp, dsn, runtimeSensorID) {
   await selectBrowserOption(cdp, "Runtime sensor pairing", `Production E2E sensor renamed (${runtimeSensorID})`);
   await waitForBrowserText(cdp, /Pairing cannot be changed/);
   await clickBrowserText(cdp, "Create enrollment");
-  await waitForBrowserText(cdp, /Sensor enrollment created\. Copy the token before closing\./);
+  await waitForBrowserText(cdp, /Sensor enrollment created/);
   let credential = await waitForBrowserTextMatch(cdp, credentialPattern);
   assert.doesNotMatch(JSON.stringify(await browserStorageHistoryAndCaches(cdp)), credentialPattern, "paired enrollment token persisted");
   const witness = await command(path.join(postgresBin, "psql"), [dsn, "-At", "-c", `SELECT concat_ws('|',sensor_row.id,sensor_row.kind,sensor_row.state,pair.runtime_sensor_id) FROM zasp_sensors sensor_row JOIN zasp_runtime_sensor_pairings pair ON (pair.organization_id,pair.workspace_id,pair.environment_id,pair.sensor_id)=(sensor_row.organization_id,sensor_row.workspace_id,sensor_row.environment_id,sensor_row.id) WHERE sensor_row.organization_id='pid_10000001-0000-4000-8000-000000000001' AND sensor_row.workspace_id='pid_10000002-0000-4000-8000-000000000002' AND sensor_row.environment_id='pid_10000003-0000-4000-8000-000000000003' AND sensor_row.name='Production E2E paired OTLP';`]);
@@ -7035,9 +7056,11 @@ async function exerciseRuntimeEnrollmentPairing(cdp, dsn, runtimeSensorID) {
   let detail = await waitForBrowserText(cdp, /Configured runtime pairing/);
   assert.ok(detail.includes(runtimeSensorID), "GET lost persisted runtime pairing");
   await clickBrowserText(cdp, "Rotate enrollment token");
-  await waitForBrowserText(cdp, /Enrollment token rotated\. Copy it before closing\./);
+  await waitForBrowserText(cdp, /Enrollment token rotated/);
   let rotated = await waitForBrowserTextMatch(cdp, credentialPattern);
   assert.notEqual(rotated, credential);
+  await clickBrowserText(cdp, "Done");
+  await waitForBrowserTextMissing(cdp, rotated);
   detail = await waitForBrowserText(cdp, /Configured runtime pairing/);
   assert.ok(detail.includes(runtimeSensorID), "rotation lost configured runtime pairing");
   await clickBrowserText(cdp, "Close");

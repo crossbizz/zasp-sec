@@ -6,12 +6,14 @@ import type { GuardrailMode, GuardrailPolicy, GuardrailPolicyRule } from "../../
 import { captureConsoleInteraction } from "../../analytics/browser";
 import { useAPI } from "../../api/APIProvider";
 import { useOptionalSession } from "../../auth/SessionProvider";
+import { Time } from "../../components/time";
 import { Badge, Button, Card, LoadingState, PageHeader, Select, Tabs } from "../../components/ui";
 import { createGatewayAPI, type GatewayAPI } from "../gateway/gateway-api";
 import { GatewayActivityCard, GatewayPolicyCard, HostedGatewaySetupCard } from "../gateway/GatewayViews";
 import { createGuardrailPolicyAPI, GuardrailPolicyConflict, type GuardrailPolicyAPI } from "./guardrail-policy-api";
 import { CalibrationPanel } from "./CalibrationPanel";
 import { ClaudeEnterpriseSetup } from "./ClaudeEnterpriseSetup";
+import "./guardrail-rules.css";
 
 // The Guardrails page of the product: the Environment's guardrail policy
 // (which rule blocks, redacts, only reports or is off), the policy and the
@@ -84,39 +86,42 @@ export function ProductionGuardrailsView({ canWrite, api: providedAPI, gatewayAP
   const base = origin ?? (typeof window === "undefined" ? "https://<your Zasp address>" : window.location.origin);
   const openAPIAccess = onNavigate && (!session || session.hasCapability("api-access.manage")) ? () => onNavigate("/administration/api-access") : undefined;
   const openTools = onNavigate && (!session || session.hasCapability("inventory.read")) ? () => onNavigate("/inventory/tools") : undefined;
+  const feedback = error ? <div className="error-banner" role="alert">{error}</div>
+    : notice ? <div className="success-banner" role="status">{notice}</div> : null;
 
   return <div className="page guardrails">
     <PageHeader title="Guardrails" eyebrow="Protect" description="Manage gateway rules, review recorded decisions and calibrate optional model checks." />
-    {error && <div className="error-banner" role="alert">{error}</div>}
-    {notice && <div className="success-banner" role="status">{notice}</div>}
+    {section !== "rules" && feedback}
     <div className="page-tabs"><Tabs active={section} onChange={id => {
       if (id !== section) captureConsoleInteraction("guardrails_section_viewed", id);
       setSection(id);
     }} tabs={[{ id: "rules", label: "Rules" }, { id: "calibration", label: "Calibration" }, ...(gatewayAPI ? [{ id: "gateway", label: "Hosted gateway" }, { id: "activity", label: "Activity" }] : []), ...(onNavigate ? [{ id: "suggestions", label: "Suggestions" }] : []), { id: "setup", label: "Set up" }]} /></div>
     {section === "calibration" && <CalibrationPanel canWrite={canWrite} ruleIDs={policy?.rules.map(rule => rule.id) ?? []} />}
     {onNavigate && <div role="tabpanel" aria-label="Suggestions" hidden={section !== "suggestions"}><Card title="Agent purpose and runtime policy"><p>Review observed tool access against an agent’s intended tools. An authorized reviewer can save a draft rule and replay it against scoped runtime history.</p><Button onClick={() => onNavigate("/policies")}>Open runtime policies</Button></Card></div>}
-    <div role="tabpanel" aria-label="Rules" hidden={section !== "rules"}>
+    <div role="tabpanel" aria-label="Rules" className="guardrail-rules" hidden={section !== "rules"}>
     <Card title={<h2>Policy for this Environment</h2>} action={policy ? <Badge tone={policy.version === 0 ? "neutral" : "brand"}>{policy.version === 0 ? "Defaults" : `Version ${policy.version}`}</Badge> : undefined}>
       {load.status === "loading" && <LoadingState label="Loading guardrail policy…" />}
       {load.status === "error" && <p role="alert">The guardrail policy is unavailable. <Button onClick={() => { setLoad({ status: "loading" }); void reload(); }}>Retry</Button></p>}
       {policy && <>
-        <p>{policy.version === 0 ? "No policy has been saved for this Environment: every rule has its default mode." : `Last saved ${policy.updated_at ?? ""}.`} A rule that blocks stops the interaction. A rule that redacts replaces what it matched and lets the rest through. A rule that only monitors reports the match in the decision and changes nothing.</p>
-        <div className="table-scroll"><table className="data-table" aria-label="Guardrail rules">
+        <p>{policy.version === 0 ? "No policy has been saved for this Environment. All rules use their default modes." : <>Last saved <Time value={policy.updated_at ?? ""} />.</>} Block stops the interaction, Redact replaces matched text, and Monitor only records the match.</p>
+        <div className="table-scroll"><table className="data-table guardrail-rules__table" aria-label="Guardrail rules">
           <thead><tr><th scope="col">Rule</th><th scope="col">Category</th><th scope="col">What it matches</th><th scope="col">Mode</th></tr></thead>
           <tbody>{policy.rules.map((rule) => <tr key={rule.id}>
-            <td><code>{rule.id}</code>{rule.rule_class && <small className="cell-subtitle">{rule.rule_class === "hard" ? "Hard rule" : "Heuristic rule"}</small>}</td>
-            <td>{categoryLabels[rule.category]}</td>
-            <td style={{ whiteSpace: "normal", minWidth: 280 }}>{rule.description}</td>
-            <td><Select label={`Mode of ${rule.id}`} value={draft[rule.id] ?? rule.mode} disabled={!canWrite || busy} onChange={(event) => setDraft((current) => ({ ...current, [rule.id]: event.target.value as GuardrailMode }))}>
+            <td className="guardrail-rules__name"><code>{rule.id}</code>{rule.rule_class && <small className="cell-subtitle">{rule.rule_class === "hard" ? "Hard rule" : "Heuristic rule"}</small>}</td>
+            <td className="guardrail-rules__category"><span className="guardrail-rules__mobile-label" aria-hidden="true">Category</span>{categoryLabels[rule.category]}</td>
+            <td className="guardrail-rules__description">{rule.description}</td>
+            <td className="guardrail-rules__mode"><span className="guardrail-rules__mobile-label" aria-hidden="true">Mode</span><Select label={`Mode of ${rule.id}`} value={draft[rule.id] ?? rule.mode} disabled={!canWrite || busy} onChange={(event) => setDraft((current) => ({ ...current, [rule.id]: event.target.value as GuardrailMode }))}>
               {(["block", "redact", "monitor", "off"] as const).filter((mode) => mode !== "redact" || rule.redactable).map((mode) => <option key={mode} value={mode}>{modeLabels[mode]}{mode === rule.default_mode ? " (default)" : ""}</option>)}
             </Select></td>
           </tr>)}</tbody>
         </table></div>
-        {canWrite
-          ? <div className="row-actions"><Button variant="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save policy"}</Button><Button disabled={!dirty || busy} onClick={() => { setDraft(modesOf(policy)); setError(""); setNotice(""); }}>Discard changes</Button></div>
-          : <p>You can view this policy. Changing it needs permission to manage workflows.</p>}
+        {!canWrite && <p>You can view this policy. Changing it needs permission to manage workflows.</p>}
       </>}
     </Card>
+    {canWrite && (policy || feedback) && <div className="guardrail-rules__footer">
+      {feedback}
+      {policy && <div className="row-actions"><Button disabled={!dirty || busy} onClick={() => { setDraft(modesOf(policy)); setError(""); setNotice(""); }}>Discard changes</Button><Button variant="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save policy"}</Button></div>}
+    </div>}
     </div>
     {gatewayAPI && <div role="tabpanel" aria-label="Hosted gateway" hidden={section !== "gateway"}><GatewayPolicyCard api={gatewayAPI} canWrite={canWrite} /></div>}
     {gatewayAPI && <div role="tabpanel" aria-label="Activity" hidden={section !== "activity"}><GatewayActivityCard api={gatewayAPI} /></div>}

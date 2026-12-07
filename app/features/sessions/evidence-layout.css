@@ -125,6 +125,17 @@
 .compliance-ref-id { overflow-wrap: anywhere; }
 .compliance-empty, .compliance-empty-value { color: var(--muted); font-size: 14px; }
 .compliance-empty { padding: 16px 20px; margin: 0; }
+.compliance-read-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+.compliance-read-feedback p { flex: 1 1 260px; min-width: 0; margin: 0; }
 .compliance-export-panel > :not(.compliance-section-heading) { margin: 0 20px 20px; }
 .compliance-export-panel > .page-actions { width: auto; }
 .compliance-export-panel > .page-actions { justify-content: flex-start; }
@@ -147,5 +158,5 @@
     display: block; content: attr(data-label);
     color: var(--muted); font-size: 12px; line-height: 1.45; margin-bottom: 2px;
   }
-  .compliance-source-fields, .compliance-export-job .evidence-source-fields { grid-template-columns: 1fr; }
+  .evidence-source-fields { grid-template-columns: 1fr; }
 }

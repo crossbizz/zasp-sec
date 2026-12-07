@@ -9,6 +9,7 @@ import { Badge, Button, Card, Field, MetricGrid, Modal, SearchBox, Select } from
 import { CaptureGettingStarted } from "../onboarding/CaptureGettingStarted";
 import type { AdvisoryInventoryReader, AdvisorySourceLinkReviewer } from "../../../apps/web/api/advisory-inventory";
 import { AdvisoryInventory } from "./AdvisoryInventory";
+import { compactFindingLocation } from "./finding-location";
 import {
   findingBuckets, findingPriorities, findingQueues, findingSurfaces, findingTypes,
   type FindingBucket, type FindingOccurrence, type FindingQueueFilters, type FindingQueuePage, type GroupedFinding,
@@ -127,6 +128,9 @@ export function FindingQueueView({ list, readAdvisoryInventory, reviewAdvisorySo
 
   const reportingWindow = summary && `${formatTime(summary.window_start)} to ${formatTime(summary.window_end)} (end excluded)`;
   const reserveFilters = Boolean(filters.q || filters.advisory || filters.team || filters.application || filters.type || filters.surface || filters.priority || filters.queue || filters.recent || filters.verified_recent);
+  if (request.status === "success" && data?.summary.total_groups === 0 && !reserveFilters) {
+    return <CaptureGettingStarted kind="findings" onNavigate={onNavigate} />;
+  }
   return <>
     {summary && <div className="finding-queue-summary"><MetricGrid metrics={[
       { label: "Open groups", value: summary.open_groups, onClick: () => drill({ view: "all", queue: "open" }) },
@@ -209,8 +213,6 @@ export function FindingQueueView({ list, readAdvisoryInventory, reviewAdvisorySo
         </span>
       </nav>}
     </Card>
-    {request.status === "success" && data?.summary.total_groups === 0 && !reserveFilters &&
-      <CaptureGettingStarted kind="findings" onNavigate={onNavigate} />}
     {summary && <Modal title="Why refined?" open={why} onClose={() => setWhy(false)}>
       <p>Each group in this scope is counted once. Open a group to review its decision and supporting evidence.</p>
       <p>New and verified groups use the reporting window {reportingWindow}.</p>
@@ -246,15 +248,6 @@ function FilterChip({ label, value, active, remove }: { label: string; value?: s
   return <Button type="button" variant="ghost" aria-label={`Remove ${label} filter`} onClick={remove}>{text} ×</Button>;
 }
 
-function compactLocation(location: string): string {
-  const preview = location.replace(/\b(sha(?:1|256|384|512):)([a-f0-9]{20,})/gi,
-    (_, algorithm: string, digest: string) => `${algorithm}${digest.slice(0, 12)}…${digest.slice(-6)}`);
-  if (preview.length <= 62) return preview;
-  const parts = preview.replace(/^[a-z][a-z\d+.-]*:\/\//i, "").split("/").filter(Boolean);
-  const path = parts.length > 2 ? `${preview.startsWith("/") ? "/" : ""}${parts[0]}/…/${parts.at(-1)}` : preview;
-  return path.length > 62 ? `${path.slice(0, 36)}…${path.slice(-24)}` : path;
-}
-
 function FindingQueueTable({ items, unit, showColumns, describeFinding, onOpen }: {
   items: readonly GroupedFinding[];
   unit: TableUnit;
@@ -275,7 +268,7 @@ function FindingQueueTable({ items, unit, showColumns, describeFinding, onOpen }
         {location && <div className="finding-queue__location">
           <span className="finding-queue__location-text" title={location}>
             <span className="finding-queue__full-location">{location}</span>
-            <span aria-hidden="true">{compactLocation(location)}</span>
+            <span aria-hidden="true">{compactFindingLocation(location)}</span>
           </span>
           {!occurrence && locations > 1 && <span className="finding-queue__more" title={plural(locations, "occurrence")}>+{locations - 1} more</span>}
         </div>}

@@ -233,6 +233,7 @@ describe("integration discovery for existing records", () => {
     const DELETE = vi.fn(async () => ({ response: new Response(null, { status: 204, headers: { ...receiptHeaders, ETag: '"3"' } }) }));
     renderSurface(discoveryClient({ PUT, DELETE }));
     await user.click(await screen.findByRole("button", { name: "Open GitHub" }));
+    await user.click(await screen.findByText("Automatic sync schedule", { selector: "summary" }));
     const cadence = await screen.findByLabelText("Automatic sync cadence seconds");
     fireEvent.change(cadence, { target: { value: "7200" } });
     await user.click(screen.getByRole("button", { name: "Save automatic sync" }));

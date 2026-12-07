@@ -7,7 +7,7 @@ import { decodeFindingPage } from "../../../apps/web/api/decoders";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
 import { Time } from "../../components/time";
-import { Badge, Button, Card, PageHeader, Tabs } from "../../components/ui";
+import { Badge, Button, Card, EmptyState, PageHeader, Tabs } from "../../components/ui";
 import { activityLink, type ActivityScope } from "../../domain/activity-links";
 import { ProductionSecurityAgentsView } from "../securityagents/SecurityAgentsView";
 import "./risk-exception-approvals.css";
@@ -61,8 +61,8 @@ function RiskExceptionApprovals({ scope, reviewerID, onNavigate }: {
     {(query.status === "loading" || query.status === "idle") && <p role="status">Loading risk exception approvals…</p>}
     {query.status === "forbidden" && <p role="alert">Risk exception approvals are unavailable in this scope.</p>}
     {(query.status === "error" || query.status === "stale") && <p role="alert">Risk exception approvals could not be loaded. <Button onClick={() => void query.retry()}>Retry</Button></p>}
-    {page && <Card>
-      {page.items.length === 0 ? <p>No visible risk exception requests.</p> : <div className="table-scroll">
+    {page && <Card className="risk-requests-card">
+      {page.items.length === 0 ? <EmptyState title="No visible risk exception requests." description="Requests submitted from Findings appear here." /> : <div className="table-scroll">
         <table className="data-table risk-requests" aria-label="Risk exception requests">
           <thead><tr><th scope="col">Finding</th><th scope="col">Request</th><th scope="col">Decision</th></tr></thead>
           <tbody>{page.items.flatMap(finding => (finding.occurrences ?? []).flatMap(occurrence => {
@@ -81,6 +81,7 @@ function RiskExceptionApprovals({ scope, reviewerID, onNavigate }: {
                 </details>
               </td>
               <td>
+                <span className="risk-requests__mobile-label" aria-hidden="true">Request</span>
                 {request.reason.length > 150 ? <details className="risk-requests__disclosure">
                   <summary><span className="risk-requests__preview">{request.reason.slice(0, 149).trimEnd()}…</span><span className="risk-requests__reason-label">Request reason</span></summary>
                   <p>{request.reason}</p>
@@ -88,6 +89,7 @@ function RiskExceptionApprovals({ scope, reviewerID, onNavigate }: {
                 <small>Expires <Time value={request.expires_at} /></small>
               </td>
               <td>
+                <span className="risk-requests__mobile-label" aria-hidden="true">Decision</span>
                 <Badge tone={request.state === "pending" ? "warning" : request.state === "approved" ? "success" : "neutral"}>{states[request.state]}</Badge>
                 {request.review_reason && <details className="risk-requests__disclosure"><summary>Decision reason</summary><p>{request.review_reason}</p></details>}
                 <a href={link} onClick={event => {

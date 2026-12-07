@@ -1,0 +1,3 @@
+.recovery-page .recovery-reference { overflow-wrap: anywhere; color: var(--muted); }
+.recovery-page .recovery-counts { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0; margin-block: 6px; }
+.recovery-page .card .field { max-width: 28rem; }
