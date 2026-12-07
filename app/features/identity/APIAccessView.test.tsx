@@ -38,9 +38,9 @@ function renderAuthenticated(api: APIAccessAPI, freshAuthExpiresAt = new Date(Da
   });
   if (includeSessionExpiryControl) {
     vi.stubGlobal("fetch", fetch);
-    return render(<APIProvider><SessionProvider><APIAccessView api={api} /><SessionExpiryControl /></SessionProvider></APIProvider>);
+    return render(<APIProvider><SessionProvider><APIAccessView api={api} client={client} /><SessionExpiryControl /></SessionProvider></APIProvider>);
   }
-  return render(<APIProvider client={client}><SessionProvider><APIAccessView api={api} />{includeSessionExpiryControl && <SessionExpiryControl />}</SessionProvider></APIProvider>);
+  return render(<APIProvider client={client}><SessionProvider><APIAccessView api={api} client={client} /></SessionProvider></APIProvider>);
 }
 
 function fixtureAPI(overrides: Partial<APIAccessAPI> = {}): APIAccessAPI {
@@ -66,6 +66,22 @@ function fixtureAPI(overrides: Partial<APIAccessAPI> = {}): APIAccessAPI {
 
 describe("API Access product surface", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it("keeps one workload credential selector when a token validation error appears", async () => {
+    const token = {
+      id: "pid_10000005-0000-4000-8000-000000000005", name: "Support workload",
+      workspaceId: activeWorkspaceID, environmentId: activeEnvironmentID,
+      permissions: ["decide_actions"], expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      lastUsedAt: null, revokedAt: null, version: 1,
+    };
+    renderAuthenticated(fixtureAPI({ listTokens: async () => [token] }));
+
+    const workloadCredential = { name: "Workload credential", exact: true };
+    expect(await screen.findByRole("combobox", workloadCredential)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Create API token" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a token name");
+    expect(screen.getAllByRole("combobox", workloadCredential)).toHaveLength(1);
+  });
 
   it("lists, creates, reveals, acknowledges, and revokes API tokens", async () => {
     const user = userEvent.setup();
