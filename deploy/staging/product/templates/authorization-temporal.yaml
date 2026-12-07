@@ -1,4 +1,4 @@
-{{- if and (ne .Values.profile "customer_edge") .Values.authorizationTemporal.profile }}
+{{- if and (not (has .Values.profile (list "customer_edge" "sensor_only"))) .Values.authorizationTemporal.profile }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:

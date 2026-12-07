@@ -1,4 +1,4 @@
-{{- if and (ne .Values.profile "customer_edge") .Values.nango.externalNamespace }}
+{{- if and (not (has .Values.profile (list "customer_edge" "sensor_only"))) .Values.nango.externalNamespace }}
 {{- if or (eq .Values.nango.externalNamespace .Release.Namespace) (gt (len .Values.nango.externalNamespace) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" .Values.nango.externalNamespace)) }}
 {{- fail "nango.externalNamespace must name a separate Kubernetes namespace" }}
 {{- end }}

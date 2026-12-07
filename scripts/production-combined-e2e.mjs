@@ -6848,7 +6848,7 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   const scopePredicate = `sensor_row.organization_id='pid_10000001-0000-4000-8000-000000000001' AND sensor_row.workspace_id='pid_10000002-0000-4000-8000-000000000002' AND sensor_row.environment_id='pid_10000003-0000-4000-8000-000000000003'`;
   await navigateBrowser(cdp, `${publicOrigin}/integrations/sensors`);
   await waitForBrowserText(cdp, /Runtime sensors/);
-  await waitForBrowserText(cdp, /No runtime sensors/);
+  await waitForBrowserText(cdp, /Set up your first runtime sensor/);
   await clickBrowserText(cdp, "Enroll sensor");
   await waitForBrowserText(cdp, /Enroll runtime sensor/);
   await fillBrowserLabel(cdp, "Sensor name", "Production E2E sensor");
@@ -6857,10 +6857,10 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   await clickBrowserText(cdp, "Create enrollment");
   await waitForBrowserText(cdp, /Sensor enrollment created\. Copy the token before closing\./);
   await waitForBrowserText(cdp, /Copy this token now/);
-  const helmBoundary = await waitForBrowserText(cdp, /Helm deployment boundary/);
-  assert.equal(helmBoundary.includes("sensorAgent.enabled=true"), true);
-  assert.equal(helmBoundary.includes("sensorAgent.tokenSecretName=<pre-created-secret-name>"), true);
-  assert.doesNotMatch(helmBoundary, /--set sensorAgent\.token=/);
+  const installInstructions = await waitForBrowserText(cdp, /Copy install command/);
+  assert.match(installInstructions, /\.\/zasp sensor install --binding [0-9a-f]{64}/);
+  assert.match(installInstructions, /prompts for the token and saves it in a Kubernetes Secret/);
+  assert.doesNotMatch(installInstructions, /--set sensorAgent\.token=/);
   let firstCredential = await waitForBrowserTextMatch(cdp, sensorCredentialPattern);
   assert.equal(firstCredential.length, 81, "sensor enrollment token did not use the exact v1 wire shape");
 
@@ -6895,6 +6895,8 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   await clickBrowserText(cdp, "Rotate enrollment token");
   await waitForBrowserText(cdp, /Enrollment token rotated\. Copy it before closing\./);
   await waitForBrowserText(cdp, /Copy this token now/);
+  const rotationInstructions = await waitForBrowserText(cdp, /Update the existing Kubernetes Secret/);
+  assert.doesNotMatch(rotationInstructions, /\.\/zasp sensor install/);
   let secondCredential = await waitForBrowserTextMatch(cdp, sensorCredentialPattern);
   assert.notEqual(secondCredential, firstCredential, "sensor rotation repeated the prior enrollment credential");
   const rotatedWitness = await command(path.join(postgresBin, "psql"), [dsn, "-At", "-c", `SELECT concat_ws('|',sensor_row.name,sensor_row.mode,sensor_row.state,sensor_row.version,count(token_row.id),count(*) FILTER(WHERE token_row.revoked_at IS NULL),count(*) FILTER(WHERE token_row.revoked_at IS NOT NULL),max(token_row.token_generation),max(token_row.sensor_version_at_issue) FILTER(WHERE token_row.revoked_at IS NULL)) FROM zasp_sensors sensor_row JOIN zasp_sensor_tokens token_row ON (token_row.organization_id,token_row.workspace_id,token_row.environment_id,token_row.sensor_id)=(sensor_row.organization_id,sensor_row.workspace_id,sensor_row.environment_id,sensor_row.id) WHERE ${scopePredicate} AND sensor_row.id='${sensorID}' GROUP BY sensor_row.name,sensor_row.mode,sensor_row.state,sensor_row.version;`]);

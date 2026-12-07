@@ -1223,7 +1223,7 @@ described in `fern/README.md`.
 
 Open **Sensors**. When the environment has no enrollments, **Set up your first runtime sensor** lets you choose a collector. An administrator can choose **Enroll sensor** and save the one-time token. If prompted, confirm your sign-in first. Members with read access can return here to check coverage once a collector reports.
 
-- Choose **Tetragon** for Kubernetes process and network events. Store the token in a Kubernetes Secret under the key `token`. Install Tetragon and the Zasp customer-edge chart with the Secret name and enrollment binding. Open the sensor to confirm the first heartbeat and event rate. [Customer-edge installation](../operations/production-deployment.md#install-the-customer-edge)
+- Choose **Tetragon** for Kubernetes process and network events. From the Zasp sensor installer bundle, run `./zasp sensor install --binding '<enrollment-binding>'`. Paste the token at the prompt. The installer saves it in a Kubernetes Secret and installs Tetragon and the Zasp collector. Open the sensor to confirm its first heartbeat and event rate. [Sensor installation](../operations/production-deployment.md#install-the-kubernetes-sensor)
 - Choose **OTLP** when you operate a compatible semantic collector that converts application spans into Zasp runtime events. Configure the collector with the enrollment token and binding, send a supported session event, and check **Sessions** for the result. The collector reports heartbeat coverage separately.
 
 ### Managed endpoint policies

@@ -3,7 +3,7 @@
 {{- if not (eq .Values.global.environment "staging") -}}
 {{- fail "managed endpoint MCP requires a staging deployment" -}}
 {{- end -}}
-{{- if or (eq .Values.profile "customer_edge") (ne .Values.schema.install "baseline") -}}
+{{- if or (has .Values.profile (list "customer_edge" "sensor_only")) (ne .Values.schema.install "baseline") -}}
 {{- fail "managed endpoint MCP requires the product API and sealed baseline" -}}
 {{- end -}}
 {{- if not (regexMatch "@sha256:[0-9a-f]{64}$" $mcp.image) -}}

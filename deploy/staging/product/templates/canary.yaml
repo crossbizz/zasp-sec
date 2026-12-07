@@ -1,4 +1,4 @@
-{{- if and (ne .Values.profile "customer_edge") .Values.canary.enabled }}
+{{- if and (not (has .Values.profile (list "customer_edge" "sensor_only"))) .Values.canary.enabled }}
 ---
 apiVersion: batch/v1
 kind: CronJob

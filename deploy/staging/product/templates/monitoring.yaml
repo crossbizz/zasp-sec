@@ -1,4 +1,4 @@
-{{- if and (ne .Values.profile "customer_edge") .Values.monitoring.enabled }}
+{{- if and (not (has .Values.profile (list "customer_edge" "sensor_only"))) .Values.monitoring.enabled }}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
