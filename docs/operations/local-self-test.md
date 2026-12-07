@@ -130,7 +130,7 @@ That authority can vouch only for `zasp.local-stack.test`, and its private key i
 
 Neither has been completed through this front (see the top). A failed sign-in shows "Sign-in failed" and a correlation ID. Search for that ID in `logs/api.log`.
 
-Right after sign-in you may see a card "Authorization pending" for a few seconds. The page retries on its own; **Retry** does the same at once.
+Right after sign-in the page shows **Logging in** while it loads the session. If needed, it retries automatically. If **Session unavailable** appears after those retries, choose **Retry**.
 
 Two clocks to keep in mind:
 
@@ -404,7 +404,7 @@ Seen on 2026-11-13 and 2026-11-14. Where the cause is an API answer, the route a
 | `startup refused: stage=...` in a log | The process names the stage that refused. `stage=dependencies:...` usually means a container is not running: run `stack.sh up`. |
 | The browser cannot find the site | The `/etc/hosts` line is missing. `status` shows `hosts entry missing`. |
 | `ui` stops at once | Port 8443 or 3100 is in use. |
-| Every page stays on "Authorization pending", or every new record is unreadable | The permission projector is not running. Check the `projector` line of `status`. |
+| Sign-in reaches **Session unavailable** and the API returns `authorization_pending`, or every new record is unreadable | The permission projector may be stopped. Check the `projector` line of `status`. |
 | A sync fails at its second page | The analyzers are not installed: `stack.sh security-workers`. |
 | A sync stays `queued` with "retryable" for minutes | An earlier sync of that integration was cut off (a worker was stopped, or the machine restarted). It is released after ten quiet minutes; the queued sync then runs by itself. |
 | A Security Agent run stays `queued` | The planning worker is not running, or the Environment has no pricing approval. |

@@ -360,7 +360,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8081/readyz   # 200
 curl -s -o /dev/null -w '%{http_code}\n' "https://$HOST/"               # 200, valid certificate
 ```
 
-Then the administrator opens the invitation, accepts it on `https://$HOST/auth/callback`, and reaches the product. "Authorization pending" clears after the next projector run, normally within a minute.
+Then the administrator opens the invitation and accepts it on `https://$HOST/auth/callback`. The page shows **Logging in** and retries automatically while it waits for the next projector run, normally within a minute. If **Session unavailable** appears after those retries, choose **Retry**.
 
 Expected to be ready on a first deployment: `web`, `agentsec-api`, discovery scheduler, discovery worker, outbox publisher, risk and search projection, the runtime pipeline. Expected **not** ready until their prerequisites exist: the Security Agent worker (pricing bindings, see known gaps), graph projection and runtime correlation and projection (Neo4j), Red Team and Attack Lab workloads (their keys and certificates), Nango (its database). This split is inferred from the launch plan and the chart, not observed.
 

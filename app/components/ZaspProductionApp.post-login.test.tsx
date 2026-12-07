@@ -11,6 +11,13 @@ const bootstrap=(capabilities:string[], active=environment)=>({principal:{id:pri
 const emptyPage=()=>json({items:[],page_info:{has_more:false,next_cursor:null}});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();window.history.replaceState({},"","/");});
 
+function expectAutomaticSignIn() {
+  expect(within(screen.getByRole("status")).getByRole("heading", { name: "Logging in" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByText(/authorization pending|applying your access|retry automatically|retrying the authenticated session/i)).not.toBeInTheDocument();
+}
+
 it.each([
   ["/protect/approvals", "Security Agent approvals"],
   ["/protect/security-agents", "Security agents"],
@@ -104,12 +111,19 @@ it("withdraws earlier capabilities on pending rebootstrap and recovers with curr
   expect(await screen.findByText("authenticated")).toBeVisible();expect(screen.queryByText("Current findings access")).not.toBeInTheDocument();
 });
 
-it("shows pending and outage without authenticated capabilities, then switches an empty-policy scope",async()=>{
+it("shows the same login screen through pending authorization and a temporary outage before recovering",async()=>{
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let phase=0,switched=false;
+  let releaseOutage!: () => void;
+  const outage = new Promise<void>((resolve) => { releaseOutage = resolve; });
   vi.stubGlobal("fetch",async(request:Request)=>{
     const path=new URL(request.url).pathname;
     if(path==="/api/v1/session/bootstrap"){
-      if(phase<2)return json({code:phase===0?"authorization_pending":"authorization_unavailable",message:"Authorization unavailable",correlation_id:principal,retryable:true},phase===0?409:503);
+      if(phase===0)return json({code:"authorization_pending",message:"Projection pending",correlation_id:principal,retryable:true},409);
+      if(phase===1){
+        await outage;
+        return json({code:"authorization_unavailable",message:"Authorization unavailable",correlation_id:principal,retryable:true},503);
+      }
       return json(bootstrap(switched?["scope.switch","findings.read"]:["scope.switch"],switched?second:environment));
     }
     if(path==="/api/v1/session/scopes")return json({items:[{organization_id:org,workspace_id:workspace,environment_id:environment,label:"Original"},{organization_id:org,workspace_id:workspace,environment_id:second,label:"Second"}]});
@@ -118,15 +132,19 @@ it("shows pending and outage without authenticated capabilities, then switches a
     if(path==="/api/v1/findings")return emptyPage();
     throw Error(`Unexpected post-login request ${path}`);
   });
-  render(<ZaspProductionApp/>);
-  expect(await screen.findByRole("heading",{name:"Authorization pending"})).toBeVisible();
+  await act(async () => { render(<ZaspProductionApp />); });
+  expectAutomaticSignIn();
   expect(screen.queryByRole("navigation",{name:"Main navigation"})).not.toBeInTheDocument();
-  phase=1;await userEvent.click(screen.getByRole("button",{name:"Retry"}));
-  expect(await screen.findByRole("heading",{name:"Session unavailable"})).toBeVisible();
-  phase=2;await userEvent.click(screen.getByRole("button",{name:"Retry"}));
-  expect(await screen.findByRole("heading",{name:"No product capabilities"})).toBeVisible();
-  await userEvent.selectOptions(screen.getByRole("combobox",{name:"Authorized scope"}),`${workspace}/${second}`);
-  expect(await screen.findByRole("link",{name:"Findings"})).toBeVisible();
+  phase=1;
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  expectAutomaticSignIn();
+  await act(async () => { releaseOutage(); });
+  expectAutomaticSignIn();
+  phase=2;
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  expect(screen.getByRole("heading",{name:"No product capabilities"})).toBeVisible();
+  await act(async () => { fireEvent.change(screen.getByRole("combobox",{name:"Authorized scope"}), { target: { value: `${workspace}/${second}` } }); });
+  expect(screen.getByRole("link",{name:"Findings"})).toBeVisible();
   expect(screen.queryByRole("link",{name:"Agents"})).not.toBeInTheDocument();
   expect(screen.getByRole("combobox",{name:"Authorized scope"})).toHaveValue(`${workspace}/${second}`);
 });
@@ -151,7 +169,7 @@ it.each([
     throw Error(`Unexpected request ${route}`);
   });
   await act(async () => { render(<ZaspProductionApp />); });
-  expect(screen.getByRole("status")).toHaveTextContent("retry automatically");
+  expectAutomaticSignIn();
   expect(screen.queryByRole("combobox", { name: "Authorized scope" })).not.toBeInTheDocument();
   await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
   expect(screen.getByRole("heading", { name: "No product capabilities" })).toBeVisible();
@@ -172,8 +190,9 @@ it("automatically reloads the session after the transport times out", async () =
     return Promise.resolve(json(bootstrap([])));
   });
   await act(async () => { render(<ZaspProductionApp />); });
+  expectAutomaticSignIn();
   await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-  expect(screen.getByRole("status")).toHaveTextContent("retry automatically");
+  expectAutomaticSignIn();
   await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
   expect(screen.getByRole("heading", { name: "No product capabilities" })).toBeVisible();
   expect(reads).toBe(2);
@@ -185,39 +204,28 @@ it.each([
 ])("uses the retry schedule for $code and stops after eight attempts", async ({ code, status, delaysMs }) => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let reads = 0;
+  let ready = false;
   vi.stubGlobal("fetch", async (request: Request) => {
     expect(new URL(request.url).pathname).toBe("/api/v1/session/bootstrap");
     reads++;
-    return json({ code, message: "Try again", correlation_id: principal, retryable: true }, status);
+    return ready ? json(bootstrap([])) : json({ code, message: "Try again", correlation_id: principal, retryable: true }, status);
   });
   await act(async () => { render(<ZaspProductionApp />); });
   for (const [attempt, delayMs] of delaysMs.entries()) {
+    expectAutomaticSignIn();
     await act(async () => { await vi.advanceTimersByTimeAsync(delayMs - 1); });
     expect(reads).toBe(attempt + 1);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(reads).toBe(attempt + 2);
   }
-  expect(screen.getByRole("status")).toHaveTextContent("Automatic retries have stopped");
+  expect(screen.getByRole("heading", { name: "Session unavailable" })).toBeVisible();
+  expect(screen.getByText("We couldn’t finish logging you in.")).toBeVisible();
   await act(async () => { await vi.advanceTimersByTimeAsync(40_000); });
   expect(reads).toBe(9);
+  ready = true;
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
   expect(reads).toBe(10);
-});
-
-it("clears a scheduled authorization retry when a manual retry succeeds", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  let reads = 0;
-  vi.stubGlobal("fetch", async (request: Request) => {
-    expect(new URL(request.url).pathname).toBe("/api/v1/session/bootstrap");
-    if (++reads === 1) return json({ code: "authorization_pending", message: "Try again", correlation_id: principal, retryable: true }, 409);
-    return json(bootstrap([]));
-  });
-  await act(async () => { render(<ZaspProductionApp />); });
-  expect(screen.getByRole("heading", { name: "Authorization pending" })).toBeVisible();
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
   expect(screen.getByRole("heading", { name: "No product capabilities" })).toBeVisible();
-  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-  expect(reads).toBe(2);
 });
 
 it.each([
@@ -357,10 +365,11 @@ it.each([
 });
 
 it.each([
-  { applied: true, status: 409, code: "authorization_pending" },
-  { applied: false, status: 409, code: "authorization_pending" },
-  { applied: true, status: 503, code: "provider_unavailable" },
-])("reconciles scope after $code without resubmitting the switch (applied $applied)", async ({ applied, status, code }) => {
+  { applied: true, status: 409, code: "authorization_pending", manualRetry: false },
+  { applied: false, status: 409, code: "authorization_pending", manualRetry: true },
+  { applied: true, status: 503, code: "provider_unavailable", manualRetry: false },
+])("reconciles scope after $code without resubmitting the switch (applied $applied, manual retry $manualRetry)", async ({ applied, status, code, manualRetry }) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let scopeWrites = 0;
   let switchedBootstrapReads = 0;
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -383,11 +392,20 @@ it.each([
     ] });
     throw Error("Unexpected endpoint in scope reconciliation");
   });
-  render(<ZaspProductionApp />);
-  await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Authorized scope" }), `${workspace}/${second}`);
-  expect(await screen.findByRole("heading", { name: status === 409 ? "Authorization pending" : "Session unavailable" })).toBeVisible();
+  await act(async () => { render(<ZaspProductionApp />); });
+  await act(async () => { fireEvent.change(screen.getByRole("combobox", { name: "Authorized scope" }), { target: { value: `${workspace}/${second}` } }); });
+  expect(screen.getByRole("heading", { name: "Session unavailable" })).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("The active scope could not be confirmed.");
+  const retryScope = screen.getByRole("button", { name: "Retry scope reconciliation" });
+  expect(retryScope).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: "Authorized scope" })).not.toBeInTheDocument();
-  const selected = await screen.findByRole("combobox", { name: "Authorized scope" }, { timeout: 5_000 });
+  if (manualRetry) {
+    await act(async () => { fireEvent.click(retryScope); });
+    expect(switchedBootstrapReads).toBe(2);
+  }
+  await act(async () => { await vi.advanceTimersByTimeAsync(status === 409 ? 200 : 2_000); });
+  const selected = screen.getByRole("combobox", { name: "Authorized scope" });
   expect(selected).toHaveValue(`${workspace}/${applied ? second : environment}`);
   if (!applied) expect(screen.getByRole("alert")).toHaveTextContent("Scope switch failed");
   expect(selected).toBeEnabled();

@@ -110,7 +110,7 @@ Neither sequence has been run end to end against a cluster. On 2026-11-14 the se
 
 #### The permission projector
 
-The profile renders the CronJob `zasp-authorization-projector`. Every minute it runs `zasp-authorization-reconcile --mode reconcile --limit 20 --timeout 2m` with the outbox login, and overlapping runs are forbidden. This is what applies a permission change to OpenFGA: a newly added administrator shows "Authorization pending" until the next pass, normally within about a minute. The chart has no other projector and none runs without the profile.
+The profile renders the CronJob `zasp-authorization-projector`. Every minute it runs `zasp-authorization-reconcile --mode reconcile --limit 20 --timeout 2m` with the outbox login, and overlapping runs are forbidden. The projector applies permission changes to OpenFGA. A newly added administrator sees **Logging in** while the browser retries automatically and waits for the next pass, normally within about a minute. If **Session unavailable** appears after those retries, choose **Retry**. The chart has no other projector and none runs without the profile.
 
 #### What has been checked
 
