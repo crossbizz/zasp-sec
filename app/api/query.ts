@@ -46,16 +46,17 @@ export function useAPIQuery<T>(key: string, query: (signal?: AbortSignal) => Pro
       setState({ epoch, status: isEmpty(value) ? "empty" : "success", data: value });
     } catch (error) {
       if (currentController.signal.aborted || request.current !== current) return;
+	  if (retain) {
+		querySnapshots.forget(key, queryGeneration);
+		data.current = undefined;
+	  }
 	  if (isProtectedFailure(error)) {
-		if (retain) querySnapshots.forget(key, queryGeneration);
 		data.current = undefined;
 		setState({ epoch, status: "forbidden", error });
       } else if (data.current?.epoch === epoch) {
         setState({ epoch, status: "stale", data: data.current.value, error });
       } else {
-        const previous = retain ? querySnapshots.read<T>(key, queryGeneration, revision) : undefined;
-        setState(previous === undefined ? { epoch, status: "error", error }
-          : { epoch, status: "stale", data: previous, error });
+        setState({ epoch, status: "error", error });
       }
     }
   }, [epoch, queryEnabled, query, clearOnReload, retain, querySnapshots, key, queryGeneration, revision]);

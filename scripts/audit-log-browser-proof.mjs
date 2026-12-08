@@ -194,7 +194,7 @@ export async function runAuditLogBrowserProof(configuration) {
   const nextCursor = readAuditRequests().at(-1).page_info.next_cursor;
   fixtures.failNext();
   const failed = await read(() => browser.clickText("Next"), filters, nextCursor, 503);
-  await browser.waitForText(/last successful page is still shown/);
+  await browser.waitForText(/The previous page is still displayed/);
   assert.deepEqual((await browser.snapshot()).rows, beforeFailure.rows, "Next failure discarded the last good page");
   const retry = await read(() => browser.clickText("Retry next page"), filters, nextCursor);
   assert.equal(retry.query, failed.query, "retry changed exact failed query/cursor bytes");

@@ -170,7 +170,7 @@ function browserBoundary(omitQueryKey, retainDenied = false, principalFault) {
       trace.record(record);
       if (paint) {
         if (status === 200) { visible = page; more = next; statusText = ""; }
-        else { if (status === 403 && !retainDenied) visible = []; statusText = "last successful page is still shown"; }
+        else { if (status === 403 && !retainDenied) visible = []; statusText = "The previous page is still displayed."; }
       }
     };
     if (delay) {

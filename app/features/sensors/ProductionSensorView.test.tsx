@@ -247,7 +247,7 @@ describe("production sensor management", () => {
     const details = screen.getByRole("dialog", { name: pending.name });
     const remove = await within(details).findByRole("button", { name: "Delete sensor" });
     expect(listSensors).toHaveBeenCalledTimes(2);
-    expect(within(details).getByText(/still pending in the sensor directory/)).toBeVisible();
+    expect(within(details).getByText(/awaiting its first heartbeat/)).toBeVisible();
     expect(within(details).queryByRole("button", { name: "Save sensor" })).not.toBeInTheDocument();
     expect(within(details).queryByRole("button", { name: "Rotate enrollment token" })).not.toBeInTheDocument();
 

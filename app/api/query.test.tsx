@@ -6,7 +6,11 @@ import { APIProvider, useAPI } from "./APIProvider";
 import { useAPIMutation, useAPIQuery } from "./query";
 
 describe("API query state machine", () => {
-  it("reuses a read on return to the route while revalidating it, then drops it on denial", async () => {
+  it.each([
+    { status: 403, code: "authorization_rejected", state: "forbidden" },
+    { status: 409, code: "authorization_changed", state: "error" },
+    { status: 503, code: "authorization_unavailable", state: "error" },
+  ])("reuses a read on return to the route, then drops it after $code", async ({ status, code, state }) => {
     const refresh = deferred<readonly string[]>();
     const query = vi.fn(async () => ["overview totals"] as readonly string[]);
     const wrapper = ({ children }: { children: ReactNode }) => <APIProvider>{children}</APIProvider>;
@@ -22,8 +26,8 @@ describe("API query state machine", () => {
     rerender({ active: true });
     expect(result.current.read.data).toEqual(["overview totals"]);
     await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
-    act(() => refresh.reject({ response: { status: 403 } }));
-    await waitFor(() => expect(result.current.read.status).toBe("forbidden"));
+    act(() => refresh.reject({ response: { status }, error: { code } }));
+    await waitFor(() => expect(result.current.read.status).toBe(state));
     expect(result.current.read.data).toBeUndefined();
 
     rerender({ active: false });

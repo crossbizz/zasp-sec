@@ -359,7 +359,7 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
           </section>
         </div> : detailError && detailTarget ? <>
           <p role="alert">{detailError}</p>
-          {listedDeletion && canWrite && <p>{listedDeletion.value.name} is still pending in the sensor directory. You can delete this enrollment while details are unavailable.</p>}
+          {listedDeletion && canWrite && <p>The latest sensor list showed this enrollment awaiting its first heartbeat. You can still delete it here.</p>}
           <Button type="button" disabled={busy} onClick={() => void openSensor(detailTarget)}>Retry sensor details</Button>
         </> : <p role="status">Loading sensor details…</p>}
     </Modal>
@@ -401,7 +401,7 @@ function DeleteSensorAction({ name, busy, onConfirm }: { name: string; busy: boo
       <Button type="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
       <Button type="button" variant="danger" disabled={busy} onClick={onConfirm}>Confirm deletion</Button>
     </>}>
-      <p>Deleting <strong>{name}</strong> revokes its active tokens and stops it from sending new data.</p>
+      <p>Deleting <strong>{name}</strong> revokes its tokens and stops any data collection it has started.</p>
     </Modal>
   </>;
 }

@@ -4954,7 +4954,7 @@ async function exerciseRuntimeSessionReads(cdp, dsn) {
     await clickBrowserAria(cdp, "Sessions");
     const initialUI = await waitForBrowserText(cdp, /Unattributed evidence/);
     assert.match(initialUI, /Unknown or multiple agents/);
-    assert.match(initialUI, /Observed metadata only/);
+    assert.match(initialUI, /Search uses observed metadata only/);
     assert.match(initialUI, /unattributed: 26/);
     assert.match(initialUI, /Known indexing work is current/);
     await fillBrowserLabel(cdp, "Process", "/usr/bin/other");
