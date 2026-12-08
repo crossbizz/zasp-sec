@@ -203,9 +203,10 @@ describe("production typed inventory API", () => {
 
       window.history.replaceState({}, "", repositoryInventoryPath);
       rerender(view(repositoryInventoryPath));
-      expect(await screen.findByRole("heading", { name: "Repositories" }, inventoryWait)).toBeVisible();
+      const repositoryRow = await screen.findByRole("button", { name: `Open ${repo.summary.name}` }, inventoryWait);
+      expect(screen.getByRole("heading", { name: "Repositories" })).toBeVisible();
       expect(screen.queryByRole("button", { name: "Open Support MCP tool" })).not.toBeInTheDocument();
-      await user.click(await screen.findByRole("button", { name: `Open ${repo.summary.name}` }, inventoryWait));
+      await user.click(repositoryRow);
       drawer = await screen.findByRole("dialog", { name: repo.summary.name }, inventoryWait);
       await user.click(within(drawer).getByRole("tab", { name: "Evidence" }));
       await user.click(within(drawer).getByText("Record identifiers"));
@@ -264,7 +265,7 @@ describe("production typed inventory API", () => {
     const { rerender } = render(view(api));
     expect(await screen.findByRole("heading", { name: "Discover your first agent" })).toBeVisible();
     rerender(view({ ...api, listAgents: async () => { throw new Error("disconnected"); } }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Showing stale data");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t refresh. Showing previous results.");
     expect(screen.queryByRole("heading", { name: "Discover your first agent" })).toBeNull();
   });
 
