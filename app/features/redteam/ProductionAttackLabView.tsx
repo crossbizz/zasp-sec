@@ -41,7 +41,7 @@ export function ProductionAttackLabView({ canWrite, api: suppliedAPI, selectedID
     const reconciled = intent?.kind === "create" || intent?.kind === "rerun" ? authoritativeRuns.some((run) => run.id === intent.runID) : intent?.kind === "cancel" ? authoritativeRuns.some((run) => run.id === intent.runID && (run.cancel_requested || terminal(run))) : false;
     if (reconciled) { mutationIntentRef.current = null; setMutationIntent(null); setMutationError(""); }
   }, [query.data]);
-  if (query.status === "loading" || query.status === "idle") return <AttackLabState status="Loading authorized Attack Lab runs…" />;
+  if (query.status === "loading" || query.status === "idle") return <AttackLabState status="Loading Attack Lab runs…" />;
   if (query.status === "forbidden") return <AttackLabState alert="Attack Lab is not authorized in this scope." />;
   if (query.status === "error") return <AttackLabState alert="Attack Lab is unavailable." retry={() => void query.retry()} />;
   const sources = query.data?.sources ?? []; const runs = query.data?.runs ?? []; const sourceRunID = selectedSource || sources[0]?.id || "";

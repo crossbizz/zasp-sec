@@ -77,7 +77,7 @@ describe("inactive agents", () => {
     const dismissed = { ...agent(ids.inactive, "False positive", { activity_state: "inactive", last_activity_at: null }), discovery: { method: "inferred" as const, platform: "lambda_function", signals: ["env:openai"] }, tags: ["not-an-agent"], management_state: "dismissed" as const };
     view(api({ listAgents: async () => [agents[0], agents[3], dismissed] }));
     await user.click(await screen.findByRole("button", { name: "Inactive (0)" }));
-    expect(screen.getByText(/No inactive agents in this scope. An agent with no activity source is reported as unknown, not inactive./)).toBeVisible();
+    expect(screen.getByText("No inactive agents found. Agents without activity data have an unknown status.")).toBeVisible();
   });
 });
 

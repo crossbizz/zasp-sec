@@ -24,13 +24,13 @@ export type ComplianceViewProps = { api: SessionsComplianceAPI | null; client?: 
 function message(error: unknown) {
   if (error instanceof APIProductError) {
     if (error.status === 401) return "Session expired. Sign in again.";
-    if (error.status === 403) return "Access denied. Recheck your scope and permissions.";
-    if (error.status === 404) return "Source unavailable in this scope.";
+    if (error.status === 403) return "Access denied. Check your workspace, environment, and permissions.";
+    if (error.status === 404) return "Source unavailable in this environment.";
     if (error.status === 409 && error.product.code === "source_changed") return "Source changed. Return to the evidence list for its current version.";
     if (error.status === 409) return "Request conflicts with current state. Reload before retrying.";
     if (error.status === 410) return "Export expired. Create a new export.";
   }
-  return "Compliance request failed. Evidence inspection remains available; retry the request.";
+  return "Compliance request failed. Try again.";
 }
 type FrameworkID = NonNullable<ComplianceExportInput["framework"]>;
 // The two product evidence frameworks, then the AI security frameworks. The
@@ -200,8 +200,8 @@ function ComplianceEvidenceContent({ api, client, complianceBoundary: boundary, 
     setShowCatalog(true);
   }
 
-  const header = <PageHeader title="Compliance evidence" description="Review control evidence in this environment and explore framework coverage." />;
-  if (!permitted) return <div className="page compliance-page">{header}<p role="alert">Access denied. Select an authorized scope and session.</p></div>;
+  const header = <PageHeader title="Compliance evidence" description="Review control evidence and explore framework coverage." />;
+  if (!permitted) return <div className="page compliance-page">{header}<p role="alert">Access denied. Sign in with access to compliance evidence in this environment.</p></div>;
   const catalogAvailable = Boolean(client && boundary);
   const views = !selectedSource && catalogAvailable && (
     <div className="compliance-navigation">
@@ -327,7 +327,7 @@ function EvidenceControls({ controls, evidence, boundary, onNavigate }: Evidence
     return groups;
   }, [evidence]);
   const paged = usePagedRows(controls, control => control.name + " " + control.id);
-  if (!controls.length) return <p className="compliance-empty">No evidence controls are available for this selection.</p>;
+  if (!controls.length) return <p className="compliance-empty">No evidence controls to show.</p>;
   return <>
     <table className="compliance-control-table" aria-label="Evidence controls">
       <thead><tr><th scope="col">Control</th><th scope="col">Evidence status</th><th scope="col">Evidence sources</th></tr></thead>

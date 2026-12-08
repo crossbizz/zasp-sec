@@ -33,7 +33,7 @@ export function ReviewedPurpose({agent,tools}:{agent:string;tools:readonly strin
   {["error","stale","forbidden"].includes(current.status)&&<p role="alert">Current declaration unavailable. <Button onClick={()=>void current.retry()}>Refresh declaration</Button></p>}
   {stored&&<><dl><dt>Current tools · revision {stored.revision}</dt><dd>{stored.allowed_tool_ids.join(", ")||"None declared"}</dd>
     <dt>Proposed tools</dt><dd>{proposed.join(", ")||"No intended tools"}</dd></dl>
-    {same?<p>This declaration already matches the draft.</p>:<Button disabled={busy} onClick={()=>void save()}>{pending?"Retry saving purpose":"Save reviewed purpose"}</Button>}</>}
+    {same?<p>This declaration already matches the draft.</p>:<Button variant="primary" disabled={busy} onClick={()=>void save()}>{pending?"Retry saving purpose":"Save reviewed purpose"}</Button>}</>}
   {notice&&<p role="status">{notice}</p>}
  </section>;
 }

@@ -105,7 +105,7 @@ function RedTeamSurface({ scopeKey, selectedID, canWrite, api: suppliedAPI, stor
       }
     } finally { setRefreshing(false); performing.current = false; }
   };
-  if (query.status === "loading" || query.status === "idle") return <RedTeamState status="Loading authorized Red Team tests…" />;
+  if (query.status === "loading" || query.status === "idle") return <RedTeamState status="Loading Red Team tests…" />;
   if (query.status === "forbidden") return <RedTeamState alert="Red Team is not authorized in this scope." />;
   if (query.status === "error") return <RedTeamState alert="Red Team is unavailable." retry={() => void query.retry()} />;
   if (invalidSelection) return <RedTeamState alert="Invalid Red Team run selection." />;

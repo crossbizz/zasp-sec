@@ -400,13 +400,13 @@ describe("retained integration operations for existing records", () => {
 		await user.click(screen.getByRole("button", { name: "Authorize AWS reference" }));
 		await user.click(await screen.findByRole("button", { name: "Retry retained integration operation" }));
 
-		expect(await screen.findByRole("button", { name: "Retry authoritative integration refetch" })).toBeEnabled();
-		expect(screen.getByRole("alert")).toHaveTextContent("The current integration could not be confirmed. Retry the authoritative refetch.");
+		expect(await screen.findByRole("button", { name: "Reload integration settings" })).toBeEnabled();
+		expect(screen.getByRole("alert")).toHaveTextContent("The latest integration settings could not be loaded.");
 		for (const close of screen.getAllByRole("button", { name: "Close" })) expect(close).toBeDisabled();
-		await user.click(screen.getByRole("button", { name: "Retry authoritative integration refetch" }));
-		expect(screen.getByRole("button", { name: "Retry authoritative integration refetch" })).toBeEnabled();
+		await user.click(screen.getByRole("button", { name: "Reload integration settings" }));
+		expect(screen.getByRole("button", { name: "Reload integration settings" })).toBeEnabled();
 		for (const close of screen.getAllByRole("button", { name: "Close" })) expect(close).toBeDisabled();
-		await user.click(screen.getByRole("button", { name: "Retry authoritative integration refetch" }));
+		await user.click(screen.getByRole("button", { name: "Reload integration settings" }));
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("Integration changed. Review the current version before authorizing again.");
 		expect(screen.getByRole("dialog", { name: "AWS current" })).toHaveTextContent('Version "2"');

@@ -35,7 +35,7 @@ function ActiveAuditExportPanel({ api, authority, retrySession, reauthenticate }
     <p>Captures the organization&apos;s retained audit records when processing begins, including authorized source workspaces. This export is unaffected by visible list filters.</p>
     <p>Organization: {authority.organizationID}<br />Workspace: {authority.workspaceID}<br />Environment: {authority.environmentID}</p>
     {!authority.fresh && <p>Creating an export requires fresh authentication. <Button onClick={reauthenticate}>Reauthenticate</Button></p>}
-    {!state.resume?.exportID && <Button disabled={state.busy || !authority.fresh} onClick={() => void controller.create()}>{state.resume ? "Retry create export" : "Create export"}</Button>}
+    {!state.resume?.exportID && <Button variant="primary" disabled={state.busy || !authority.fresh} onClick={() => void controller.create()}>{state.resume ? "Retry create export" : "Create export"}</Button>}
     {state.resume?.exportID && !saving && <Button disabled={state.busy} onClick={() => void controller.check()}>Check status</Button>}
     {state.phase === "creating" && <p role="status">Creating export...</p>}
     {state.phase === "checking" && <p role="status">Checking export status...</p>}
@@ -43,7 +43,7 @@ function ActiveAuditExportPanel({ api, authority, retrySession, reauthenticate }
     {descriptor && ["queued", "processing"].includes(descriptor.status) && <p role="status">{descriptor.status === "queued" ? "Queued" : "Processing"}. Snapshot time and totals are available when ready.</p>}
     {descriptor?.status === "ready" && <>
       <p>Captured: <Time value={descriptor.captured_at} /><br />{descriptor.event_count} events; {descriptor.chunk_count} chunks; {descriptor.chunk_bytes} chunk bytes.</p>
-      <Button disabled={state.busy || !picker} onClick={() => {
+      <Button variant="primary" disabled={state.busy || !picker} onClick={() => {
         // Invoke the real picker within this trusted click, before any await.
         if (picker) void controller.save(picker());
       }}>Save complete export</Button>
@@ -56,6 +56,6 @@ function ActiveAuditExportPanel({ api, authority, retrySession, reauthenticate }
     {(state.busy || ["queued", "processing"].includes(state.phase)) && <Button onClick={() => void controller.stop()}>{state.phase === "finalizing" ? "Stop after finalization" : "Stop"}</Button>}
     {failedMessage && <p role="alert">{failedMessage} Correlation: {descriptor?.audit_correlation_id}</p>}
     {state.message && <p role={state.phase === "saved" || state.phase === "paused" || state.phase === "revalidating" ? "status" : "alert"}>{state.message}</p>}
-    {descriptor?.status === "failed" && <Button disabled={state.busy || !authority.fresh} onClick={() => void controller.create(true)}>Create new export</Button>}
+    {descriptor?.status === "failed" && <Button variant="primary" disabled={state.busy || !authority.fresh} onClick={() => void controller.create(true)}>Create new export</Button>}
   </Card>;
 }

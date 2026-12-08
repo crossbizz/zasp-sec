@@ -6,6 +6,53 @@ import { APIProvider, useAPI } from "./APIProvider";
 import { useAPIMutation, useAPIQuery } from "./query";
 
 describe("API query state machine", () => {
+  it("reuses a read on return to the route while revalidating it, then drops it on denial", async () => {
+    const refresh = deferred<readonly string[]>();
+    const query = vi.fn(async () => ["overview totals"] as readonly string[]);
+    const wrapper = ({ children }: { children: ReactNode }) => <APIProvider>{children}</APIProvider>;
+    const { result, rerender } = renderHook(({ active }) => {
+      const api = useAPI();
+      return { api, read: useAPIQuery(active ? "overview" : "other", query, active && api.queryScopeKey !== "__unscoped__", { retainOnNavigation: true }) };
+    }, { wrapper, initialProps: { active: true } });
+    act(() => result.current.api.setQueryScope("org/workspace/env"));
+    await waitFor(() => expect(result.current.read.data).toEqual(["overview totals"]));
+
+    rerender({ active: false });
+    query.mockReturnValueOnce(refresh.promise);
+    rerender({ active: true });
+    expect(result.current.read.data).toEqual(["overview totals"]);
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
+    act(() => refresh.reject({ response: { status: 403 } }));
+    await waitFor(() => expect(result.current.read.status).toBe("forbidden"));
+    expect(result.current.read.data).toBeUndefined();
+
+    rerender({ active: false });
+    query.mockReturnValueOnce(new Promise(() => {}));
+    rerender({ active: true });
+    expect(result.current.read.data).toBeUndefined();
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(3));
+  });
+
+  it.each(["org/workspace/env", "org/workspace/other-env"])("clears retained reads when the session confirms %s again", async nextScope => {
+    const delayed = deferred<readonly string[]>();
+    const query = vi.fn(async () => ["previous totals"] as readonly string[]);
+    const wrapper = ({ children }: { children: ReactNode }) => <APIProvider>{children}</APIProvider>;
+    const { result, rerender } = renderHook(({ active }) => {
+      const api = useAPI();
+      return { api, read: useAPIQuery(active ? "overview" : "other", query, active && api.queryScopeKey !== "__unscoped__", { retainOnNavigation: true }) };
+    }, { wrapper, initialProps: { active: true } });
+    act(() => result.current.api.setQueryScope("org/workspace/env"));
+    await waitFor(() => expect(result.current.read.data).toEqual(["previous totals"]));
+    rerender({ active: false });
+    act(() => result.current.api.setQueryScope(nextScope));
+    query.mockReturnValueOnce(delayed.promise);
+    rerender({ active: true });
+    expect(result.current.read.data).toBeUndefined();
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
+    act(() => delayed.resolve(["current totals"]));
+    await waitFor(() => expect(result.current.read.data).toEqual(["current totals"]));
+  });
+
   it("moves through loading, empty, success, forbidden, and retryable error", async () => {
     let resolve: (value: readonly string[]) => void = () => undefined;
     const query = vi.fn(() => new Promise<readonly string[]>((done) => { resolve = done; }));

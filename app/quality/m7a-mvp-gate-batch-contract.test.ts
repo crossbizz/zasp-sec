@@ -9,13 +9,13 @@ describe("M7A-85 through M7A-101 Security Agent MVP gate", () => {
     const securityAgents = read("app/features/securityagents/SecurityAgentsView.tsx");
     for (const value of ["Definition template", "Definition name", "Authorized environment", "Template controls", "Execution limits", "Resource version", "Definition enabled", "Save definition", "Delete definition", "Security Agent runs", "Pending approvals", "Expected effect", "Reauthenticate to decide", "Cancel run"]) expect(securityAgents).toContain(value);
     for (const operation of ["listSecurityActions", "getSecurityAgentExecutionControls", "setSecurityAgentExecutionControl", "getSecurityAgentActivation", "activateSecurityAgent", "simulateSecurityAgent", "runSecurityAgent", "listSecurityAgentRuns", "getSecurityAgentRun", "cancelSecurityAgentRun", "listSecurityAgentApprovals", "getSecurityAgentApproval", "decideSecurityAgentApproval"]) expect(securityAgents).toContain(operation);
-    const home = read("app/features/agents/ProductionAgentSecurityView.tsx");
+    const home = read("app/features/overview/ProductionOverview.tsx");
     const app = read("app/components/ZaspApp.tsx");
     const productionRoutes = read("app/domain/production-routes.ts");
     expect(app).not.toContain('{ path: "/protect/approvals"');
     expect(productionRoutes).toContain('{ path: "/integrations/sensors"');
     expect(productionRoutes).toContain('{ path: "/protect/approvals"');
-    for (const value of ["Pending approvals", "Needs human", "Failed or inconclusive", "Recent containment", "Stale launch coverage"]) expect(home).toContain(value);
+    for (const value of ["Pending approvals", "Needs human", "Failed or inconclusive", "Recent containment", "Sensor coverage"]) expect(home).toContain(value);
   });
 
   it("binds the home summary, signed notification, degraded suite, and fail-closed MVP gate", () => {

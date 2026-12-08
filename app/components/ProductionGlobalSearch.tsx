@@ -134,10 +134,10 @@ export function ProductionGlobalSearch({ client, scope, resultsHost, routes, onN
       {asset ? <InventoryAssetDetail className="search-results-inline" onNavigate={onNavigate} key={asset.id} asset={asset} client={client} onClose={closeAndFocus} /> :
         <Card className="search-results-inline" title={<h2>Search results</h2>} action={<Button onClick={closeAndFocus}>Dismiss results</Button>}>
           <div aria-live="polite">
-            {state === "loading" && "Searching authorized scope…"}
+            {state === "loading" && "Searching…"}
             {state === "invalid" && <p role="alert">Enter 2–128 letters, numbers, spaces, or identifier characters.</p>}
-            {state === "error" && <p role="alert">Search is unavailable. Submit the search again to retry.</p>}
-            {state === "ready" && (results.length === 0 ? <p>No matching product entities.</p> : <ul>{results.map(result => <li key={`${result.type}/${result.id}`}>
+            {state === "error" && <p role="alert">Search failed. Try again.</p>}
+            {state === "ready" && (results.length === 0 ? <p>No results found.</p> : <ul>{results.map(result => <li key={`${result.type}/${result.id}`}>
               {resultControl(result)}<small>{result.type} · {result.id}</small>
             </li>)}</ul>)}
           </div>

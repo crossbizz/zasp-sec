@@ -22,10 +22,10 @@ describe("bounded audit browsing", () => {
     render(<AdminOperationsView surface="audit" client={client} />);
     await screen.findByText("Audit sensitive");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    await screen.findByRole("alert");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Audit events could not be loaded.");
     expect(screen.queryByText("Audit sensitive")).not.toBeInTheDocument();
     expect(document.getElementById(`audit-event-${id}`)).toBeNull();
-    expect(screen.getByText(/Results are unavailable, not empty/)).toBeVisible();
+    expect(screen.queryByText("No matching audit events")).not.toBeInTheDocument();
     expect(screen.getByText("Audit exports unavailable")).toBeVisible();
   });
   it("binds rendered rows to exact public IDs and drops old IDs on replacement and invalidation", async () => {
@@ -61,7 +61,7 @@ describe("bounded audit browsing", () => {
     expect(screen.queryByText("Audit forbidden late")).not.toBeInTheDocument();
     view.rerender(<AdminOperationsView surface="audit" auditAPI={api} auditBoundary={{ ...boundary, identityKey: null }} />);
     expect(signals[0].aborted).toBe(true);
-    expect(screen.getByText("Revalidating audit access…")).toBeVisible();
+    expect(screen.getByText("Checking audit access…")).toBeVisible();
     expect(signals).toHaveLength(1);
     view.rerender(<AdminOperationsView surface="audit" auditAPI={api} auditBoundary={{ ...boundary, identityKey: "principal/new-scope/1" }} />);
     expect(await screen.findByText("Audit current")).toBeVisible();
@@ -134,7 +134,7 @@ describe("bounded audit browsing", () => {
       expect(screen.getByText("Use this action")).not.toBeVisible();
     }
     expect(requests).toHaveLength(23);
-    expect(screen.getByText("Showing 1 matching audit events")).toBeVisible();
+    expect(screen.getByText("Showing 1 matching audit event")).toBeVisible();
     expect(screen.getByText("No older matching events")).toBeVisible();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "First" }));

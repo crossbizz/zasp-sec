@@ -25,7 +25,7 @@ export function AddonScanReceipt({api, initial, environment}: { api: AddonReview
     <p>Enter the scan ID printed after a findings-only submission or private scan.{environment && <> Environment <code>{environment}</code>.</>}</p>
     <form onSubmit={e => { e.preventDefault(); if (addonID.test(draft.trim())) setID(draft.trim()); }}>
       <label>Scan ID <input value={draft} maxLength={40} onChange={e => setDraft(e.target.value)} /></label>{" "}
-      <Button type="submit" disabled={!addonID.test(draft.trim())}>Open receipt</Button>
+      <Button type="submit" variant="primary" disabled={!addonID.test(draft.trim())}>Open receipt</Button>
     </form>
     {id && result.status === "loading" && <p role="status">Reading scan receipt…</p>}
     {id && ["error","stale","forbidden"].includes(result.status) && <p role="alert">This receipt is unavailable in the current Environment. <Button onClick={() => void result.retry()}>Retry receipt</Button></p>}

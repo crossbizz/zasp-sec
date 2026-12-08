@@ -95,7 +95,7 @@ export function CodeCloudPeriodExport({ client, boundary }: { client: APIClient;
         <Field label="Start date" type="date" value={start} max={end || today} required disabled={busy} onChange={event => setStart(event.target.value)} />
         <Field label="End date" type="date" value={end} max={today} required disabled={busy} onChange={event => setEnd(event.target.value)} />
       </div>
-      <Button type="submit" disabled={busy || !boundary.fresh || !start || !end || start >= end}>Capture evidence snapshot</Button>
+      <Button type="submit" variant="primary" disabled={busy || !boundary.fresh || !start || !end || start >= end}>Capture evidence snapshot</Button>
     </form>
     {snapshot && <>
       <p role="status">{snapshot.result.assessed_assets} of {snapshot.result.eligible_assets} eligible assets assessed. {snapshot.result.unknown_assets} without complete coverage. {snapshot.result.scoped_exceptions} scoped exceptions at capture.</p>

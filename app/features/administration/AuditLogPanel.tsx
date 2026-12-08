@@ -39,7 +39,7 @@ function auditActionLabel(action: string) {
 }
 
 export function AuditLogPanel({ api, boundary = unscoped }: { api: AuditLogAPI | null; boundary?: AuditReadBoundary }) {
-  if (boundary.identityKey === null) return <LoadingState label="Revalidating audit access…" />;
+  if (boundary.identityKey === null) return <LoadingState label="Checking audit access…" />;
   return <AuditLogBrowser key={boundary.identityKey} api={api} boundary={boundary} />;
 }
 
@@ -127,13 +127,13 @@ function AuditLogBrowser({ api, boundary }: { api: AuditLogAPI | null; boundary:
     </details>
     <details className="audit-results-about">
       <summary>About these results</summary>
-      <p>The audit log updates live. Later pages can change as records are added, updated or removed. Refresh starts at the newest matching records. The selected scope binds your access and cursor for the organization-wide audit records.</p>
+      <p>The audit log covers the whole organization. Later pages can change as the log updates. Refresh returns to the newest matching events. Switching workspaces or environments restarts browsing.</p>
     </details>
     {loading && <LoadingState label="Loading matching audit events…" />}
-    {error && <div className="audit-read-error" role="alert"><p>Matching audit events could not be loaded. {page ? "The last successful page is still shown." : "Results are unavailable, not empty."} Refresh starts a new browse if the cursor is no longer valid.</p><Button onClick={() => read({ ...query })}>{query.cursor ? "Retry next page" : "Retry page"}</Button></div>}
+    {error && <div className="audit-read-error" role="alert"><p>Audit events could not be loaded.{page && " The previous page is still displayed."}{query.cursor && " Select Refresh to start from the newest matching events."}</p><Button onClick={() => read({ ...query })}>{query.cursor ? "Retry next page" : "Retry page"}</Button></div>}
     {page && <>
-      <p role="status">Showing {page.items.length} matching audit events</p>
-      {page.items.length === 0 ? <EmptyState title="No matching audit events" /> : <div className="audit-activity">
+      {page.items.length > 0 && <p role="status">Showing {page.items.length} matching audit {page.items.length === 1 ? "event" : "events"}</p>}
+      {page.items.length === 0 ? <div role="status"><EmptyState title="No matching audit events" description={activeFilters.length ? "Try changing or clearing the filters." : "New audit events will appear here."} /></div> : <div className="audit-activity">
         <div className="audit-activity__columns" aria-hidden="true"><span>Action</span><span>Outcome</span><span>Time (UTC)</span></div>
         <ol className="audit-activity__list" aria-label="Audit activity">
           {page.items.map(event => <li key={event.id} id={`audit-event-${event.id}`} className="audit-event">
@@ -161,7 +161,7 @@ function AuditLogBrowser({ api, boundary }: { api: AuditLogAPI | null; boundary:
           </li>)}
         </ol>
       </div>}
-      <p>{page.page_info.has_more ? "More matching events" : "No older matching events"}</p>
+      {page.items.length > 0 && !page.page_info.has_more && <p>No older matching events</p>}
     </>}
     <nav className="button-row audit-actions" aria-label="Audit pages">
       <Button disabled={loading || !query.cursor} onClick={() => { setRetained(null); read({ filters: query.filters }); }}>First</Button>

@@ -155,7 +155,7 @@ describe("production application inventory", () => {
     const drawer = await screen.findByRole("dialog", { name: otherApplication.name });
     expect(within(drawer).getByText("Unassigned")).toBeVisible();
     await userEvent.click(within(drawer).getByRole("tab", { name: "Assets" }));
-    expect(within(drawer).getByText("No linked inventory assets are visible in this scope.")).toBeVisible();
+    expect(within(drawer).getByText("No linked assets are visible in this environment.")).toBeVisible();
     expect(within(drawer).getByRole("button", { name: "Open application findings" })).toBeVisible();
     expect(fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual([`/api/v1/applications/${otherApplication.id}`]);
   });

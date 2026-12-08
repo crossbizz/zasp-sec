@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Copy, RadioTower, RotateCw, Trash2 } from "lucide-react";
 
-import { APIProductError } from "../../../apps/web/api/client";
+import { APIProductError, APITransportError } from "../../../apps/web/api/client";
 import type { Sensor, SensorCoverage, SensorEnrollment, SensorInput, SensorMode, SensorUpdateInput } from "../../../apps/web/api/generated";
 import { useAPI } from "../../api/APIProvider";
 import { useOptionalSession } from "../../auth/SessionProvider";
@@ -93,6 +93,7 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
   const [loadState, setLoadState] = useState<"loading" | "success" | "error">("loading");
   const [detailTarget, setDetailTarget] = useState<SensorTarget | null>(null);
   const [selected, setSelected] = useState<SensorVersioned<Sensor> | null>(null);
+  const [listedDeletion, setListedDeletion] = useState<SensorVersioned<Sensor> | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [coverage, setCoverage] = useState<SensorCoverage | null>(null);
   const [coverageFailed, setCoverageFailed] = useState(false);
@@ -146,6 +147,7 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
     detailRequest.current = controller;
     setDetailTarget({ id, name });
     setSelected(null);
+    setListedDeletion(null);
     setDetailError(null);
     setCoverage(null);
     setCoverageFailed(false);
@@ -160,9 +162,15 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
       void loadCoverage(id, controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
-      setDetailError(error instanceof APIProductError && error.product.code === "authorization_unavailable"
-        ? "Sensor access is temporarily unavailable. Try again in a moment."
-        : "Sensor details are unavailable.");
+      setDetailError(sensorDetailFailure(error));
+      if (!canWrite || !isRecoverableDetailFailure(error) || !sensors.some(sensor => sensor.id === id && sensor.state === "pending")) return;
+
+      // A fresh authorized directory read can supply the exact precondition
+      // for deleting a pending enrollment independently of its detail read.
+      try {
+        const current = (await api.listSensors(controller.signal)).find(sensor => sensor.id === id && sensor.state === "pending");
+        if (!controller.signal.aborted && current) setListedDeletion({ value: current, version: `"${current.version}"` });
+      } catch { /* Keep the detail retry available without a deletion precondition. */ }
     }
   };
   const closeEnrollment = () => { setEnrolling(false); setReceipt(null); setFeedback(null); setName(""); setKind("tetragon"); setRuntimeSensorID(""); setMode("metadata_only"); };
@@ -171,6 +179,7 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
     detailRequest.current = null;
     setDetailTarget(null);
     setSelected(null);
+    setListedDeletion(null);
     setCoverage(null);
     setReceipt(null);
     setFeedback(null);
@@ -198,9 +207,26 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
     setReceipt(null);
     window.requestAnimationFrame(() => rotateButton.current?.focus());
   };
-  const remove = () => selected && void run(async () => {
-    await api.deleteSensor(selected.value.id, selected.version, createSensorMutationAttempt()); setSensors((current) => current.filter((item) => item.id !== selected.value.id)); closeSelected(); setFeedback({ role: "status", message: "Sensor deleted and its active tokens revoked." });
-  }, "Sensor deletion was not confirmed. Refresh the current version before retrying.");
+  const deletion = selected ?? listedDeletion;
+  const remove = async () => {
+    if (!deletion || !canWrite || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await api.deleteSensor(deletion.value.id, deletion.version, createSensorMutationAttempt());
+      setSensors((current) => current.filter((item) => item.id !== deletion.value.id));
+      closeSelected();
+      setFeedback({ role: "status", message: "Sensor deleted and its active tokens revoked." });
+    } catch (error) {
+      // Require a fresh read and a fresh confirmation after a failed deletion.
+      detailRequest.current?.abort();
+      setSelected(null);
+      setListedDeletion(null);
+      setDetailError(sensorDeletionFailure(error));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const active = sensors.filter((item) => item.state === "active").length;
   const runtimeAnchors = sensors.filter((item) => item.kind === "tetragon" && item.state === "active");
@@ -235,7 +261,7 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
       </div>
     </section> : <>
     {sensors.length > 0 && <MetricGrid metrics={[{ label: "Sensors", value: sensors.length, tone: "brand" }, { label: "Active", value: active, tone: "success" }, { label: "Needs attention", value: attention, tone: attention > 0 ? "warning" : "success" }, { label: "Awaiting heartbeat", value: sensors.filter((item) => item.state === "pending").length }]} />}
-    <Card title="Authorized sensor coverage" action={loadState === "error" ? <Button onClick={() => void load()}>Retry</Button> : undefined}>
+    <Card title="Sensor coverage" action={loadState === "error" ? <Button onClick={() => void load()}>Retry</Button> : undefined}>
       {loadState === "loading" && <LoadingState label="Loading sensors…" />}
       {loadState === "error" && <p role="alert">Sensors are unavailable. Retry to check coverage.</p>}
       {loadState !== "loading" && sensors.length > 0 && <div className="connection-list">
@@ -282,14 +308,14 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
       </>}
     </Modal>
     <Modal open={detailTarget !== null}
-      title={tokenRotated ? "Enrollment token rotated" : selected?.value.name ?? detailTarget?.name ?? "Sensor"}
+      title={tokenRotated ? "Enrollment token rotated" : deletion?.value.name ?? detailTarget?.name ?? "Sensor"}
       onClose={closeSelected} closeDisabled={busy} size={tokenRotated ? "medium" : "large"}
       footer={tokenRotated ? <Button type="button" onClick={completeRotation}>Done</Button> : <>
         <Button type="button" disabled={busy} onClick={closeSelected}>Close</Button>
         {selected && canWrite && (fresh ? <Button type="button" ref={rotateButton} disabled={busy} icon={<RotateCw size={15} />} onClick={rotate}>
           Rotate enrollment token
         </Button> : <Button type="button" disabled={busy} onClick={onReauthenticate}>Reauthenticate to rotate</Button>)}
-        {selected && canWrite && <Button type="button" variant="danger" disabled={busy} icon={<Trash2 size={15} />} onClick={remove}>Delete sensor</Button>}
+        {deletion && canWrite && <DeleteSensorAction key={deletion.value.id + "/" + deletion.version} name={deletion.value.name} busy={busy} onConfirm={() => void remove()} />}
       </>}>
       {tokenRotated ? <OneTimeCredential value={visibleCredential} rotation onCheckHeartbeat={(sensor) => void openSensor(sensor)} />
         : selected ? <div className="connector-detail">
@@ -311,7 +337,7 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
             <Select label="Collection mode" value={editMode} disabled={busy} onChange={(event) => setEditMode(event.target.value as SensorMode)}>
               <option value="metadata_only">Metadata only</option><option value="full">Full</option>
             </Select>
-            <Button type="button" disabled={busy || editName.length < 1 || editName.trim() !== editName} onClick={update}>Save sensor</Button>
+            <Button type="button" variant="primary" disabled={busy || editName.length < 1 || editName.trim() !== editName} onClick={update}>Save sensor</Button>
           </div>}
           <section aria-label="Heartbeat coverage" className="sensor-heartbeat">
             <h3>Heartbeat coverage</h3>
@@ -333,10 +359,51 @@ export function ProductionSensorView({ startEnrollment = false, api, canWrite, f
           </section>
         </div> : detailError && detailTarget ? <>
           <p role="alert">{detailError}</p>
-          <Button type="button" onClick={() => void openSensor(detailTarget)}>Retry sensor details</Button>
+          {listedDeletion && canWrite && <p>{listedDeletion.value.name} is still pending in the sensor directory. You can delete this enrollment while details are unavailable.</p>}
+          <Button type="button" disabled={busy} onClick={() => void openSensor(detailTarget)}>Retry sensor details</Button>
         </> : <p role="status">Loading sensor details…</p>}
     </Modal>
   </div>;
+}
+
+function isRecoverableDetailFailure(error: unknown) {
+  if (error instanceof APIProductError) return error.status >= 500;
+  if (error instanceof APITransportError) return error.kind === "timeout" || error.kind === "invalid_response";
+  return error instanceof TypeError;
+}
+
+function sensorDetailFailure(error: unknown) {
+  if (error instanceof APIProductError) {
+    if (error.product.code === "authorization_unavailable" || error.product.code === "authorization_pending") return "Sensor access is temporarily unavailable. Try again in a moment.";
+    if (error.product.code === "scope_stale" || error.product.code === "authorization_changed") return "Sensor access changed. Refresh the sensor details to check your current access.";
+    if (error.status === 403) return "You do not have access to this sensor’s details.";
+    if (error.status === 404) return "This sensor is no longer available in this environment.";
+  }
+  return "Sensor details are unavailable.";
+}
+
+function sensorDeletionFailure(error: unknown) {
+  if (error instanceof APIProductError) {
+    if (error.product.code === "authorization_unavailable" || error.product.code === "authorization_pending") return "Sensor access is temporarily unavailable. Refresh the sensor details before trying again.";
+    if (error.product.code === "scope_stale" || error.product.code === "authorization_changed") return "Sensor access changed. Refresh the sensor details to check your current access.";
+    if (error.status === 403) return "You do not have permission to delete this sensor.";
+    if (error.status === 404) return "This sensor is no longer available in this environment.";
+    if (error.status === 409 || error.status === 412) return "The current sensor version could not be confirmed. Refresh the sensor details before deleting it.";
+  }
+  return "Sensor deletion was not confirmed. Refresh the current version before retrying.";
+}
+
+function DeleteSensorAction({ name, busy, onConfirm }: { name: string; busy: boolean; onConfirm(): void }) {
+  const [confirming, setConfirming] = useState(false);
+  return <>
+    <Button type="button" variant="danger" disabled={busy} icon={<Trash2 size={15} />} onClick={() => setConfirming(true)}>Delete sensor</Button>
+    <Modal open={confirming} title="Delete sensor?" onClose={() => setConfirming(false)} closeDisabled={busy} size="medium" footer={<>
+      <Button type="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
+      <Button type="button" variant="danger" disabled={busy} onClick={onConfirm}>Confirm deletion</Button>
+    </>}>
+      <p>Deleting <strong>{name}</strong> revokes its active tokens and stops it from sending new data.</p>
+    </Modal>
+  </>;
 }
 
 function OneTimeCredential({ value, rotation = false, onCheckHeartbeat }: { value: SensorEnrollment | null; rotation?: boolean; onCheckHeartbeat(sensor: SensorTarget): void }) {

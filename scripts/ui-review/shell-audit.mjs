@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { fixture, fixtureStatus } from './fixtures.mjs';
 
+export async function assertBluePrimaryAction(action, description) {
+  await action.waitFor();
+  const colors = await action.evaluate(element => {
+    const { backgroundColor, color } = getComputedStyle(element);
+    return { backgroundColor, color };
+  });
+  assert.deepEqual(colors, { backgroundColor: 'rgb(0, 100, 237)', color: 'rgb(255, 255, 255)' },
+    `${description} should have a blue fill and white label`);
+}
+
 export async function inspectLayout(page, routes) {
   return page.evaluate(async (routes) => {
     const main = document.querySelector('main'), shell = document.querySelector('.production-app');
@@ -29,7 +39,7 @@ export async function inspectLayout(page, routes) {
       return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
     }
     const fills = ['--action-bg', '--action-hover'].map(token => rgba(colors.getPropertyValue(token).trim()).join());
-    const primary = '.button--primary, .global-search-submit, .auth-page > :is(a,button):not(.button)';
+    const primary = '.button--primary, .button[type=submit]:not(.button--danger), .global-search-submit, .auth-page > :is(a,button):not(.button)';
     const actions = document.querySelectorAll('.button, .icon-button, .global-search-submit, .avatar, .auth-page > a, .auth-page > button, .quick-prompts button, .notification-panel > div button, input[type=file]');
     for (const action of actions) {
       if (!visuallyPresent(action) || action.matches(':disabled') || action.closest('[inert]')) continue;

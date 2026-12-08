@@ -1,0 +1,8 @@
+.production-overview > .setup-guide,
+.production-overview > .setup-note,
+.production-overview > .overview-feedback { margin-block-end: 20px; }
+
+.overview-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.overview-counts[aria-busy="true"] .metric strong { color: var(--muted); }
+.overview-counts .overview-finding-card { margin-block-end: 20px; }
+.overview-finding-card .overview-feedback { margin: 14px 16px 16px; }

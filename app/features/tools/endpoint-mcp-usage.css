@@ -1,0 +1,128 @@
+.endpoint-usage__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 12px;
+  padding-block: 4px 14px;
+}
+
+.endpoint-usage__filters > .field {
+  flex: 0 1 12rem;
+  max-inline-size: 100%;
+}
+
+.endpoint-usage__filters > .endpoint-usage__adapter {
+  flex-basis: 16rem;
+}
+
+.endpoint-usage__filters > .endpoint-usage__window {
+  flex-basis: 9rem;
+}
+
+.endpoint-usage__filters > .button {
+  flex: none;
+}
+
+.endpoint-usage__coverage {
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface2);
+}
+
+.endpoint-usage__coverage > summary {
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.endpoint-usage__coverage summary > span {
+  display: inline-block;
+  margin-inline-start: 6px;
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.endpoint-usage__coverage > div {
+  padding: 0 12px 10px;
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.endpoint-usage__coverage p {
+  margin: 2px 0;
+}
+
+.endpoint-usage__evidence {
+  margin-block: 12px;
+}
+
+.endpoint-usage__evidence > .field {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.endpoint-usage__empty {
+  padding: 20px 16px;
+  border: 1px dashed var(--border-control);
+  border-radius: var(--radius-control);
+  text-align: center;
+}
+
+.endpoint-usage__empty p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.endpoint-usage__table .data-table {
+  min-inline-size: 70rem;
+  white-space: normal;
+}
+
+.endpoint-usage__table td {
+  vertical-align: top;
+}
+
+.endpoint-usage__table .numeric {
+  padding-inline: 7px;
+}
+
+.endpoint-usage__table td:nth-child(2),
+.endpoint-usage__table td:last-child {
+  min-inline-size: 7.5rem;
+}
+
+.endpoint-usage__table td:nth-child(3) {
+  min-inline-size: 7rem;
+  max-inline-size: 10rem;
+  overflow-wrap: anywhere;
+}
+
+.endpoint-usage__table time {
+  white-space: normal;
+}
+
+.endpoint-usage__table td:first-child code {
+  display: block;
+  min-inline-size: 11rem;
+  max-inline-size: 18rem;
+  margin-bottom: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .endpoint-usage__filters > .field:not(.endpoint-usage__window) {
+    flex-basis: 100%;
+  }
+
+  .endpoint-usage__filters > .endpoint-usage__window {
+    flex: 1 1 8rem;
+  }
+
+  .endpoint-usage__coverage summary > span {
+    display: block;
+    margin-inline-start: 16px;
+  }
+}

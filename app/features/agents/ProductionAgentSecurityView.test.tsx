@@ -282,14 +282,14 @@ describe("production typed inventory API", () => {
     render(<APIProvider><ProductionAgentSecurityView path="/" api={api} onNavigate={onNavigate} /></APIProvider>);
 
     expect(await screen.findByText("Needs attention")).toBeVisible();
-    for (const value of ["Critical exposures", "Pending approvals", "Needs human", "Failed or inconclusive", "Stale launch coverage", "Recent containment"]) expect(screen.getByRole("button", { name: new RegExp(value) })).toBeVisible();
+    for (const value of ["Critical exposures", "Pending approvals", "Needs human", "Failed or inconclusive", "Sensor coverage", "Recent containment"]) expect(screen.getByRole("button", { name: new RegExp(value) })).toBeVisible();
     expect(screen.getByText("5 · oldest 900s")).toBeVisible();
     expect(screen.getByText("6", { selector: "strong" })).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent("Coverage is degraded");
 
     await user.click(screen.getByRole("button", { name: /Pending approvals/ }));
     await user.click(screen.getByRole("button", { name: /Needs human/ }));
-    await user.click(screen.getByRole("button", { name: /Stale launch coverage/ }));
+    await user.click(screen.getByRole("button", { name: /Sensor coverage/ }));
     expect(onNavigate.mock.calls.map(([path]) => path)).toEqual(["/protect/approvals", "/protect/security-agents", "/integrations/sensors"]);
   });
 
@@ -573,7 +573,7 @@ describe("production typed inventory API", () => {
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={api} canWrite onNavigate={() => undefined} /></APIProvider>);
     // The only agent is dismissed: the agent list is empty and says why.
     expect(await screen.findByRole("button", { name: "All agents (0)" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("Every agent found in this scope was dismissed.")).toBeVisible();
+    expect(screen.getByText("Every discovered agent was dismissed.")).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Discover your first agent" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Dismissed (1)" }));
     await user.click(screen.getByRole("button", { name: "Open Shadow" }));

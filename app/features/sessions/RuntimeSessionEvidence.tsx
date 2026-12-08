@@ -50,7 +50,7 @@ export function RuntimeSessionEvidence({ target, api }: { target: RuntimeEvidenc
   }, [query]);
   const current = load?.query === query ? load : null;
   if (!current) return <LoadingState label="Loading evidence metadata…" />;
-  if (current.error || !current.event) return <div className="runtime-evidence-error" role="alert"><p>Evidence metadata could not be loaded. It may be unavailable or outside your current authorization.</p><Button onClick={() => setAttempt(value => value + 1)}>Retry evidence metadata</Button></div>;
+  if (current.error || !current.event) return <div className="runtime-evidence-error" role="alert"><p>Evidence metadata could not be loaded. Check your access and try again.</p><Button onClick={() => setAttempt(value => value + 1)}>Retry evidence metadata</Button></div>;
   const event = current.event;
   return <section className="runtime-evidence-detail" id={`runtime-evidence-${event.id}`} aria-label="Canonical evidence metadata">
     <h3 className="runtime-evidence-detail__label">{event.label}</h3>

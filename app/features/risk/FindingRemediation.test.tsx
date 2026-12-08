@@ -99,7 +99,7 @@ describe("finding remediation", () => {
 
   it("says Security Agents are unavailable when they cannot be listed", async () => {
     render(<FindingRemediation finding={finding("agent_guardrail_missing")} api={api({ listRemediationAgents: vi.fn(async () => { throw new Error("forbidden"); }) })} disabled={false} onNavigate={() => undefined} />);
-    expect(await screen.findByText("Security Agents are not available to you in this scope.")).toBeTruthy();
+    expect(await screen.findByText("Security Agents are unavailable in this environment.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Request approval/ })).toBeNull();
   });
 

@@ -245,7 +245,7 @@ describe("production findings queue", () => {
     await screen.findByText("5 groups · 11 occurrences");
     await user.click(screen.getByRole("searchbox", { name: "Filter findings" }));
     await user.paste("missing");
-    expect(await screen.findByText("Nothing matches the current filters.")).toBeVisible();
+    expect(await screen.findByText("No findings match these filters.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await screen.findByText("5 groups · 11 occurrences")).toBeVisible();
   }, 15_000);
@@ -313,7 +313,7 @@ describe("production findings queue", () => {
     expect(await screen.findByText("5 groups · 11 occurrences")).toBeVisible();
     allowed = false;
     await user.click(screen.getByRole("button", { name: "Recently discovered" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Findings are not authorized in this scope.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("You don’t have access to findings in this environment.");
     expect(screen.queryByText("5 groups · 11 occurrences")).toBeNull();
     expect(screen.queryByRole("button", { name: "Open Advisory 1" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Open groups/ })).toBeNull();

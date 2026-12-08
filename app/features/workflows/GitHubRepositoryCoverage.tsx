@@ -121,7 +121,7 @@ export function GitHubRepositoryCoverage({ integrationID, repositoryID, scope, c
       <p>Current repository coverage is unavailable.</p>
       {!repositoryID && <p>Authorized repository count unknown.</p>}
     </>
-      : !query.data ? <p role="status">Loading authorized repositories…</p> : <>
+      : !query.data ? <p role="status">Loading repository coverage…</p> : <>
         {!repositoryID && (confirmed.length === 0 ? <p>Authorized repository count unknown.</p> : <MetricGrid columns={3} metrics={[
           { label: "Authorized repositories", value: confirmed.length, note: "Confirmed installation access" },
           { label: "Scan-enabled", value: enabled.length, note: "Selected repository assessments" },
@@ -169,7 +169,7 @@ export function GitHubRepositoryCoverage({ integrationID, repositoryID, scope, c
         <Button type="button" disabled={attempt.isUnresolved} onClick={() => setOwner(visibleTarget.owner_suggestion!)}>
           Use suggested owner {visibleTarget.owner_suggestion}
         </Button>}
-      <Button type="submit" disabled={attempt.isUnresolved || !lockfile.trim()}>Request assessment</Button>
+      <Button type="submit" variant="primary" disabled={attempt.isUnresolved || !lockfile.trim()}>Request assessment</Button>
       <Button type="button" disabled={attempt.isUnresolved} onClick={() => setTarget(undefined)}>Cancel</Button>
     </form>}
     {receipt && repositories.some(item => item.id === receipt.repository_id) && <p role="status">{receipt.status === "disabled" ? "Assessments disabled." : <>Assessment {receipt.status} · Receipt <code>{receipt.id}</code></>}</p>}

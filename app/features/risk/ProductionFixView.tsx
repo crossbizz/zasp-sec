@@ -22,10 +22,10 @@ import { compactFindingLocation } from "./finding-location";
 import "./fix.css";
 
 const categories = [
-  { id: "dependencies", label: "Dependencies", empty: "A dependency assessment with source or lockfile evidence can be reviewed here." },
-  { id: "code", label: "Code", empty: "A code assessment with source location evidence can be reviewed here." },
-  { id: "containers", label: "Containers", empty: "An image assessment with Dockerfile or running-image evidence can be reviewed here." },
-  { id: "cloud", label: "Cloud", empty: "Cloud findings with a supported provider change or owner handoff can be reviewed here." },
+  { id: "dependencies", label: "Dependencies", emptyTitle: "No dependency fixes", empty: "Dependency findings with source or lockfile evidence appear here." },
+  { id: "code", label: "Code", emptyTitle: "No code fixes", empty: "Code findings with a source location appear here." },
+  { id: "containers", label: "Containers", emptyTitle: "No container fixes", empty: "Image findings with Dockerfile or running-image evidence appear here." },
+  { id: "cloud", label: "Cloud", emptyTitle: "No cloud fixes", empty: "Cloud findings with a supported provider change or owner handoff appear here." },
 ] as const;
 
 type Category = (typeof categories)[number]["id"];
@@ -106,7 +106,7 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
     <PageHeader title="Fix" description="Review changes and follow them through verification." />
     {selectedID ? <>
       <Button onClick={() => onNavigate(fixPath)}>Back to Fix</Button>
-      {detail.status === "loading" || detail.status === "idle" ? <LoadingState label="Loading Fix review…" /> : finding && category ?
+      {detail.status === "loading" || detail.status === "idle" ? <LoadingState label="Loading fix details…" /> : finding && category ?
         <FixReview key={`${finding.id}/${finding.version}`} finding={finding} category={category} scope={scope} canRemediate={canRemediate && (!planReadEnabled || Boolean(planQuery.data))} canReadRuns={canReadRuns} remediationAPI={remediationAPI} onNavigate={onNavigate}
           needsContainerLinkage={needsContainerLinkage}
           proposalNotice={proposalsUnavailable && <div className="fix-read-state" role="alert">
@@ -122,8 +122,8 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
               throw Object.assign(new Error("Finding version changed"), { code: "remediation_preview_stale" });
             }
           }} /> :
-        finding ? <EmptyState title="No Fix candidate" description="This finding has no qualified change workflow." action={<Button onClick={() => onNavigate(activityLink({ kind: "finding", id: finding.id }, scope))}>Open finding</Button>} /> :
-        <div className="fix-read-state" role="alert"><p>The finding is unavailable in this scope.</p><Button onClick={() => void detail.retry()}>Retry</Button></div>}
+        finding ? <EmptyState title="No fix available" description="Zasp has no supported change or handoff for this finding." action={<Button onClick={() => onNavigate(activityLink({ kind: "finding", id: finding.id }, scope))}>Open finding</Button>} /> :
+        <div className="fix-read-state" role="alert"><p>This finding is unavailable in this environment.</p><Button onClick={() => void detail.retry()}>Retry</Button></div>}
     </> : <>
       <Tabs tabs={tabs} active={selectedCategory} onChange={(id) => setCategory(id as Category)} />
       <Card className="fix-groups">
@@ -133,11 +133,11 @@ export function ProductionFixView({ selectedID, scope, canRemediate, canReadRuns
             <option value="">All sources</option>{codeSources.map((source) => <option key={source.id} value={source.id}>{source.label}</option>)}
           </Select>}
         </div>
-        {list.status === "loading" || list.status === "idle" ? <LoadingState label="Loading Fix groups…" /> : !list.data ?
-          <div className="fix-read-state" role="alert"><p>Fix groups are unavailable in this scope.</p><Button onClick={() => void list.retry()}>Retry</Button></div> :
+        {list.status === "loading" || list.status === "idle" ? <LoadingState label="Loading fix groups…" /> : !list.data ?
+          <div className="fix-read-state" role="alert"><p>Fix groups are unavailable in this environment.</p><Button onClick={() => void list.retry()}>Retry</Button></div> :
           rows.length === 0 || paged.matched === 0 ? <EmptyState
-            title={paged.query || selectedCategory === "code" && codeSource ? "No groups match these filters" : `No ${categories.find((entry) => entry.id === selectedCategory)?.label.toLowerCase()} groups available for review`}
-            description={paged.query || selectedCategory === "code" && codeSource ? "Clear the filters to browse the available groups." : categories.find((entry) => entry.id === selectedCategory)?.empty}
+            title={paged.query || selectedCategory === "code" && codeSource ? "No groups match these filters" : categories.find((entry) => entry.id === selectedCategory)?.emptyTitle}
+            description={paged.query || selectedCategory === "code" && codeSource ? "Try a different search or source." : categories.find((entry) => entry.id === selectedCategory)?.empty}
             action={(paged.query || selectedCategory === "code" && codeSource) ? <Button onClick={() => { paged.setQuery(""); if (selectedCategory === "code") setCodeSource(""); }}>Clear filters</Button> : undefined}
           /> : <>
             <p role="status">{paged.matched} {paged.matched === 1 ? "group" : "groups"}</p>

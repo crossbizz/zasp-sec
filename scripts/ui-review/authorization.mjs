@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { bootstrap, id } from './fixtures.mjs';
-import { inspectLayout } from './shell-audit.mjs';
+import { assertBluePrimaryAction, inspectLayout } from './shell-audit.mjs';
 import { captureViewport } from './viewport-capture.mjs';
 
 const origin = process.env.ZASP_UI_REVIEW_ORIGIN || 'http://localhost:3000';
@@ -19,6 +19,7 @@ try {
       await context.addCookies([{ name: 'zasp.theme', value: theme, url: origin }]);
       const page = await context.newPage();
       page.on('pageerror', e => errors.push(e.message));
+      let signedIn = false;
       let fresh = false;
       const approvals = [];
       await page.route('**/*', route => {
@@ -26,6 +27,9 @@ try {
         if (url.origin !== new URL(origin).origin) return route.abort();
         if (!url.pathname.startsWith('/api/v1/')) return route.continue();
         if (request.method() === 'GET' && url.pathname === '/api/v1/session/bootstrap') {
+          if (!signedIn) return route.fulfill({ status: 401, json: {
+            code: 'authentication_required', message: 'Sign in to continue.', correlation_id: id(4), retryable: false,
+          } });
           return route.fulfill({ json: {
             ...bootstrap, capabilities: [...bootstrap.capabilities, 'addon-scans.share'],
             fresh_auth_expires_at: fresh ? bootstrap.fresh_auth_expires_at : '2000-01-01T00:00:00Z',
@@ -52,6 +56,12 @@ try {
         assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
         audit.push({ route, state, theme, width, controls: layout.controls });
       }
+
+      await visit('/');
+      const signInButton = page.getByRole('button', { name: 'Sign in', exact: true });
+      await assertBluePrimaryAction(signInButton, `Sign in at ${width}px in ${theme} theme`);
+      await inspect('/', 'Signed out');
+      signedIn = true;
 
       await visit('/cli/authorize');
       await page.getByRole('alert').filter({ hasText: 'login link is invalid' }).waitFor();
@@ -105,7 +115,7 @@ try {
   }
   assert.deepEqual(errors, []);
   await writeFile(path.join(output, 'authorization-audit.json'), JSON.stringify({ audit, errors }, null, 2));
-  console.log('Verified', audit.length, 'browser authorization states across three routes, four viewports and both themes.');
+  console.log('Verified', audit.length, 'browser authorization states across four routes, four viewports and both themes.');
 } finally {
   await browser.close();
 }

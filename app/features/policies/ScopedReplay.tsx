@@ -61,7 +61,7 @@ export function ScopedReplay({ policy, version, disabled, sessionScope, runRepla
     <Field type="datetime-local" label="Replay from (UTC)" value={from} onChange={event => { reset(); setFrom(event.target.value); }} />
     <Field type="datetime-local" label="Replay to (UTC, exclusive)" value={to} onChange={event => { reset(); setTo(event.target.value); }} />
     </div>
-    <Button onClick={() => void submit()} disabled={!agent || !from || !to}>Replay revision {version.replaceAll('"', '')}</Button>
+    <Button variant="primary" onClick={() => void submit()} disabled={!agent || !from || !to}>Replay revision {version.replaceAll('"', '')}</Button>
     {busy && <p role="status">Replaying scoped runtime history…</p>}
     {error && <p role="alert">{error}</p>}
     {replay && page && <div className="policy-result" role="status">

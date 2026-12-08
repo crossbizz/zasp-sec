@@ -3,9 +3,7 @@
 import type { OrganizationPlan } from "../../../apps/web/api/generated";
 
 import { CaptureGettingStarted } from "../onboarding/CaptureGettingStarted";
-import { GettingStarted } from "../onboarding/GettingStarted";
 import { captureConsoleInteraction } from "../../analytics/browser";
-import { useConsoleFeatureFlag } from "../../analytics/useConsoleFeatureFlag";
 import { ProviderLogo } from "../../components/ProviderLogo";
 
 import { workforceAPI } from "../../../apps/web/api/workforce-inventory";
@@ -16,7 +14,7 @@ import { AgentPosture } from "./AgentPosture";
 import { InventoryRelationshipPanel } from "./InventoryRelationships";
 import { postureAPI } from "../../../apps/web/api/agent-posture";
 import { aiBillOfMaterials } from "./ai-bom";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { APIClient } from "../../../apps/web/api/client";
 import { APIProductError, APITransportError, createAPIClient, requireAPIData } from "../../../apps/web/api/client";
@@ -27,22 +25,23 @@ import { createEndpointMCPAPI } from "../../../apps/web/api/endpoint-mcp";
 import { createComplianceAPI } from "../sessions/compliance-api";
 import { useOptionalSession } from "../../auth/SessionProvider";
 import { activityLink, repositoryInventoryPath } from "../../domain/activity-links";
+import { productionRoutes } from "../../domain/production-routes";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
-import { Badge, Button, Card, Drawer, Field, MetricGrid, PageHeader } from "../../components/ui";
+import { Badge, Button, Card, Drawer, Field, PageHeader } from "../../components/ui";
 import { PagedTable, TableFilter, TablePagination, usePagedRows } from "../../components/table-tools";
 import { SectionTabs, useDetailTabs, type PageSection } from "../../components/section-tabs";
 import type { MCPInventoryAPI } from "../tools/MCPServersView";
 import { scopedAddonFromSearch } from "../../domain/addon-links";
-import { AddonReviews, LocalScanHelp, addonFromSearch } from "../tools/AddonReviews";
+import { AddonReviews, addonFromSearch } from "../tools/AddonReviews";
 import { SkillScannerPanel } from "../tools/SkillScannerPanel";
 import { AgentAccessPanel, MCPServersPanel, createMCPInventoryAPI } from "../tools/MCPServersView";
 import { EndpointMCPUsage } from "../tools/EndpointMCPUsage";
+import { ProductionOverview } from "../overview/ProductionOverview";
 import { createGatewayAPI, type GatewayAPI } from "../gateway/gateway-api";
 import { GatewayServersPanel } from "../gateway/GatewayViews";
 import { Time, formatTime } from "../../components/time";
 import { AttributionSection, locationLabel } from "./attribution";
-import { OverviewFindings } from "../risk/OverviewFindings";
 import { GitHubRepositoryCoverage } from "../workflows/GitHubRepositoryCoverage";
 import "./inventory-detail.css";
 
@@ -172,19 +171,28 @@ export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI
     default: throw new Error("Production route unavailable");
     }
   }, [api, path]);
-  const query = useAPIQuery(`core:${path}`, load, supported && !cursorAgents);
+  const query = useAPIQuery(`core:${path}`, load, supported && !cursorAgents, { retainOnNavigation: path === "/" && !suppliedAPI });
+  if (path === "/") return <ProductionOverview summary={query.data?.kind === "home" ? query.data.value : undefined}
+    status={query.status} onRetry={() => void query.retry()} onNavigate={onNavigate} />;
   if (cursorAgents) {
-    if (queryScopeKey === null) return <State title="Agents" status="Revalidating inventory access…" />;
+    if (queryScopeKey === null) return <State title="Agents" status="Loading agents…" />;
     return <CursorAgentInventory key={JSON.stringify([queryScopeKey, queryGeneration])} client={client} api={api} mcpAPI={mcpAPI}
       initialDetailID={initialDetailID} onNavigate={onNavigate} canWrite={canWrite} evidenceEnabled={evidenceEnabled} bomEnabled={bomEnabled} />;
   }
-  if (!supported) return <State title="Unavailable" alert="Product route unavailable" />;
+  if (!supported) return <State title="Page unavailable" alert="This page is unavailable." />;
+  const title = productionRoutes.find(route => route.path === path)?.label;
+  const panelTitle = path === "/inventory/tools" ? undefined : title;
   let content: ReactNode;
-  if (query.status === "loading" || query.status === "idle") content = <State title="Loading" status="Loading authorized data…" />;
-  else if (query.status === "forbidden") content = <State title="Forbidden" alert="Authorization rejected" />;
-  else if (query.status === "error") content = <State title="Unavailable" alert="Product API unavailable" retry={() => void query.retry()} />;
-  else if (!query.data) content = <State title="Empty" status="No records in this scope." />;
-  else content = <>{query.status === "stale" && <div role="alert" className="form-error">Showing stale data.</div>}<ConnectedDataView current={query.status === "success"} data={query.data} api={api} mcpAPI={mcpAPI} initialDetailID={initialDetailID} onNavigate={onNavigate} canWrite={canWrite} evidenceEnabled={evidenceEnabled} bomEnabled={bomEnabled} /></>;
+  if (query.status === "loading" || query.status === "idle") content = <State title={panelTitle} status={`Loading ${panelTitle?.toLowerCase() ?? "tools"}…`} />;
+  else if (query.status === "forbidden") content = <State title={panelTitle} alert="You don’t have access to these records." />;
+  else if (query.status === "error") content = <State title={panelTitle} alert="Couldn’t load these records." retry={() => void query.retry()} />;
+  else if (query.data?.kind !== "inventory") content = <State title={panelTitle} status="No records in this environment." />;
+  else content = <>
+    {query.status === "stale" && <div role="alert" className="form-error">Couldn’t refresh. Showing previous results.</div>}
+    <ConnectedInventory key={query.data.category} current={query.status === "success"} title={query.data.title} category={query.data.category}
+      values={query.data.values} api={api} mcpAPI={mcpAPI} initialDetailID={initialDetailID} canWrite={canWrite}
+      onNavigate={onNavigate} evidenceEnabled={evidenceEnabled} bomEnabled={bomEnabled} />
+  </>;
   if (path === "/inventory/tools") {
     return <ToolSections key={search} search={search} inventory={content} count={query.data?.kind === "inventory" ? query.data.values.length : undefined}
       mcpAPI={mcpAPI} gatewayAPI={gatewayAPI} initialDetailID={initialDetailID} canWrite={canWrite} onNavigate={onNavigate} />;
@@ -193,10 +201,6 @@ export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI
 }
 
 const connectedPaths = new Set(["/", "/discovery/assets", "/inventory/tools", repositoryInventoryPath, "/identities", "/inventory/runtimes"]);
-
-function ConnectedDataView({ current, data, api, mcpAPI, initialDetailID, onNavigate, canWrite, evidenceEnabled, bomEnabled }: { current: boolean; data: ConnectedData; evidenceEnabled: boolean; bomEnabled: boolean; api: ProductionAgentSecurityAPI; mcpAPI: MCPInventoryAPI | null; initialDetailID: string; onNavigate(path: string): void; canWrite: boolean }) {
-  return data.kind === "home" ? <ConnectedHome current={current} value={data.value} onNavigate={onNavigate} /> : <ConnectedInventory key={data.category} current={current} title={data.title} category={data.category} values={data.values} api={api} mcpAPI={mcpAPI} initialDetailID={initialDetailID} canWrite={canWrite} onNavigate={onNavigate} evidenceEnabled={evidenceEnabled} bomEnabled={bomEnabled} />;
-}
 
 function ToolSections({ search, inventory, count, mcpAPI, gatewayAPI, initialDetailID, canWrite, onNavigate }: {
   search: string; inventory: ReactNode; count?: number; mcpAPI: MCPInventoryAPI | null; gatewayAPI: GatewayAPI | null; initialDetailID: string; canWrite: boolean; onNavigate(path: string): void;
@@ -226,46 +230,6 @@ function ToolSections({ search, inventory, count, mcpAPI, gatewayAPI, initialDet
       { id: "scanner", label: "Skill scanner", content: toolSection === "scanner" && <SkillScannerPanel /> },
     ]} />
   </div>;
-}
-
-function ConnectedHome({ current, value, onNavigate }: { current: boolean; value: HomeSummary; onNavigate(path: string): void }) {
-  const session = useOptionalSession();
-  const canReadPaths = !session || session.hasCapability("attack-paths.read");
-  const canReadWorkflows = !session || session.hasCapability("security-agents.read");
-  const canReadSensors = !session || session.hasCapability("sensors.read");
-  const environmentHealthUnavailable = value.healthy === null;
-  const operational = (canReadPaths && value.high_risk_paths > 0)
-    || (canReadWorkflows && value.pending_approvals + value.needs_human_runs + value.failed_runs + value.inconclusive_runs > 0)
-    || (canReadSensors && value.healthy === false);
-  const noActivity = current && [value.agent_count, value.high_risk_paths, value.verified_changes, value.blocked_changes,
-      value.pending_approvals, value.needs_human_runs, value.failed_runs, value.inconclusive_runs,
-      value.recent_contained, value.recent_remediated].every(count => count === 0);
-  return <div className="page"><PageHeader title="Security overview" description={environmentHealthUnavailable ? "Authorized resources only" : "Authoritative posture for the selected scope."} />
-    {noActivity && <OverviewSetupGuide environmentVisible={!environmentHealthUnavailable}
-      integrations={{ read: session?.hasCapability("integrations.read") === true, write: session?.hasCapability("integrations.write") === true }}
-      sensors={{ read: session?.hasCapability("sensors.read") === true, write: session?.hasCapability("sensors.write") === true }}
-      onNavigate={onNavigate} />}
-    <MetricGrid metrics={[{ label: "Agents", value: value.agent_count, onClick: () => onNavigate("/discovery/assets") }, { label: "High-risk paths", value: value.high_risk_paths, tone: value.high_risk_paths > 0 ? "danger" : undefined, onClick: canReadPaths ? () => onNavigate("/exposure/attack-paths") : undefined }, { label: "Verified changes", value: value.verified_changes }, { label: "Blocked changes", value: value.blocked_changes }]} />
-    {session?.status === "authenticated" && session.hasCapability("findings.read") && <OverviewFindings scope={session} onNavigate={onNavigate} />}
-    <LocalScanHelp />
-    {environmentHealthUnavailable && <p role="status">Environment health unavailable</p>}
-    {value.healthy === false && <div role="alert" className="form-error">Coverage is degraded</div>}
-    {operational && <Card title="Needs attention"><div className="review-summary">
-      {canReadPaths && <button type="button" onClick={() => onNavigate("/exposure/attack-paths")}><span>Critical exposures</span><strong>{value.high_risk_paths}</strong></button>}
-      {canReadWorkflows && <>
-        <button type="button" onClick={() => onNavigate("/protect/approvals")}><span>Pending approvals</span><strong>{value.pending_approvals} · oldest {value.oldest_approval_age_seconds}s</strong></button>
-        <button type="button" onClick={() => onNavigate("/protect/security-agents")}><span>Needs human</span><strong>{value.needs_human_runs}</strong></button>
-        <button type="button" onClick={() => onNavigate("/protect/security-agents")}><span>Failed or inconclusive</span><strong>{value.failed_runs + value.inconclusive_runs}</strong></button>
-      </>}
-      {canReadSensors && !environmentHealthUnavailable && <button type="button" onClick={() => onNavigate("/integrations/sensors")}><span>Stale launch coverage</span><strong>{value.healthy ? "Healthy" : "Degraded"}</strong></button>}
-      {canReadWorkflows && <button type="button" onClick={() => onNavigate("/protect/security-agents")}><span>Recent containment</span><strong>{value.recent_contained + value.recent_remediated}</strong></button>}
-    </div></Card>}
-  </div>;
-}
-
-function OverviewSetupGuide(props: ComponentProps<typeof GettingStarted>) {
-  const enabled = useConsoleFeatureFlag("console-overview-setup-guide", true);
-  return enabled ? <GettingStarted {...props} /> : null;
 }
 
 type AgentPageView = {
@@ -324,7 +288,7 @@ function CursorAgentInventory({ client, ...props }: Omit<ConnectedInventoryProps
   } else if (activeRequest.status === "error" || activeRequest.status === "stale") {
     message = <p role="alert">{values ? "Showing stale inventory." : "Inventory could not be loaded."} <Button onClick={() => void activeRequest.retry()}>Retry</Button></p>;
   } else if (!values) {
-    message = <p role="status">{fullScope ? "Loading all authorized agents for search and filters…" : "Loading authorized agents…"}</p>;
+    message = <p role="status">{fullScope ? "Loading all agents for search and filters…" : "Loading agents…"}</p>;
   }
 
   const actions = <Button onClick={() => setFullScope(!fullScope)}>{fullScope ? "Browse agent pages" : "Search and filter all agents"}</Button>;
@@ -482,7 +446,7 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
     } catch (error) {
       if (error instanceof APIProductError && error.status === 409) {
         setPending(null);
-        try { const authoritative = await api.getAgent(retained.id); setSelected(authoritative); populate(authoritative.summary); setMutationError("Ownership changed elsewhere. The authoritative record was reloaded."); }
+        try { const latest = await api.getAgent(retained.id); setSelected(latest); populate(latest.summary); setMutationError("Ownership changed elsewhere. Review the latest details before saving."); }
         catch { setMutationError("Ownership changed elsewhere and could not be reloaded."); }
       } else setMutationError("The response was interrupted. Retry reuses the exact ownership change.");
     } finally { setSaving(false); }
@@ -495,7 +459,7 @@ function ConnectedInventory({ current, title, category, values, api, mcpAPI, ini
       : <Card>
         {pageView?.browsing && visibleRows.length === 0 ? <p>No agents to display on this page.</p>
           : rows.length === 0 ? <p>No records in this scope.</p>
-          : visibleRows.length === 0 ? <p>{filter === "unmanaged" ? "No unmanaged agents in this scope." : filter === "inactive" ? "No inactive agents in this scope. An agent with no activity source is reported as unknown, not inactive." : "Every agent found in this scope was dismissed."}</p>
+          : visibleRows.length === 0 ? <p>{filter === "unmanaged" ? "No unmanaged agents found." : filter === "inactive" ? "No inactive agents found. Agents without activity data have an unknown status." : "Every discovered agent was dismissed."}</p>
           : <>
             {!pageView?.browsing && <TableFilter paged={paged} label={`Filter ${title}`} placeholder="Filter by name, source or owner" />}
             <div className="table-scroll">
@@ -871,6 +835,11 @@ function setInventoryDetailURL(id: string) {
   window.history.pushState({}, "", `${url.pathname}${url.search}`);
 }
 
-function State({ title, status, alert, retry }: { title: string; status?: string; alert?: string; retry?: () => void }) {
-  return <div className="page"><PageHeader title={title} description="Authorized product data for the selected scope." />{status && <p role="status">{status}</p>}{alert && <div role="alert">{alert}</div>}{retry && <Button onClick={retry}>Retry</Button>}</div>;
+function State({ title, status, alert, retry }: { title?: string; status?: string; alert?: string; retry?: () => void }) {
+  return <div className="page">
+    {title && <PageHeader title={title} />}
+    {status && <p role="status">{status}</p>}
+    {alert && <p role="alert">{alert}</p>}
+    {retry && <Button variant="primary" onClick={retry}>Retry</Button>}
+  </div>;
 }

@@ -19,6 +19,7 @@ import { AuditExportSaveNotice } from "../features/administration/AuditExportPan
 import { parseAuditExportLink, type AuditExportIdentity } from "../features/administration/audit-export-resume";
 import { ProductionAgentSecurityView } from "../features/agents/ProductionAgentSecurityView";
 import { ProductionApplicationsView } from "../features/agents/ProductionApplicationsView";
+import { OverviewSkeleton } from "../features/overview/ProductionOverview";
 import { ProductionGuardrailsView } from "../features/guardrails/ProductionGuardrailsView";
 import { APIAccessView } from "../features/identity/APIAccessView";
 import { IdentityAPIProvider } from "../features/identity/IdentityAPIProvider";
@@ -94,7 +95,7 @@ function ProductionRouteSurface({ path, location, navigate, plan, salesURL }: {
   if (path === planPath) return <OrganizationPlanView plan={plan} canReadConnections={session.hasCapability("integrations.read")} salesURL={salesURL} navigate={navigate} />;
   if (path === samplePath) return <OrganizationSampleView navigate={navigate} />;
   if (path === "/") {
-    if (session.hasCapability("organization.plan.read") && (plan.status === "idle" || plan.status === "loading")) return <LoadingState label="Loading organization plan…" />;
+    if (session.hasCapability("organization.plan.read") && (plan.status === "idle" || plan.status === "loading")) return <OverviewSkeleton />;
     if (showFreeHome(plan.data)) return <FreeOrganizationHome navigate={navigate} />;
   }
   if (path === "/compliance/evidence") return <ProductionComplianceSurface session={session} location={location} navigate={navigate} />;
@@ -323,14 +324,19 @@ function ProductionAppContent({ discovery, salesURL }: { discovery?: DiscoveryFl
   if (session.status === "loading" || (retryAutomatically && session.scopeSwitch.status === "idle")) {
     return <AuthPage><div role="status"><h1>Logging in</h1></div></AuthPage>;
   }
-  if (session.status === "unauthenticated") return <AuthPage><h1>Sign in to Zasp</h1><Button onClick={() => session.signIn(location)}>Sign in</Button>{discovery?.signup && <a href={signUpPath}>Create free account</a>}<p><DeploymentSignInLink /></p></AuthPage>;
+  if (session.status === "unauthenticated") return <AuthPage>
+    <h1>Sign in to Zasp</h1>
+    <Button variant="primary" onClick={() => session.signIn(location)}>Sign in</Button>
+    {discovery?.signup && <a href={signUpPath}>Create free account</a>}
+    <p><DeploymentSignInLink /></p>
+  </AuthPage>;
   if (session.status === "forbidden") return <AuthPage><h1>Scope unavailable</h1><p role="alert">Authorization rejected</p></AuthPage>;
   if (session.status === "error") {
     return <AuthPage>
       <h1>Session unavailable</h1>
       {session.scopeSwitch.status === "error"
-        ? <><p role="alert">{session.scopeSwitch.error?.message ?? "Scope reconciliation failed"}</p><Button onClick={() => void session.scopeSwitch.retry()}>Retry scope reconciliation</Button></>
-        : <>{retryEligible && <p role="status">We couldn’t finish logging you in.</p>}<Button onClick={() => void retrySession()}>Retry</Button></>}
+        ? <><p role="alert">{session.scopeSwitch.error?.message ?? "Couldn’t switch environments"}</p><Button variant="primary" onClick={() => void session.scopeSwitch.retry()}>Retry scope reconciliation</Button></>
+        : <>{retryEligible && <p role="status">We couldn’t finish logging you in.</p>}<Button variant="primary" onClick={() => void retrySession()}>Retry</Button></>}
     </AuthPage>;
   }
   if (session.status !== "authenticated") return null;
@@ -371,7 +377,7 @@ function ProductionAppContent({ discovery, salesURL }: { discovery?: DiscoveryFl
         <ProductionSignOutControl /><ThemeControl />
       </header>
       <aside id="product-navigation" className={`sidebar${mobileOpen ? " sidebar--expanded" : ""}`}><div className="scope-control">{discovery?.signIn && <OrganizationSwitchControl />}<ProductionScopeSelector /></div>{navigation}</aside>
-      <main ref={mainContent} className="main-content" id="main-content" tabIndex={-1}><div ref={setSearchHost} id="product-search-results" />{session.scopeSwitch.status === "pending" ? <LoadingState label="Switching authorized scope…" /> : <ProductionRouteSurface key={`${session.organizationID}/${session.workspaceID}/${session.environmentID}`} path={visiblePath} location={visiblePath === path ? location : visiblePath} navigate={navigate} plan={plan} salesURL={salesURL} />}</main>
+      <main ref={mainContent} className="main-content" id="main-content" tabIndex={-1}><div ref={setSearchHost} id="product-search-results" />{session.scopeSwitch.status === "pending" ? <LoadingState label="Switching environment…" /> : <ProductionRouteSurface key={`${session.organizationID}/${session.workspaceID}/${session.environmentID}`} path={visiblePath} location={visiblePath === path ? location : visiblePath} navigate={navigate} plan={plan} salesURL={salesURL} />}</main>
     </div>
   </ProductionWorkflowMutationProvider>;
 }

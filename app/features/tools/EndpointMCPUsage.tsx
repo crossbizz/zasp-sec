@@ -7,8 +7,10 @@ import type { EndpointMcpAdapter, EndpointMcpDevicePolicy, EndpointMcpPolicyInte
 import { useAPIQuery } from "../../api/query";
 import { Time } from "../../components/time";
 import { Button, Card, Field, Modal, Select } from "../../components/ui";
+import "./endpoint-mcp-usage.css";
 
 type Access = { canManage: boolean; fresh: boolean; canViewDevices: boolean; onReauthenticate(): void };
+const defaultUsageDays = 30;
 
 function usePages() {
   const [history, setHistory] = useState<string[]>([]);
@@ -31,7 +33,7 @@ export function EndpointMCPUsage({ api, ...access }: { api: EndpointMCPAPI } & A
   const pages = usePages();
   const [cohort, setCohort] = useState("");
   const [adapter, setAdapter] = useState("");
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState(defaultUsageDays);
   const [filter, setFilter] = useState<MCPUsageFilter>({});
   const [kind, setKind] = useState("all");
   const [selected, setSelected] = useState<EndpointMcpUsageItem>();
@@ -40,55 +42,65 @@ export function EndpointMCPUsage({ api, ...access }: { api: EndpointMCPAPI } & A
   const query = useAPIQuery(`endpoint-mcp:usage:${filter.cohort ?? ""}:${filter.adapter ?? ""}:${filter.days ?? ""}:${after ?? ""}`, load);
   const data = query.data;
   const rows = data?.items.filter(row => kind === "all" || (kind === "configured" ? row.configured > 0 : kind === "used" ? row.used > 0 : row.attempts > 0)) ?? [];
-  return <Card title="Endpoint usage" action={<Button onClick={() => void query.retry()}>Refresh usage</Button>}>
-    <p>Endpoint-signed client reports show what happened in the managed hook. Destination effects are unknown.</p>
-    <form className="form-grid" aria-label="Filter endpoint usage" onSubmit={event => {
+  const filtered = Boolean(filter.cohort || filter.adapter || (filter.days ?? defaultUsageDays) !== defaultUsageDays || kind !== "all");
+  const incompleteCoverage = data && (data.coverage.stale > 0 || data.coverage.client_pending > 0 || data.coverage.unsupported > 0 ||
+    data.coverage.degraded > 0 || data.coverage.dropped_receipts > 0);
+  return <Card title="Endpoint usage" action={<Button type="button" onClick={() => void query.retry()}>Refresh usage</Button>}>
+    <p>Signed client reports show MCP calls and local policy decisions. Effects on destination services are unknown.</p>
+    <form className="endpoint-usage__filters" aria-label="Filter endpoint usage" onSubmit={event => {
       event.preventDefault();
       if (cohort && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(cohort)) return;
       pages.reset();
       setFilter({ cohort: cohort || undefined, adapter: adapter ? adapter as EndpointMcpAdapter : undefined, days });
     }}>
-      <Field label="Exact cohort name" value={cohort} maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" onChange={event => setCohort(event.target.value.trim())} />
-      <Select label="Client adapter" value={adapter} onChange={event => setAdapter(event.target.value)}>
+      <Field label="Exact cohort name" value={cohort} placeholder="All cohorts" maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" onChange={event => setCohort(event.target.value.trim())} />
+      <Select className="endpoint-usage__adapter" label="Client adapter" value={adapter} onChange={event => setAdapter(event.target.value)}>
         <option value="">All client adapters</option>
         {Object.entries(mcpAdapterLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
       </Select>
-      <Select label="Activity window" value={days} onChange={event => setDays(Number(event.target.value))}>
-        <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
+      <Select className="endpoint-usage__window" label="Activity window" value={days} onChange={event => setDays(Number(event.target.value))}>
+        <option value={7}>Last 7 days</option><option value={defaultUsageDays}>Last 30 days</option><option value={90}>Last 90 days</option>
       </Select>
-      <Button type="submit">Apply filters</Button>
+      <Button type="submit" variant="primary">Apply filters</Button>
     </form>
     {(query.status === "idle" || query.status === "loading") && <p role="status">Loading endpoint MCP usage…</p>}
     {query.status === "forbidden" && <p role="alert">Endpoint usage is unavailable for your permissions in this Environment.</p>}
-    {query.status === "error" && <p role="alert">Endpoint usage could not be loaded.</p>}
-    {query.status === "stale" && <p role="alert">Showing the last retrieved usage. Refresh to review policy from this list.</p>}
+    {query.status === "error" && <p role="alert">Endpoint usage could not be loaded. Refresh usage to try again.</p>}
+    {query.status === "stale" && <p role="alert">Showing the last retrieved usage. Refresh usage to resume policy review.</p>}
     {data && <>
-      <details><summary>Device coverage · {data.coverage.active} reporting clients · {data.coverage.expected} known devices</summary>
-        <p>{data.coverage.online} online · {data.coverage.stale} stale · {data.coverage.client_pending} client pending · {data.coverage.unsupported} unsupported · {data.coverage.degraded} degraded</p>
-        <p>{data.coverage.queued_events} queued events · {data.coverage.dropped_receipts} dropped events</p>
+      <details className="endpoint-usage__coverage">
+        <summary><strong>Device coverage</strong> <span>{data.coverage.active} reporting {data.coverage.active === 1 ? "client" : "clients"} · {data.coverage.expected} known {data.coverage.expected === 1 ? "device" : "devices"}</span></summary>
+        <div>
+          <p>{data.coverage.online} online · {data.coverage.stale} stale · {data.coverage.client_pending} awaiting client · {data.coverage.unsupported} unsupported · {data.coverage.degraded} degraded</p>
+          <p>{data.coverage.queued_events} queued events · {data.coverage.dropped_receipts} dropped events</p>
+        </div>
       </details>
-      {(data.coverage.stale > 0 || data.coverage.client_pending > 0 || data.coverage.unsupported > 0 || data.coverage.degraded > 0 || data.coverage.dropped_receipts > 0) &&
-        <p role="status">Usage evidence may be incomplete. Open device coverage for counts.</p>}
-      <div className="form-grid">
+      {incompleteCoverage &&
+        <p role="status">Usage evidence may be incomplete. Review device coverage for details.</p>}
+      <div className="endpoint-usage__evidence">
         <Select label="Evidence on this page" value={kind} onChange={event => setKind(event.target.value)}>
           <option value="all">All evidence</option><option value="used">Used</option><option value="configured">Configured reports</option><option value="attempted">Attempted</option>
         </Select>
       </div>
       {kind === "configured" && <p>Configured tool listings are unavailable from the current Claude Code hooks. Review discovered server configurations in the <strong>MCP servers</strong> tab.</p>}
-      {rows.length === 0 && (kind === "configured" ? <p>No configured tool reports in this view.</p> :
-        <p>{data.items.length > 0 || Object.keys(filter).length > 0 ? "No endpoint MCP evidence matches these filters." : "No managed endpoint MCP calls have been recorded in this Environment."}</p>)}
-      {rows.length > 0 && <div className="table-scroll"><table className="data-table" aria-label="Endpoint MCP usage">
-        <thead><tr><th scope="col">Exact tool name</th><th scope="col">Client adapter</th><th scope="col">Cohort</th><th scope="col">Configured reports</th>
-          <th scope="col">Attempts</th><th scope="col">Client-reported use</th><th scope="col">Unknown outcome</th><th scope="col">Would block</th>
-          <th scope="col">Local denials</th><th scope="col">Reporting devices</th><th scope="col">Last activity</th></tr></thead>
+      {rows.length === 0 && <div className="endpoint-usage__empty" role="status">
+        <strong>{kind === "configured" ? "No configured tool reports in this view." : filtered ?
+          "No endpoint MCP evidence matches these filters." : `No managed endpoint MCP calls in the last ${defaultUsageDays} days.`}</strong>
+        {kind !== "configured" && <p>{filtered ? "Change the filters or choose a longer activity window." :
+          "Check device coverage for reporting status."}</p>}
+      </div>}
+      {rows.length > 0 && <div className="table-scroll endpoint-usage__table"><table className="data-table" aria-label="Endpoint MCP usage">
+        <thead><tr><th scope="col">Exact tool name</th><th scope="col">Client adapter</th><th scope="col">Cohort</th><th scope="col" className="numeric">Configured reports</th>
+          <th scope="col" className="numeric">Attempts</th><th scope="col" className="numeric">Client-reported use</th><th scope="col" className="numeric">Unknown outcome</th><th scope="col" className="numeric">Would block</th>
+          <th scope="col" className="numeric">Local denials</th><th scope="col" className="numeric">Reporting devices</th><th scope="col">Last activity</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.selector_id}>
-          <td><code>{row.tool}</code><br /><Button disabled={query.status === "stale"} onClick={() => setSelected(row)}>Review policy</Button></td>
+          <td><code>{row.tool}</code><Button disabled={query.status === "stale"} onClick={() => setSelected(row)}>Review policy</Button></td>
           <td>{mcpAdapterLabels[row.adapter]}</td><td>{row.cohort}</td>
-          <td>{row.configured ?? 0}</td><td>{row.attempts}</td><td>{row.used} ({row.succeeded} succeeded, {row.failed} failed)</td><td>{row.unknown}</td>
-          <td>{row.would_block ?? 0}</td><td>{row.denied}</td><td>{row.device_count}</td><td><Time value={row.last_observed_at} /></td>
+          <td className="numeric">{row.configured ?? 0}</td><td className="numeric">{row.attempts}</td><td className="numeric">{row.used} ({row.succeeded} succeeded, {row.failed} failed)</td><td className="numeric">{row.unknown}</td>
+          <td className="numeric">{row.would_block ?? 0}</td><td className="numeric">{row.denied}</td><td className="numeric">{row.device_count}</td><td><Time value={row.last_observed_at} /></td>
         </tr>)}</tbody>
       </table></div>}
-      <PageButtons pages={pages} next={data.next_after} />
+      {(pages.previous || data.next_after) && <PageButtons pages={pages} next={data.next_after} />}
     </>}
     {selected && query.status !== "forbidden" && <PolicyPreview api={api} row={selected} {...access}
       canManage={access.canManage && query.status === "success"} close={() => setSelected(undefined)} />}

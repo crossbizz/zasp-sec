@@ -38,11 +38,11 @@ export function AdvisoryInventory({ advisory, list, openFinding, review }: {
     <Button type="button" aria-controls={panel} aria-expanded={open} onClick={() => { setNow(Date.now()); setOpen(!open); }}>Check workload impact</Button>
     <div id={panel} hidden={!open}>
       {open && <>
-        <h3>Workload impact in this environment</h3>
-        {(request.status === "loading" || request.status === "idle") && <p role="status">Loading authorized workloads…</p>}
-        {request.status === "forbidden" && <p role="alert">Workload impact is unavailable in this scope.</p>}
+        <h3>Workload impact</h3>
+        {(request.status === "loading" || request.status === "idle") && <p role="status">Loading workloads…</p>}
+        {request.status === "forbidden" && <p role="alert">You don’t have access to workload impact.</p>}
         {request.status === "error" && <div role="alert"><p>Workload impact is unavailable.</p><Button type="button" onClick={() => void request.retry()}>Retry</Button></div>}
-        {page && (page.items.length === 0 ? <p>No eligible Kubernetes workloads are visible.</p> : <div className="table-scroll"><table className="data-table" aria-label={`Workload impact for ${advisory}`}>
+        {page && (page.items.length === 0 ? <p>No eligible Kubernetes workloads to show.</p> : <div className="table-scroll"><table className="data-table" aria-label={`Workload impact for ${advisory}`}>
           <thead><tr><th>Workload</th><th>Workload impact</th><th>Evidence scope</th><th>Repository association</th></tr></thead>
           <tbody>{page.items.map(row => {
             const evidence = row.evidence && Date.parse(row.evidence.fresh_until) > now ? row.evidence : undefined;
@@ -100,7 +100,7 @@ function SourceLink({ link, review }: { link: AdvisorySourceLink; review?: Advis
         void finish(mutation.execute({ link, reason: reason.trim() }, (intent, attempt) => review(intent, attempt.idempotencyKey)));
       }}>
         <label>Reason <input value={reason} onChange={event => setReason(event.target.value)} maxLength={512} required disabled={mutation.isUnresolved} /></label>
-        <Button type="submit" disabled={!reason.trim() || mutation.isUnresolved}>Confirm source association</Button>
+        <Button type="submit" variant="primary" disabled={!reason.trim() || mutation.isUnresolved}>Confirm source association</Button>
       </form>
     </details>}
     {error && <p role="alert">{error}</p>}

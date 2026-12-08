@@ -64,7 +64,7 @@ describe("production runtime Sessions list", () => {
     render(<RuntimeSessionsView api={{ list }} />);
     expect(await screen.findByText("Unattributed evidence")).toBeVisible();
     expect(screen.getByText(/Unknown or multiple agents/)).toBeVisible();
-    expect(screen.getByText(/Observed metadata only/)).toBeVisible();
+    expect(screen.getByText("Search uses observed metadata only.")).toBeVisible();
     expect(screen.queryByRole("button", { name: /Revoke/ })).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Process"), "/bin/agent");
     expect(list).toHaveBeenCalledTimes(1);

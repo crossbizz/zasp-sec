@@ -387,7 +387,7 @@ describe("production risk views", () => {
     await act(async () => options.reject(new Error("Break-option provider unavailable")));
     expect(await screen.findByText("Break-option provider unavailable")).toHaveAttribute("role", "alert");
     await userEvent.click(within(dialog).getByRole("button", { name: "Retry break options" }));
-    expect(await within(dialog).findByText("No deterministic break options are available.")).toBeVisible();
+    expect(await within(dialog).findByText("No supported options to break this path.")).toBeVisible();
     expect(getAttackPath).toHaveBeenCalledTimes(1);
     expect(getAttackPathBreakOptions).toHaveBeenCalledTimes(2);
     await userEvent.click(within(dialog).getByRole("tab", { name: "Path" }));

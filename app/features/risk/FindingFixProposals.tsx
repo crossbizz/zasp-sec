@@ -140,8 +140,8 @@ function ProposalReview({ proposal, finding, attempts, writable, api, reload }: 
         <div><dt>Current base image</dt><dd><code>{proposal.container.current_digest}</code></dd></div>
         <div><dt>Repository ID</dt><dd><code>{proposal.source?.source.repository_id}</code></dd></div>
         {candidate && <div><dt>Dockerfile location</dt><dd>{candidate.edit.path}:{candidate.edit.start_line}</dd></div>}
-        <div><dt>Workload evidence in this finding</dt><dd>{workloads.length ? <ul>{workloads.map((workload) =>
-          <li key={workload.id}>{workload.location}</li>)}</ul> : "No workload evidence is available in this scope."}</dd></div>
+        <div><dt>Workload evidence</dt><dd>{workloads.length ? <ul>{workloads.map((workload) =>
+          <li key={workload.id}>{workload.location}</li>)}</ul> : "No linked workload evidence."}</dd></div>
       </>}
       {proposal.cloud && <>
         <div><dt>AWS account</dt><dd>{proposal.cloud.account_id}</dd></div>
@@ -183,7 +183,7 @@ function ProposalReview({ proposal, finding, attempts, writable, api, reload }: 
     {candidate && <p>{candidate.fixed} fixed · {candidate.remaining} remaining · {candidate.introduced} introduced. {candidate.compatibility} <code>{candidate.replacement_digest}</code></p>}
     {proposal.container && !ready && <p>Reload the finding and confirm the Dockerfile revision and build evidence for the current occurrence before reviewing this change.</p>}
     {proposal.container && ready && !writable && <p>Draft submission is unavailable. Ask the repository owner to confirm the Dockerfile and draft permissions for this revision, or share the selected change.</p>}
-    <Button disabled={!ready || disabled} onClick={() => setShowPreview(true)}>
+    <Button variant={showPreview ? "secondary" : "primary"} disabled={!ready || disabled} onClick={() => setShowPreview(true)}>
       {draft ? "Review additional changes" : proposal.source ? "Review exact diff" : "Review planned scope"}
     </Button>
     {showPreview && ready && <section aria-label="Selected fix preview" className="fix-review__handoff">
@@ -195,11 +195,11 @@ function ProposalReview({ proposal, finding, attempts, writable, api, reload }: 
         ...edit.after.map((line) => `+ ${line}`),
       ].join("\n")}</pre>)}
       {draft && <p>Zasp checks that the recorded draft still matches the proposal before adding the selected changes.</p>}
-      {writable && <Button disabled={disabled} onClick={() => void submit(false)}>
+      {writable && <Button variant="primary" disabled={disabled} onClick={() => void submit(false)}>
         {draft ? "Add selected changes to draft" : proposal.source ? "Request draft pull request" : "Request owner review"}
       </Button>}
       {!writable && <>
-        <Button onClick={() => void copyInstructions()}>Copy instructions</Button>
+        <Button variant="primary" onClick={() => void copyInstructions()}>Copy instructions</Button>
         {copyState && <p role="status">{copyState}</p>}
       </>}
     </section>}

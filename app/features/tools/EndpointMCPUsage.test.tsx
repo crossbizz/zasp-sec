@@ -133,6 +133,33 @@ it("reports partial coverage and makes a stale usage row unavailable for policy 
   expect(screen.getByRole("button", { name: "Review policy" })).toBeDisabled();
 });
 
+it("applies the selected filters together and starts at the first page", async () => {
+  const user = userEvent.setup();
+  const api = fixture();
+  const page = await api.listUsage();
+  const listUsage = vi.mocked(api.listUsage);
+  listUsage.mockClear();
+  listUsage.mockResolvedValueOnce({ ...page, next_after: "next-page" })
+    .mockResolvedValueOnce(page)
+    .mockResolvedValue({ ...page, items: [] });
+  render(<APIProvider><EndpointMCPUsage api={api} canManage={false} fresh canViewDevices={false} onReauthenticate={vi.fn()} /></APIProvider>);
+
+  await user.click(await screen.findByRole("button", { name: "Next page" }));
+  expect(await screen.findByRole("button", { name: "Previous page" })).toBeVisible();
+  const filters = within(screen.getByRole("form", { name: "Filter endpoint usage" }));
+  await user.type(filters.getByRole("textbox", { name: "Exact cohort name" }), "Other-Cohort");
+  await user.selectOptions(filters.getByRole("combobox", { name: "Client adapter" }), selector.adapter);
+  await user.selectOptions(filters.getByRole("combobox", { name: "Activity window" }), "7");
+  expect(listUsage).toHaveBeenCalledTimes(2);
+
+  const apply = filters.getByRole("button", { name: "Apply filters" });
+  expect(apply).toHaveClass("button--primary");
+  await user.click(apply);
+  expect(await screen.findByText("No endpoint MCP evidence matches these filters.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Previous page" })).toBeNull();
+  expect(listUsage).toHaveBeenLastCalledWith(undefined, expect.any(AbortSignal), { cohort: "Other-Cohort", adapter: selector.adapter, days: 7 });
+});
+
 it.each([false, true])("explains configured reports and discovered MCP inventory (usage page empty %s)", async empty => {
   const user = userEvent.setup();
   const api = fixture();

@@ -127,9 +127,7 @@ describe("production scoped activity navigation", () => {
       throw new Error(`Unexpected request ${url.pathname}`);
     });
     render(<ZaspProductionApp />);
-    const open = (await screen.findByText("Open groups")).closest("button");
-    expect(open).toBeTruthy();
-    await userEvent.click(open!);
+    await userEvent.click(await screen.findByRole("button", { name: /^Open groups/ }));
     expect(await screen.findByRole("button", { name: "Open Authorized dependency" })).toBeVisible();
     expect(window.location.search).toContain("queue=open");
     expect(findingPathQueries.map(query => [query.get("view"), query.get("queue")])).toEqual([["refined", null], ["all", "open"]]);
@@ -274,7 +272,7 @@ describe("production scoped activity navigation", () => {
     const tab = await screen.findByRole("tab", { name: "Endpoint usage" });
     expect(requests).toHaveLength(0);
     await userEvent.click(tab);
-    expect(await screen.findByText("No managed endpoint MCP calls have been recorded in this Environment.")).toBeVisible();
+    expect(await screen.findByText("No managed endpoint MCP calls in the last 30 days.")).toBeVisible();
     expect(requests).toHaveLength(1);
     expect(requests[0].headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
   });

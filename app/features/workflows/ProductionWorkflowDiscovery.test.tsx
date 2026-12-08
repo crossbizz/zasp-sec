@@ -220,7 +220,7 @@ describe("integration discovery for existing records", () => {
     await user.click(await screen.findByRole("button", { name: "Open GitHub" }));
     await user.click(await screen.findByRole("button", { name: "Sync inventory now" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Discovery settings changed. Review the authoritative state before retrying.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Discovery settings changed. Review the latest settings before retrying.");
     expect(screen.getByRole("dialog", { name: "GitHub current" })).toBeVisible();
     expect(screen.queryByText(/Inventory sync queued/)).not.toBeInTheDocument();
     expect(POST).toHaveBeenCalledOnce();
