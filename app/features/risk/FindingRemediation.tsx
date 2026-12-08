@@ -49,7 +49,7 @@ function failure(error: unknown): string {
   if (code === "remediation_target_unsupported") return "This finding is not on an agent this action can change. A guardrail is attached to a Bedrock agent; a policy is detached from the role an AWS integration recorded for the agent.";
   if (code === "remediation_integration_unavailable") return "The agent is not described by an active AWS integration of its own account.";
   if (code === "remediation_rule_mismatch") return "The selected Security Agent's action does not answer this finding.";
-  if (code === "remediation_preview_stale") return "The finding changed after this review opened. Reload it to review the current scope.";
+  if (code === "remediation_preview_stale") return "The finding changed during review. Reload it to see the current details.";
   return "The remediation was not requested. Check that the Security Agent is enabled and that execution is switched on for this action, then try again.";
 }
 
@@ -117,7 +117,7 @@ export function FindingRemediation({ finding, api, disabled, onNavigate, scope, 
       <Button onClick={() => onNavigate(scope ? activityLink({ kind: "run", id: started.runID }, scope) : "/security-agents")}>{scope ? "Open remediation run" : "Open Security Agents"}</Button>
     </>
       : agents === "loading" ? <p>Loading Security Agents…</p>
-        : agents === "unavailable" ? <p>Security Agents are not available to you in this scope.</p>
+        : agents === "unavailable" ? <p>Security Agents are unavailable in this environment.</p>
             : agents.length === 0 ? <><p>No enabled Security Agent has this action. Create one from the “{rule.template}” template and enable supervised execution.</p><Button onClick={() => onNavigate(agentsLocation)}>Open Security Agents</Button></>
             : <>
               {agents.length > 1 && <label>Security Agent <select aria-label="Security Agent" value={agentID} disabled={locked} onChange={(event) => setAgentID(event.target.value)}>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>}

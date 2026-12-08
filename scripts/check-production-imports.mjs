@@ -38,6 +38,7 @@ const allowedExactSources = new Set([
   "app/features/tools/DeploymentReviews.tsx",
   "app/features/tools/MCPServersView.tsx",
   "app/features/tools/EndpointMCPUsage.tsx",
+  "app/features/tools/endpoint-mcp-usage.css",
   "app/features/tools/AddonReviews.tsx",
   "app/features/tools/AddonScanReceipt.tsx",
   "app/features/tools/AddonInstallations.tsx",
@@ -49,6 +50,8 @@ const allowedExactSources = new Set([
   // The download view reads the release metadata staged by the operator.
   "app/features/tools/CLIReleaseDownloads.tsx",
   "app/features/tools/cli-release-pin.json",
+  "app/features/overview/ProductionOverview.tsx",
+  "app/features/overview/production-overview.css",
   // Public release surface IDs and labels shared by catalog review and the UI.
   "services/platform/compliancemap/surfaces.json",
 ]);

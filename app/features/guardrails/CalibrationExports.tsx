@@ -52,6 +52,7 @@ function ExportForm({ environment, scope, fresh, reauthenticate }: {
   }, [client, environment, scope]);
   const queued = job?.status === "queued" || job?.status === "writing";
   const expired = job && now >= Date.parse(job.expires_at);
+  const ready = job?.status === "ready" && !expired;
   useEffect(() => {
     if (!job) return;
     const expires = Math.min(Date.parse(job.expires_at), grant ? Date.parse(grant.expires_at) : Infinity);
@@ -134,9 +135,9 @@ function ExportForm({ environment, scope, fresh, reauthenticate }: {
     {job && <p role="status">{expired ? "Expired" : job.status} · {job.samples} samples · Expires <Time value={job.expires_at} /></p>}
     {queued && error && <Button onClick={() => void run(signal => readStatus(job!.id, signal))}>Check export status</Button>}
     {!fresh && <Button onClick={reauthenticate}>Verify identity to export</Button>}
-    {fresh && (!job || expired || job.status === "failed" || job.status === "ready") && <Button disabled={busy} onClick={() => void run(create)}>Create export</Button>}
-    {fresh && job?.status === "ready" && !expired && !grant && <Button disabled={busy} onClick={() => void run(issueGrant)}>Get download grant</Button>}
-    {grant && job && <div><Button disabled={busy} onClick={() => void run(download)}>Download JSONL</Button>
+    {fresh && (!job || expired || job.status === "failed" || job.status === "ready") && <Button variant={ready ? "secondary" : "primary"} disabled={busy} onClick={() => void run(create)}>Create export</Button>}
+    {fresh && ready && !grant && <Button variant="primary" disabled={busy} onClick={() => void run(issueGrant)}>Get download grant</Button>}
+    {grant && job && <div><Button variant="primary" disabled={busy} onClick={() => void run(download)}>Download JSONL</Button>
       <details><summary>Use this grant with zaspctl</summary>
         <p>Pass the grant to the CLI on standard input. It can be used once and expires <Time value={grant.expires_at} />.</p>
         <pre className="wrap-code">{`zaspctl calibration export --environment ${environment} --export-id ${job.id} --output calibration.jsonl`}</pre>

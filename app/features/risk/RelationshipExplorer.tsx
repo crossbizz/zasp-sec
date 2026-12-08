@@ -143,7 +143,7 @@ function ObservationDetails({ edge, stale, activityScope, onNavigate }: {
 export function ConnectedRelationshipExplorer(props: ExplorerProps) {
   const { client, queryScopeKey, queryGeneration } = useAPI();
   const read = useMemo(() => createRelationshipReader(client), [client]);
-  return queryScopeKey === null ? <p role="status">Revalidating relationship access…</p> :
+  return queryScopeKey === null ? <p role="status">Checking access to relationships…</p> :
     <RelationshipExplorer key={JSON.stringify([queryScopeKey, queryGeneration, props.rootID])} {...props} read={read} />;
 }
 
@@ -204,7 +204,7 @@ function GraphExpansion({ rootID, rootLabel, read, direction = "both", state, gr
         setExpansions({}); setForbidden(true);
       } else if (error && typeof error === "object" && "status" in error && error.status === 404) {
         setUnavailable(old => new Set([...old, root]));
-        update(old => ({ ...old, pages: [], loading: false, error: "This object is unavailable in the current scope." }));
+        update(old => ({ ...old, pages: [], loading: false, error: "This object is unavailable in this environment." }));
       } else update(old => ({ ...old, loading: false, error: "Could not read these relationships." }));
     } finally {
       if (requests.current.get(key) === controller) requests.current.delete(key);
@@ -286,7 +286,7 @@ function GraphExpansion({ rootID, rootLabel, read, direction = "both", state, gr
         <Button type="button" icon={<ArrowUpRight size={15} aria-hidden="true" />} onClick={() => expand("outgoing")}>What can this {selectedObject.kind === "agent" ? "agent" : "object"} reach?</Button>
         <Button type="button" icon={<ArrowDownLeft size={15} aria-hidden="true" />} onClick={() => expand("incoming")}>Which agents can reach this resource?</Button>
       </div>
-    </section> : <p role="status">No objects on this path are available for expansion.</p>}
+    </section> : <p role="status">No objects to expand on this path.</p>}
     {queries.some(([, expansion]) => expansion.loading) && <p className="relationship-explorer__message" role="status">Loading relationships…</p>}
     {queries.map(([key, expansion]) => {
       const next = expansion.pages.at(-1)?.page_info.next_cursor ?? undefined;

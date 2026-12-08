@@ -158,10 +158,10 @@ function ConnectedAgentSecurityView({ path, onNavigate }: { path: string; onNavi
   }, [api, path]);
   const query = useAPIQuery(`core:${path}`, load, supported);
   if (!supported) return <div className="page"><PageHeader title="Unavailable" description="This production route is not available." /><div role="alert">Product route unavailable</div></div>;
-  if (query.status === "loading" || query.status === "idle") return <div className="page"><PageHeader title="Loading" description="Loading authorized product data." /><p role="status">Loading authorized data…</p></div>;
-  if (query.status === "forbidden") return <div className="page"><PageHeader title="Forbidden" description="This scope is not authorized." /><div role="alert">Authorization rejected</div></div>;
+  if (query.status === "loading" || query.status === "idle") return <div className="page"><PageHeader title="Loading" /><p role="status">Loading data…</p></div>;
+  if (query.status === "forbidden") return <div className="page"><PageHeader title="Access unavailable" /><div role="alert">You don’t have access to this page in the current environment.</div></div>;
   if (query.status === "error") return <div className="page"><PageHeader title="Unavailable" description="Product data is unavailable." /><div role="alert">Product API unavailable</div><Button onClick={() => void query.retry()}>Retry</Button></div>;
-  if (!query.data) return <div className="page"><PageHeader title="Empty" description="No records are available in this scope." /><p>No records in this scope.</p></div>;
+  if (!query.data) return <div className="page"><PageHeader title="No records found" /></div>;
   return <>{query.status === "stale" && <div role="alert" className="form-error">Showing stale data.</div>}<ConnectedDataView data={query.data} api={api} onNavigate={onNavigate} /></>;
 }
 
@@ -184,7 +184,7 @@ function ConnectedDataView({ data, api, onNavigate }: { data: ConnectedData; api
 }
 
 function ConnectedHome({ value, onNavigate }: { value: HomeSummary; onNavigate: (path: string) => void }) {
-  return <div className="page"><PageHeader title="Security overview" description="Authoritative posture for the selected scope." /><MetricGrid metrics={[{ label: "Agents", value: value.agent_count, onClick: () => onNavigate("/discovery/assets") }, { label: "Verified changes", value: value.verified_changes }, { label: "Blocked changes", value: value.blocked_changes }]} />{value.attention_required && <div role="alert" className="form-error">Attention required</div>}</div>;
+  return <div className="page"><PageHeader title="Security overview" /><MetricGrid metrics={[{ label: "Agents", value: value.agent_count, onClick: () => onNavigate("/discovery/assets") }, { label: "Verified changes", value: value.verified_changes }, { label: "Blocked changes", value: value.blocked_changes }]} />{value.attention_required && <div role="alert" className="form-error">Attention required</div>}</div>;
 }
 
 function ConnectedInventory({ title, category, values, api }: { title: string; category: "agent" | "tool" | "identity" | "runtime"; values: readonly InventoryRecord[]; api: ProductionAgentSecurityAPI }) {
@@ -199,5 +199,5 @@ function ConnectedInventory({ title, category, values, api }: { title: string; c
       setDetailError(true);
     }
   };
-  return <div className="page"><PageHeader title={title} description="Authorized canonical inventory." />{detailError && <div role="alert">Inventory detail unavailable</div>}<Card>{values.length === 0 ? <p>No records in this scope.</p> : <div className="table-scroll"><table className="data-table"><thead><tr><th>Name</th><th>Owner</th><th>Freshness</th><th>Last seen</th></tr></thead><tbody>{values.map((item) => <tr key={item.id}><td><button className="row-title" aria-label={`Open ${item.name}`} onClick={() => void open(item)}>{item.name}</button></td><td>{item.owner || "Unowned"}</td><td>{item.freshness_state}</td><td><Time value={item.last_seen} /></td></tr>)}</tbody></table></div>}</Card>{selected && <Drawer open title={selected.summary.name} onClose={() => setSelected(null)}><div className="detail-content"><h3>Canonical record</h3><code>{selected.summary.id}</code><h3>Ownership</h3><p>{selected.summary.owner || "Unowned"} · {selected.summary.team || "No team"}</p><h3>Evidence and freshness</h3><p>{selected.summary.evidence_id} · observed <Time value={selected.summary.observed_at} /> · {selected.summary.freshness_state}</p></div></Drawer>}</div>;
+  return <div className="page"><PageHeader title={title} />{detailError && <div role="alert">Inventory detail unavailable</div>}<Card>{values.length === 0 ? <p>No records in this scope.</p> : <div className="table-scroll"><table className="data-table"><thead><tr><th>Name</th><th>Owner</th><th>Freshness</th><th>Last seen</th></tr></thead><tbody>{values.map((item) => <tr key={item.id}><td><button className="row-title" aria-label={`Open ${item.name}`} onClick={() => void open(item)}>{item.name}</button></td><td>{item.owner || "Unowned"}</td><td>{item.freshness_state}</td><td><Time value={item.last_seen} /></td></tr>)}</tbody></table></div>}</Card>{selected && <Drawer open title={selected.summary.name} onClose={() => setSelected(null)}><div className="detail-content"><h3>Canonical record</h3><code>{selected.summary.id}</code><h3>Ownership</h3><p>{selected.summary.owner || "Unowned"} · {selected.summary.team || "No team"}</p><h3>Evidence and freshness</h3><p>{selected.summary.evidence_id} · observed <Time value={selected.summary.observed_at} /> · {selected.summary.freshness_state}</p></div></Drawer>}</div>;
 }

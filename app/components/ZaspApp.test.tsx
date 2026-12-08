@@ -449,7 +449,7 @@ describe("Zasp application", () => {
 		await userEvent.click(await screen.findByRole("button", { name: "Open Production policy" }));
 		expect(await screen.findByRole("heading", { name: "Production policy" })).toBeVisible();
 		await userEvent.selectOptions(screen.getByRole("combobox", { name: "Authorized scope" }), `${stagingWorkspace}/${stagingEnvironment}`);
-		expect(await screen.findByText("Switching authorized scope…")).toBeVisible();
+		expect(await screen.findByText("Switching environment…")).toBeVisible();
 		expect(screen.queryByRole("heading", { name: "Production policy" })).not.toBeInTheDocument();
 		releaseReconciliation?.();
 		expect(await screen.findByRole("button", { name: "Open Staging policy" })).toBeVisible();

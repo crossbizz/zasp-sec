@@ -45,7 +45,7 @@ export function DeviceFleet(props: Props) {
       className="managed-device-list"
       action={
         props.canWrite && (
-          <Button onClick={() => (props.fresh ? setEnroll(true) : props.onReauthenticate())}>
+          <Button variant="primary" onClick={() => (props.fresh ? setEnroll(true) : props.onReauthenticate())}>
             Enroll pilot device
           </Button>
         )

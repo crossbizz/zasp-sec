@@ -203,9 +203,10 @@ describe("production typed inventory API", () => {
 
       window.history.replaceState({}, "", repositoryInventoryPath);
       rerender(view(repositoryInventoryPath));
-      expect(await screen.findByRole("heading", { name: "Repositories" }, inventoryWait)).toBeVisible();
+      const repositoryRow = await screen.findByRole("button", { name: `Open ${repo.summary.name}` }, inventoryWait);
+      expect(screen.getByRole("heading", { name: "Repositories" })).toBeVisible();
       expect(screen.queryByRole("button", { name: "Open Support MCP tool" })).not.toBeInTheDocument();
-      await user.click(await screen.findByRole("button", { name: `Open ${repo.summary.name}` }, inventoryWait));
+      await user.click(repositoryRow);
       drawer = await screen.findByRole("dialog", { name: repo.summary.name }, inventoryWait);
       await user.click(within(drawer).getByRole("tab", { name: "Evidence" }));
       await user.click(within(drawer).getByText("Record identifiers"));
@@ -264,7 +265,7 @@ describe("production typed inventory API", () => {
     const { rerender } = render(view(api));
     expect(await screen.findByRole("heading", { name: "Discover your first agent" })).toBeVisible();
     rerender(view({ ...api, listAgents: async () => { throw new Error("disconnected"); } }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Showing stale data");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t refresh. Showing previous results.");
     expect(screen.queryByRole("heading", { name: "Discover your first agent" })).toBeNull();
   });
 
@@ -282,14 +283,14 @@ describe("production typed inventory API", () => {
     render(<APIProvider><ProductionAgentSecurityView path="/" api={api} onNavigate={onNavigate} /></APIProvider>);
 
     expect(await screen.findByText("Needs attention")).toBeVisible();
-    for (const value of ["Critical exposures", "Pending approvals", "Needs human", "Failed or inconclusive", "Stale launch coverage", "Recent containment"]) expect(screen.getByRole("button", { name: new RegExp(value) })).toBeVisible();
+    for (const value of ["Critical exposures", "Pending approvals", "Needs human", "Failed or inconclusive", "Sensor coverage", "Recent containment"]) expect(screen.getByRole("button", { name: new RegExp(value) })).toBeVisible();
     expect(screen.getByText("5 · oldest 900s")).toBeVisible();
     expect(screen.getByText("6", { selector: "strong" })).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent("Coverage is degraded");
 
     await user.click(screen.getByRole("button", { name: /Pending approvals/ }));
     await user.click(screen.getByRole("button", { name: /Needs human/ }));
-    await user.click(screen.getByRole("button", { name: /Stale launch coverage/ }));
+    await user.click(screen.getByRole("button", { name: /Sensor coverage/ }));
     expect(onNavigate.mock.calls.map(([path]) => path)).toEqual(["/protect/approvals", "/protect/security-agents", "/integrations/sensors"]);
   });
 
@@ -573,7 +574,7 @@ describe("production typed inventory API", () => {
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={api} canWrite onNavigate={() => undefined} /></APIProvider>);
     // The only agent is dismissed: the agent list is empty and says why.
     expect(await screen.findByRole("button", { name: "All agents (0)" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("Every agent found in this scope was dismissed.")).toBeVisible();
+    expect(screen.getByText("Every discovered agent was dismissed.")).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Discover your first agent" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Dismissed (1)" }));
     await user.click(screen.getByRole("button", { name: "Open Shadow" }));

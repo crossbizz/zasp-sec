@@ -153,7 +153,7 @@ describe("production Fix review", () => {
     const approval = await screen.findByRole("button", { name: /Request approval/ });
     api.getFinding.mockResolvedValueOnce({ value: { ...finding, version: 2 }, version: '"2"' });
     await user.click(approval);
-    expect(await screen.findByRole("alert")).toHaveTextContent("The finding changed after this review opened.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The finding changed during review.");
     expect(startRemediation).not.toHaveBeenCalled();
   });
 

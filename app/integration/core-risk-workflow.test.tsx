@@ -85,7 +85,7 @@ describe("connected core risk workflow", () => {
     await userEvent.click(screen.getByRole("button", { name: "Refresh agents" }));
     await waitFor(() => expect(agentCalls).toBe(2));
     await userEvent.click(screen.getByRole("button", { name: "Tools" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Loading authorized data");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading data");
     expect(screen.queryByText("Support agent")).not.toBeInTheDocument();
     expect(agentSignals[1]?.aborted).toBe(true);
 

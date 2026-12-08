@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, type ReactNode } from "react";
 import { Cable, RadioTower } from "lucide-react";
 import { requireAPIData } from "../../../apps/web/api/client";
 import { decodeInventoryPage, decodeSensorPage } from "../../../apps/web/api/decoders";
 import { captureConsoleInteraction } from "../../analytics/browser";
 import { createNangoIntegrationsAPI, manifestServes } from "../workflows/api";
 import { useAPI } from "../../api/APIProvider";
-import { useAPIQuery } from "../../api/query";
+import { useAPIQuery, type QueryState } from "../../api/query";
 import { Button } from "../../components/ui";
 import { addSourceLocation, enrollSensorLocation } from "../../domain/activity-links";
 import "./getting-started.css";
@@ -19,13 +19,14 @@ const inventorySections = [
   { endpoint: "/api/v1/runtimes", label: "View runtime", route: "/inventory/runtimes", action: "runtime_open" },
 ] as const;
 type Props = {
+  pending?: boolean;
   environmentVisible: boolean;
   integrations: SourceAccess;
   sensors: SourceAccess;
   onNavigate(path: string): void;
 };
 
-export function GettingStarted({ environmentVisible, integrations, sensors, onNavigate }: Props) {
+export function GettingStarted({ pending = false, environmentVisible, integrations, sensors, onNavigate }: Props) {
   const { client } = useAPI();
   const loadInventory = useCallback(async (signal?: AbortSignal) => {
     const options = { params: { query: { limit: 1 } }, signal };
@@ -52,11 +53,11 @@ export function GettingStarted({ environmentVisible, integrations, sensors, onNa
   const connections = useAPIQuery("home:integration-present", loadIntegration, integrations.read && inventoryEmpty, { clearOnReload: true });
   const enrollments = useAPIQuery("home:sensor-present", loadSensor, sensors.read && inventoryEmpty);
 
-  if (!environmentVisible || inventory.status === "forbidden") return <p className="setup-note">No agents are visible in your scope. Ask your administrator to check your environment access and discovery sources.</p>;
-  if (inventory.status === "error" || inventory.status === "stale") return <p role="status">Inventory setup status is unavailable. <Button onClick={() => void inventory.retry()}>Retry setup status</Button></p>;
+  if (!pending && (!environmentVisible || inventory.status === "forbidden")) return <p className="setup-note">You can’t see any agents here. Ask your administrator to check your access and data sources.</p>;
+  if (inventory.status === "error" || inventory.status === "stale") return <div className="overview-feedback" role="status"><p>Couldn’t check discovery setup.</p><Button onClick={() => void inventory.retry()}>Retry setup status</Button></div>;
   if (inventory.status === "success" && inventory.data?.length) return <section className="setup-guide" aria-labelledby="discovery-results-title">
     <header><h2 id="discovery-results-title">Discovery has started</h2>
-      <p>Your first inventory records are ready. Open a record to check its source and when it was last seen.</p></header>
+      <p>Open a resource to see where it came from and when it was last seen.</p></header>
     <div className="capture-guide-body"><div className="page-actions">
       {inventory.data.map(section => <Button key={section.route} onClick={() => {
         captureConsoleInteraction("onboarding_action", section.action);
@@ -64,42 +65,49 @@ export function GettingStarted({ environmentVisible, integrations, sensors, onNa
       }}>{section.label}</Button>)}
     </div></div>
   </section>;
-  if (!inventoryEmpty) return null;
-
   const hasSources = connections.data === true || enrollments.data === true;
+  const firstSetup = inventoryEmpty && !hasSources && (!integrations.read || connections.status === "success") && (!sensors.read || enrollments.status === "success");
   return <section className="setup-guide" aria-labelledby="setup-title">
     <header>
-      <h2 id="setup-title">{hasSources ? "Check your data collection" : "Get started with discovery"}</h2>
-      <p>{hasSources ? "Open your source to check the last discovery sync or sensor heartbeat." : "Start with a source that can see your workloads. A discovery sync brings in inventory, and a sensor reports runtime activity."}</p>
+      <h2 id="setup-title">{firstSetup ? "Get started with discovery" : "Check your data collection"}</h2>
+      <p>{firstSetup ? "Connect a provider to discover resources or install a sensor to see runtime activity." : "Review discovery syncs and sensor activity."}</p>
     </header>
     <div className="setup-options">
-      <article>
-        <Cable aria-hidden="true" size={24} />
-        <h3>Integrations</h3>
-        {integrations.read && connections.status === "success" ? <>
-          <p>{connections.data ? "Open a configured integration to check authorization, run discovery, and review its latest sync." : integrations.write ? "Choose a provider, authorize read access, and check the first discovery sync. Discovered agents appear in Inventory." : "Ask your administrator to connect a provider and run its first discovery sync."}</p>
-          {(connections.data || integrations.write) && <Button variant="primary" onClick={() => {
-            captureConsoleInteraction("onboarding_action", connections.data ? "integrations_open" : "integration_connect");
-            onNavigate(connections.data ? "/connectors" : addSourceLocation);
-          }}>{connections.data ? "View integrations" : "Connect an integration"}</Button>}
-        </> : integrations.read ? <SourceStatus status={connections.status} retry={connections.retry} source="integrations" /> : <p>Ask your administrator to connect an enabled Nango provider and start discovery.</p>}
-      </article>
-      <article>
-        <RadioTower aria-hidden="true" size={24} />
-        <h3>Runtime sensors</h3>
-        {sensors.read && enrollments.status === "success" ? <>
-          <p>{enrollments.data ? "Open an enrolled sensor to check its status and confirm its first heartbeat." : sensors.write ? "For runtime coverage, enroll a collector, follow its installation instructions, and confirm the first heartbeat." : "Ask your administrator to enroll a sensor if your team needs runtime coverage."}</p>
-          {(enrollments.data || sensors.write) && <Button onClick={() => {
-            captureConsoleInteraction("onboarding_action", enrollments.data ? "sensors_open" : "sensor_enroll");
-            onNavigate(enrollments.data ? "/integrations/sensors" : enrollSensorLocation);
-          }}>{enrollments.data ? "View sensors" : "Enroll a sensor"}</Button>}
-        </> : sensors.read ? <SourceStatus status={enrollments.status} retry={enrollments.retry} source="sensors" /> : <p>Your administrator can enroll a sensor for runtime coverage and verify its first heartbeat.</p>}
-      </article>
+      <SetupSource title="Integrations" icon={<Cable aria-hidden="true" size={24} />} source="integrations" access={integrations} query={connections} onNavigate={onNavigate}
+        view={{ description: "See connected providers and their latest discovery sync.", label: "View integrations", route: "/connectors", action: "integrations_open" }}
+        setup={{ description: "Connect a provider to discover agents and other resources.", label: "Connect an integration", route: addSourceLocation, action: "integration_connect" }}
+        help="Ask your administrator to connect a provider and run discovery." />
+      <SetupSource title="Runtime sensors" icon={<RadioTower aria-hidden="true" size={24} />} source="sensors" access={sensors} query={enrollments} onNavigate={onNavigate}
+        view={{ description: "Check sensor status and recent heartbeats.", label: "View sensors", route: "/integrations/sensors", action: "sensors_open" }}
+        setup={{ description: "Install a sensor to see runtime activity.", label: "Enroll a sensor", route: enrollSensorLocation, action: "sensor_enroll" }}
+        help="Ask your administrator to enroll a sensor to see runtime activity." />
     </div>
   </section>;
 }
 
-function SourceStatus({ status, retry, source }: { status: string; retry(): Promise<void>; source: string }) {
-  if (status === "loading" || status === "idle") return <p role="status">Checking {source}…</p>;
-  return <><p role="status">The setup status for {source} is unavailable.</p><Button onClick={() => void retry()}>Retry {source}</Button></>;
+type SourceAction = { description: string; label: string; route: string; action: string };
+
+function SetupSource({ title, icon, source, access, query, view, setup, help, onNavigate }: {
+  title: string;
+  icon: ReactNode;
+  source: string;
+  access: SourceAccess;
+  query: QueryState<boolean>;
+  view: SourceAction;
+  setup: SourceAction;
+  help: string;
+  onNavigate(path: string): void;
+}) {
+  const failed = access.read && (query.status === "forbidden" || query.status === "error" || query.status === "stale");
+  const confirmedEmpty = query.status === "success" && query.data === false;
+  const action = access.read && !failed && (!confirmedEmpty || access.write) ? (confirmedEmpty ? setup : view) : null;
+  return <article>
+    {icon}<h3>{title}</h3>
+    {failed ? <p role="status">Couldn’t check {source}.</p> : <p>{action?.description ?? help}</p>}
+    {failed && <Button onClick={() => void query.retry()}>Retry {source}</Button>}
+    {action && <Button variant="primary" onClick={() => {
+      captureConsoleInteraction("onboarding_action", action.action);
+      onNavigate(action.route);
+    }}>{action.label}</Button>}
+  </article>;
 }

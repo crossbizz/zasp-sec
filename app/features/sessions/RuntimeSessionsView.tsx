@@ -109,7 +109,7 @@ export function RuntimeSessionsView({ api, timelineAPI, evidenceAPI, activity, e
     }
   };
   return <div className="page runtime-sessions">
-    <PageHeader title="Runtime session investigations" description="Search observed agent activity in this scope." />
+    <PageHeader title="Runtime session investigations" description="Search recorded agent activity by process, tool, or decision." />
     <Card>
       <form className="runtime-session-filters" aria-label="Session filters" onSubmit={event => { event.preventDefault(); search(); }}>
         <div className="runtime-session-filters__fields">
@@ -135,12 +135,12 @@ export function RuntimeSessionsView({ api, timelineAPI, evidenceAPI, activity, e
       </form>
     </Card>
     {loading && <LoadingState label="Searching runtime sessions…" />}
-    {current?.error && <div role="alert"><p>Runtime sessions could not be loaded. Results are unavailable, not empty.</p><Button onClick={() => setQuery({ ...query })}>Retry runtime search</Button></div>}
+    {current?.error && <div role="alert"><p>Runtime sessions could not be loaded.</p><Button onClick={() => setQuery({ ...query })}>Retry runtime search</Button></div>}
     {page && <>
-      {page.search ? <SearchCheckpoint status={page.search} /> : <p role="alert">Indexing status is unavailable. Search completeness is unknown.</p>}
+      {page.search ? <SearchCheckpoint status={page.search} /> : <p role="alert">Indexing status is unavailable. Results may be incomplete.</p>}
       <section className="runtime-session-result-panel" aria-label="Session results">
         <h2>Session results</h2>
-        {page.items.length === 0 ? <EmptyState title="No matching runtime sessions" description="No indexed events matched these filters." />
+        {page.items.length === 0 ? <EmptyState title="No matching runtime sessions" description={Object.keys(query.filters).length ? "Try changing or clearing the filters." : "New activity appears here after indexing."} />
           : <ul className="runtime-session-results" aria-label="Runtime session results">
             {page.items.map(item => <RuntimeSessionSummary key={item.id} item={item} scope={activity?.scope} onSelect={timelineAPI ? () => setSelection({ id: item.id, query, api }) : undefined} />)}
           </ul>}
@@ -167,7 +167,7 @@ function SearchCheckpoint({ status }: { status: RuntimeSessionSearchStatus }) {
       <Badge tone={status.state === "blocked" || status.state === "catching_up" ? "warning" : "neutral"}>{label}</Badge>
       <span>{count(status.pending_batches, status.pending_batches_capped)} pending batches · {count(status.quarantined_batches, status.quarantined_batches_capped)} quarantined batches</span>
     </div>
-    <p className="runtime-session-note">Observed metadata only. Checkpoints measure known indexing work.</p>
+    <p className="runtime-session-note">Search uses observed metadata only.</p>
     <details className="runtime-session-disclosure">
       <summary>Checkpoint details</summary>
       <dl className="runtime-session-facts">

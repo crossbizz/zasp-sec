@@ -92,7 +92,7 @@ describe("Workspace and Environment onboarding", () => {
 
     cleanup();
     render(<ScopeOnboardingView api={fixtureAPI({ listWorkspaces: async () => { throw new Error("database detail"); } })} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Authorized scopes could not be loaded");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Workspaces could not be loaded.");
     expect(screen.queryByText("database detail")).not.toBeInTheDocument();
   });
 

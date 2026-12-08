@@ -36,7 +36,7 @@ function ProtectedRead<T>({ load, children }: { load: (signal: AbortSignal) => P
     }).catch(error => {
       if (controller.signal.aborted) return;
       const msg = error instanceof APIProductError && [401, 403, 404].includes(error.status)
-        ? "This evidence is unavailable in your current session and Environment."
+        ? "This evidence is unavailable for your session."
         : "Could not load framework coverage. Evidence counts are unknown.";
       setRead({ request: load, attempt, error: msg });
     });
@@ -69,7 +69,7 @@ function EvidenceList({ api, selector, scope }: { api: CoverageAPI; selector: Ev
   const load = useCallback((signal: AbortSignal) => api.evidence(selector, after, signal), [api, selector, after]);
   const fromSource = "source_kind" in selector;
   return <ProtectedRead load={load}>{page => <>
-    {!page.items.length && <p>No mapped evidence is available for this selection in this Environment.</p>}
+    {!page.items.length && <p>{fromSource ? "No framework references for this source." : "No evidence mapped to this control."}</p>}
     {page.items.length > 0 && <ul className="coverage-evidence-list" aria-label="Mapped evidence">{page.items.map(row => {
       const target = referenceLink(row, scope);
       const key = [row.framework, row.edition, row.upstream_id, row.source_kind, row.source_id, row.rule, row.rule_version, row.evidence_kind, row.occurred_at].join("/");
@@ -112,7 +112,7 @@ export function FrameworkCoverage({ client, ...props }: Actions & CatalogChoice 
   return <section className="coverage-panel" aria-label="Framework catalog">
     <ProtectedRead load={api.editions}>{editions => editions.length ?
       <EditionPicker editions={editions} api={api} {...props} /> :
-      <p>No framework editions are available for this Environment.</p>}
+      <p>No framework editions available.</p>}
     </ProtectedRead>
   </section>;
 }
@@ -174,7 +174,7 @@ function EditionCoverage({ edition, initialID, pickers, api, ...actions }: Actio
       <form className="coverage-id-filter" onSubmit={e => { e.preventDefault(); if (!invalidID) setID(filterID); }}>
         <label className="field">Control ID <input value={draftID} maxLength={64} spellCheck={false} aria-invalid={invalidID || undefined} aria-describedby={invalidID ? errorID : undefined}
           placeholder={example ? "e.g. " + example : "Exact control ID"} onChange={e => setDraftID(e.target.value)} /></label>
-        <Button type="submit" aria-label="Apply control" disabled={invalidID || filterID === id}>Apply</Button>
+        <Button type="submit" variant="primary" aria-label="Apply control" disabled={invalidID || filterID === id}>Apply</Button>
         {id && <Button type="button" aria-label="Clear control" onClick={() => { setID(""); setDraftID(""); }}>Clear</Button>}
       </form>
     </div>

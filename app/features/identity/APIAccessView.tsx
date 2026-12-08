@@ -268,7 +268,7 @@ export function APIAccessView({ api: suppliedAPI, client }: { api?: APIAccessAPI
       {policy === null ? <p role="status">The lifetime setting of this Environment could not be loaded.</p> : <>
         <p>The longest lifetime of a new token in this Environment. Without a limit, a token for guardrail decisions only may live a year and any other token 90 days. A lower limit applies to tokens created from now on; existing tokens keep their expiry and can be revoked.</p>
         <div className="identity-form-grid"><Select disabled={!fresh || savingLimit} label="Longest token lifetime" value={String(selectedLimitDays)} onChange={(event) => setLimitDays(Number(event.target.value))}>{limitChoices.map((choice) => <option key={choice.days} value={choice.days}>{choice.label}</option>)}</Select></div>
-        <Button disabled={!fresh || savingLimit || selectedLimitDays === policy.maxLifetimeDays} onClick={() => void saveLimit()}>Save limit</Button>
+        <Button variant="primary" disabled={!fresh || savingLimit || selectedLimitDays === policy.maxLifetimeDays} onClick={() => void saveLimit()}>Save limit</Button>
       </>}
     </Card>
     {client && activeScope && <WorkloadControls key={`workloads/${activeScope.environmentId}`} client={client} fresh={fresh} canContain={session?.status === "authenticated" && session.permissions.includes("revoke_sessions")} tokens={tokens.filter(token => token.environmentId === activeScope.environmentId && token.workspaceId === activeScope.workspaceId)} />}

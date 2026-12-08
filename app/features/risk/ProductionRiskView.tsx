@@ -36,7 +36,7 @@ export function ProductionRiskView({ path, canWrite, api: suppliedAPI, remediati
   const expectedScope = session?.status === "authenticated" ? `${session.organizationID}/${session.workspaceID}/${session.environmentID}` : undefined;
   // A finding's remediation is a Security Agent run, started through the Security Agent API.
   const remediationAPI = useMemo(() => suppliedRemediationAPI ?? createFindingRemediationAPI(createSecurityAgentsAPI(client, expectedScope)), [client, expectedScope, suppliedRemediationAPI]);
-  if (selectedID && queryScopeKey === null) return <RiskState title="Activity detail" status="Revalidating activity access…" />;
+  if (selectedID && queryScopeKey === null) return <RiskState title="Activity detail" status="Checking access…" />;
   const detailKey = `${queryScopeKey}/${queryGeneration}/${selectedID ?? "list"}`;
   const queueAuthority = api.listFindingQueue && activityScope && queryScopeKey && session?.status === "authenticated"
     ? `${session.principal.id}/${queryScopeKey}/${queryGeneration}` : undefined;
@@ -81,7 +81,7 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
       const value = await api.getFinding(finding.id, controller.signal);
       if (value.value.id !== finding.id) throw new TypeError("Finding detail identity mismatch");
       if (occurrenceID && !value.value.occurrences?.some(occurrence => occurrence.id === occurrenceID)) {
-        throw new TypeError("The finding occurrence is unavailable in the selected scope.");
+        throw new TypeError("This finding occurrence is unavailable in this environment.");
       }
       if (controller.signal.aborted || detailRequest.current !== controller) return;
 			setDetail(value); setTicketID(value.value.current_ticket_id ?? null); setDetailState("idle");
@@ -176,8 +176,8 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
   const findings = useMemo(() => query.data ?? [], [query.data]);
   const findingText = useCallback((finding: Finding) => { const agent = finding.agent_id ? agents[finding.agent_id] : undefined; return `${findingTitle(finding)} ${finding.rule ?? ""} ${finding.severity} ${finding.status.replace("_", " ")} ${agent ? `${agent.name} ${agent.owner} ${agent.team} ${sourceLabel(agent)} ${locationLabel(agent)}` : ""}`; }, [agents]);
   const paged = usePagedRows(findings, findingText);
-  if (!api.listFindingQueue && !selectedID && (query.status === "loading" || query.status === "idle")) return <RiskState title="Findings" status="Loading authorized findings…" />;
-  if (query.status === "forbidden") return <RiskState title="Findings" alert="Findings are not authorized in this scope." />;
+  if (!api.listFindingQueue && !selectedID && (query.status === "loading" || query.status === "idle")) return <RiskState title="Findings" status="Loading findings…" />;
+  if (query.status === "forbidden") return <RiskState title="Findings" alert="You don’t have access to findings in this environment." />;
   if (query.status === "error") return <RiskState title="Findings" alert="Findings are unavailable." retry={() => void query.retry()} />;
   const detailAgent = agentAttribution.data ?? (detailAgentID ? agents[detailAgentID] : undefined);
   const group = detail && isGroupedFinding(detail.value) ? detail.value : undefined;
@@ -187,13 +187,13 @@ function ProductionFindingsView({ api, remediationAPI, canRemediate, canWrite, o
     return { title: findingTitle(finding), owner: finding.owner || agent?.owner, location: finding.location || (agent && locationLabel(agent)) };
   };
 	return <div className="page"><PageHeader title="Findings" description="Review security issues and the evidence behind them in this environment." />{query.status === "stale" && <div role="alert" className="form-error">Showing stale findings. Retry before making decisions.</div>}
-    {detailState === "loading" && <p role="status">Loading finding detail…</p>}
+    {detailState === "loading" && <p role="status">Loading finding…</p>}
     {detailState === "error" && <div className="finding-queue__detail-error">
       <p role="alert">{mutationError}</p>
       {detailID && (queueOpened || !selectedID) && <Button type="button" onClick={() => void open({ id: detailID }, selectedOccurrence)}>Retry finding</Button>}
     </div>}
     {api.listFindingQueue && (queueOpened || !selectedID) ? <FindingQueueView list={api.listFindingQueue} readAdvisoryInventory={api.readAdvisoryInventory} reviewAdvisorySourceLink={canWrite ? api.reviewAdvisorySourceLink : undefined} describeFinding={describeFinding} onOpen={openFromQueue} onNavigate={onNavigate} authority={queueAuthority} restore={restore} drawerOpen={Boolean(selectedID || detail)} initialFilters={initialFilters} />
-      : query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="findings" onNavigate={onNavigate} /> : <Card>{selectedID ? <><p><span className="label">Linked finding</span> <code>{selectedID}</code></p><div className="button-row"><Button disabled={locked} onClick={() => void open({ id: selectedID }, selectedOccurrenceID)}>Reload linked finding</Button><Button disabled={locked} onClick={() => onNavigate("/violations")}>All findings</Button></div></> : findings.length === 0 ? <p>The last successful refresh returned no findings.</p> : <><TableFilter paged={paged} label="Filter findings" placeholder="Filter by finding, agent, owner or source" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Finding</th><th>Agent</th><th>Owner</th><th>Source</th><th>Location</th><th>Severity</th><th>Status</th><th>Updated</th></tr></thead><tbody>{paged.rows.map((finding) => { const agent = finding.agent_id ? agents[finding.agent_id] : undefined; return <tr key={finding.id}><td><button className="row-title" aria-label={`Open ${findingTitle(finding)}`} onClick={() => void open(finding)}>{findingTitle(finding)}</button></td><td>{agent ? agent.name : <span className="muted">—</span>}</td><td>{agent ? agent.owner || <span className="muted">No owner</span> : <span className="muted">—</span>}</td><td>{agent ? sourceLabel(agent) : <span className="muted">—</span>}</td><td>{agent && locationLabel(agent) || <span className="muted">—</span>}</td><td><Badge tone={finding.severity}>{finding.severity}</Badge></td><td>{finding.status.replace("_", " ")}</td><td><Time value={finding.updated_at} /></td></tr>; })}</tbody></table></div><TablePagination paged={paged} label="Findings" /></>}</Card>}
+      : query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="findings" onNavigate={onNavigate} /> : <Card>{selectedID ? <><p><span className="label">Linked finding</span> <code>{selectedID}</code></p><div className="button-row"><Button disabled={locked} onClick={() => void open({ id: selectedID }, selectedOccurrenceID)}>Reload linked finding</Button><Button disabled={locked} onClick={() => onNavigate("/violations")}>All findings</Button></div></> : findings.length === 0 ? <p>No findings at the last refresh.</p> : <><TableFilter paged={paged} label="Filter findings" placeholder="Filter by finding, agent, owner or source" /><div className="table-scroll"><table className="data-table"><thead><tr><th>Finding</th><th>Agent</th><th>Owner</th><th>Source</th><th>Location</th><th>Severity</th><th>Status</th><th>Updated</th></tr></thead><tbody>{paged.rows.map((finding) => { const agent = finding.agent_id ? agents[finding.agent_id] : undefined; return <tr key={finding.id}><td><button className="row-title" aria-label={`Open ${findingTitle(finding)}`} onClick={() => void open(finding)}>{findingTitle(finding)}</button></td><td>{agent ? agent.name : <span className="muted">—</span>}</td><td>{agent ? agent.owner || <span className="muted">No owner</span> : <span className="muted">—</span>}</td><td>{agent ? sourceLabel(agent) : <span className="muted">—</span>}</td><td>{agent && locationLabel(agent) || <span className="muted">—</span>}</td><td><Badge tone={finding.severity}>{finding.severity}</Badge></td><td>{finding.status.replace("_", " ")}</td><td><Time value={finding.updated_at} /></td></tr>; })}</tbody></table></div><TablePagination paged={paged} label="Findings" /></>}</Card>}
     {detail && guidance && <RiskDetailDrawer
       key={detail.value.id}
       title={findingTitle(detail.value)}
@@ -316,7 +316,7 @@ function FindingOverview({ finding, agent, loadingAgent, onNavigate, activitySco
             <div><dt>Last seen</dt><dd><Time value={agent.last_seen} /></dd></div>
           </dl>
         </details>
-      </> : loadingAgent ? <p role="status">Loading agent attribution…</p> : <p>Agent <code>{finding.agent_id}</code>. Its record is not readable in this scope.</p>}
+      </> : loadingAgent ? <p role="status">Loading agent attribution…</p> : <p>Agent <code>{finding.agent_id}</code>. Details are unavailable in this environment.</p>}
     </section>}
     {pathID && <section className="risk-detail-section" aria-label="Linked attack path">
       <div className="risk-detail-overview__heading">
@@ -470,7 +470,7 @@ function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope,
         setDetail(value);
         await loadOptions(value, controller);
       }).catch(error => {
-        if (current()) { setDetailError(message(error, "Attack path detail is unavailable.")); setOptionsError("Break options require an authorized path detail."); }
+        if (current()) { setDetailError(message(error, "Attack path detail is unavailable.")); setOptionsError("Load the path details to see break options."); }
       });
     });
     return () => controller.abort();
@@ -491,12 +491,12 @@ function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope,
     setOptionsError(null); setOptions(null);
     void loadOptions(detail, controller);
   };
-  if (!selectedID && (query.status === "loading" || query.status === "idle")) return <RiskState title="Attack Paths" status="Loading authorized attack paths…" />;
-  if (query.status === "forbidden") return <RiskState title="Attack Paths" alert="Attack paths are not authorized in this scope." />;
+  if (!selectedID && (query.status === "loading" || query.status === "idle")) return <RiskState title="Attack Paths" status="Loading attack paths…" />;
+  if (query.status === "forbidden") return <RiskState title="Attack Paths" alert="You don’t have access to attack paths in this environment." />;
   if (query.status === "error") return <RiskState title="Attack Paths" alert="Attack paths are unavailable." retry={() => void query.retry()} />;
   const paths = query.data ?? [];
   return <div className="page"><PageHeader title="Attack Paths" description="Review how connected assets and permissions could expose your environment." />{query.status === "stale" && <div role="alert" className="form-error">Showing stale attack paths.</div>}
-    {query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="paths" onNavigate={onNavigate} /> : <Card>{selectedID ? <><p>Linked attack path <code>{selectedID}</code></p><Button onClick={() => onNavigate("/exposure/attack-paths")}>All attack paths</Button></> : paths.length === 0 ? <p>The last successful refresh returned no attack paths.</p> : <PagedTable items={paths} text={(path) => JSON.stringify(path)} label="attack paths" placeholder="Filter by path ID, node ID or state" head={<tr><th>Path</th><th>State</th><th>Nodes</th><th>Updated</th></tr>} row={(path) => <tr key={path.id}><td><button className="row-title" aria-label={`Open attack path ${path.id}`} onClick={() => void open(path)}>{path.entry_id} → {path.sink_id}</button></td><td>{path.state}</td><td>{path.node_ids.length}</td><td><Time value={path.updated_at} /></td></tr>} />}</Card>}
+    {query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="paths" onNavigate={onNavigate} /> : <Card>{selectedID ? <><p>Linked attack path <code>{selectedID}</code></p><Button onClick={() => onNavigate("/exposure/attack-paths")}>All attack paths</Button></> : paths.length === 0 ? <p>No attack paths at the last refresh.</p> : <PagedTable items={paths} text={(path) => JSON.stringify(path)} label="attack paths" placeholder="Filter by path ID, node ID or state" head={<tr><th>Path</th><th>State</th><th>Nodes</th><th>Updated</th></tr>} row={(path) => <tr key={path.id}><td><button className="row-title" aria-label={`Open attack path ${path.id}`} onClick={() => void open(path)}>{path.entry_id} → {path.sink_id}</button></td><td>{path.state}</td><td>{path.node_ids.length}</td><td><Time value={path.updated_at} /></td></tr>} />}</Card>}
     {selectedPathID !== null && <RiskDetailDrawer
       key={selectedPathID}
       title="Attack path detail"
@@ -532,7 +532,7 @@ function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope,
 }
 
 function RiskState({ title, status, alert, retry }: { title: string; status?: string; alert?: string; retry?: () => void }) {
-  return <div className="page"><PageHeader title={title} description="Authorized risk data for the selected scope." />{status && <p role="status">{status}</p>}{alert && <p role="alert">{alert}</p>}{retry && <Button onClick={retry}>Retry</Button>}</div>;
+  return <div className="page"><PageHeader title={title} />{status && <p role="status">{status}</p>}{alert && <p role="alert">{alert}</p>}{retry && <Button onClick={retry}>Retry</Button>}</div>;
 }
 
 function message(error: unknown, fallback: string): string {

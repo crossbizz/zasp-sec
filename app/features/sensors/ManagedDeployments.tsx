@@ -47,7 +47,7 @@ export function ManagedDeployments({ api, canManage, fresh, reauthenticate }: { 
         {canManage && <td><Button disabled={!writable} onClick={() => open(row)}>Import approved roster</Button></td>}
       </tr>)}</tbody>
     </table></div>}
-    {writable && <Button onClick={() => open("create")}>Create managed deployment</Button>}
+    {writable && <Button variant="primary" onClick={() => open("create")}>Create managed deployment</Button>}
     {edit && writable && fresh && <DeploymentEditor api={api} edit={edit} close={() => setEdit(undefined)} finish={finish} />}
   </Card>;
 }

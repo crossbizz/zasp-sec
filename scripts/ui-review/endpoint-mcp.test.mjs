@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bootstrap, fixture, id, pageOf } from "./fixtures.mjs";
+import { assertBluePrimaryAction } from "./shell-audit.mjs";
 
 const origin = new URL(process.env.ZASP_UI_REVIEW_ORIGIN || "http://localhost:3077").origin;
 const cohort = "jamf-pilot";
@@ -135,6 +136,7 @@ test("managed MCP console shows scoped use, conflicts, refreshed acknowledgment 
     await first.getByRole("table", { name: "Managed endpoint deployments" }).getByText(cohort).waitFor();
 
     await openUsage(first);
+    await assertBluePrimaryAction(first.getByRole("button", { name: "Apply filters", exact: true }), "Endpoint usage Apply filters");
     await first.getByText("1 (1 succeeded, 0 failed)").waitFor();
     const evidenceFilter = first.getByRole("combobox", { name: "Evidence on this page" });
     await evidenceFilter.selectOption({ label: "Configured reports" });
@@ -180,7 +182,7 @@ test("managed MCP console shows scoped use, conflicts, refreshed acknowledgment 
     assert.equal(await viewerReview.getByRole("button", { name: "Publish block" }).count(), 0);
     const foreign = await (await browserContext(false, true)).newPage();
     await openUsage(foreign);
-    await foreign.getByText("No managed endpoint MCP calls have been recorded in this Environment.").waitFor();
+    await foreign.getByText("No managed endpoint MCP calls in the last 30 days.").waitFor();
     assert.equal(await foreign.getByText(tool).count(), 0);
     assert.deepEqual(failures, []);
   } finally {

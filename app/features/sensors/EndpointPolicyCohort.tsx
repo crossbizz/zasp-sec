@@ -82,7 +82,7 @@ export function EndpointPolicyCohort({ client, canManage, fresh, reauthenticate 
     <p>Prepare pre-tool rules for a managed cohort. Each device needs its own signed policy and acknowledgment.</p>
     <form className="framework-control-filter" onSubmit={e => { e.preventDefault(); void load(); }}>
       <Field label="Endpoint policy cohort" value={cohort} maxLength={64} disabled={busy} onChange={e => { setCohort(e.target.value); setView(undefined); setNotice(""); }} />
-      <Button type="submit" disabled={busy || !cohortID.test(cohort)}>Load template</Button>
+      <Button type="submit" variant={view && canManage ? "secondary" : "primary"} disabled={busy || !cohortID.test(cohort)}>Load template</Button>
     </form>
     {notice && <p role="alert">{notice}</p>}
     {view && <RuleEditor key={view.cohort + "/" + view.revision} client={client} view={view} canManage={canManage} fresh={fresh} reauthenticate={reauthenticate} onSaved={next => {
@@ -151,6 +151,6 @@ function RuleEditor({ client, view, canManage, fresh, reauthenticate, onSaved }:
     </fieldset>
     {!fresh && canManage && <p>Fresh authentication required to save. <Button onClick={reauthenticate}>Reauthenticate to save</Button></p>}
     {notice && <p role="alert">{notice}</p>}
-    {canManage && <Button disabled={!fresh || !valid || conflict || busy} onClick={() => void save()}>Save cohort template</Button>}
+    {canManage && <Button variant="primary" disabled={!fresh || !valid || conflict || busy} onClick={() => void save()}>Save cohort template</Button>}
   </section>;
 }

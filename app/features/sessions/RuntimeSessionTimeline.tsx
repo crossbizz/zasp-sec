@@ -80,7 +80,7 @@ export function RuntimeSessionTimeline({ id, api, evidenceAPI, activity, enableI
   }, [api, id, query]);
   const current = load?.query === query ? load : null;
   if (!current) return <LoadingState label="Loading runtime timeline…" />;
-  if (current.error || !current.summary || !current.events) return <div className="runtime-evidence-error" role="alert"><p>Runtime timeline could not be loaded. Evidence is unavailable, not empty.</p><Button onClick={() => setRequested({ ...query })}>Retry runtime timeline</Button></div>;
+  if (current.error || !current.summary || !current.events) return <div className="runtime-evidence-error" role="alert"><p>Runtime timeline could not be loaded.</p><Button onClick={() => setRequested({ ...query })}>Retry runtime timeline</Button></div>;
   const summary = current.summary, events = current.events;
   return <div className="runtime-timeline">
     <div className="runtime-timeline__context">
@@ -99,7 +99,7 @@ export function RuntimeSessionTimeline({ id, api, evidenceAPI, activity, enableI
     <ol className="runtime-timeline__events" aria-label="Runtime evidence timeline">
       {events.items.map(event => <RuntimeSessionEventRow key={event.id} event={event} onEvidence={evidenceAPI ? event => setEvidence({ event, query, api: evidenceAPI }) : undefined} />)}
     </ol>
-    {events.items.length === 0 && <p>No further committed events on this page.</p>}
+    {events.items.length === 0 && <p>No events on this page.</p>}
     <nav className="table-pagination" aria-label="Runtime event pages">
       <Button disabled={query.page === 1} onClick={() => setRequested({ ...initial })}>First event page</Button>
       <span>Page {query.page}</span>

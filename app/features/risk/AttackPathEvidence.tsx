@@ -56,9 +56,9 @@ export function FindingRelationshipEvidence({ pathID, agentID, agentName, api, .
   }, [api, pathID]);
   const query = useAPIQuery("risk:finding-path:" + pathID, load, Boolean(pathID));
   if (!api.readRelationships) return null;
-  if (pathID && (query.status === "loading" || query.status === "idle")) return <p role="status">Loading focused path…</p>;
+  if (pathID && (query.status === "loading" || query.status === "idle")) return <p role="status">Loading attack path…</p>;
   if (query.data) return <AttackPathEvidence path={query.data.path} nodes={query.data.nodes} read={api.readRelationships} {...navigation} />;
-  return <>{pathID && <p role="alert">Focused path unavailable.</p>}
+  return <>{pathID && <p role="alert">Attack path unavailable.</p>}
     {agentID && <RelationshipExplorer rootID={agentID} rootLabel={agentName ?? "Affected agent"} read={api.readRelationships} {...navigation} />}
   </>;
 }
@@ -69,7 +69,7 @@ export function PathBreakOptions({ options, nodes, error, onRetry }: {
   return <section className="risk-detail-section" aria-label="Break path"><h3>Break path</h3>
     {error ? <div className="risk-detail-feedback"><p role="alert">{error}</p><Button type="button" onClick={onRetry}>Retry break options</Button></div>
       : options === null ? <p role="status">Loading break options…</p>
-      : options.length === 0 ? <p>No deterministic break options are available.</p>
+      : options.length === 0 ? <p>No supported options to break this path.</p>
       : options.map(option => <details className="risk-detail-disclosure" key={option.kind + option.target_id}>
         <summary>{option.rank}. {option.kind === "remove_node" ? "Remove node" : "Enforce policy"} at {nodes[option.target_id]?.name ?? option.target_id}</summary>
         <dl className="detail-facts">

@@ -11,6 +11,7 @@ type APIContextValue = {
   revisions: ReadonlyMap<string, number>;
   queryScopeKey: string | null;
   queryGeneration: number;
+  querySnapshots: QuerySnapshots;
   sessionExpiry: number;
 	getSessionInvalidationGeneration(): number;
   scopeStale: number;
@@ -30,6 +31,44 @@ type APIContextValue = {
 const AUTHORIZATION_RETRY_DELAYS_MS = [400, 800, 1500, 2500, 4000, 5000] as const;
 
 const APIContext = createContext<APIContextValue | null>(null);
+
+const querySnapshotLifetimeMs = 60_000;
+const maximumQuerySnapshots = 16;
+
+// Short-lived read snapshots belong to one confirmed session and scope.
+class QuerySnapshots {
+  #epoch = { scopeKey: "__unscoped__" as string | null, generation: 0 };
+  #entries = new Map<string, { value: unknown; revision: number; expiresAt: number }>();
+
+  epoch() { return this.#epoch; }
+
+  reset(scopeKey = this.#epoch.scopeKey) {
+    this.#entries.clear();
+    this.#epoch = { scopeKey, generation: this.#epoch.generation + 1 };
+    return this.#epoch;
+  }
+
+  read<T>(key: string, generation: number, revision: number): T | undefined {
+    if (generation !== this.#epoch.generation) return;
+    const entry = this.#entries.get(key);
+    if (entry?.revision === revision && entry.expiresAt > Date.now()) return entry.value as T;
+  }
+
+  write<T>(key: string, generation: number, revision: number, value: T) {
+    if (generation !== this.#epoch.generation || !this.#epoch.scopeKey || this.#epoch.scopeKey === "__unscoped__") return;
+    if ((this.#entries.get(key)?.revision ?? 0) > revision) return;
+    this.#entries.delete(key);
+    this.#entries.set(key, { value, revision, expiresAt: Date.now() + querySnapshotLifetimeMs });
+    if (this.#entries.size > maximumQuerySnapshots) {
+      const oldest = this.#entries.keys().next();
+      if (!oldest.done) this.#entries.delete(oldest.value);
+    }
+  }
+
+  forget(key: string, generation: number) {
+    if (generation === this.#epoch.generation) this.#entries.delete(key);
+  }
+}
 
 class CSRFVault {
   #value: string | null = null;
@@ -73,7 +112,8 @@ export function APIProvider({ children, client: suppliedClient }: { children: Re
   const [csrfToken] = useState(() => new CSRFVault());
 	const [requestScope] = useState(() => new ScopeVault());
   const [revisions, setRevisions] = useState<ReadonlyMap<string, number>>(() => new Map());
-  const [queryEpoch, setQueryEpoch] = useState({ scopeKey: "__unscoped__" as string | null, generation: 0 });
+  const [querySnapshots] = useState(() => new QuerySnapshots());
+  const [queryEpoch, setQueryEpoch] = useState(() => querySnapshots.epoch());
   const [sessionExpiry, setSessionExpiry] = useState(0);
 	const [sessionInvalidationGeneration] = useState(() => new GenerationVault());
 	const [scopeStale, setScopeStale] = useState(0);
@@ -95,7 +135,7 @@ export function APIProvider({ children, client: suppliedClient }: { children: Re
       csrfToken.set(null);
 	  requestScope.set(null);
       setRevisions(new Map());
-      setQueryEpoch((current) => ({ scopeKey: null, generation: current.generation + 1 }));
+      setQueryEpoch(querySnapshots.reset(null));
 	  setSessionExpiry(sessionInvalidationGeneration.advance());
     },
 	onScopeStale: () => {
@@ -103,14 +143,14 @@ export function APIProvider({ children, client: suppliedClient }: { children: Re
 		csrfToken.set(null);
 		requestScope.set(null);
 		setRevisions(new Map());
-		setQueryEpoch((current) => ({ scopeKey: null, generation: current.generation + 1 }));
+		setQueryEpoch(querySnapshots.reset(null));
 		setScopeStale(scopeStaleGeneration.advance());
 	},
 	onFreshAuthRequired: () => {
 		exportBoundary.advance();
 		csrfToken.set(null);
 		setRevisions(new Map());
-		setQueryEpoch((current) => ({ ...current, generation: current.generation + 1 }));
+		setQueryEpoch(querySnapshots.reset());
 		setFreshAuthRequired((current) => current + 1);
 	},
     };
@@ -135,20 +175,18 @@ export function APIProvider({ children, client: suppliedClient }: { children: Re
     if (!scopeKey) throw new Error("Query scope key is required");
     exportBoundary.select(scopeKey);
     setRevisions(new Map());
-    setQueryEpoch((current) => current.scopeKey === scopeKey
-      ? current
-      : { scopeKey, generation: current.generation + 1 });
-  }, [exportBoundary]);
+    setQueryEpoch(querySnapshots.reset(scopeKey));
+  }, [exportBoundary, querySnapshots]);
   const suspendQueryCache = useCallback(() => {
     exportBoundary.suspend();
     setRevisions(new Map());
-    setQueryEpoch((current) => ({ scopeKey: null, generation: current.generation + 1 }));
-  }, [exportBoundary]);
+    setQueryEpoch(querySnapshots.reset(null));
+  }, [exportBoundary, querySnapshots]);
   const clearQueryCache = useCallback(() => {
     exportBoundary.advance();
     setRevisions(new Map());
-    setQueryEpoch((current) => ({ ...current, generation: current.generation + 1 }));
-  }, [exportBoundary]);
+    setQueryEpoch(querySnapshots.reset());
+  }, [exportBoundary, querySnapshots]);
 	const getScopeStaleGeneration = useCallback(() => scopeStaleGeneration.get(), [scopeStaleGeneration]);
 	const getSessionInvalidationGeneration = useCallback(() => sessionInvalidationGeneration.get(), [sessionInvalidationGeneration]);
 	const markFreshAuthenticated = useCallback(() => setFreshAuthRequired(0), []);
@@ -158,6 +196,7 @@ export function APIProvider({ children, client: suppliedClient }: { children: Re
     revisions,
     queryScopeKey: queryEpoch.scopeKey,
     queryGeneration: queryEpoch.generation,
+    querySnapshots,
     sessionExpiry,
 	getSessionInvalidationGeneration,
 	scopeStale,
@@ -170,7 +209,7 @@ export function APIProvider({ children, client: suppliedClient }: { children: Re
     setQueryScope,
     suspendQueryCache,
     clearQueryCache,
-	  }), [client, auditExports, revisions, queryEpoch, sessionExpiry, getSessionInvalidationGeneration, scopeStale, getScopeStaleGeneration, freshAuthRequired, markFreshAuthenticated, invalidate, setCSRFToken, setRequestScope, setQueryScope, suspendQueryCache, clearQueryCache]);
+	  }), [client, auditExports, revisions, queryEpoch, querySnapshots, sessionExpiry, getSessionInvalidationGeneration, scopeStale, getScopeStaleGeneration, freshAuthRequired, markFreshAuthenticated, invalidate, setCSRFToken, setRequestScope, setQueryScope, suspendQueryCache, clearQueryCache]);
   return <APIContext.Provider value={value}>
     {authorizationSettling > 0 && <p role="status" className="authorization-settling">Applying recent changes… This takes a few seconds.</p>}
     {children}

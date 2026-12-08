@@ -87,7 +87,7 @@ export function MCPServersPanel({ api, canWrite, onNavigate }: { api: MCPInvento
     } finally { setSaving(""); }
   };
   if (query.status === "loading" || query.status === "idle") return <Card title="MCP servers"><p role="status">Loading MCP servers…</p></Card>;
-  if (query.status === "forbidden") return <Card title="MCP servers"><p role="alert">MCP servers are not authorized in this scope.</p></Card>;
+  if (query.status === "forbidden") return <Card title="MCP servers"><p role="alert">You don’t have access to MCP servers in this environment.</p></Card>;
   if (query.status === "error" || !query.data || (query.status === "stale" && query.data.servers.length === 0)) return <Card title="MCP servers"><p role="alert">MCP servers are unavailable.</p><Button onClick={() => void query.retry()}>Retry</Button></Card>;
   if (query.data.servers.length === 0) return <CaptureGettingStarted kind="mcp" onNavigate={onNavigate} />;
   const servers = query.data.servers.map((server) => decided[server.identity] ? { ...server, approval: decided[server.identity].status } : server);

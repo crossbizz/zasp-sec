@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { bootstrap, fixture, fixtureStatus, id } from './fixtures.mjs';
 import { captureViewport } from './viewport-capture.mjs';
-import { inspectLayout, inspectDrawer, inspectSignOutFailure, visitTabs } from './shell-audit.mjs';
+import { assertBluePrimaryAction, inspectLayout, inspectDrawer, inspectSignOutFailure, visitTabs } from './shell-audit.mjs';
 import { captureWorkflows } from './workflows.mjs';
 import { investigationStream, reviewModelWorkflows, reviewQualification } from './model-workflows.mjs';
 import { buildWalkthrough } from './walkthrough.mjs';
@@ -32,6 +32,7 @@ const viewports = [{ width: 1920, height: 1080 }, { width: 1440, height: 1000 },
 const slides = [], failures = [], consoleErrors = [], assertions = [];
 const audit = [], fallbackReads = new Set();
 let mode = 'normal';
+let overviewSummaryGate;
 let riskExceptionRead;
 const context = await browser.newContext();
 await context.route('**/*', async route => {
@@ -43,7 +44,7 @@ await context.route('**/*', async route => {
   if (request.method() === 'POST' && /^\/api\/v1\/security-agents\/chat\/threads\/[^/]+\/stream$/.test(url.pathname)) return investigationStream(route);
   if (request.method() !== 'GET') return route.fulfill({ status: 405, json: { code: 'review_read_only', message: 'Visual review does not submit mutations.' } });
   if (mode === 'error' && url.pathname.endsWith('/agents')) return route.fulfill({ status: 503, json: { code: 'service_unavailable', message: 'Review error state', correlation_id: 'pid_00000004-0000-4000-8000-000000000004', retryable: true } });
-  if (mode === 'loading' && url.pathname.endsWith('/home/summary')) await new Promise(resolve => setTimeout(resolve, 1500));
+  if (overviewSummaryGate && url.pathname === '/api/v1/home/summary') await overviewSummaryGate;
   return route.fulfill({ status: fixtureStatus(url), json: fixture(url, path => fallbackReads.add(path)), headers: { ETag: '"1"', 'Cache-Control': 'no-store' } });
 });
 const page = await context.newPage();
@@ -231,12 +232,22 @@ for (theme of ['light', 'dark']) {
   mode = 'normal'; await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await page.getByRole('button', { name: 'Open Support agent', exact: true }).waitFor();
   assertions.push(`${theme}: error retry restores inventory`);
-  mode = 'loading';
-  await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
-  await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
-  await page.getByRole('status').filter({ hasText: 'Loading authorized data' }).waitFor();
-  await capture('Loading data', '/', 'Loading state', page.getByRole('status').filter({hasText:'Loading authorized data'}));
-  mode = 'normal';
+  let releaseSummary;
+  overviewSummaryGate = new Promise(resolve => { releaseSummary = resolve; });
+  try {
+    await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Security overview', exact: true }).waitFor();
+    const totals = page.getByRole('region', { name: 'Security totals' });
+    await page.getByRole('heading', { name: 'Check your data collection', exact: true }).waitFor();
+    await assertBluePrimaryAction(page.getByRole('button', { name: 'View sensors', exact: true }), `View sensors at ${viewport.width}px in ${theme} theme`);
+    await assertBluePrimaryAction(page.getByRole('button', { name: 'View integrations', exact: true }), `View integrations at ${viewport.width}px in ${theme} theme`);
+    assert.equal(await totals.getAttribute('aria-busy'), 'true', 'Source actions must be ready before the totals response');
+    await capture('Overview loading', '/', 'Loading state', totals);
+  } finally {
+    overviewSummaryGate = undefined;
+    releaseSummary();
+  }
+  assertions.push(`${theme} ${viewport.width}px: Overview source actions are ready while totals load`);
   await open('/');
   const search = page.getByRole('search'), input = search.getByRole('searchbox');
   await input.fill('agent'); await input.press('Enter');

@@ -75,7 +75,7 @@ export function ScopeOnboardingView({ api: suppliedAPI, client, onScopeChange, o
       const selected = session?.status === "authenticated" ? values.find((item) => item.id === session.workspaceID) : values[0];
       if (session?.status === "authenticated" && !selected) throw new Error("active workspace not authorized");
       if (selected) { setWorkspaceId(selected.id); setWorkspaceName(selected.name); }
-    } catch { setError("Authorized scopes could not be loaded"); }
+    } catch { setError("Workspaces could not be loaded."); }
     finally { setLoading(false); }
   }, [api, canManageScopes, session]);
   useEffect(() => { let active = true; queueMicrotask(() => { if (active) void loadWorkspaces(); }); return () => { active = false; }; }, [loadWorkspaces]);
@@ -86,7 +86,7 @@ export function ScopeOnboardingView({ api: suppliedAPI, client, onScopeChange, o
     void api.listEnvironments(workspaceId).then((values) => { if (!active) return; const requiresActive = session?.status === "authenticated" && session.workspaceID === workspaceId; const selected = requiresActive ? values.find((item) => item.id === session.environmentID) : values[0]; if (requiresActive && !selected) throw new Error("active environment not authorized"); setEnvironments(values); setEnvironmentId(selected?.id ?? ""); setEnvironmentName(selected?.name ?? ""); }).catch(() => { if (active) setError("Authorized environments could not be loaded"); });
     return () => { active = false; };
   }, [api, session, workspaceId]);
-  if (loading) return <LoadingState label="Loading authorized scopes…" />;
+  if (loading) return <LoadingState label="Loading workspaces…" />;
 
   const run = async (operation: () => Promise<void>, message: string) => {
     setError(null);
@@ -163,7 +163,7 @@ function OrganizationSettings({ api, canEdit, fresh, onNameChange }: { api: Scop
       {canEdit ? <form className="identity-form-row" onSubmit={event => { event.preventDefault(); void save(); }}>
         <Field label="Organization display name" value={draft} maxLength={128} required disabled={!fresh || saving}
           onChange={event => { setDraft(event.target.value); setNotice(""); setError(""); }} />
-        <Button type="submit" disabled={!fresh || saving || !draft.trim() || draft.trim() === organization.name}>Save organization name</Button>
+        <Button type="submit" variant="primary" disabled={!fresh || saving || !draft.trim() || draft.trim() === organization.name}>Save organization name</Button>
       </form> : <p><strong>{organization.name}</strong></p>}
     </>}
     {error && <p role="alert">{error}</p>}

@@ -124,7 +124,7 @@ export function FindingQueueView({ list, readAdvisoryInventory, reviewAdvisorySo
     setWhy(false);
   };
 
-  if (request.status === "forbidden") return <p role="alert">Findings are not authorized in this scope.</p>;
+  if (request.status === "forbidden") return <p role="alert">You don’t have access to findings in this environment.</p>;
 
   const reportingWindow = summary && `${formatTime(summary.window_start)} to ${formatTime(summary.window_end)} (end excluded)`;
   const reserveFilters = Boolean(filters.q || filters.advisory || filters.team || filters.application || filters.type || filters.surface || filters.priority || filters.queue || filters.recent || filters.verified_recent);
@@ -187,7 +187,7 @@ export function FindingQueueView({ list, readAdvisoryInventory, reviewAdvisorySo
         <div className="finding-queue__table-options">
           <span role="status">
             {data && `${plural(data.summary.filtered_groups, "group")} · ${plural(data.summary.filtered_occurrences, "occurrence")}`}
-            {!data && request.status !== "error" && request.status !== "stale" && "Loading authorized findings…"}
+            {!data && request.status !== "error" && request.status !== "stale" && "Loading findings…"}
           </span>
           {!!data?.items.length && <Button type="button" variant="ghost" icon={<Columns3 size={16} aria-hidden="true" />} aria-pressed={showColumns}
             onClick={() => setShowColumns(!showColumns)}>Columns</Button>}
@@ -200,8 +200,8 @@ export function FindingQueueView({ list, readAdvisoryInventory, reviewAdvisorySo
       </div>}
       {data && data.items.length > 0 && <FindingQueueTable items={data.items} unit={unit} showColumns={showColumns} describeFinding={describeFinding} onOpen={openFinding} />}
       {data && data.items.length === 0 && (reserveFilters || data.summary.total_groups > 0) && <div className="finding-queue__message">
-        {reserveFilters ? <><p>Nothing matches the current filters.</p><Button type="button" onClick={() => filter({ view: filters.view })}>Clear filters</Button></>
-          : <p>{filters.view === "refined" ? "No groups are prioritized in this scope." : "No finding groups in this scope."}</p>}
+        {reserveFilters ? <><p>No findings match these filters.</p><Button type="button" onClick={() => filter({ view: filters.view })}>Clear filters</Button></>
+          : <p>{filters.view === "refined" ? "No prioritized groups." : "No finding groups on this page."}</p>}
       </div>}
       {data && (cursors.length > 1 || data.page_info.has_more) && <nav aria-label="Findings pages" className="table-pagination">
         <span aria-current="page">Page {cursors.length}</span>
@@ -214,7 +214,7 @@ export function FindingQueueView({ list, readAdvisoryInventory, reviewAdvisorySo
       </nav>}
     </Card>
     {summary && <Modal title="Why refined?" open={why} onClose={() => setWhy(false)}>
-      <p>Each group in this scope is counted once. Open a group to review its decision and supporting evidence.</p>
+      <p>Each group counts once. Open a group to review its decision and evidence.</p>
       <p>New and verified groups use the reporting window {reportingWindow}.</p>
       <ul className="finding-queue__breakdown">
         <li><Button type="button" onClick={() => explain()}>All finding groups · {summary.total_groups}</Button></li>

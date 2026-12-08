@@ -4880,6 +4880,7 @@ async function exerciseHomeDailyOperations(cdp, publicOrigin, dsn, approvalID, r
 	await clickBrowserAria(cdp, "Open Daily ops stale sensor");
 	assert.match(await waitForBrowserText(cdp, /Resource version "1"/), /degraded/);
 	await clickBrowserText(cdp, "Delete sensor");
+	await clickBrowserText(cdp, "Confirm deletion");
 	await waitForBrowserText(cdp, /Sensor deleted and its active tokens revoked\./);
 	await waitForBrowserAction(cdp, `document.querySelector(${JSON.stringify('[aria-label="Open Daily ops stale sensor"]')}) === null`);
 	const sensorState = (await command(path.join(postgresBin, "psql"), [dsn, "-At", "-c", `SELECT state || '|' || version FROM zasp_sensors WHERE (organization_id,workspace_id,environment_id,id)=('pid_10000001-0000-4000-8000-000000000001','pid_10000002-0000-4000-8000-000000000002','pid_10000003-0000-4000-8000-000000000003','${sensorID}');`])).stdout.trim();
@@ -4953,7 +4954,7 @@ async function exerciseRuntimeSessionReads(cdp, dsn) {
     await clickBrowserAria(cdp, "Sessions");
     const initialUI = await waitForBrowserText(cdp, /Unattributed evidence/);
     assert.match(initialUI, /Unknown or multiple agents/);
-    assert.match(initialUI, /Observed metadata only/);
+    assert.match(initialUI, /Search uses observed metadata only/);
     assert.match(initialUI, /unattributed: 26/);
     assert.match(initialUI, /Known indexing work is current/);
     await fillBrowserLabel(cdp, "Process", "/usr/bin/other");
@@ -7016,6 +7017,7 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   sensorDetail = await waitForBrowserText(cdp, /125 events\/s/);
   assert.match(sensorDetail, /Resource version "2"/);
   await clickBrowserText(cdp, "Delete sensor");
+  await clickBrowserText(cdp, "Confirm deletion");
   await waitForBrowserText(cdp, /Sensor deleted and its active tokens revoked\./);
   await waitForBrowserAction(cdp, `document.querySelector(${JSON.stringify('[aria-label="Open Production E2E sensor renamed"]')}) === null`);
   const deletedWitness = await command(path.join(postgresBin, "psql"), [dsn, "-At", "-c", `SELECT concat_ws('|',sensor_row.state,sensor_row.version,sensor_row.revoked_at IS NOT NULL,count(token_row.id),count(*) FILTER(WHERE token_row.revoked_at IS NOT NULL)) FROM zasp_sensors sensor_row JOIN zasp_sensor_tokens token_row ON (token_row.organization_id,token_row.workspace_id,token_row.environment_id,token_row.sensor_id)=(sensor_row.organization_id,sensor_row.workspace_id,sensor_row.environment_id,sensor_row.id) WHERE ${scopePredicate} AND sensor_row.id='${sensorID}' GROUP BY sensor_row.state,sensor_row.version,sensor_row.revoked_at;`]);
@@ -7025,6 +7027,7 @@ async function assertTask6SensorBrowserState(cdp, publicOrigin, dsn) {
   assert.ok(retainedPairing.includes(sensorID), "anchor deletion rewrote configured pairing");
   assert.match(retainedPairing, /does not confirm current runtime activity or event attribution/);
   await clickBrowserText(cdp, "Delete sensor");
+  await clickBrowserText(cdp, "Confirm deletion");
   await waitForBrowserAction(cdp, `document.querySelector(${JSON.stringify('[aria-label="Open Production E2E paired OTLP"]')}) === null`);
   const retainedPairWitness = await command(path.join(postgresBin, "psql"), [dsn, "-At", "-c", `SELECT concat_ws('|',source.state,anchor.state,pair.runtime_sensor_id) FROM zasp_runtime_sensor_pairings pair JOIN zasp_sensors source ON (source.organization_id,source.workspace_id,source.environment_id,source.id)=(pair.organization_id,pair.workspace_id,pair.environment_id,pair.sensor_id) JOIN zasp_sensors anchor ON (anchor.organization_id,anchor.workspace_id,anchor.environment_id,anchor.id)=(pair.organization_id,pair.workspace_id,pair.environment_id,pair.runtime_sensor_id) WHERE pair.sensor_id='${pairedSensorID}';`]);
   assert.equal(retainedPairWitness.stdout.trim(), `deleted|deleted|${sensorID}`, "deletion discarded immutable enrollment provenance");
@@ -7190,7 +7193,7 @@ async function waitForCompliancePagingLinks(cdp, label, scope, traceStart, {page
     const text = document.body.innerText;
     const states = [["Loading compliance evidence", "loading"], ["Access denied", "forbidden"], ["Source unavailable", "unavailable"],
       ["Compliance request failed", "read-error"], ["Sign in to Zasp", "sign-in"], ["Logging in", "pending"], ["Session unavailable", "session-error"],
-      ["No product capabilities", "no-access"], ["Switching authorized scope", "switching"], ["Evidence controls", "evidence"]];
+      ["No product capabilities", "no-access"], ["Switching environment", "switching"], ["Evidence controls", "evidence"]];
     return {links: links.length, onEvidence: location.pathname === "/compliance/evidence", state: states.find(([message]) => text.includes(message))?.[1] ?? "other"};
   })()`;
   // Controls load first, then SOC 2 and HIPAA load their pages in order.

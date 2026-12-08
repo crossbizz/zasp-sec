@@ -15,11 +15,12 @@ export type QueryState<T> = {
 
 type StoredQueryState<T> = Omit<QueryState<T>, "retry"> & { epoch: string };
 
-export function useAPIQuery<T>(key: string, query: (signal?: AbortSignal) => Promise<T>, enabled = true, { clearOnReload = false } = {}): QueryState<T> {
-	const { revisions, queryScopeKey, queryGeneration } = useAPI();
+export function useAPIQuery<T>(key: string, query: (signal?: AbortSignal) => Promise<T>, enabled = true, { clearOnReload = false, retainOnNavigation = false } = {}): QueryState<T> {
+	const { revisions, queryScopeKey, queryGeneration, querySnapshots } = useAPI();
   const revision = revisions.get(key) ?? 0;
   const epoch = JSON.stringify([queryScopeKey, queryGeneration, key]);
   const queryEnabled = enabled && queryScopeKey !== null;
+  const retain = retainOnNavigation && !clearOnReload;
   const data = useRef<{ epoch: string; value: T } | undefined>(undefined);
   const request = useRef(0);
   const controller = useRef<AbortController | null>(null);
@@ -40,20 +41,25 @@ export function useAPIQuery<T>(key: string, query: (signal?: AbortSignal) => Pro
     try {
       const value = await query(currentController.signal);
       if (currentController.signal.aborted || request.current !== current) return;
+      if (retain) querySnapshots.write(key, queryGeneration, revision, value);
       data.current = { epoch, value };
       setState({ epoch, status: isEmpty(value) ? "empty" : "success", data: value });
     } catch (error) {
       if (currentController.signal.aborted || request.current !== current) return;
+	  if (retain) {
+		querySnapshots.forget(key, queryGeneration);
+		data.current = undefined;
+	  }
 	  if (isProtectedFailure(error)) {
 		data.current = undefined;
 		setState({ epoch, status: "forbidden", error });
-	  } else if (data.current?.epoch === epoch) {
+      } else if (data.current?.epoch === epoch) {
         setState({ epoch, status: "stale", data: data.current.value, error });
       } else {
-        setState({ epoch, status: isForbidden(error) ? "forbidden" : "error", error });
+        setState({ epoch, status: "error", error });
       }
     }
-  }, [epoch, queryEnabled, query, clearOnReload]);
+  }, [epoch, queryEnabled, query, clearOnReload, retain, querySnapshots, key, queryGeneration, revision]);
   const retry = useCallback(async () => {
     if (!queryEnabled) {
       setState({ epoch, status: "idle" });
@@ -71,9 +77,11 @@ export function useAPIQuery<T>(key: string, query: (signal?: AbortSignal) => Pro
       controller.current?.abort();
     };
 	}, [load, revision, queryGeneration]);
-  const visibleState: Omit<QueryState<T>, "retry"> = queryEnabled && state.epoch === epoch
-    ? state
-    : { status: queryEnabled ? "loading" : "idle" };
+  const retained = queryEnabled && retain ? querySnapshots.read<T>(key, queryGeneration, revision) : undefined;
+  const visibleState: Omit<QueryState<T>, "retry"> = !queryEnabled ? { status: "idle" }
+    : state.epoch === epoch && state.status !== "loading" ? state
+    : retained === undefined ? { status: "loading" }
+    : { status: isEmpty(retained) ? "empty" : "success", data: retained };
   return { ...visibleState, retry };
 }
 

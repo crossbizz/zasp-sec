@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Sensor, SensorCoverage, SensorEnrollment } from "../../../apps/web/api/generated";
 import { APIProvider } from "../../api/APIProvider";
-import { createAPIClient } from "../../../apps/web/api/client";
+import { APIProductError, APITransportError, createAPIClient } from "../../../apps/web/api/client";
 import { ProductionSensorSurface, ProductionSensorView, type SensorsAPI } from "./ProductionSensorView";
 
 const sensorID = "pid_10000001-0000-4000-8000-000000000001";
@@ -214,6 +214,8 @@ describe("production sensor management", () => {
     await user.click(within(dialog).getByRole("button", { name: "Retry coverage" }));
     expect(await within(dialog).findByText("healthy")).toBeVisible();
     await user.click(within(dialog).getByRole("button", { name: "Delete sensor" }));
+    expect(deleteSensor).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
     expect(deleteSensor).toHaveBeenCalledWith(sensorID, '"4"', expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) }));
   });
 
@@ -231,6 +233,89 @@ describe("production sensor management", () => {
     expect(await within(dialog).findByText("healthy")).toBeVisible();
     expect(getSensor).toHaveBeenCalledTimes(2);
     expect(within(dialog).getByRole("button", { name: "Delete sensor" })).toBeEnabled();
+  });
+
+  it("confirms pending deletion with the refreshed directory version when detail cannot load", async () => {
+    const user = userEvent.setup();
+    const pending = { ...sensor, state: "pending" as const, last_heartbeat_at: null };
+    const listSensors = vi.fn().mockResolvedValueOnce([pending]).mockResolvedValueOnce([{ ...pending, version: 7 }]);
+    const getSensor = vi.fn().mockRejectedValue(new APITransportError("invalid_response", "Sensor response omitted a valid resource version"));
+    const deleteSensor = vi.fn(sensorAPI().deleteSensor);
+    render(<ProductionSensorView api={sensorAPI({ getSensor, listSensors, deleteSensor })} canWrite fresh onReauthenticate={() => undefined} />);
+
+    await user.click(await screen.findByRole("button", { name: "Open production-runtime" }));
+    const details = screen.getByRole("dialog", { name: pending.name });
+    const remove = await within(details).findByRole("button", { name: "Delete sensor" });
+    expect(listSensors).toHaveBeenCalledTimes(2);
+    expect(within(details).getByText(/awaiting its first heartbeat/)).toBeVisible();
+    expect(within(details).queryByRole("button", { name: "Save sensor" })).not.toBeInTheDocument();
+    expect(within(details).queryByRole("button", { name: "Rotate enrollment token" })).not.toBeInTheDocument();
+
+    await user.click(remove);
+    const confirmation = screen.getByRole("dialog", { name: "Delete sensor?" });
+    expect(confirmation).toHaveTextContent(pending.name);
+    await user.click(within(confirmation).getByRole("button", { name: "Cancel" }));
+    expect(deleteSensor).not.toHaveBeenCalled();
+
+    await user.click(remove);
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+    expect(deleteSensor).toHaveBeenCalledExactlyOnceWith(sensorID, '"7"', expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) }));
+    expect(await screen.findByText("Sensor deleted and its active tokens revoked.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open production-runtime" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [401, "authentication_required", "Sensor details are unavailable."],
+    [403, "request_forbidden", "You do not have access to this sensor’s details."],
+    [404, "not_found", "This sensor is no longer available in this environment."],
+    [409, "scope_stale", "Sensor access changed."],
+  ] as const)("withholds pending deletion when detail returns %s %s", async (status, code, message) => {
+    const pending = { ...sensor, state: "pending" as const, last_heartbeat_at: null };
+    const listSensors = vi.fn().mockResolvedValue([pending]);
+    const getSensor = vi.fn().mockRejectedValue(new APIProductError(status, { code, message: "Read failed", correlation_id: sensorID, retryable: false }));
+    render(<ProductionSensorView api={sensorAPI({ getSensor, listSensors })} canWrite fresh onReauthenticate={() => undefined} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open production-runtime" }));
+    const details = screen.getByRole("dialog", { name: pending.name });
+    expect(await within(details).findByRole("alert")).toHaveTextContent(message);
+    expect(within(details).queryByRole("button", { name: "Delete sensor" })).not.toBeInTheDocument();
+    expect(listSensors).toHaveBeenCalledOnce();
+  });
+
+  it("withholds the pending deletion fallback if the refreshed directory omits the sensor", async () => {
+    const pending = { ...sensor, state: "pending" as const, last_heartbeat_at: null };
+    const listSensors = vi.fn().mockResolvedValueOnce([pending]).mockResolvedValueOnce([]);
+    const getSensor = vi.fn().mockRejectedValue(new APITransportError("timeout", "Sensor details timed out"));
+    render(<ProductionSensorView api={sensorAPI({ getSensor, listSensors })} canWrite fresh onReauthenticate={() => undefined} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open production-runtime" }));
+    const details = screen.getByRole("dialog", { name: pending.name });
+    await within(details).findByRole("alert");
+    await waitFor(() => expect(listSensors).toHaveBeenCalledTimes(2));
+    expect(within(details).queryByRole("button", { name: "Delete sensor" })).not.toBeInTheDocument();
+  });
+
+  it("requires a new read and confirmation after the pending version changes before deletion", async () => {
+    const user = userEvent.setup();
+    const pending = { ...sensor, state: "pending" as const, last_heartbeat_at: null };
+    const listSensors = vi.fn().mockResolvedValue([pending]);
+    const getSensor = vi.fn().mockRejectedValueOnce(new APITransportError("timeout", "Sensor details timed out"))
+      .mockResolvedValueOnce({ value: { ...pending, version: 8 }, version: '"8"' });
+    const deleteSensor = vi.fn(sensorAPI().deleteSensor).mockRejectedValueOnce(new APIProductError(409, {
+      code: "operation_conflict", message: "Operation conflicted", correlation_id: sensorID, retryable: false,
+    }));
+    render(<ProductionSensorView api={sensorAPI({ getSensor, listSensors, deleteSensor })} canWrite fresh onReauthenticate={() => undefined} />);
+    await user.click(await screen.findByRole("button", { name: "Open production-runtime" }));
+    const dialog = screen.getByRole("dialog", { name: pending.name });
+    await user.click(await within(dialog).findByRole("button", { name: "Delete sensor" }));
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Refresh the sensor details before deleting it.");
+    expect(within(dialog).queryByRole("button", { name: "Delete sensor" })).not.toBeInTheDocument();
+    expect(deleteSensor.mock.calls[0]?.slice(0, 2)).toEqual([sensorID, '"4"']);
+
+    await user.click(within(dialog).getByRole("button", { name: "Retry sensor details" }));
+    await user.click(await within(dialog).findByRole("button", { name: "Delete sensor" }));
+    expect(deleteSensor).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+    expect(deleteSensor.mock.calls[1]?.slice(0, 2)).toEqual([sensorID, '"8"']);
   });
 
   it("clears a one-time token on fresh-auth expiry and keeps it cleared after reauthentication", async () => {
@@ -287,6 +372,7 @@ describe("production sensor management", () => {
     await user.click(within(receipt).getByRole("button", { name: "Done" }));
     expect(screen.queryByText(token)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete sensor" }));
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
     await waitFor(() => expect(deleteSensor).toHaveBeenCalledWith(sensorID, '"5"', expect.objectContaining({ idempotencyKey: expect.stringMatching(/^sensor_/) })));
     expect(screen.queryByRole("dialog", { name: /runtime/ })).not.toBeInTheDocument();
   });

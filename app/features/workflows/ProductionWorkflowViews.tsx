@@ -405,7 +405,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
       invalidate(["workflow:integrations"]);
       setFeedback({ tone: "alert", message: "Integration changed. Review the current version before authorizing again." });
     } catch {
-      setFeedback({ tone: "alert", message: "The current integration could not be confirmed. Retry the authoritative refetch." });
+      setFeedback({ tone: "alert", message: "The latest integration settings could not be loaded." });
     }
   };
   const applyReferenceAuthorization = async (operation: () => Promise<IntegrationMutationResult>) => {
@@ -531,9 +531,9 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         if (current) setScheduleCadence(String(current.value.cadence_seconds));
       }
       mutation.resolveAfterServerReconciliation();
-      setFeedback({ tone: "alert", message: "Discovery settings changed. Review the authoritative state before retrying." });
+      setFeedback({ tone: "alert", message: "Discovery settings changed. Review the latest settings before retrying." });
     } catch {
-      setFeedback({ tone: "alert", message: "The current discovery state could not be confirmed. Retry the authoritative refetch." });
+      setFeedback({ tone: "alert", message: "The latest discovery settings could not be loaded." });
     }
   };
   const applyDiscoveryMutation = async (operation: () => Promise<IntegrationMutationResult>) => {
@@ -825,14 +825,14 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
               <>
                 <FeedbackLine value={feedback} />
                 <Button disabled={busy} onClick={retryReferenceConflictRefetch}>
-                  Retry authoritative integration refetch
+                  Reload integration settings
                 </Button>
               </>
             ) : pendingDiscoveryConflict ? (
               <>
                 <FeedbackLine value={feedback} />
                 <Button disabled={busy} onClick={retryDiscoveryConflictRefetch}>
-                  Retry authoritative discovery refetch
+                  Reload discovery settings
                 </Button>
               </>
             ) : (
@@ -1156,8 +1156,8 @@ function IntegrationSetupGuide({ manifest, integration, freshness, setupStatus, 
     </ol>
     <p><strong>Connection test</strong> {manifest.test_semantics}</p>
     <p><strong>Collected data</strong>{" "}{manifest.data_types.map(titleCase).join(", ")}</p>
-    {setupStatus?.status === "loading" && <p>Loading authoritative provider scope…</p>}
-    {setupStatus?.status === "error" && <p role="alert">Authoritative provider scope is unavailable. Setup remains incomplete.</p>}
+    {setupStatus?.status === "loading" && <p role="status">Loading provider access and coverage…</p>}
+    {setupStatus?.status === "error" && <p role="alert">Provider access and coverage are unavailable. Setup remains incomplete.</p>}
     {setupValue && <IntegrationSetupAuthority status={setupValue} onNavigate={onNavigate} />}
     {remediation && <p role="alert">{remediation}</p>}
   </section>;

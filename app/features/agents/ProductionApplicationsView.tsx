@@ -49,19 +49,19 @@ export function ProductionApplicationsView({ scope, selectedID, canReadFindings,
     <PageHeader title="Applications" description="Review owning teams and the assets linked to each application." />
     {selectedID ? <>
       <Button type="button" onClick={close}>Back to applications</Button>
-      {detail.status === "loading" || detail.status === "idle" ? <p role="status">Loading authorized application…</p>
-        : detail.status !== "success" || !detail.data ? <p role="alert">The application is unavailable in this scope.</p>
+      {detail.status === "loading" || detail.status === "idle" ? <p role="status">Loading application…</p>
+        : detail.status !== "success" || !detail.data ? <p role="alert">The application is unavailable in this environment.</p>
           : <ApplicationDrawer key={selectedID} detail={detail.data} onNavigate={onNavigate} onClose={close}
             onOpenFindings={canReadFindings ? () => onNavigate(findingApplicationLink(selectedID, scope)) : undefined} />}
-    </> : list.status === "loading" || list.status === "idle" ? <p role="status">Loading authorized applications…</p>
-      : list.status === "forbidden" ? <p role="alert">Applications are unavailable in this scope.</p>
+    </> : list.status === "loading" || list.status === "idle" ? <p role="status">Loading applications…</p>
+      : list.status === "forbidden" ? <p role="alert">You don’t have access to applications in this environment.</p>
         : !list.data ? <div role="alert">
           <p>Applications could not be loaded.</p><Button type="button" onClick={() => void list.retry()}>Retry</Button>
         </div>
-          : list.data.length === 0 ? <Card><p>No applications are visible in this scope.</p></Card>
+          : list.data.length === 0 ? <Card><p>No applications are visible in this environment.</p></Card>
             : <Card className="inventory-application-list">
               <PagedTable items={list.data} text={application => `${application.name} ${application.owner}`} label="applications" placeholder="Application or owner"
-                head={<tr><th scope="col">Application</th><th scope="col">Owner</th><th scope="col" className="numeric">Authorized assets</th><th scope="col">Updated</th></tr>}
+                head={<tr><th scope="col">Application</th><th scope="col">Owner</th><th scope="col" className="numeric">Linked assets</th><th scope="col">Updated</th></tr>}
                 row={application => <tr key={application.id}><td><button type="button" className="row-title" title={application.name} onClick={() => open(application.id)}>{application.name}</button></td>
                   <td className="inventory-owner-cell"><span className="inventory-cell-preview" title={application.owner || undefined}>{application.owner || "Unassigned"}</span></td>
                   <td className="numeric">{application.asset_count}</td><td><Time value={application.updated_at} /></td></tr>} />
@@ -110,10 +110,10 @@ function ApplicationMembers({ detail, onNavigate }: { detail: CodeCloudApplicati
     onNavigate(`${inventoryPaths[member.kind]}?inventory=${encodeURIComponent(member.id)}`);
   }
 
-  return <section aria-label="Authorized members" className="inventory-detail-stack">
-    <h3 className="inventory-section-title">Authorized members</h3>
-    {detail.members.length === 0 && <p>No linked inventory assets are visible in this scope.</p>}
-    {!detail.complete && <p>Showing {detail.members.length} of {detail.application.asset_count} linked assets in this scope.</p>}
+  return <section aria-label="Linked assets" className="inventory-detail-stack">
+    <h3 className="inventory-section-title">Linked assets</h3>
+    {detail.members.length === 0 && <p>No linked assets are visible in this environment.</p>}
+    {!detail.complete && <p>Showing {detail.members.length} of {detail.application.asset_count} linked assets.</p>}
     {selectedAsset && <InventoryAssetDetail key={selectedAsset.id} asset={selectedAsset} client={client} onNavigate={onNavigate} onClose={() => {
       setSelectedAssetID(undefined);
       assetTrigger.current?.focus();
@@ -141,7 +141,7 @@ function ApplicationBuildLineage({ detail }: { detail: CodeCloudApplicationDetai
 
   return <section aria-label="Verified build lineage">
     <h3 className="inventory-section-title">Verified build lineage</h3>
-    {!lineage.complete && <p>Additional authorized evidence may be outside this response.</p>}
+    {!lineage.complete && <p>This view shows only part of the build evidence.</p>}
     {lineage.items.length > 0 && <Card>
       <PagedTable items={lineage.items} pageSize={8} label="verified builds" placeholder="Repository, workload, or commit"
         text={link => `${names.get(link.repository_id)} ${names.get(link.workload_id)} ${link.commit}`}

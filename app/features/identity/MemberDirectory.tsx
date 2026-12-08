@@ -198,7 +198,7 @@ function MemberDetails({ api, member, roles, fresh, isSelf, organizationName, cl
         {member.email && <p>{member.email}</p>}
         <form className="member-edit-action" onSubmit={event => { event.preventDefault(); if (name.trim() && name.trim() !== member.displayName) void save(() => api.updateMemberProfile(member.id, name.trim(), member.version), "Member profile updated."); }}>
           <Field label="Display name" maxLength={128} required value={name} disabled={!writable} onChange={event => setName(event.target.value)} />
-          <Button type="submit" disabled={!writable || !name.trim() || name.trim() === member.displayName}>Save name</Button>
+          <Button type="submit" variant="primary" disabled={!writable || !name.trim() || name.trim() === member.displayName}>Save name</Button>
         </form>
         <div className="member-edit-action"><Select label="Organization role" value={role} disabled={!writable} onChange={event => setRole(event.target.value)}>
           {roles.map(item => <option key={item.role} value={item.role}>{roleLabel(item.role)}</option>)}

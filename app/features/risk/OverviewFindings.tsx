@@ -8,6 +8,12 @@ import { Button, Card, MetricGrid } from "../../components/ui";
 import { activityLink, findingQueueLink, type ActivityScope } from "../../domain/activity-links";
 import { createProductionRiskAPI } from "./api";
 
+const findingCounts = [
+  { label: "Actionable groups", count: "prioritized_groups", queue: "prioritized" },
+  { label: "Open groups", count: "open_groups", queue: "open" },
+  { label: "Awaiting context", count: "awaiting_context_groups", queue: "awaiting_context" },
+] as const;
+
 export function OverviewFindings({ scope, onNavigate }: { scope: ActivityScope; onNavigate(path: string): void }) {
   const { client } = useAPI();
   const read = useMemo(() => createProductionRiskAPI(client).listFindingQueue, [client]);
@@ -17,17 +23,16 @@ export function OverviewFindings({ scope, onNavigate }: { scope: ActivityScope; 
   }, [read]);
   const query = useAPIQuery("risk:findings", load, Boolean(read), { clearOnReload: true });
   if (query.status === "forbidden" || query.status === "idle") return null;
-  if (query.status === "error") return <Card title="Finding groups"><p>Current findings coverage is unavailable.</p><Button onClick={() => void query.retry()}>Retry findings</Button></Card>;
-  if (!query.data) return <Card title="Finding groups"><p role="status">Loading authorized finding counts…</p></Card>;
-  const { summary, items } = query.data;
-  const finding = items[0];
-  return <section aria-label="Finding groups">
-    <MetricGrid columns={3} metrics={[
-      { label: "Actionable groups", value: summary.prioritized_groups, onClick: () => onNavigate(findingQueueLink("prioritized", scope)) },
-      { label: "Open groups", value: summary.open_groups, onClick: () => onNavigate(findingQueueLink("open", scope)) },
-      { label: "Awaiting context", value: summary.awaiting_context_groups, onClick: () => onNavigate(findingQueueLink("awaiting_context", scope)) },
-    ]} />
-    {finding && <Card title="Finding evidence">
+  const summary = query.data?.summary;
+  const finding = query.data?.items[0];
+  return <section className="overview-counts" aria-label="Finding groups" aria-busy={query.status === "loading"}>
+    <MetricGrid columns={3} metrics={findingCounts.map(({ label, count, queue }) => ({
+      label, value: summary?.[count] ?? "—", onClick: summary ? () => onNavigate(findingQueueLink(queue, scope)) : undefined,
+    }))} />
+    {query.status === "error" && <Card title="Finding groups" className="overview-finding-card"><div className="overview-feedback" role="alert">
+      <p>Couldn’t load finding counts.</p><Button onClick={() => void query.retry()}>Retry findings</Button>
+    </div></Card>}
+    {finding && <Card title="Finding evidence" className="overview-finding-card">
       <p>{finding.refinement.reason}</p>
       <Button onClick={() => onNavigate(activityLink({ kind: "finding", id: finding.id }, scope))}>Open {finding.title}</Button>
     </Card>}

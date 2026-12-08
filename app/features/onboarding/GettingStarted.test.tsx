@@ -47,11 +47,20 @@ describe("getting started in the active environment", () => {
     ]);
   });
   it("continues configured sources without prompting to create duplicates", async () => {
-    const { navigate } = setup({ rows: { "/api/v1/integrations": [integration], "/api/v1/integration-catalog": [slackCatalogEntry], "/api/v1/sensors": [sensor] } });
-    fireEvent.click(await screen.findByRole("button", { name: "View integrations" }));
-    fireEvent.click(await screen.findByRole("button", { name: "View sensors" }));
+    const { GET, navigate } = setup({ rows: { "/api/v1/integrations": [integration], "/api/v1/integration-catalog": [slackCatalogEntry], "/api/v1/sensors": [sensor] } });
+    const integrations = screen.getByRole("button", { name: "View integrations" });
+    const sensors = screen.getByRole("button", { name: "View sensors" });
+    expect(integrations).toHaveClass("button--primary");
+    expect(sensors).toHaveClass("button--primary");
     expect(screen.getByRole("heading", { name: "Check your data collection" })).toBeVisible();
+    fireEvent.click(integrations);
+    fireEvent.click(sensors);
     expect(navigate.mock.calls).toEqual([["/connectors"], ["/integrations/sensors"]]);
+    await waitFor(() => expect(GET).toHaveBeenCalledTimes(6));
+    await act(async () => { await Promise.all(GET.mock.results.map(result => result.value)); });
+    expect(screen.getByRole("button", { name: "View integrations" })).toBe(integrations);
+    expect(screen.getByRole("button", { name: "View sensors" })).toBe(sensors);
+    expect(screen.getByRole("heading", { name: "Check your data collection" })).toBeVisible();
   });
   it("explains who can set up discovery to a reader and skips inaccessible source requests", async () => {
     const { GET } = setup({ integrations: viewer, sensors: hidden });
@@ -106,7 +115,7 @@ describe("getting started in the active environment", () => {
   });
   it("keeps collection-restricted visibility scoped to the member", () => {
     const { GET } = setup({ environmentVisible: false });
-    expect(screen.getByText(/No agents are visible in your scope/)).toBeVisible();
+    expect(screen.getByText(/can’t see any agents here/)).toBeVisible();
     expect(GET).not.toHaveBeenCalled();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
