@@ -96,8 +96,9 @@ it("names the trigger source when a run is refused for a finding of another rule
   const api = fixtureAPI({ getSecurityAgent: async () => ({ value: manual, version: '"3"' }), getSecurityAgentActivation: async () => ({ id: agentID, activation: "supervised", enabled: true, version: 3 }), runSecurityAgent });
   render(<SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={{ agents: [manual], templates: [], actions: [action] }} autoLoad={false} />);
   await userEvent.click(screen.getByRole("button", { name: `Open ${manual.name}` }));
+  await userEvent.click(await screen.findByRole("tab", { name: "Simulate and run" }));
   await screen.findByRole("button", { name: "Start supervised run" });
-  expect(screen.getByText(/accepted only when the finding's rule is/)).toHaveTextContent("credential");
+  expect(screen.getByText(/Use a finding with the rule/)).toHaveTextContent("credential");
   await userEvent.type(screen.getByLabelText("Evidence ID"), evidenceID);
   await userEvent.click(screen.getByRole("button", { name: "Start supervised run" }));
   const alert = await screen.findByRole("alert");
@@ -263,11 +264,14 @@ it("uses public export update and activation with fresh auth, exact versions and
   view.rerender(<SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={initialSnapshot} autoLoad={false} fresh />);
   await userEvent.click(screen.getByRole("button", { name: "Validate definition" }));
   await userEvent.click(await screen.findByRole("button", { name: "Enable supervised execution" }));
+  await screen.findByText("Resource version 3");
+  await userEvent.click(await screen.findByRole("tab", { name: "Simulate and run" }));
   await screen.findByRole("button", { name: "Start supervised run" });
+  await userEvent.click(screen.getByRole("tab", { name: "Configuration" }));
   await userEvent.click(screen.getByRole("button", { name: "Save as disabled draft" }));
   await screen.findByRole("button", { name: "Validate definition" });
   expect(screen.queryByRole("button", { name: "Start supervised run" })).not.toBeInTheDocument();
-  expect(screen.getByLabelText("Definition enabled")).not.toBeChecked();
+  expect(screen.getByText("Definition enabled").nextElementSibling).toHaveTextContent("No");
   expect(requests).toEqual([
     { path: `/api/v1/security-agents/${agentID}/activation`, method: "POST", body: { activation: "validated" }, version: '"1"', fresh: "confirmed" },
     { path: `/api/v1/security-agents/${agentID}/activation`, method: "POST", body: { activation: "supervised" }, version: '"2"', fresh: "confirmed" },
@@ -282,6 +286,7 @@ it("withdraws manual export start when workflow permission is lost", async () =>
   const initialSnapshot = { agents: [exported], templates: [], actions: [exportAction] };
   const view = render(<SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={initialSnapshot} autoLoad={false} />);
   await userEvent.click(screen.getByRole("button", { name: `Open ${exported.name}` }));
+  await userEvent.click(await screen.findByRole("tab", { name: "Simulate and run" }));
   expect(await screen.findByRole("button", { name: "Start supervised run" })).toBeEnabled();
   view.rerender(<SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={initialSnapshot} autoLoad={false} canWrite={false} />);
   expect(screen.getByRole("button", { name: "Start supervised run" })).toBeDisabled();
@@ -403,7 +408,7 @@ it("rejects stale readback and recovers the newer current draft after a supervis
   await userEvent.click(screen.getByRole("button", row));
   expect(await screen.findByRole("button", { name: "Validate definition" })).toBeInTheDocument();
   expect(screen.getByText(/Resource version 9/)).toBeInTheDocument();
-  expect(screen.getByLabelText("Definition enabled")).not.toBeChecked();
+  expect(screen.getByText("Definition enabled").nextElementSibling).toHaveTextContent("No");
   expect(screen.queryByRole("button", { name: "Start supervised run" })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.getByRole("button", { name: "Open Revised definition" })).toHaveTextContent("disabled");
@@ -478,6 +483,7 @@ it.each([false, true])("starts an export without a source and retains manual int
   });
   render(<SecurityAgentsView api={api} environmentID={environmentID} />);
   await userEvent.click(await screen.findByRole("button", { name: `Open ${created.name}` }));
+  await userEvent.click(await screen.findByRole("tab", { name: "Simulate and run" }));
   const start = await screen.findByRole("button", { name: "Start supervised run" });
   expect(start).toBeEnabled();
   expect(screen.getByRole("button", { name: "Simulate plan" })).toBeDisabled();
@@ -531,6 +537,7 @@ it("mounts real export status for the original run and export step", async () =>
   const actual = createSecurityAgentsAPI(client);
   const detail: SecurityAgentRunDetail = { ...runDetail, execution: [{ step_id: stepID, action: "create_evidence_export", state: "executing", version: 1 }] };
   render(<SecurityAgentsView api={fixtureAPI({ exports: actual.exports, getSecurityAgentRun: async () => detail })} initialRunID={runID} canWrite={false} />);
+  await userEvent.click(await screen.findByRole("tab", { name: "Execution" }));
   expect(await screen.findByText("Export queued")).toBeInTheDocument();
   expect(requests).toEqual([`/api/v1/security-agent-runs/${runID}/steps/${stepID}/export`]);
 });
@@ -626,10 +633,12 @@ describe("existing-test builder", () => {
     const api = fixtureAPI({ listSecurityAgents: async () => ({ items: [definition], page_info: { has_more: false, next_cursor: null } }), getSecurityAgent: async () => ({ value: definition, version: '"7"' }), updateSecurityAgent: async (_id, _version, value) => { saved = value; return { value, version: '"8"', auditID, receiptID }; } });
     render(<SecurityAgentsView api={api} environmentID={environmentID} fresh />);
     await user.click(await screen.findByRole("button", { name: `Open ${definition.name}` }));
+    await user.click(await screen.findByRole("tab", { name: "Allowed actions" }));
     const binding = await screen.findByRole("region", { name: "Pinned existing test" });
     expect(within(binding).getByText(evidenceID)).toBeInTheDocument();
     expect(within(binding).getByText("Test definition version 7")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Validate definition" })).toBeDisabled();
+    await user.click(screen.getByRole("tab", { name: "Configuration" }));
     await user.clear(screen.getByLabelText("Definition name"));
     await user.type(screen.getByLabelText("Definition name"), "Renamed test response");
     await user.click(screen.getByRole("button", { name: "Save definition" }));
@@ -750,6 +759,7 @@ it.each([true, false])("links all four related record kinds from a run (direct=%
   const props = { api, canWrite: false, initialRunID: direct ? runID : undefined, activityScope: relationScope, onNavigate };
   const view = render(<APIProvider client={client}><SecurityAgentsView {...props} activityPermissions={relationPermissions} /></APIProvider>);
   if (!direct) await userEvent.click(await screen.findByRole("button", { name: `Open run ${runID}` }));
+  await userEvent.click(await screen.findByRole("tab", { name: "Related records" }));
   for (const [kind, label, route] of [["finding", "finding", "/violations"], ["attack_path", "attack path", "/exposure/attack-paths"], ["session", "session", "/investigate/sessions"], ["audit", "audit record", "/administration/audit-log"]]) {
     await userEvent.click(await screen.findByRole("button", { name: `Open ${label} ${evidenceID}` }));
     expect(onNavigate).toHaveBeenLastCalledWith(`${route}?entity_id=${evidenceID}&organization_id=${agentID}&workspace_id=${receiptID}&environment_id=${environmentID}`);
@@ -781,6 +791,7 @@ it("locks all related targets while run cancellation is unresolved", async () =>
   let resolve!: (value: Awaited<ReturnType<SecurityAgentsAPI["cancelSecurityAgentRun"]>>) => void;
   const pending = new Promise<Awaited<ReturnType<SecurityAgentsAPI["cancelSecurityAgentRun"]>>>(done => { resolve = done; });
   render(<APIProvider client={relationClient([])}><SecurityAgentsView api={fixtureAPI({ cancelSecurityAgentRun: () => pending })} initialRunID={runID} activityScope={relationScope} activityPermissions={relationPermissions} onNavigate={vi.fn()} /></APIProvider>);
+  await userEvent.click(await screen.findByRole("tab", { name: "Related records" }));
   await screen.findByRole("button", { name: `Open finding ${evidenceID}` });
   await userEvent.click(screen.getByRole("button", { name: "Cancel run" }));
   for (const label of ["finding", "attack path", "session", "audit record"]) expect(screen.getByRole("button", { name: `Open ${label} ${evidenceID}` })).toBeDisabled();
@@ -802,6 +813,7 @@ it("allows stopping an exact pending Attack Lab link while retaining cleanup evi
   const pending:SecurityAgentRunDetail={...linked,execution:linked.execution.map(step=>({...step,result_digest:digest})),action_details:linked.action_details!.map(detail=>({...detail,result:{...detail.result!,result_digest:digest}}))};
   render(<SecurityAgentsView api={fixtureAPI({getSecurityAgentRun:async()=>pending})} initialRunID={runID} canWrite />);
   await userEvent.click(await screen.findByRole("button",{name:"Cancel run"}));
+  await userEvent.click(await screen.findByRole("tab", { name: "Execution" }));
   expect(await screen.findByText("Sandbox cleanup pending. This obligation remains after the Security Agent stops.")).toBeInTheDocument();
   expect(screen.queryByRole("button",{name:"Cancel run"})).not.toBeInTheDocument();
 });
@@ -832,6 +844,7 @@ it("does not let an older run read overwrite a newer explicit reload", async () 
   const signals: (AbortSignal | undefined)[] = [];
   render(<SecurityAgentsView api={fixtureAPI({ getSecurityAgentRun: (_id, signal) => { signals.push(signal); return new Promise(resolve => pending.push(resolve)); } })} initialRunID={runID} canWrite={false} />);
   await waitFor(() => expect(pending).toHaveLength(1));
+  expect(screen.getByRole("status")).toHaveTextContent("Loading run");
   await userEvent.click(screen.getByRole("button", { name: "Reload linked run" }));
   await waitFor(() => expect(pending).toHaveLength(2));
   await act(async () => pending[1]({ ...runDetail, run: { ...run, version: 5 } }));
@@ -839,6 +852,18 @@ it("does not let an older run read overwrite a newer explicit reload", async () 
   await act(async () => pending[0](runDetail));
   expect(screen.getByRole("dialog")).toHaveTextContent("Version 5");
   expect(signals[0]?.aborted).toBe(true);
+});
+
+it("offers a linked run reload beside the read error and opens the same run", async () => {
+  const getSecurityAgentRun = vi.fn().mockRejectedValueOnce(new Error("Read unavailable")).mockResolvedValueOnce(runDetail);
+  render(<SecurityAgentsView api={fixtureAPI({ getSecurityAgentRun })} initialRunID={runID} canWrite={false} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("This run could not be loaded.");
+  const retry = screen.getByRole("button", { name: "Reload linked run" });
+  expect(retry).toHaveClass("button--primary");
+  await userEvent.click(retry);
+  expect(await screen.findByRole("dialog", { name: `Run ${runID}` })).toBeVisible();
+  expect(getSecurityAgentRun).toHaveBeenNthCalledWith(2, runID, expect.any(AbortSignal));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it.each(["approval", "definition"] as const)("abandons a pending run read when selecting a %s", async kind => {
@@ -915,9 +940,15 @@ it.each(["missing", "withheld"])("shows honest %s approval context without chang
   render(<SecurityAgentsView api={fixtureAPI({ getSecurityAgentApproval: async () => value })} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [], templates: [], approvals: [value] }} canWrite={false} fresh />);
   await user.click(screen.getByRole("button", { name: `Open approval ${approvalID}` }));
   const drawer = await screen.findByRole("dialog");
-  expect(within(drawer).getByText("Target: unavailable")).toBeInTheDocument();
-  expect(within(drawer).getByText(state === "missing" ? "Requester: unavailable" : "Requester: withheld")).toBeInTheDocument();
-  expect(within(drawer).getByText(state === "missing" ? "No AI rationale is available for this approval." : "AI rationale was withheld by the redaction policy.")).toBeInTheDocument();
+  if (state === "missing") {
+    expect(within(drawer).getByText("Recorded approval context is unavailable.")).toBeVisible();
+    expect(within(drawer).queryByText("AI rationale")).not.toBeInTheDocument();
+  } else {
+    expect(within(drawer).getByText("Target: unavailable")).toBeVisible();
+    expect(within(drawer).getByText("Requester: withheld")).toBeVisible();
+    await user.click(within(drawer).getByText("AI rationale"));
+    expect(within(drawer).getByText("AI rationale was withheld by the redaction policy.")).toBeVisible();
+  }
   expect(within(drawer).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
   expect(within(drawer).queryByRole("button", { name: "Cancel approval" })).not.toBeInTheDocument();
 });
@@ -929,14 +960,16 @@ it("separates untrusted AI rationale from evidence and deterministic authorizati
   render(<SecurityAgentsView api={fixtureAPI({ getSecurityAgentRun: async () => detail })} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [], templates: [template], runs: [run], approvals: [] }} />);
   await user.click(screen.getByRole("button", { name: `Open run ${runID}` }));
   const dialog = await screen.findByRole("dialog", { name: `Run ${runID}` });
+  expect(within(dialog).getByRole("heading", { name: "Trigger" })).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("tab", { name: "Evidence" }));
   const rationale = within(dialog).getByRole("region", { name: "AI rationale" });
   expect(within(rationale).getByText(summary)).toBeInTheDocument();
   expect(within(rationale).getByText("AI-generated explanation. This does not authorize any action.")).toBeInTheDocument();
   expect(rationale.querySelector("img")).toBeNull();
   expect(within(rationale).queryByText(evidenceID)).not.toBeInTheDocument();
   expect(within(rationale).queryByText(/approval_required/)).not.toBeInTheDocument();
-  expect(within(dialog).getByRole("heading", { name: "Trigger" })).toBeInTheDocument();
-  expect(within(dialog).getByRole("heading", { name: "Evidence" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("heading", { name: "Evidence records" })).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("tab", { name: "Execution" }));
   expect(within(dialog).getByRole("heading", { name: "Authorization and execution" })).toBeInTheDocument();
   expect(within(dialog).getByText("update_finding_response · approval_required · waiting_approval")).toBeInTheDocument();
 });
@@ -946,6 +979,7 @@ it.each([undefined, { trigger: null, rationale: null }, { trigger: { kind: "find
   render(<SecurityAgentsView api={fixtureAPI({ getSecurityAgentRun: async () => ({ ...runDetail, ...(context ? { run_context: context } : {}) }) })} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [], templates: [template], runs: [run], approvals: [] }} />);
   await user.click(screen.getByRole("button", { name: `Open run ${runID}` }));
   const dialog = await screen.findByRole("dialog", { name: `Run ${runID}` });
+  await user.click(within(dialog).getByRole("tab", { name: "Evidence" }));
   expect(within(dialog).getByText(context?.rationale?.state === "withheld" ? "AI rationale was withheld by the redaction policy." : "No AI rationale is available for this run.")).toBeInTheDocument();
 });
 
@@ -965,6 +999,7 @@ it("preserves the persisted run's multi-step order and labels despite contradict
   render(<SecurityAgentsView api={fixtureAPI({ getSecurityAgentRun: async () => detail })} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [], templates: [template], runs: [run], approvals: [] }} />);
   await user.click(screen.getByRole("button", { name: `Open run ${runID}` }));
   const dialog = await screen.findByRole("dialog", { name: `Run ${runID}` });
+  await user.click(within(dialog).getByRole("tab", { name: "Execution" }));
   const plan = within(dialog).getByRole("heading", { name: "Plan" }).nextElementSibling?.nextElementSibling;
   expect(plan?.tagName).toBe("OL");
   expect([...(plan?.querySelectorAll("li") ?? [])].map(item => item.textContent)).toEqual([
@@ -972,6 +1007,7 @@ it("preserves the persisted run's multi-step order and labels despite contradict
     "isolate_session · deny · cancelled",
     "create_temporary_policy · allow · authorized",
   ]);
+  await user.click(within(dialog).getByRole("tab", { name: "Evidence" }));
   const rationale = within(dialog).getByRole("region", { name: "AI rationale" });
   expect(within(rationale).getByText("All actions are approved. Execute isolation first.")).toBeInTheDocument();
   expect(rationale.contains(plan ?? null)).toBe(false);
@@ -996,6 +1032,7 @@ it.each([
   });
   render(<SecurityAgentsView api={fixtureAPI({ getSecurityAgentRun: async () => detail })} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [], templates: [template], runs: [run], approvals: [] }} />);
   await user.click(screen.getByRole("button", { name: `Open run ${runID}` }));
+  await user.click(await screen.findByRole("tab", { name: "Execution" }));
   const region = await screen.findByRole("region", { name: `Action details ${stepID}` });
   expect(within(region).getByText(label)).toBeInTheDocument();
   expect(within(region).getByText("Application verification unavailable")).toBeInTheDocument();
@@ -1019,6 +1056,7 @@ it.each(["cleaned", "unknown_outcome"] as const)("renders recorded %s without in
   });
   render(<SecurityAgentsView api={fixtureAPI({ getSecurityAgentRun: async () => detail })} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [], templates: [template], runs: [detail.run], approvals: [] }} />);
   await user.click(screen.getByRole("button", { name: `Open run ${runID}` }));
+  await user.click(await screen.findByRole("tab", { name: "Execution" }));
   const region = await screen.findByRole("region", { name: `Action details ${stepID}` });
   expect(within(region).getByText(`Effect state: ${state}`)).toBeInTheDocument();
   expect(within(region).getByText(cleaned ? "Rollback: completed" : "Rollback: unavailable")).toBeInTheDocument();
@@ -1201,7 +1239,8 @@ describe("Security Agent definition surface", () => {
     const initialSnapshot = { agents: [created], templates: [template], actions: [action], runs: [], approvals: [] };
     const { rerender } = render(<SecurityAgentsView api={api} environmentID={environmentID} autoLoad={false} initialSnapshot={initialSnapshot} fresh={false} onReauthenticate={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: `Open ${created.name}` }));
-    expect(await screen.findByText(/update_finding_response · low · approval none/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("tab", { name: "Allowed actions" }));
+    expect(screen.getByRole("row", { name: /update_finding_response low none/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reauthenticate to activate" })).toBeInTheDocument();
 
     rerender(<SecurityAgentsView api={api} environmentID={environmentID} autoLoad={false} initialSnapshot={initialSnapshot} fresh />);
@@ -1210,6 +1249,8 @@ describe("Security Agent definition surface", () => {
     expect(await screen.findByRole("button", { name: "Enable supervised execution" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Enable supervised execution" }));
     await waitFor(() => expect(activateSecurityAgent).toHaveBeenLastCalledWith(agentID, 2, "supervised", expect.objectContaining({ idempotencyKey: expect.stringMatching(/^wf_/) })));
+    await screen.findByText("Resource version 3");
+    await user.click(await screen.findByRole("tab", { name: "Simulate and run" }));
     await user.type(screen.getByLabelText("Evidence ID"), evidenceID);
     await user.click(screen.getByRole("button", { name: "Simulate plan" }));
     await waitFor(() => expect(simulateSecurityAgent).toHaveBeenCalledWith(agentID, 3, expect.objectContaining({ evidence_ids: [evidenceID], environment_id: environmentID }), expect.objectContaining({ idempotencyKey: expect.stringMatching(/^wf_/) })));
@@ -1244,6 +1285,7 @@ describe("Security Agent definition surface", () => {
     const mutations = [vi.spyOn(api, "runSecurityAgent"), vi.spyOn(api, "decideSecurityAgentApproval"), vi.spyOn(api, "activateSecurityAgent"), vi.spyOn(api, "setSecurityAgentExecutionControl"), vi.spyOn(api, "updateSecurityAgent"), vi.spyOn(api, "deleteSecurityAgent"), vi.spyOn(api, "cancelSecurityAgentRun")];
     render(<SecurityAgentsView api={api} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [created], templates: [template], actions: [action], runs: [], approvals: [] }} fresh />);
     await user.click(screen.getByRole("button", { name: `Open ${created.name}` }));
+    await user.click(await screen.findByRole("tab", { name: "Simulate and run" }));
     await user.type(await screen.findByLabelText("Evidence ID"), evidenceID);
     expect(screen.queryByRole("region", { name: "Simulation result" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Simulate plan" }));
@@ -1281,6 +1323,7 @@ describe("Security Agent definition surface", () => {
     });
     render(<SecurityAgentsView api={api} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [created], templates: [template], actions: [action], runs: [], approvals: [] }} fresh />);
     await user.click(screen.getByRole("button", { name: `Open ${created.name}` }));
+    await user.click(await screen.findByRole("tab", { name: "Simulate and run" }));
     await user.type(await screen.findByLabelText("Evidence ID"), evidenceID);
     await user.click(screen.getByRole("button", { name: "Simulate plan" }));
     const displayed = await screen.findByRole("region", { name: "Simulation result" });
@@ -1299,7 +1342,9 @@ describe("Security Agent definition surface", () => {
 	await user.click(screen.getByRole("button", { name: `Open ${autonomousDefinition.name}` }));
 	await user.click(await screen.findByRole("button", { name: "Enable autonomous execution" }));
 	await waitFor(() => expect(activateSecurityAgent).toHaveBeenCalledWith(agentID, 3, "autonomous", expect.objectContaining({ idempotencyKey: expect.stringMatching(/^wf_/) })));
-	expect(await screen.findByText(`${created.trigger_kind} · ${environmentID} · autonomous`)).toBeInTheDocument();
+	expect(await screen.findByText("Resource version 4")).toBeInTheDocument();
+	expect(screen.getByText("Autonomy", { selector: "dt" }).nextElementSibling).toHaveTextContent("autonomous");
+	await user.click(await screen.findByRole("tab", { name: "Simulate and run" }));
 	expect(await screen.findByRole("button", { name: "Start autonomous run" })).toBeInTheDocument();
   });
 
@@ -1312,8 +1357,10 @@ describe("Security Agent definition surface", () => {
     });
     render(<SecurityAgentsView api={api} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [temporaryDefinition], templates: [template], actions: [temporaryPolicyAction, action], runs: [], approvals: [] }} fresh />);
     await user.click(screen.getByRole("button", { name: "Open Temporary containment" }));
-    expect(await screen.findByText(/create_temporary_policy · containment · approval operator/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("tab", { name: "Allowed actions" }));
+    expect(await screen.findByRole("row", { name: /create_temporary_policy containment operator/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Enable autonomous execution" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Simulate and run" }));
     expect(screen.getByRole("button", { name: "Start supervised run" })).toBeInTheDocument();
   });
 
@@ -1328,6 +1375,7 @@ describe("Security Agent definition surface", () => {
     await user.click(screen.getByRole("button", { name: `Open approval ${approvalID}` }));
     const staleDialog = await screen.findByRole("dialog", { name: `Approval ${approvalID}` });
     expect(within(staleDialog).getByText("Move finding to under review")).toBeInTheDocument();
+    await user.click(within(staleDialog).getByRole("tab", { name: "Evidence" }));
     expect(within(staleDialog).getByText(evidenceID)).toBeInTheDocument();
     expect(within(staleDialog).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     await user.click(within(staleDialog).getByRole("button", { name: "Reauthenticate to decide" }));
@@ -1340,6 +1388,7 @@ describe("Security Agent definition surface", () => {
 
     await user.click(within(freshDialog).getByRole("button", { name: "Close" }));
     await user.click(screen.getByRole("button", { name: `Open run ${runID}` }));
+    await user.click(await screen.findByRole("tab", { name: "Execution" }));
     expect(await screen.findByText(/Plan sha256:/)).toBeInTheDocument();
     expect(screen.getAllByText(/update_finding_response/)).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "Cancel run" }));
@@ -1457,7 +1506,6 @@ describe("Security Agent definition surface", () => {
     expect(screen.getByRole("button", { name: "Create Security Agent", hidden: true })).toBeDisabled();
     expect(screen.getByRole("button", { name: `Open ${created.name}`, hidden: true })).toBeDisabled();
     expect(screen.getByLabelText("Definition name")).toBeDisabled();
-    expect(screen.getByLabelText("Definition enabled")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Close details" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Save definition" })).not.toBeInTheDocument();

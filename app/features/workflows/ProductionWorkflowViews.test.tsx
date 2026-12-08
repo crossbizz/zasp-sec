@@ -49,7 +49,8 @@ describe("production policy evidence", () => {
     });
     const POST = vi.fn();
     render(<APIProvider client={{GET,POST} as unknown as APIClient}><SessionProvider><WorkflowMutationProvider scopeKey="organization/workspace-a/environment-a"><ProductionPoliciesView canWrite initialPolicy={id} /></WorkflowMutationProvider></SessionProvider></APIProvider>);
-    expect(await screen.findByText(`Policy detail · ${id}`)).toBeVisible();
+    expect(await screen.findByRole("heading", { name: runtimePolicy.name })).toBeVisible();
+    expect(screen.getByText(id)).toBeVisible();
     expect(POST).not.toHaveBeenCalled();
   });
 
@@ -63,17 +64,18 @@ describe("production policy evidence", () => {
     const PATCH = vi.fn(async (_path: string, options: {body:Policy}) => jsonResult(options.body,200,{...receiptHeaders,ETag:'"3"'}));
     render(<APIProvider client={{GET,POST,PATCH} as unknown as APIClient}><SessionProvider><WorkflowMutationProvider scopeKey="organization/workspace-a/environment-a"><ProductionPoliciesView canWrite /></WorkflowMutationProvider></SessionProvider></APIProvider>);
     const user = userEvent.setup();
-    await user.selectOptions(screen.getByLabelText("Fill conditions from a provider template"), "third_party");
-    await user.selectOptions(screen.getByLabelText("New policy action"), "block");
     await user.click(screen.getByRole("button",{name:"Create policy"}));
+    await user.selectOptions(screen.getByLabelText("Provider template"), "third_party");
+    await user.selectOptions(screen.getByLabelText("Action"), "block");
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
     const body = {id:"policy-production",name:"Production runtime policy",scope:"environment",trigger:"tool",rollout:"draft",action:"block",failure_mode:"open",
       conditions:[{field:"action",operator:"equals",value:"claude.tool_frame"},{field:"resource",operator:"equals",value:"claude.tool_frame.third_party"}]};
     expect(POST).toHaveBeenCalledWith("/api/v1/policies", expect.objectContaining({body}));
-    const field = await screen.findByLabelText("Draft policy condition 2 equals");
+    const field = within(await screen.findByRole("group", { name: "Condition 2" })).getByLabelText("Equals");
     fireEvent.change(field,{target:{value:" "}});
     expect(screen.getByRole("button",{name:"Save changes"})).toBeDisabled();
     fireEvent.change(field,{target:{value:"claude.tool_frame.client"}});
-    await user.selectOptions(screen.getByLabelText("Draft policy failure mode"), "closed");
+    await user.selectOptions(screen.getByLabelText("Failure mode"), "closed");
     await user.click(screen.getByRole("button",{name:"Save changes"}));
     await waitFor(()=>expect(PATCH).toHaveBeenCalledWith("/api/v1/policies/{id}",expect.objectContaining({
       params:expect.objectContaining({header:expect.objectContaining({"If-Match":'"2"'})}),
@@ -92,7 +94,9 @@ describe("production policy evidence", () => {
 		});
 		const PATCH = vi.fn(async (_path: string, options: {body:unknown}) => jsonResult(options.body,200,receiptHeaders));
 		render(<APIProvider client={{GET,PATCH} as unknown as APIClient}><SessionProvider><WorkflowMutationProvider scopeKey="organization/workspace-a/environment-a"><ProductionPoliciesView canWrite /></WorkflowMutationProvider></SessionProvider></APIProvider>);
+		await userEvent.click(screen.getByRole("button", { name: "Create policy" }));
 		expect(screen.getByLabelText("Policy risk")).toHaveValue("");
+		await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 		await userEvent.click(await screen.findByRole("button",{name:"Open Runtime history"}));
 		expect(screen.getByLabelText("Edit policy risk")).toHaveValue("high");
 		await userEvent.selectOptions(screen.getByLabelText("Edit policy risk"),"critical");
@@ -115,11 +119,14 @@ describe("production policy evidence", () => {
 		});
 		const DELETE = vi.fn(async () => ({ response: new Response(null, { status: 204, headers: { ...receiptHeaders, ETag: '"4"' } }) }));
 		render(<APIProvider client={{GET,DELETE} as unknown as APIClient}><SessionProvider><WorkflowMutationProvider scopeKey="organization/workspace-a/environment-a"><ProductionPoliciesView canWrite /></WorkflowMutationProvider></SessionProvider></APIProvider>);
+		await userEvent.click(screen.getByRole("button", { name: "Create policy" }));
 		await userEvent.clear(screen.getByLabelText(/^Policy ID/));
 		await userEvent.type(screen.getByLabelText(/^Policy ID/), "Bad ID");
-		expect(screen.getByRole("button",{name:"Create policy"})).toBeDisabled();
+		expect(screen.getByRole("button",{name:"Save draft"})).toBeDisabled();
 		expect(screen.getByText("Use the form policy-name, for example policy-production.")).toBeVisible();
+		await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 		await userEvent.click(await screen.findByRole("button",{name:"Open Runtime history"}));
+		await userEvent.click(await screen.findByRole("tab",{name:"Rollout"}));
 		await userEvent.click(await screen.findByRole("button",{name:"Delete policy"}));
 		expect(DELETE).not.toHaveBeenCalled();
 		await userEvent.click(screen.getByRole("button",{name:`Confirm delete of ${runtimePolicy.id}`}));
@@ -141,10 +148,12 @@ describe("production policy evidence", () => {
 		render(<APIProvider client={{ GET, POST } as unknown as APIClient}><SessionProvider><WorkflowMutationProvider scopeKey="organization/workspace-a/environment-a"><ProductionPoliciesView canWrite /></WorkflowMutationProvider></SessionProvider></APIProvider>);
 
 		await user.click(await screen.findByRole("button", { name: "Open Runtime history" }));
+		await user.click(await screen.findByRole("tab", { name: "Test" }));
 		await user.click(await screen.findByRole("button", { name: "Simulate against runtime history" }));
 		expect(await screen.findByText("2 matched historical actions · 1 would block")).toBeVisible();
-		expect(await screen.findByText("block · 2026-08-28T12:00:00Z")).toBeVisible();
 		expect(screen.getByText("pid_70000001-0000-4000-8000-000000000001")).toBeVisible();
+		await user.click(screen.getByRole("tab", { name: "Runtime decisions" }));
+		expect(await screen.findByText("block · 2026-08-28T12:00:00Z")).toBeVisible();
 		expect(POST).toHaveBeenCalledWith("/api/v1/policies/{id}/simulate", { params: { path: { id: runtimePolicy.id } }, body: {} });
 		expect(GET).toHaveBeenCalledWith("/api/v1/policies/{id}/decisions", { params: { path: { id: runtimePolicy.id }, query: { limit: 100 } }, signal: undefined });
 	});
@@ -165,6 +174,7 @@ describe("production policy evidence", () => {
 
 		await user.click(await screen.findByRole("button", { name: "Open Runtime history" }));
 		await user.click(await screen.findByRole("button", { name: "Open Second policy" }));
+		await user.click(await screen.findByRole("tab", { name: "Runtime decisions" }));
 		secondHistory.resolve(jsonResult({ items: [{ id: "pid_70000004-0000-4000-8000-000000000004", policy_id: secondPolicy.id, environment_id: "pid_10000003-0000-4000-8000-000000000003", result: "monitor", correlation_id: "pid_70000004-0000-4000-8000-000000000004", at: "2026-08-28T13:00:00Z" }] }));
 		expect(await screen.findByText("monitor · 2026-08-28T13:00:00Z")).toBeVisible();
 		firstHistory.resolve(jsonResult({ items: [{ id: "pid_70000002-0000-4000-8000-000000000002", policy_id: runtimePolicy.id, environment_id: "pid_10000003-0000-4000-8000-000000000003", result: "block", correlation_id: "pid_70000002-0000-4000-8000-000000000002", at: "2026-08-28T12:00:00Z" }] }));
@@ -600,7 +610,7 @@ describe("retained integration operations for existing records", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("Provider revocation is pending");
     const dialog = screen.getByRole("dialog", { name: "GitHub" });
-    expect(dialog).toHaveTextContent("revoking");
+    expect(within(dialog).getByText("Revoking", { exact: true })).toBeVisible();
     for (const button of within(dialog).getAllByRole("button", { name: "Close" })) expect(button).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Delete integration" })).toBeDisabled();

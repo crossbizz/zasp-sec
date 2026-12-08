@@ -5,7 +5,8 @@ import { APIProductError, type APIClient } from "../../../apps/web/api/client";
 import { createAIControlsAPI, modeLabels, type AISettings, type EnvironmentInput, type OrganizationInput } from "../../../apps/web/api/ai-controls";
 import { Badge, Button, Card, LoadingState, PageHeader } from "../../components/ui";
 import { QualificationRunner } from "./QualificationRunner";
-import { EnvironmentFields, OrganizationFields, Qualifications } from "./AIControlFields";
+import { EnvironmentFields, EnvironmentPolicySummary, OrganizationFields, OrganizationPolicySummary, Qualifications } from "./AIControlFields";
+import "./ai-policy-layout.css";
 
 type Scope = "organization" | "environment";
 type Access = { canEditOrganization: boolean; canEditEnvironment: boolean; fresh: boolean; reauthenticate(): void };
@@ -67,26 +68,26 @@ function AIEditors({ settings, api, reload, client, expectedScope, refreshQualif
       } else setError(cause instanceof APIProductError ? cause.product.message : "The change could not be confirmed. Reload to check the saved settings.");
     } finally { pending.current = null; if (!controller.signal.aborted) setSaving(false); }
   }
-  function panel(scope: Scope, title: string, canEdit: boolean, fields: ReactNode) {
+  function panel(scope: Scope, title: string, canEdit: boolean, fields: ReactNode, summary: ReactNode) {
     const active = editing === scope;
     const dirty = Object.keys(scope === "organization" ? org : env).length > 0;
     return <Card title={<h2>{title}</h2>} action={!active && canEdit && <Button disabled={editing !== null || !fresh} onClick={() => setEditing(scope)}>Edit {scope} policy</Button>}>
-      <form onSubmit={event => void save(event)}>
-        <fieldset className="ai-form" aria-label={title} disabled={!active || !fresh || saving || conflict || !canEdit}>{fields}</fieldset>
-        {active && <div className="ai-actions">
+      {active ? <form onSubmit={event => void save(event)}>
+        <fieldset className="ai-form" aria-label={title} disabled={!fresh || saving || conflict || !canEdit}>{fields}</fieldset>
+        <div className="ai-actions">
           <Button type="submit" variant="primary" disabled={!dirty || saving || !fresh || conflict || !canEdit}>{saving ? "Saving…" : "Save changes"}</Button>
           <Button type="button" disabled={saving} onClick={cancel}>Cancel</Button>
-        </div>}
-        {active && error && <p role="alert" className="error-banner">{error} <Button type="button" onClick={() => reload()}>Reload settings</Button></p>}
-      </form>
+        </div>
+        {error && <p role="alert" className="error-banner">{error} <Button type="button" onClick={() => reload()}>Reload settings</Button></p>}
+      </form> : summary}
     </Card>;
   }
   return <>
     <div className="ai-effective"><div><strong>Effective hosting mode</strong><p>{settings.environment.environment_class} environment · {settings.environment.collection_mode.replaceAll("_", " ")} collection</p></div><Badge tone={settings.environment.effective_mode === "deterministic_only" ? "neutral" : "info"}>{modeLabels[settings.environment.effective_mode]}</Badge></div>
     {!fresh && (canEditOrganization || canEditEnvironment) && <div role="status" className="ai-actions">Sign in again to change AI policies. <Button onClick={reauthenticate}>Reauthenticate</Button></div>}
     <div className="ai-panels">
-      {panel("organization", "Organization AI policy", canEditOrganization, <OrganizationFields policy={{ ...settings.organization, ...org }} change={patch => setOrg(current => ({ ...current, ...patch }))} />)}
-      {panel("environment", "Environment AI controls", canEditEnvironment, <EnvironmentFields key={editing === "environment" ? "edit" : "view"} settings={settings} draft={env} change={patch => setEnv(current => ({ ...current, ...patch }))} />)}
+      {panel("organization", "Organization AI policy", canEditOrganization, <OrganizationFields policy={{ ...settings.organization, ...org }} change={patch => setOrg(current => ({ ...current, ...patch }))} />, <OrganizationPolicySummary policy={settings.organization} />)}
+      {panel("environment", "Environment AI controls", canEditEnvironment, <EnvironmentFields settings={settings} draft={env} change={patch => setEnv(current => ({ ...current, ...patch }))} />, <EnvironmentPolicySummary settings={settings} />)}
     </div>
     <Card title={<h2 id="model-qualifications">Model qualifications</h2>}><div className="table-scroll"><Qualifications items={settings.qualifications} /></div><QualificationRunner client={client} expectedScope={expectedScope} environment={settings.environment} canEdit={canEditEnvironment} fresh={fresh} refreshQualifications={refreshQualifications} /></Card>
   </>;

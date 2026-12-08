@@ -36,6 +36,35 @@ test('complete mock intake refuses empty, truncated, errored, repeated or unboun
  for (const input of ['', '{', JSON.stringify({ type: 'test_summary', test_summary: { status: 'fail' } })]) assert.throws(() => parseMockPlan(input), /mock|JSON/);
  assert.throws(() => verifyMockPlan({ resource_changes: [] }), /schema|format|roster/);
 });
+test('Terraform progress fits only between the starting and completed run', () => {
+ const path = 'tests/iam_policy_union.tftest.hcl';
+ const run = 'closed_default_workload_policy_union';
+ const binding = { '@testfile': path, '@testrun': run };
+ const runEvent = (progress, fields) => ({ type: 'test_run', ...binding, test_run: { path, run, progress, ...fields } });
+ const plan = { plan_format_version: '1.2' };
+ const start = [
+  { type: 'version', terraform: '1.15.8', ui: '1.3' },
+  { type: 'test_abstract', test_abstract: { [path]: [run] } },
+  { type: 'test_file', test_file: { path, progress: 'starting' } },
+  runEvent('starting', { elapsed: 0 }),
+ ];
+ const finish = [
+  runEvent('complete', { status: 'pass' }),
+  { type: 'test_plan', ...binding, test_plan: plan },
+  { type: 'test_file', test_file: { path, progress: 'teardown' } },
+  { type: 'test_file', test_file: { path, progress: 'complete', status: 'pass' } },
+  { type: 'test_summary', test_summary: { status: 'pass', passed: 1, failed: 0, errored: 0, skipped: 0 } },
+ ];
+ const first = runEvent('running', { elapsed: 2001 });
+ const second = runEvent('running', { elapsed: 4000 });
+ const parse = events => parseMockPlan(events.map(event => JSON.stringify(event)).join('\n'));
+ assert.deepEqual(parse([...start, ...finish]), plan);
+ assert.deepEqual(parse([...start, first, second, ...finish]), plan);
+ assert.throws(() => parse([...start, second, first, ...finish]), /lifecycle/);
+ assert.throws(() => parse([...start, { ...first, '@testrun': 'other' }, ...finish]), /lifecycle/);
+ assert.throws(() => parse([...start, runEvent('running', { elapsed: 2001, status: 'fail' }), ...finish]), /lifecycle/);
+ assert.throws(() => parse([...start, finish[0], first, ...finish.slice(1)]), /lifecycle/);
+});
 test('duplicate JSON keys refuse before any last-key-wins interpretation', () => {
  assert.throws(() => parseMockPlan('{"type":"test_summary","type":"test_plan"}'), /duplicate JSON key/);
 });
@@ -76,8 +105,17 @@ function refuse(name, mutate, reason) {
  });
 }
 test('captured mock plan: complete distinct workload unions pass independently specified requests', () => {
- assert.equal(verifyMockPlan(parseMockPlan(input)).decisionCases, 2747);
+ assert.equal(verifyMockPlan(parseMockPlan(input)).decisionCases, 2829);
 });
+const discoverySessionKey = 'aws_secretsmanager_secret.product["discovery-session-key"]';
+refuse('API must be able to read the discovery session key', e => policy(e, 'aws_iam_role_policy.api', v => {
+ const arn = row(e, discoverySessionKey).change.after.arn;
+ const secretRead = v.Statement.find(s => Array.isArray(s.Resource) && s.Resource.includes(arn));
+ secretRead.Resource = secretRead.Resource.filter(resource => resource !== arn);
+}), /decision matrix.*own-secret:discovery-session-key/);
+refuse('an unrelated workload cannot describe the discovery session key', e => policy(e, 'aws_iam_role_policy.worker', v => {
+ v.Statement.push(allow('secretsmanager:DescribeSecret', row(e, discoverySessionKey).change.after.arn));
+}), /decision matrix.*discovery-session-key:describe/);
 refuse('unlisted inline policy with unrelated-write Allow refuses', e => {
  const rows = e.find(x => x.type === 'test_plan').test_plan.resource_changes;
  const r = structuredClone(row(e, 'aws_iam_role_policy.audit_exports["writer"]'));

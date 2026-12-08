@@ -45,7 +45,8 @@ import type { RecoveryIntent } from "./recovery-intent";
 import { getSingleTestRecovery, requestSingleTestRecovery } from "../../../apps/web/api/single-test-recovery";
 import { Time } from "../../components/time";
 import { SecurityAgentStudio } from "./Studio";
-import { SectionTabs } from "../../components/section-tabs";
+import { SectionTabs, useDetailTabs } from "../../components/section-tabs";
+import "./security-agent-details.css";
 
 export const securityAgentOperations = [
   "getSingleTestCleanupRecovery", "requestSingleTestCleanupRecovery",
@@ -519,21 +520,96 @@ function AgentDetail({ selected, activation, actions, catalogAvailable, api, can
   };
   const supported = actions.filter((action) => selected.value.allowed_actions.includes(action.key));
   const locked = mutation.isUnresolved || activationMutation.isUnresolved || simulationMutation.isUnresolved || manualRunMutation.isUnresolved;
-  return <Drawer open title={selected.value.name} closeDisabled={locked} onClose={onClose}><div className="detail-content">{monitorUnavailable && <p>Monitor execution is currently unavailable.</p>}<p><Badge tone={activation.enabled ? "success" : "neutral"}>{activation.activation}</Badge> Resource version {activation.version}</p><Field label="Definition name" value={name} disabled={!canWrite || busy || locked} onChange={(event) => setName(event.target.value)} /><p>{selected.value.trigger_kind} · {selected.value.environment_ids.join(", ")} · {selected.value.autonomy}</p><TriggerRuleFields value={ruleDraft} kind={selected.value.trigger_kind} disabled={!canWrite || busy || locked} onChange={setRuleDraft} /><h3>Supported action catalog</h3>{!catalogAvailable ? <p>Environment catalog access is unavailable. Configured resource actions remain subject to their own authorization.</p> : supported.length ? <ul>{supported.map((action) => <li key={action.key}>{action.key} · {action.risk_class} · approval {action.approval_floor} · verification {action.verification_kind}</li>)}</ul> : <p>This server does not support the configured actions.</p>}<h3>Template controls</h3><p>{selected.value.allowed_actions.join(", ")} · verification {selected.value.verification_kind}</p>{selected.value.existing_test && <section aria-label="Pinned existing test"><h3>Existing test</h3><p>{selected.value.existing_test.definition_id}</p><p>Test definition version {selected.value.existing_test.definition_version}</p><p>This definition retains the selected test version. Its target, prompts, credentials, and safety settings are not overridden here.</p></section>}<h3>Limits</h3><Field label="AI cost budget (nano OpenRouter credits)" inputMode="numeric" value={costBudget} disabled={!canWrite || busy || locked} onChange={(event) => setCostBudget(event.target.value)} /><p>1 OpenRouter credit = 1,000,000,000 nano-credits, not dollars. Saving returns this definition to a disabled draft and requires revalidation. Existing run limits do not change.</p>{requiresExportBudget && <p>Export drafts require an integer AI cost budget from 1 to 1,000,000,000,000 before saving. This budget cannot be left blank.</p>}{!costConfigured && <p role="status">Cost budget configuration required. Save an explicit budget before enabling execution.</p>}<p>{selected.value.max_steps} steps · {selected.value.max_duration_seconds}s · concurrency {selected.value.concurrency_limit}</p>{canWrite && <><label className="control-option"><input aria-label="Definition enabled" type="checkbox" checked={selected.value.enabled} disabled readOnly /><span><strong>Definition enabled</strong><small>Activated definitions use the audited activation state. Draft edits remain disabled.</small></span></label><div className="button-row">{mutation.canRetry ? <Button disabled={busy} onClick={retry}>Retry retained definition operation</Button> : <><Button disabled={busy || locked || !validCostBudget || triggerRules === null} onClick={save}>{activation.activation === "draft" ? "Save definition" : "Save as disabled draft"}</Button><Button variant="danger" disabled={busy || locked} onClick={remove}>Delete definition</Button></>}</div>{nextActivation && <Button variant="primary" disabled={busy || locked && !activationMutation.canRetry || costDirty || rulesDirty || costRefused || !catalogAvailable || supported.length !== selected.value.allowed_actions.length || nextActivation !== "validated" && !costConfigured} onClick={() => void activate()}>{activationMutation.canRetry ? "Retry retained activation" : fresh ? nextActivation === "validated" ? "Validate definition" : nextActivation === "supervised" ? "Enable supervised execution" : "Enable autonomous execution" : "Reauthenticate to activate"}</Button>}</>}
-    {!monitorUnavailable && activation.activation !== "draft" && <><h3>Zero-effect simulation</h3><Field label="Simulation goal" value={goal} maxLength={1024} disabled={busy || locked} onChange={(event) => setGoal(event.target.value)} /><Field label="Evidence ID" value={evidenceID} maxLength={128} disabled={busy || locked} onChange={(event) => setEvidenceID(event.target.value)} /><p>Evidence ID is optional for a manual run. Simulation still requires evidence.</p>{selected.value.trigger_kind === "finding" && selected.value.trigger_source && <p>A run on a finding is accepted only when the finding&apos;s rule is <code>{selected.value.trigger_source}</code>.</p>}<div className="button-row"><Button disabled={busy || locked || !goal || !evidenceID} onClick={() => void simulate()}>{simulationMutation.canRetry ? "Retry retained simulation" : "Simulate plan"}</Button>{activation.enabled && <Button variant="primary" disabled={!canWrite || busy || locked && !manualRunMutation.canRetry} onClick={() => void startRun()}>{manualRunMutation.canRetry ? "Retry retained manual run" : activation.activation === "autonomous" ? "Start autonomous run" : "Start supervised run"}</Button>}</div>{simulation && <section aria-label="Simulation result">
-      <p>Simulation only. This does not execute the proposed steps.</p>
-      <h4>Simulation summary</h4><p>{simulation.summary}</p>
-      <p>Plan {simulation.plan_hash}, zero side effects, expires <Time value={simulation.expires_at} /></p>
-      <h4>Matched evidence</h4>
-      <ul aria-label="Matched evidence">{simulation.matched_evidence_ids.map((id) => <li key={id}>{id}</li>)}</ul>
-      <h4>Proposed steps</h4>
-      <ol aria-label="Proposed steps">{simulation.steps.map((step) => <li key={step.index} value={step.index + 1}>
-        <p>{step.action}</p>
-        <p>Authorization: {step.authorization}</p>
-        <p>{step.approval_required ? "Approval required" : "Approval not required"}</p>
-      </li>)}</ol>
-    </section>}</>}
-    {error && <p role="alert">{sourceMismatch ? `409 trigger_source_mismatch: the finding's rule is not this Security Agent's trigger source. This agent runs only on findings whose rule is "${selected.value.trigger_source}". Name a finding with that rule, or change the agent's finding rule under Trigger rules, save it as a disabled draft, then validate and enable it again.` : costRefused ? "Save an explicit AI cost budget as a disabled draft, then validate it again before enabling execution." : mutation.canRetry || activationMutation.canRetry || simulationMutation.canRetry || manualRunMutation.canRetry ? "The response was lost. Retry will reuse the exact retained operation." : "The Security Agent operation was rejected, changed elsewhere, or execution controls are disabled."}</p>}</div></Drawer>;
+  const canSimulate = !monitorUnavailable && activation.activation !== "draft";
+  const hasDefinitionChanges = name !== selected.value.name || rulesDirty || costDirty;
+  const { navigation, panels, active } = useDetailTabs([
+    { id: "configuration", label: "Configuration", content: <div className="security-detail security-detail--configuration">
+      {monitorUnavailable && <p role="status">Monitor execution is currently unavailable.</p>}
+      <dl className="detail-facts">
+        <div><dt>Trigger</dt><dd>{selected.value.trigger_kind.replaceAll("_", " ")}</dd></div>
+        <div><dt>Environments</dt><dd><code>{selected.value.environment_ids.join(", ")}</code></dd></div>
+        <div><dt>Autonomy</dt><dd>{selected.value.autonomy}</dd></div>
+        <div><dt>Definition enabled</dt><dd>{selected.value.enabled ? "Yes" : "No"}</dd></div>
+      </dl>
+      <section className="security-detail__section">
+        <Field label="Definition name" value={name} disabled={!canWrite || busy || locked} onChange={(event) => setName(event.target.value)} />
+        <TriggerRuleFields value={ruleDraft} kind={selected.value.trigger_kind} disabled={!canWrite || busy || locked} onChange={setRuleDraft} />
+      </section>
+      <section className="security-detail__section">
+        <h3>Execution limits</h3>
+        <p>{selected.value.max_steps} steps · {selected.value.max_duration_seconds}s · concurrency {selected.value.concurrency_limit}</p>
+        <Field label="AI cost budget (nano OpenRouter credits)" inputMode="numeric" value={costBudget} disabled={!canWrite || busy || locked}
+          onChange={(event) => setCostBudget(event.target.value)} />
+        <p>1 OpenRouter credit = 1,000,000,000 nano-credits.</p>
+        {requiresExportBudget && <p>Export drafts require an integer AI cost budget from 1 to 1,000,000,000,000.</p>}
+        {!costConfigured && <p role="status">Cost budget configuration required. Save an explicit budget before enabling execution.</p>}
+        {canWrite && activation.activation !== "draft" && <p>Saving creates a disabled draft that requires revalidation.</p>}
+      </section>
+    </div> },
+    { id: "actions", label: "Allowed actions", content: <div className="security-detail">
+      <section className="security-detail__section">
+        <h3>Template controls</h3>
+        <dl className="detail-facts">
+          <div><dt>Allowed actions</dt><dd>{selected.value.allowed_actions.join(", ")}</dd></div>
+          <div><dt>Verification</dt><dd>{selected.value.verification_kind}</dd></div>
+        </dl>
+      </section>
+      {selected.value.existing_test && <section className="security-detail__section" aria-label="Pinned existing test">
+        <h3>Existing test</h3>
+        <p><code>{selected.value.existing_test.definition_id}</code></p>
+        <p>Test definition version {selected.value.existing_test.definition_version}</p>
+        <p>This definition retains the selected test version. Its target, prompts, credentials, and safety settings are not overridden here.</p>
+      </section>}
+      <section className="security-detail__section">
+        <h3>Supported action catalog</h3>
+        {!catalogAvailable ? <p>Environment catalog access is unavailable. Configured resource actions remain subject to their own authorization.</p>
+          : supported.length ? <div className="table-scroll"><table className="data-table">
+            <thead><tr><th scope="col">Action</th><th scope="col">Risk</th><th scope="col">Approval</th><th scope="col">Verification</th></tr></thead>
+            <tbody>{supported.map((action) => <tr key={action.key}><td>{action.key}</td><td>{action.risk_class}</td><td>{action.approval_floor}</td><td>{action.verification_kind}</td></tr>)}</tbody>
+          </table></div> : <p>This server does not support the configured actions.</p>}
+      </section>
+    </div> },
+    canSimulate && { id: "run", label: "Simulate and run", content: <div className="security-detail">
+      <section className="security-detail__section">
+        <h3>Run inputs</h3>
+        <Field label="Simulation goal" value={goal} maxLength={1024} disabled={busy || locked} onChange={(event) => setGoal(event.target.value)} />
+        <Field label="Evidence ID" value={evidenceID} maxLength={128} disabled={busy || locked} onChange={(event) => setEvidenceID(event.target.value)} />
+        <p>Required for simulation. Optional for a manual run.</p>
+        {selected.value.trigger_kind === "finding" && selected.value.trigger_source && <p>Use a finding with the rule <code>{selected.value.trigger_source}</code>.</p>}
+      </section>
+      {simulation && <section className="security-detail__section" aria-label="Simulation result">
+        <h3>Simulation summary</h3>
+        <p>Simulation only. This does not execute the proposed steps.</p>
+        <p>{simulation.summary}</p>
+        <p>Plan {simulation.plan_hash}, zero side effects, expires <Time value={simulation.expires_at} /></p>
+        <h4>Matched evidence</h4>
+        <ul aria-label="Matched evidence">{simulation.matched_evidence_ids.map((id) => <li key={id}>{id}</li>)}</ul>
+        <h4>Proposed steps</h4>
+        <ol aria-label="Proposed steps">{simulation.steps.map((step) => <li key={step.index} value={step.index + 1}>
+          <p>{step.action}</p>
+          <p>Authorization: {step.authorization}</p>
+          <p>{step.approval_required ? "Approval required" : "Approval not required"}</p>
+        </li>)}</ol>
+      </section>}
+    </div> },
+  ], "configuration");
+  const definitionActions = canWrite && <>
+    {mutation.canRetry ? <Button variant="primary" disabled={busy} onClick={retry}>Retry retained definition operation</Button> : <>
+      <Button variant="danger" disabled={busy || locked} onClick={remove}>Delete definition</Button>
+      <Button variant={hasDefinitionChanges || !nextActivation ? "primary" : "secondary"} disabled={busy || locked || !validCostBudget || triggerRules === null} onClick={save}>{activation.activation === "draft" ? "Save definition" : "Save as disabled draft"}</Button>
+    </>}
+    {nextActivation && <Button variant={hasDefinitionChanges ? "secondary" : "primary"} disabled={busy || locked && !activationMutation.canRetry || costDirty || rulesDirty || costRefused || !catalogAvailable || supported.length !== selected.value.allowed_actions.length || nextActivation !== "validated" && !costConfigured} onClick={() => void activate()}>{activationMutation.canRetry ? "Retry retained activation" : fresh ? nextActivation === "validated" ? "Validate definition" : nextActivation === "supervised" ? "Enable supervised execution" : "Enable autonomous execution" : "Reauthenticate to activate"}</Button>}
+  </>;
+  const runActions = <>
+    <Button variant={activation.enabled && canWrite ? "secondary" : "primary"} disabled={busy || locked || !goal || !evidenceID} onClick={() => void simulate()}>{simulationMutation.canRetry ? "Retry retained simulation" : "Simulate plan"}</Button>
+    {activation.enabled && <Button variant="primary" disabled={!canWrite || busy || locked && !manualRunMutation.canRetry} onClick={() => void startRun()}>{manualRunMutation.canRetry ? "Retry retained manual run" : activation.activation === "autonomous" ? "Start autonomous run" : "Start supervised run"}</Button>}
+  </>;
+  return <Drawer open title={selected.value.name} closeDisabled={locked} onClose={onClose} navigation={navigation}
+    headerMeta={<><Badge tone={activation.enabled ? "success" : "neutral"}>{activation.activation}</Badge><span>Resource version {activation.version}</span></>}
+    footer={active === "run" ? runActions : definitionActions}>
+    {error && <p className="security-detail__alert" role="alert">{sourceMismatch ? `409 trigger_source_mismatch: the finding's rule is not this Security Agent's trigger source. This agent runs only on findings whose rule is "${selected.value.trigger_source}". Name a finding with that rule, or change the agent's finding rule under Trigger rules, save it as a disabled draft, then validate and enable it again.` : costRefused ? "Save an explicit AI cost budget as a disabled draft, then validate it again before enabling execution." : mutation.canRetry || activationMutation.canRetry || simulationMutation.canRetry || manualRunMutation.canRetry ? "The response was lost. Retry will reuse the exact retained operation." : "The Security Agent operation was rejected, changed elsewhere, or execution controls are disabled."}</p>}
+    {panels}
+  </Drawer>;
 }
 
 function RunDetail({ fresh, reauthenticate, value, cancellation, api, canWrite, canReadTests, mutation, closeMutation, recoveryMutation, onRecoverySettled, onCancelled, onRunClosed, onClose, activityScope, onNavigate, activityPermissions }: { fresh: boolean; reauthenticate(): void; value: SecurityAgentRunDetail; cancellation?: SecurityAgentCancellation | null; canReadTests: boolean; activityPermissions: ActivityPermissions; api: SecurityAgentsAPI; canWrite: boolean; mutation: SecurityAgentRunMutation; closeMutation?: SecurityAgentRunCloseMutation; recoveryMutation: SingleTestRecoveryMutation; onRecoverySettled(): Promise<void>; onCancelled(run: SecurityAgentCancellation): Promise<void>; onRunClosed?(run: SecurityAgentRunClosed): Promise<void>; onClose(): void; activityScope?: ActivityScope; onNavigate?: (path: string) => void }) {
@@ -553,6 +629,7 @@ function RunDetail({ fresh, reauthenticate, value, cancellation, api, canWrite, 
     } catch (error) { setCloseFailure(isAmbiguousWorkflowMutationError(error) ? "lost" : "rejected"); } finally { setBusy(false); }
   };
   const trigger = value.run_context?.trigger;
+  const relatedKinds = activityKinds.filter(kind => activityPermissions[kind] === true);
   // Registered migration 24 persists the scoped session_id as trigger_id for
   // runtime_decision receipts. Manual receipt IDs have no typed destination.
   const triggerTarget: { kind: SecurityAgentActivityKind; id: string } | null = trigger && trigger.kind !== "manual" ? { kind: trigger.kind === "runtime_decision" ? "session" : trigger.kind, id: trigger.id } : null;
@@ -567,46 +644,95 @@ function RunDetail({ fresh, reauthenticate, value, cancellation, api, canWrite, 
       await onCancelled(receipt.value);
     } catch { setError(true); } finally { setBusy(false); }
   };
-  return <Drawer open title={`Run ${value.run.id}`} closeDisabled={locked} onClose={onClose}><div className="detail-content">
-    <p><RunStateBadge state={value.run.state} closed={value.closure !== undefined} /> Version {value.run.version}</p>
-    <p>Definition {value.run.agent_id}, revision {value.run.definition_version}</p>
-    {value.stop_reason && <RunStopReason code={value.stop_reason} />}
-    {value.closure && <RunClosure value={value.closure} />}
-    {closable && closeMutation && <CloseRunForm key={value.run.id} value={value} disabled={busy || mutation.isUnresolved || recoveryMutation.isUnresolved || closeMutation.isUnresolved && !closeMutation.canRetry} retrying={closeMutation.canRetry} failure={closeFailure} onClose={(input) => void close(input)} />}
-    {value.budget_stop_reason && <p role="alert">{{
-      budget_deadline_exceeded: "Run time limit reached.",
-      budget_steps_exceeded: "Run step limit reached.",
-      budget_tokens_exceeded: "AI token budget reached.",
-      budget_cost_exceeded: "AI cost budget reached.",
-      budget_usage_unknown: "AI usage or pricing could not be verified.",
-    }[value.budget_stop_reason]} Review this run and any required cleanup before starting another run. Definition edits do not reset this run&apos;s limits.</p>}
-    {value.run_context?.preflight_stop_reason === "attack_lab_preflight_unavailable" && <p role="alert">Attack Lab preflight unavailable. No eligible completed failed source was available for the exact test version. No reproduction was started. Review the test and start a new run when its source is ready.</p>}
-    <h3>Trigger</h3>{value.run_context?.trigger ? <p>{value.run_context.trigger.kind} · {value.run_context.trigger.id} · version {value.run_context.trigger.version}</p> : <p>No trigger context is available for this run.</p>}
-    {value.run.manual_trigger && <p>Manual intent: {value.run.manual_trigger.intent_digest} · version {value.run.manual_trigger.version}</p>}
-    {triggerTarget && activityPermissions[triggerTarget.kind] && activityScope && onNavigate && <Button disabled={locked} onClick={() => onNavigate(activityLink(triggerTarget, activityScope))}>Open trigger record</Button>}
-    {activityScope && onNavigate && activityKinds.map(kind => <SecurityAgentActivityPanel key={kind} direction="targets" kind={kind} entityID={value.run.id} scope={activityScope} permitted={activityPermissions[kind] === true} disabled={locked} onNavigate={onNavigate} />)}
-    {cancellation?.ordered && <p role="status">Cleanup required: {cancellation.ordered.cleanup_required ? "yes" : "no"}</p>}
-    {api.recovery && <SingleTestRecovery api={api.recovery} runID={value.run.id} version={value.run.version} canManage={canWrite}
-      blocked={locked} mutation={recoveryMutation} onSettled={onRecoverySettled} />}
-    {value.ordered && <OrderedExecution value={value.ordered} />}
-    <h3>Evidence</h3><ul>{value.evidence_ids.map((id) => <li key={id}>{id}</li>)}</ul>
-    <section className="security-agent-rationale" aria-label="AI rationale">
-      <h3>AI rationale</h3>
-      <p className="security-agent-rationale__disclaimer">AI-generated explanation. This does not authorize any action.</p>
-      <p>{value.run_context?.rationale?.state === "available" ? value.run_context.rationale.summary : value.run_context?.rationale?.state === "withheld" ? "AI rationale was withheld by the redaction policy." : "No AI rationale is available for this run."}</p>
-    </section>
-    <h3>Plan</h3>{value.plan ? <><p>Plan {value.plan.plan_hash}, expires <Time value={value.plan.expires_at} /></p><ol>{value.plan.steps.map((step) => <li key={step.id}>{step.action} · {step.authorization} · {step.state}</li>)}</ol></> : <p>No plan has been persisted.</p>}
-    <h3>Authorization and execution</h3><p>{value.authorization} · verification {value.verification}</p>{value.execution.length ? <ul>{value.execution.map((step) => <li key={step.step_id}>{step.action} · {step.state}{step.outcome_id ? ` · outcome ${step.outcome_id}` : ""}<ActionDetails activityScope={activityScope} onNavigate={locked ? undefined : onNavigate} canReadTests={canReadTests} stepID={step.step_id} value={value.action_details?.find(detail => detail.step_id === step.step_id)} />{step.action === "create_evidence_export" && api.exports && <ExportPanel api={api.exports} runID={value.run.id} stepID={step.step_id} disabled={locked} />}</li>)}</ul> : <p>No action has executed.</p>}
-    {api.caseVerification && value.execution.some(step => step.action === "attach_bedrock_guardrail" || step.action === "detach_role_administrator_policy") && <CaseVerification key={value.run.id} id={value.run.id} api={api.caseVerification} canWrite={canWrite} fresh={fresh} reauthenticate={reauthenticate} locked={locked} />}
-    {canWrite && cancelable && !cancellation && <Button variant="danger" disabled={busy || recoveryMutation.isUnresolved || mutation.isUnresolved && !mutation.canRetry} onClick={() => void cancel()}>{mutation.canRetry ? "Retry retained run cancellation" : "Cancel run"}</Button>}
-    {error && <p role="alert">{mutation.canRetry ? "The cancellation response was lost. Retry reuses the exact run, version, and idempotency key." : "The run could not be cancelled. Reopen it to load current authority."}</p>}
-  </div></Drawer>;
+  const { navigation, panels } = useDetailTabs([
+    { id: "overview", label: "Overview", content: <div className="security-detail">
+      {value.stop_reason && <RunStopReason code={value.stop_reason} />}
+      {value.budget_stop_reason && <p className="security-detail__alert" role="alert">{{
+        budget_deadline_exceeded: "Run time limit reached.",
+        budget_steps_exceeded: "Run step limit reached.",
+        budget_tokens_exceeded: "AI token budget reached.",
+        budget_cost_exceeded: "AI cost budget reached.",
+        budget_usage_unknown: "AI usage or pricing could not be verified.",
+      }[value.budget_stop_reason]} Review this run and any required cleanup before starting another run. Definition edits do not reset this run&apos;s limits.</p>}
+      {value.run_context?.preflight_stop_reason === "attack_lab_preflight_unavailable" && <p className="security-detail__alert" role="alert">Attack Lab preflight unavailable. No eligible completed failed source was available for the exact test version. No reproduction was started. Review the test and start a new run when its source is ready.</p>}
+      <dl className="detail-facts">
+        <div><dt>Agent definition</dt><dd><code>{value.run.agent_id}</code></dd></div>
+        <div><dt>Definition revision</dt><dd>{value.run.definition_version}</dd></div>
+        <div><dt>Authorization</dt><dd>{value.authorization}</dd></div>
+        <div><dt>Verification</dt><dd>{value.verification}</dd></div>
+      </dl>
+      <section className="security-detail__section">
+        <h3>Trigger</h3>
+        {trigger ? <p>{trigger.kind.replaceAll("_", " ")} · <code>{trigger.id}</code> · version {trigger.version}</p> : <p>No trigger context is available for this run.</p>}
+        {value.run.manual_trigger && <p>Manual intent: {value.run.manual_trigger.intent_digest} · version {value.run.manual_trigger.version}</p>}
+        {triggerTarget && activityPermissions[triggerTarget.kind] && activityScope && onNavigate &&
+          <Button disabled={locked} onClick={() => onNavigate(activityLink(triggerTarget, activityScope))}>Open trigger record</Button>}
+      </section>
+      {cancellation?.ordered && <p role="status">Cleanup required: {cancellation.ordered.cleanup_required ? "yes" : "no"}</p>}
+      {value.closure && <RunClosure value={value.closure} />}
+      {closable && closeMutation && <CloseRunForm key={value.run.id} value={value}
+        disabled={busy || mutation.isUnresolved || recoveryMutation.isUnresolved || closeMutation.isUnresolved && !closeMutation.canRetry}
+        retrying={closeMutation.canRetry} failure={closeFailure} onClose={(input) => void close(input)} />}
+      {api.recovery && <SingleTestRecovery api={api.recovery} runID={value.run.id} version={value.run.version} canManage={canWrite}
+        blocked={locked} mutation={recoveryMutation} onSettled={onRecoverySettled} />}
+    </div> },
+    { id: "execution", label: "Execution", content: <div className="security-detail">
+      {value.ordered && <OrderedExecution value={value.ordered} />}
+      <section className="security-detail__section">
+        <h3>Plan</h3>
+        {value.plan ? <>
+          <p>Plan {value.plan.plan_hash}, expires <Time value={value.plan.expires_at} /></p>
+          <ol>{value.plan.steps.map((step) => <li key={step.id}>{step.action} · {step.authorization} · {step.state}</li>)}</ol>
+        </> : <p>No plan has been persisted.</p>}
+      </section>
+      <section className="security-detail__section">
+        <h3>Authorization and execution</h3>
+        {value.execution.length ? <ul className="security-detail__steps">{value.execution.map((step) => <li key={step.step_id}>
+          <details className="security-detail__step" open={value.execution.length === 1}>
+            <summary><span>{step.action}</span><Badge>{step.state}</Badge></summary>
+            {step.outcome_id && <p>Outcome <code>{step.outcome_id}</code></p>}
+            <ActionDetails activityScope={activityScope} onNavigate={locked ? undefined : onNavigate} canReadTests={canReadTests} stepID={step.step_id} value={value.action_details?.find(detail => detail.step_id === step.step_id)} />
+            {step.action === "create_evidence_export" && api.exports && <ExportPanel api={api.exports} runID={value.run.id} stepID={step.step_id} disabled={locked} />}
+          </details>
+        </li>)}</ul> : <p>No action has executed.</p>}
+      </section>
+      {api.caseVerification && value.execution.some(step => step.action === "attach_bedrock_guardrail" || step.action === "detach_role_administrator_policy") &&
+        <CaseVerification key={value.run.id} id={value.run.id} api={api.caseVerification} canWrite={canWrite} fresh={fresh} reauthenticate={reauthenticate} locked={locked} />}
+    </div> },
+    { id: "evidence", label: "Evidence", content: <div className="security-detail">
+      <section className="security-detail__section">
+        <h3>Evidence records</h3>
+        {value.evidence_ids.length ? <ul>{value.evidence_ids.map((id) => <li key={id}><code>{id}</code></li>)}</ul> : <p>No evidence records are linked.</p>}
+      </section>
+      <section className="security-agent-rationale" aria-label="AI rationale">
+        <h3>AI rationale</h3>
+        <p className="security-agent-rationale__disclaimer">AI-generated explanation. This does not authorize any action.</p>
+        <p>{value.run_context?.rationale?.state === "available" ? value.run_context.rationale.summary : value.run_context?.rationale?.state === "withheld" ? "AI rationale was withheld by the redaction policy." : "No AI rationale is available for this run."}</p>
+      </section>
+    </div> },
+    activityScope && onNavigate && relatedKinds.length > 0 && { id: "related", label: "Related records", content: <div className="security-detail">
+      {relatedKinds.map(kind =>
+        <SecurityAgentActivityPanel key={kind} direction="targets" kind={kind} entityID={value.run.id} scope={activityScope}
+          permitted disabled={locked} onNavigate={onNavigate} />)}
+    </div> },
+  ], "overview");
+  const footer = canWrite && cancelable && !cancellation && <Button variant="danger"
+    disabled={busy || recoveryMutation.isUnresolved || mutation.isUnresolved && !mutation.canRetry} onClick={() => void cancel()}>
+    {mutation.canRetry ? "Retry retained run cancellation" : "Cancel run"}
+  </Button>;
+  return <Drawer open title={`Run ${value.run.id}`} closeDisabled={locked} onClose={onClose}
+    headerMeta={<><RunStateBadge state={value.run.state} closed={value.closure !== undefined} /><span>Version {value.run.version}</span></>}
+    navigation={navigation} footer={footer}>
+    {error && <p className="security-detail__alert" role="alert">{mutation.canRetry ? "The cancellation response was lost. Retry reuses the exact run, version, and idempotency key." : "The run could not be cancelled. Reopen it to load current authority."}</p>}
+    {panels}
+  </Drawer>;
 }
 
 function ApprovalDetail({ value, api, activityScope, canReadRuns = false, onNavigate, canWrite, canApproveIrreversible, fresh, onReauthenticate, mutation, onDecisionBoundary, onDecided, onClose }: { value: SecurityAgentApproval; api: SecurityAgentsAPI; activityScope?: ActivityScope; canReadRuns?: boolean; onNavigate?: (path: string) => void; canWrite: boolean; canApproveIrreversible: boolean; fresh: boolean; onReauthenticate(): void; mutation: SecurityAgentApprovalMutation; onDecisionBoundary(): void; onDecided(value: SecurityAgentApproval): void; onClose(): void }) {
   const operatorAttackLab = value.attack_lab !== undefined && value.approval_context?.action === "start_attack_lab";
   const approvalAuthority = value.reversible || operatorAttackLab || canApproveIrreversible;
   const [busy, setBusy] = useState(false); const [error, setError] = useState(false);
+  const [decisionRecorded, setDecisionRecorded] = useState(false);
   const [contextRead, setContextRead] = useState<{ id: string; version: number; pending: boolean; failed: boolean; value?: SecurityAgentApproval } | null>(null);
   const contextRequest = useRef<AbortController | null>(null);
   useEffect(() => () => contextRequest.current?.abort(), [value.id]);
@@ -626,7 +752,7 @@ function ApprovalDetail({ value, api, activityScope, canReadRuns = false, onNavi
   };
   const decide = async (decision?: "approved" | "rejected" | "cancelled") => {
     onDecisionBoundary();
-    setBusy(true); setError(false);
+    setBusy(true); setError(false); setDecisionRecorded(false);
     try {
       let receipt: WorkflowReceipt<SecurityAgentApproval>;
       if (mutation.canRetry) receipt = await mutation.retry<WorkflowReceipt<SecurityAgentApproval>>();
@@ -635,27 +761,56 @@ function ApprovalDetail({ value, api, activityScope, canReadRuns = false, onNavi
         receipt = await mutation.execute({ id: value.id, version: value.version, decision }, (intent, attempt) => api.decideSecurityAgentApproval(intent.id, intent.version, intent.decision, attempt));
       }
       onDecided(receipt.value);
+      setDecisionRecorded(true);
     } catch { setError(true); } finally { onDecisionBoundary(); setBusy(false); }
   };
-  return <Drawer open title={`Approval ${value.id}`} closeDisabled={mutation.isUnresolved} onClose={onClose}><div className="detail-content">
-    <p><Badge tone={value.state === "approved" ? "success" : value.state === "rejected" || value.state === "expired" ? "critical" : "info"}>{value.state}</Badge> Version {value.version}</p>
-    <p>Run {value.run_id} · step {value.step_id}</p>
-    {canReadRuns && activityScope && onNavigate && <Button disabled={busy || mutation.isUnresolved || currentRead?.pending} onClick={() => onNavigate(activityLink({ kind: "run", id: value.run_id }, activityScope))}>Open run</Button>}
-    <ApprovalContext value={currentRead?.value ?? value} />
-    {value.state !== "pending" && !mutation.isUnresolved && <Button disabled={currentRead?.pending} onClick={() => void refreshContext()}>Refresh approval context</Button>}
-    {currentRead?.failed && <p role="status">Context could not be refreshed. The recorded decision is unchanged.</p>}
-    <h3>Expected effect</h3><p>{value.expected_effect}</p><p>{value.reversible ? "Reversible" : "Not reversible"} · TTL {value.ttl_seconds}s · expires <Time value={value.expires_at} /></p>
-    <h3>Evidence</h3><ul>{value.evidence_summary?.map((id) => <li key={id}>{id}</li>)}</ul>
-    {!approvalAuthority && <p>Identity administrator approval required</p>}
-    {canWrite && value.state === "pending" && (fresh ? <div className="button-row">
-      {mutation.canRetry ? <Button variant="primary" disabled={busy} onClick={() => void decide()}>Retry retained approval decision</Button> : <>
-        {approvalAuthority && <Button variant="primary" disabled={busy || mutation.isUnresolved} onClick={() => void decide("approved")}>Approve</Button>}
-        <Button variant="danger" disabled={busy || mutation.isUnresolved} onClick={() => void decide("rejected")}>Reject</Button>
-        <Button disabled={busy || mutation.isUnresolved} onClick={() => void decide("cancelled")}>Cancel approval</Button>
-      </>}
-    </div> : <Button onClick={onReauthenticate}>Reauthenticate to decide</Button>)}
-    {error && <p role="alert">{mutation.canRetry ? "The decision response was lost. Retry reuses the exact approval, version, decision, and idempotency key." : "The approval changed or could not be decided. Reopen it to load current authority."}</p>}
-  </div></Drawer>;
+  const context = currentRead?.value ?? value;
+  const { navigation, panels } = useDetailTabs([
+    { id: "decision", label: "Decision", content: <div className="security-detail">
+      <section className="security-detail__section security-detail__section--decision">
+        <h3>Expected effect</h3>
+        <p className="security-detail__lead">{value.expected_effect}</p>
+        <dl className="detail-facts">
+          <div><dt>Reversibility</dt><dd>{value.reversible ? "Reversible" : "Not reversible"}{value.ttl_seconds > 0 && ` · ${value.ttl_seconds}s`}</dd></div>
+          <div><dt>Expires</dt><dd><Time value={value.expires_at} /></dd></div>
+        </dl>
+        {!approvalAuthority && <p role="status">Identity administrator approval required</p>}
+      </section>
+      <ApprovalContext value={context} />
+      <div className="security-detail__actions">
+        {canReadRuns && activityScope && onNavigate && <Button disabled={busy || mutation.isUnresolved || currentRead?.pending}
+          onClick={() => onNavigate(activityLink({ kind: "run", id: value.run_id }, activityScope))}>Open run</Button>}
+        {value.state !== "pending" && !mutation.isUnresolved && <Button variant="ghost" disabled={currentRead?.pending}
+          onClick={() => void refreshContext()}>Refresh approval context</Button>}
+      </div>
+      {currentRead?.failed && <p role="status">Context could not be refreshed. The recorded decision is unchanged.</p>}
+    </div> },
+    { id: "evidence", label: "Evidence", content: <div className="security-detail">
+      <dl className="detail-facts">
+        <div><dt>Run</dt><dd><code>{value.run_id}</code></dd></div>
+        <div><dt>Run step</dt><dd><code>{value.step_id}</code></dd></div>
+        <div><dt>Time to live</dt><dd>{value.ttl_seconds}s</dd></div>
+      </dl>
+      {Boolean(value.evidence_summary?.length) && <section className="security-detail__section">
+        <h3>Evidence records</h3>
+        <ul>{value.evidence_summary?.map((id) => <li key={id}><code>{id}</code></li>)}</ul>
+      </section>}
+    </div> },
+  ], "decision");
+  const footer = canWrite && value.state === "pending" && (fresh ? <>
+    {mutation.canRetry ? <Button variant="primary" disabled={busy} onClick={() => void decide()}>Retry retained approval decision</Button> : <>
+      <Button variant="ghost" disabled={busy || mutation.isUnresolved} onClick={() => void decide("cancelled")}>Cancel approval</Button>
+      <Button variant="danger" disabled={busy || mutation.isUnresolved} onClick={() => void decide("rejected")}>Reject</Button>
+      {approvalAuthority && <Button variant="primary" disabled={busy || mutation.isUnresolved} onClick={() => void decide("approved")}>Approve</Button>}
+    </>}
+  </> : <Button variant="primary" onClick={onReauthenticate}>Reauthenticate to decide</Button>);
+  return <Drawer open title={`Approval ${value.id}`} width="medium" closeDisabled={mutation.isUnresolved} onClose={onClose}
+    headerMeta={<><Badge tone={value.state === "approved" ? "success" : value.state === "rejected" || value.state === "expired" ? "critical" : "info"}>{value.state}</Badge><span>Version {value.version}</span></>}
+    navigation={navigation} footer={footer}>
+    {error && <p className="security-detail__alert" role="alert">{mutation.canRetry ? "The decision response was lost. Retry reuses the exact approval, version, decision, and idempotency key." : "The approval changed or could not be decided. Reopen it to load current authority."}</p>}
+    {decisionRecorded && <p className="success-banner" role="status">Approval decision recorded.</p>}
+    {panels}
+  </Drawer>;
 }
 
 export function SecurityAgentsView(props: Parameters<typeof SecurityAgentsScopedView>[0] & { boundaryKey?: string }) {
@@ -684,6 +839,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
   const readGeneration = useRef(0);
   useEffect(() => () => { reads.abort(); readGeneration.current++; }, [reads]);
   const [error, setError] = useState<boolean | "activation-readback">(false);
+  const [openingDetail, setOpeningDetail] = useState<"definition" | "run" | "approval" | null>(null);
   const createMutation = useRetainedWorkflowMutation<SecurityAgentCreateIntent>("security-agent:create");
   const detailMutation = useRetainedWorkflowMutation<SecurityAgentDetailIntent>(`security-agent:${selected?.value.id ?? "none"}`);
   const runMutation = useRetainedWorkflowMutation<SecurityAgentRunCancelIntent>(`security-agent-run:${selectedRun?.run.id ?? "none"}`, canWrite);
@@ -700,6 +856,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     readGeneration.current++; setCancellation(null);
     detailRead.current?.abort();
     const controller = new AbortController(); detailRead.current = controller;
+    setOpeningDetail("run");
     setError(false); setSelected(null); setSelectedApproval(null); setSelectedRun(null);
     try {
       const value = await api.getSecurityAgentRun(id, controller.signal);
@@ -707,6 +864,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
       if (value.run.id !== id) throw new TypeError("Run detail identity mismatch");
       setSelectedRun(value);
     } catch { if (!controller.signal.aborted && detailRead.current === controller) setError(true); }
+    finally { if (!controller.signal.aborted && detailRead.current === controller) setOpeningDetail(null); }
   }, [api]);
   useEffect(() => { if (!autoLoad || initialRunID) return; let active = true; const controller = new AbortController(); const listGeneration = definitionListGeneration.current; void loadSecurityAgentSnapshot(api, canManageControls, controller.signal, catalogAvailable).then((value) => { if (active) { if (definitionListGeneration.current === listGeneration) setAgents(value.agents); setTemplates(value.templates); setActions(value.actions ?? []); setRuns(value.runs ?? []); setApprovals(value.approvals ?? []); setControls(value.controls); } }, () => { if (active) setError(true); }); return () => { active = false; controller.abort(); }; }, [api, autoLoad, canManageControls, catalogAvailable, initialRunID]);
   useEffect(() => {
@@ -718,6 +876,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     const minimumVersion = receiptVersion ?? agents.find((item) => item.id === id)?.pendingReceiptVersion;
     readGeneration.current++;
     detailRead.current?.abort(); const controller = new AbortController(); detailRead.current = controller;
+    setOpeningDetail("definition");
     setError(false); setSelectedRun(null); setSelectedApproval(null); setSelected(null); setSelectedActivation(null);
     if (receiptVersion !== undefined) {
       definitionListGeneration.current++;
@@ -741,11 +900,12 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
         setAgents((items) => items.filter((item) => item.id !== id));
       }
       setError(minimumVersion !== undefined ? "activation-readback" : true);
-    }
+    } finally { if (!controller.signal.aborted && detailRead.current === controller) setOpeningDetail(null); }
   };
   const openApproval = useCallback(async (id: string) => {
     readGeneration.current++;
     detailRead.current?.abort(); const controller = new AbortController(); detailRead.current = controller;
+    setOpeningDetail("approval");
     setError(false); setSelected(null); setSelectedRun(null); setSelectedApproval(null);
     try {
       const value = await api.getSecurityAgentApproval(id, controller.signal);
@@ -753,6 +913,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
       if (value.id !== id) throw new TypeError("Approval detail identity mismatch");
       setSelectedApproval(value);
     } catch { if (!controller.signal.aborted && detailRead.current === controller) setError(true); }
+    finally { if (!controller.signal.aborted && detailRead.current === controller) setOpeningDetail(null); }
   }, [api]);
   useEffect(() => {
     let active = true;
@@ -794,10 +955,29 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     return () => { window.clearInterval(timer); window.removeEventListener("online", refresh); window.removeEventListener("focus", refresh); };
   }, [selectedRunID, mutationLocked, refreshRun]);
   const pendingApprovals = approvals.filter((approval) => approval.state === "pending"); const approvalHistory = approvals.filter((approval) => approval.state !== "pending");
+  const linkedRecord = initialRunID ?? initialApprovalID;
+  const detailError = error === "activation-readback" ? "Activation receipt confirmed. The current definition could not be verified."
+    : initialRunID ? "This run could not be loaded."
+      : initialApprovalID ? "This approval could not be loaded."
+        : "Security Agent data is unavailable. Try opening the record again or refresh the page.";
   return <div className="page"><PageHeader title={surface === "approvals" ? "Security Agent approvals" : "Security agents"} description="Tenant-scoped response definitions, redacted plans, supervised approvals, autonomous actions, outcomes, and verification." actions={!initialRunID && surface === "all" && canWrite && catalogAvailable ? <Button variant="primary" disabled={mutationLocked} onClick={() => setBuilder(true)}>Create Security Agent</Button> : undefined} />
-    {initialRunID && <Card title="Linked Security Agent run"><p><code>{initialRunID}</code></p>{!selectedRun && !error && <p>Open the run to inspect its current authority.</p>}{onNavigate && <Button disabled={mutationLocked} onClick={() => onNavigate("/protect/security-agents")}>All Security Agent runs</Button>}<Button disabled={mutationLocked} onClick={() => void openRun(initialRunID)}>Reload linked run</Button></Card>}
-    {error && <p role="alert">{error === "activation-readback" ? "Activation receipt confirmed. The current definition could not be verified." : "Security Agent data is unavailable. Retry the page to load current tenant authority."}</p>}
-    {initialApprovalID && <Card title="Linked containment approval"><p><code>{initialApprovalID}</code></p><Button disabled={mutationLocked} onClick={() => void openApproval(initialApprovalID)}>Reload approval</Button></Card>}
+    {linkedRecord ? <Card title={initialRunID ? "Linked Security Agent run" : "Linked Security Agent approval"}>
+      <div className="security-agent-linked">
+        <p><code>{linkedRecord}</code></p>
+        {openingDetail && <p role="status">Loading {openingDetail}…</p>}
+        {error && <p className="security-detail__alert" role="alert">{detailError}</p>}
+        <div className="security-detail__actions">
+          {onNavigate && <Button variant="ghost" disabled={mutationLocked} onClick={() => onNavigate(initialRunID ? "/protect/security-agents" : "/protect/approvals")}>
+            {initialRunID ? "Back to Security Agents" : "All approvals"}
+          </Button>}
+          {initialRunID && <Button variant={error ? "primary" : "secondary"} disabled={mutationLocked} onClick={() => void openRun(initialRunID)}>Reload linked run</Button>}
+          {initialApprovalID && <Button variant={error ? "primary" : "secondary"} disabled={mutationLocked} onClick={() => void openApproval(initialApprovalID)}>Reload approval</Button>}
+        </div>
+      </div>
+    </Card> : <>
+      {openingDetail && <p role="status">Loading Security Agent {openingDetail}…</p>}
+      {error && <p className="security-detail__alert" role="alert">{detailError}</p>}
+    </>}
     {!initialApprovalID && !initialRunID && (surface === "all" ? <SectionTabs stacked={!tabbed} active={activeSection} onChange={setActiveSection} sections={[
       { id: "agents", label: "Agents", count: agents.length, content: <>{!catalogAvailable && <p role="status">Environment catalog access is unavailable. Creating definitions requires catalog access; permitted resources remain available.</p>}{builder && canWrite && catalogAvailable && <Builder templates={templates} actions={actions} canReadTests={canReadTests} api={api} environmentID={environmentID} mutation={createMutation} onCreated={(value) => { setAgents((items) => [value, ...items]); setBuilder(false); }} />}<Card title="Security Agent definitions">{agents.length ? <div className="connection-list">{agents.map((agent) => <button type="button" key={agent.id} disabled={mutationLocked} aria-label={`Open ${agent.name}`} onClick={() => void open(agent.id)}><strong>{agent.name}</strong><span>{agent.trigger_kind}</span><span>{agent.pendingReceiptVersion !== undefined ? "Status unavailable" : agent.enabled ? "enabled" : "disabled"}</span></button>)}</div> : <EmptyState title="No Security Agent definitions" description="Create one from a locally supported template." />}</Card></> },
       tabbed && catalogAvailable && { id: "studio", label: "Workflow Studio", content: activeSection === "studio" && <SecurityAgentStudio canWrite={canWrite} fresh={fresh} reauthenticate={onReauthenticate} /> },

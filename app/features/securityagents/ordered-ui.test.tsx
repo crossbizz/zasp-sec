@@ -183,6 +183,7 @@ describe("ordered run drawer", () => {
     const user = userEvent.setup(); const value = detail(stage);
     render(<SecurityAgentsView api={apiWith(() => response(value))} environmentID={id(20)} initialSnapshot={snapshot(stage)} autoLoad={false} />);
     await user.click(screen.getByRole("button", { name: `Open run ${id(1)}` }));
+    await user.click(await screen.findByRole("tab", { name: "Execution" }));
     const ordered = await screen.findByRole("region", { name: "Ordered execution" });
     for (const step of value.ordered!.steps) {
       const section = within(ordered).getByRole("region", { name: `Ordered step ${step.index + 1}` });
@@ -204,6 +205,7 @@ describe("ordered run drawer", () => {
     const user = userEvent.setup(); let value: unknown = detail();
     render(<SecurityAgentsView api={apiWith(() => response(value))} environmentID={id(20)} initialSnapshot={snapshot()} autoLoad={false} />);
     await user.click(screen.getByRole("button", { name: `Open run ${id(1)}` }));
+    await user.click(await screen.findByRole("tab", { name: "Execution" }));
     await screen.findByRole("region", { name: "Ordered execution" });
     value = detail("successor"); await act(async () => { window.dispatchEvent(new Event("online")); });
     expect(await screen.findByText(id(8))).toBeInTheDocument();
@@ -245,6 +247,7 @@ describe("ordered trigger selection", () => {
     });
     render(<SecurityAgentsView api={api} environmentID={id(20)} initialSnapshot={snapshot()} autoLoad={false} />);
     await user.click(screen.getByRole("button", { name: "Open Ordered containment" }));
+    await user.click(await screen.findByRole("tab", { name: "Simulate and run" }));
     await user.type(await screen.findByLabelText("Evidence ID"), id(3));
     await user.click(screen.getByRole("button", { name: "Start supervised run" }));
     const retry = await screen.findByRole("button", { name: "Retry retained manual run" });
@@ -264,6 +267,7 @@ describe("ordered trigger selection", () => {
     if (version) expect(await api.getTriggerEvidence!("finding", id(3))).toEqual({ id: id(3), version: 7 });
     render(<SecurityAgentsView api={api} environmentID={id(20)} initialSnapshot={snapshot()} autoLoad={false} />);
     await user.click(screen.getByRole("button", { name: "Open Ordered containment" }));
+    await user.click(await screen.findByRole("tab", { name: "Simulate and run" }));
     await user.type(await screen.findByLabelText("Evidence ID"), id(3));
     await user.click(screen.getByRole("button", { name: "Start supervised run" }));
     if (version) await waitFor(() => expect(bodies).toEqual([{ environment_id: id(20), trigger_kind: "finding", trigger_id: id(3), trigger_version: 7, trigger_source: "credential" }]));

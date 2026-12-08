@@ -1,0 +1,26 @@
+.api-access :is(.identity-list small, p, .error-banner, .success-banner) { overflow-wrap: anywhere; }
+.api-token-reveal { display: grid; gap: 12px; }
+.api-token-reveal :is(p, pre) { margin: 0; }
+.api-token-reveal pre {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: .875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.api-token-reveal .button { justify-self: start; }
+.api-token-reveal [role="status"]:empty { margin-top: -12px; }
+
+@media (max-width: 760px) {
+  .modal:has(.api-token-reveal) {
+    width: min(calc(100% - 24px), 520px);
+    height: auto;
+    max-height: calc(100dvh - 24px);
+    border-radius: var(--radius-panel);
+  }
+}

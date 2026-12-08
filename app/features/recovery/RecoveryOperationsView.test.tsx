@@ -102,10 +102,12 @@ describe("tenant recovery operations", () => {
     render(<RecoveryOperationsView api={api({ startBackup, startRestore })} expectedScope={scope} canWrite fresh onReauthenticate={() => undefined} pollIntervalMs={60_000} />);
     await user.click(screen.getByRole("button", { name: "Start signed backup" }));
     expect(await screen.findByText("Backup succeeded")).toBeVisible();
+    expect(screen.queryByLabelText("Retention days")).not.toBeInTheDocument();
     await user.clear(screen.getByLabelText("Recovery target")); await user.type(screen.getByLabelText("Recovery target"), "recovery-e2e-01");
     await user.click(screen.getByRole("button", { name: "Start restore rehearsal" }));
     expect(startRestore).toHaveBeenCalledWith(expect.objectContaining({ targetEnvironment: "recovery-e2e-01", manifest }), expect.any(AbortSignal));
     expect(await screen.findByText("Restore succeeded")).toBeVisible();
+    expect(screen.queryByLabelText("Recovery target")).not.toBeInTheDocument();
     expect(screen.getByText("12 assets")).toBeVisible(); expect(screen.getByText("3 findings")).toBeVisible(); expect(screen.getByText("2 policies")).toBeVisible();
     expect(screen.getByText("Temporary resources deleted")).toBeVisible();
     expect(document.body.textContent).not.toMatch(/s3:|version-recovery|signing_key|signature|arn:|token|provider/i);

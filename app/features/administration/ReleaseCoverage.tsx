@@ -21,7 +21,7 @@ export function ReleaseCoverage({ version }: { version: string }) {
           <caption>Test scope and evidence needed for a live deployment</caption>
           <thead><tr><th scope="col">Surface</th><th scope="col">Covered by release tests</th><th scope="col">Verify in this Environment</th></tr></thead>
           <tbody>{releaseChecks.map(([surface, tests, proof]) =>
-            <tr key={surface}><th scope="row">{surface}</th><td>{tests}</td><td>{proof}</td></tr>)}</tbody>
+            <tr key={surface}><th scope="row">{surface}</th><td data-label="Release tests">{tests}</td><td data-label="Deployment evidence">{proof}</td></tr>)}</tbody>
         </table>
       </div>
     </Card>

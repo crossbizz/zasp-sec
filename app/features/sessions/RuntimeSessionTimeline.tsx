@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { APITransportError, requireAPIData, type APIClient } from "../../../apps/web/api/client";
 import type { RuntimeSession, RuntimeSessionEvent, RuntimeSessionEventPage } from "../../../apps/web/api/generated";
 import { compareRuntimeSessionEventOrder, decodeRuntimeSession, decodeRuntimeSessionEventPage } from "../../../apps/web/api/runtime-session-decoders";
-import { Button, Card, LoadingState } from "../../components/ui";
+import { Button, Drawer, LoadingState } from "../../components/ui";
 import { RuntimeSessionEventRow } from "./RuntimeSessionEventRow";
 import { RuntimeSessionEvidence, type RuntimeSessionEvidenceAPI } from "./RuntimeSessionEvidence";
 import type { ActivityScope } from "../../domain/activity-links";
@@ -13,8 +13,8 @@ import { loadSessionIntent } from "../../../apps/web/api/runtime-intent";
 import type { SessionIntent } from "../../../apps/web/api/generated";
 import { SessionInvestigation } from "../securityagents/SessionInvestigation";
 import { SessionIntentPanel } from "./SessionIntent";
-import { InlineSessionDetail } from "./InlineSessionDetail";
 import { Time } from "../../components/time";
+import "./runtime-sessions.css";
 
 export type RuntimeSessionActivity = { scope: ActivityScope; canReadRuns: boolean; onNavigate(path: string): void };
 
@@ -80,29 +80,36 @@ export function RuntimeSessionTimeline({ id, api, evidenceAPI, activity, enableI
   }, [api, id, query]);
   const current = load?.query === query ? load : null;
   if (!current) return <LoadingState label="Loading runtime timeline…" />;
-  if (current.error || !current.summary || !current.events) return <div role="alert"><p>Runtime timeline could not be loaded. Evidence is unavailable, not empty.</p><Button onClick={() => setRequested({ ...query })}>Retry runtime timeline</Button></div>;
+  if (current.error || !current.summary || !current.events) return <div className="runtime-evidence-error" role="alert"><p>Runtime timeline could not be loaded. Evidence is unavailable, not empty.</p><Button onClick={() => setRequested({ ...query })}>Retry runtime timeline</Button></div>;
   const summary = current.summary, events = current.events;
-  return <div>
-    <Card title={id === "unattributed" ? "Unattributed evidence timeline" : "Runtime session timeline"}>
-      {id === "unattributed" && <p>Unrelated observations may share this collection. They are not inferred to belong to one agent session.</p>}
-      <p>Agent: {summary.agent_id ?? "Unknown or multiple agents"} · Principal: {summary.principal_id ?? "Unknown"}</p>
-      <p>{summary.event_count.toLocaleString("en-US")} canonical events · Summary projected <time dateTime={summary.projected_at}><Time value={summary.projected_at} /></time></p>
-      <p>Events are ordered by canonical event time, then event ID. Pages and the summary are not a snapshot; restart at the first page to include newly projected earlier events.</p>
-    </Card>
-    {id !== "unattributed" && api.intent && <SessionIntentPanel key={id} id={id} read={api.intent} />}
-    {enableInvestigation && id !== "unattributed" && api.intent && <SessionInvestigation key={"chat:"+id} sessionID={id} />}
-    <ol aria-label="Runtime evidence timeline">
+  return <div className="runtime-timeline">
+    <div className="runtime-timeline__context">
+      <p className="runtime-timeline__count">{summary.event_count.toLocaleString("en-US")} canonical events</p>
+      {id === "unattributed" && <p className="runtime-session-note">This collection includes unrelated observations without inferring a shared session.</p>}
+      <details className="runtime-session-disclosure">
+        <summary>Timeline context</summary>
+        <dl className="runtime-session-facts">
+          <div><dt>Agent</dt><dd>{summary.agent_id ? <code>{summary.agent_id}</code> : "Unknown or multiple agents"}</dd></div>
+          <div><dt>Principal</dt><dd>{summary.principal_id ? <code>{summary.principal_id}</code> : "Unknown"}</dd></div>
+          <div><dt>Summary projected</dt><dd><Time value={summary.projected_at} /></dd></div>
+        </dl>
+        <p className="runtime-session-note">Events are ordered by canonical event time, then event ID. Return to the first page to include newly projected earlier events.</p>
+      </details>
+    </div>
+    <ol className="runtime-timeline__events" aria-label="Runtime evidence timeline">
       {events.items.map(event => <RuntimeSessionEventRow key={event.id} event={event} onEvidence={evidenceAPI ? event => setEvidence({ event, query, api: evidenceAPI }) : undefined} />)}
     </ol>
     {events.items.length === 0 && <p>No further committed events on this page.</p>}
-    <nav aria-label="Runtime event pages">
+    <nav className="table-pagination" aria-label="Runtime event pages">
       <Button disabled={query.page === 1} onClick={() => setRequested({ ...initial })}>First event page</Button>
       <span>Page {query.page}</span>
       <Button disabled={!events.page_info.has_more} onClick={() => setRequested({ ...query, cursor: events.page_info.next_cursor, page: query.page + 1, after: events.items.at(-1) })}>Next event page</Button>
     </nav>
+    {id !== "unattributed" && api.intent && <SessionIntentPanel key={id} id={id} read={api.intent} />}
+    {enableInvestigation && id !== "unattributed" && api.intent && <SessionInvestigation key={"chat:"+id} sessionID={id} />}
     {id !== "unattributed" && activity && <SecurityAgentActivityPanel direction="runs" kind="session" entityID={summary.id} scope={activity.scope} permitted={activity.canReadRuns} onNavigate={activity.onNavigate} />}
-    {evidence && evidence.query === query && evidence.api === evidenceAPI && evidenceAPI && <InlineSessionDetail title="Evidence metadata" onClose={() => setEvidence(null)}>
+    {evidence && evidence.query === query && evidence.api === evidenceAPI && evidenceAPI && <Drawer open title="Evidence metadata" width="medium" onClose={() => setEvidence(null)}>
       <RuntimeSessionEvidence target={{ investigationID: id, eventID: evidence.event.id, evidenceID: evidence.event.evidence_id }} api={evidenceAPI} />
-    </InlineSessionDetail>}
+    </Drawer>}
   </div>;
 }

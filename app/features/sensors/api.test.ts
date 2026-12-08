@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { APIClient } from "../../../apps/web/api/client";
+import { createAPIClient, type APIClient } from "../../../apps/web/api/client";
 import type { Sensor, SensorEnrollment } from "../../../apps/web/api/generated";
 import { createSensorsAPI } from "./api";
 
@@ -40,6 +40,23 @@ describe("production sensor API adapter", () => {
     const values = await createSensorsAPI({ GET } as unknown as APIClient).listSensors();
     expect(values.map((value) => value.id)).toEqual([sensor.id, second.id]);
     expect(GET).toHaveBeenNthCalledWith(2, "/api/v1/sensors", expect.objectContaining({ params: { query: { cursor, limit: 100 } } }));
+  });
+
+  it("opens a pending sensor once its authorization projection catches up", async () => {
+    const pending = { ...sensor, state: "pending" as const, last_heartbeat_at: null };
+    const waiting = jsonResult({ code: "authorization_unavailable", message: "Authorization unavailable", correlation_id: sensorID, retryable: true }, 503).response;
+    const ready = jsonResult(pending, 200, { ETag: '"4"' }).response;
+    const fetch = vi.fn<(request: Request) => Promise<Response>>().mockResolvedValueOnce(waiting).mockResolvedValueOnce(ready);
+    const onAuthorizationSettling = vi.fn();
+    const client = createAPIClient({ fetch, authorizationRetryDelaysMs: [1], onAuthorizationSettling });
+    const details = await createSensorsAPI(client).getSensor(sensorID);
+
+    expect(details).toEqual({ value: pending, version: '"4"' });
+    expect(fetch.mock.calls.map(([request]) => [request.method, new URL(request.url).pathname])).toEqual([
+      ["GET", `/api/v1/sensors/${sensorID}`],
+      ["GET", `/api/v1/sensors/${sensorID}`],
+    ]);
+    expect(onAuthorizationSettling.mock.calls).toEqual([[true], [false]]);
   });
 
   it("binds fresh one-time mutations and displayed resource versions", async () => {

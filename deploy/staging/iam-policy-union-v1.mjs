@@ -99,18 +99,26 @@ export function parseMockPlan(input) {
  if (events.some(e => !object(e) || e.type === 'diagnostic' && e.diagnostic?.severity === 'error')) fail('mock diagnostic');
  const allowedEvents = new Set(['version', 'test_abstract', 'test_file', 'test_run', 'test_plan', 'test_summary']);
  if (events.some(e => !allowedEvents.has(e.type))) fail('mock unsupported event');
- if (!same(events.map(e => e.type), ['version', 'test_abstract', 'test_file', 'test_run', 'test_run', 'test_plan', 'test_file', 'test_file', 'test_summary'])) fail('mock completion lifecycle event order');
+ const testFile = 'tests/iam_policy_union.tftest.hcl';
+ const testRun = 'closed_default_workload_policy_union';
+ // Terraform emits periodic running events while the named run is in progress.
+ const progress = events.slice(4, -5);
+ if (!same(events.slice(0, 4).map(e => e.type), ['version', 'test_abstract', 'test_file', 'test_run']) ||
+     !same(events.slice(-5).map(e => e.type), ['test_run', 'test_plan', 'test_file', 'test_file', 'test_summary']) ||
+     progress.some(e => e.type !== 'test_run' || e.test_run?.progress !== 'running')) fail('mock completion lifecycle event order');
  const abstract = events.filter(e => e.type === 'test_abstract');
  const files = events.filter(e => e.type === 'test_file');
  const runs = events.filter(e => e.type === 'test_run');
- if (!same(runs.map(e => e.test_run?.progress), ['starting', 'complete'])) fail('mock lifecycle run progress/order');
- if (events.length !== 9 || abstract.length !== 1 || !same(abstract[0].test_abstract, { 'tests/iam_policy_union.tftest.hcl': ['closed_default_workload_policy_union'] }) || files.length !== 3 || !same(files.map(e => e.test_file?.progress), ['starting', 'teardown', 'complete']) || files.some(e => e.test_file?.path !== 'tests/iam_policy_union.tftest.hcl') || files[2].test_file.status !== 'pass' || runs.length !== 2 || runs.some(e => e.test_run?.path !== 'tests/iam_policy_union.tftest.hcl' || e.test_run?.run !== 'closed_default_workload_policy_union')) fail('mock completion/event roster');
+ if (runs[0].test_run?.progress !== 'starting' || runs.at(-1).test_run?.progress !== 'complete') fail('mock lifecycle run progress/order');
+ if (progress.some((e, i) => e['@testfile'] !== testFile || e['@testrun'] !== testRun || e.test_run.status !== undefined ||
+     !Number.isSafeInteger(e.test_run.elapsed) || e.test_run.elapsed <= (progress[i - 1]?.test_run.elapsed ?? 0))) fail('mock lifecycle running progress');
+ if (abstract.length !== 1 || !same(abstract[0].test_abstract, { [testFile]: [testRun] }) || files.length !== 3 || !same(files.map(e => e.test_file?.progress), ['starting', 'teardown', 'complete']) || files.some(e => e.test_file?.path !== testFile) || files[2].test_file.status !== 'pass' || runs.some(e => e.test_run?.path !== testFile || e.test_run?.run !== testRun)) fail('mock completion/event roster');
  const versions = events.filter(e => e.type === 'version');
  if (versions.length !== 1 || versions[0].terraform !== '1.15.8' || versions[0].ui !== '1.3') fail('mock Terraform version');
  const plans = events.filter(e => e.type === 'test_plan');
  const summaries = events.filter(e => e.type === 'test_summary');
  const complete = events.filter(e => e.type === 'test_run' && e.test_run?.progress === 'complete');
- if (plans.length !== 1 || plans[0]['@testfile'] !== 'tests/iam_policy_union.tftest.hcl' || plans[0]['@testrun'] !== 'closed_default_workload_policy_union' || summaries.length !== 1 || summaries[0].test_summary?.status !== 'pass' || summaries[0].test_summary?.passed !== 1 || summaries[0].test_summary?.failed !== 0 || summaries[0].test_summary?.errored !== 0 || summaries[0].test_summary?.skipped !== 0 || complete.length !== 1 || complete[0].test_run?.status !== 'pass') fail('mock completion/profile');
+ if (plans.length !== 1 || plans[0]['@testfile'] !== testFile || plans[0]['@testrun'] !== testRun || summaries.length !== 1 || summaries[0].test_summary?.status !== 'pass' || summaries[0].test_summary?.passed !== 1 || summaries[0].test_summary?.failed !== 0 || summaries[0].test_summary?.errored !== 0 || summaries[0].test_summary?.skipped !== 0 || complete.length !== 1 || complete[0].test_run?.status !== 'pass') fail('mock completion/profile');
  return plans[0].test_plan;
 }
 
@@ -268,6 +276,7 @@ const resourceRoster = [
  "aws_secretsmanager_secret.product[\"attack-lab-proxy-tls-certificate\"]",
  "aws_secretsmanager_secret.product[\"attack-lab-proxy-tls-private-key\"]",
  "aws_secretsmanager_secret.product[\"canary-read-token\"]",
+ "aws_secretsmanager_secret.product[\"discovery-session-key\"]",
  "aws_secretsmanager_secret.product[\"gateway-policy-signing-private-key\"]",
  "aws_secretsmanager_secret.product[\"openrouter-security-agent-api-key\"]",
  "aws_secretsmanager_secret.product[\"postgres-api-dsn\"]",
@@ -910,6 +919,13 @@ const fixtureBindings = [
   }
  },
  {
+  "address": "aws_secretsmanager_secret.product[\"discovery-session-key\"]",
+  "values": {
+   "arn": "arn:aws:secretsmanager:us-west-2:000000000000:secret:zasp-staging/discovery-session-key-mock00",
+   "id": "arn:aws:secretsmanager:us-west-2:000000000000:secret:zasp-staging/discovery-session-key-mock00"
+  }
+ },
+ {
   "address": "aws_secretsmanager_secret.product[\"gateway-policy-signing-private-key\"]",
   "values": {
    "arn": "arn:aws:secretsmanager:us-west-2:000000000000:secret:zasp-staging/gateway-policy-signing-private-key-mock00",
@@ -1465,6 +1481,7 @@ function matrix(bound) {
  const role = x => `aws_iam_role.${x}`;
  const arn = x => get(x).arn;
  const productSecret = name => arn(`aws_secretsmanager_secret.product["${name}"]`);
+ const discoverySessionKey = productSecret('discovery-session-key');
  const key = name => arn(`aws_kms_key.${name}`);
  const queue = name => arn(`aws_sqs_queue.work["${name}"]`);
  const auditDLQ = arn('aws_sqs_queue.dead_letter["audit-exports"]');
@@ -1490,7 +1507,7 @@ function matrix(bound) {
   contexts(r, `secret-kms:${name}`, 'kms:Decrypt', key(kms), { 'kms:ViaService': 'secretsmanager.us-west-2.amazonaws.com', ...(constrained ? { 'kms:EncryptionContext:SecretARN': resource } : {}) });
  };
  const simpleSecrets = {
-  api: ['postgres-api-dsn', 'postgres-security-agent-api-dsn', 'stytch-organization-id', 'stytch-project-id', 'stytch-public-token', 'stytch-secret', 'stytch-webhook-secret', 'token-reveal-key', 'workflow-signing-key'],
+  api: ['postgres-api-dsn', 'postgres-security-agent-api-dsn', 'stytch-organization-id', 'stytch-project-id', 'stytch-public-token', 'stytch-secret', 'stytch-webhook-secret', 'token-reveal-key', 'workflow-signing-key', 'discovery-session-key'],
   scheduler: ['postgres-scheduler-dsn'], migration: ['postgres-migration-dsn'], canary_secret_sync: ['canary-read-token'],
   worker: ['postgres-worker-dsn'], outbox: ['postgres-outbox-worker-dsn'],
   security_agent_worker: ['postgres-security-agent-worker-dsn', 'openrouter-security-agent-api-key'],
@@ -1584,6 +1601,8 @@ function matrix(bound) {
  // Every role receives independent unrelated-write requests, including secret-only and deny-all roles.
  for (const fullRole of workloadRoles) {
   const r = fullRole.slice('aws_iam_role.'.length);
+  add(r, 'discovery-session-key:describe', r === 'api' ? 'allowed' : 'denied', 'secretsmanager:DescribeSecret', discoverySessionKey);
+  if (r !== 'api') deny(r, 'discovery-session-key:no-read', 'secretsmanager:GetSecretValue', discoverySessionKey);
   const inspectsAuditDLQ = r === 'audit_exports["writer"]' || r === 'audit_exports["publisher"]';
   add(r, 'audit:dlq-encryption-inspection', inspectsAuditDLQ ? 'allowed' : 'denied', 'sqs:GetQueueAttributes', auditDLQ);
   for (const [action, own, foreign] of [

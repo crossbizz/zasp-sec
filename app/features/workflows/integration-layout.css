@@ -1,0 +1,29 @@
+.integrations-page .connection-list { margin-block-start: 12px; }
+.integration-dialog.form-stack { gap: 14px; }
+.integration-dialog :is(p, li, a, summary) { overflow-wrap: anywhere; }
+.integration-meta { display: flex; align-items: center; gap: 8px; }
+.integration-configuration { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.integration-configuration .field:first-child { grid-column: 1 / -1; }
+.integration-configuration .field { min-width: 0; margin: 0; }
+.integration-sign-in, .integration-discovery { border-top: 1px solid var(--border); padding-block-start: 12px; }
+.integration-sign-in { display: grid; justify-items: start; gap: 8px; }
+.integration-dialog .setup-progress { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 16px; }
+.integration-dialog .setup-progress li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.integration-dialog .setup-progress li span { flex: none; }
+.integration-dialog .form-stack { gap: 10px; }
+.integration-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.integration-dialog .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.integration-projections { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; }
+.integration-last-sync { grid-column: 1 / -1; }
+.integration-discovery .connection-list { margin: 0; }
+.integration-discovery .connection-list > button { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.integration-schedule { border-top: 1px solid var(--border); padding-block-start: 10px; }
+.integration-schedule summary { cursor: pointer; font-weight: 600; }
+.integration-schedule summary span { display: inline-block; margin-inline-start: 4px; color: var(--muted); font-weight: 400; }
+.integration-schedule > .form-stack { margin-block-start: 8px; }
+@media (max-width: 540px) {
+  .integration-configuration, .integration-projections, .integration-dialog .setup-progress { grid-template-columns: minmax(0, 1fr); }
+  .integration-discovery .connection-list > button { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+  .integration-discovery .connection-list > button > strong { grid-column: 1 / -1; }
+  .integration-schedule summary span { display: block; margin-inline-start: 1rem; }
+}

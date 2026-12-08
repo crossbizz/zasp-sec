@@ -9,13 +9,21 @@ const labels: Record<RuntimeSessionEvent["class"], Partial<Record<RuntimeSession
 };
 
 export function RuntimeSessionEventRow({ event, onEvidence }: { event: RuntimeSessionEvent; onEvidence?: (event: RuntimeSessionEvent) => void }) {
-  return <li data-runtime-event-id={event.id} data-runtime-evidence-id={event.evidence_id} data-runtime-event-class={event.class}>
-    <p><time dateTime={event.at} data-runtime-event-time={event.at}>{event.at}</time> · <strong>{labels[event.class][event.action]}</strong></p>
-    <p>{event.label}</p>
-    {event.outcome && <OutcomeBadge outcome={event.outcome} />}
-    <p><RuntimeConfidence confidence={event.confidence} /> · Source: {event.source}</p>
-    <p>Sandbox: {event.sandbox_id ?? "Unknown (not recorded)"}</p>
-    {event.sandbox_source_sensor_id && <p>Sandbox source sensor: {event.sandbox_source_sensor_id}</p>}
-    <p>Evidence: {onEvidence ? <a href={`#runtime-evidence-${event.id}`} aria-label={`Open evidence ${event.evidence_id}`} aria-haspopup="dialog" onClick={click => { click.preventDefault(); onEvidence(event); }}>{event.evidence_id}</a> : event.evidence_id} · Event: {event.id}</p>
+  return <li className="runtime-timeline-event" data-runtime-event-id={event.id} data-runtime-evidence-id={event.evidence_id} data-runtime-event-class={event.class}>
+    <div className="runtime-timeline-event__heading">
+      <strong>{labels[event.class][event.action]}</strong>
+      <time dateTime={event.at} data-runtime-event-time={event.at}>{event.at}</time>
+    </div>
+    <p className="runtime-timeline-event__label" title={event.label}>{event.label}</p>
+    <div className="runtime-timeline-event__attribution">
+      <RuntimeConfidence confidence={event.confidence} />
+      {event.outcome && <OutcomeBadge outcome={event.outcome} />}
+      <span>Source: {event.source}</span>
+      <span className="runtime-timeline-event__sandbox" title={event.sandbox_id}>Sandbox: {event.sandbox_id ?? "Unknown (not recorded)"}</span>
+      {event.sandbox_source_sensor_id && <span>Sandbox source sensor: {event.sandbox_source_sensor_id}</span>}
+    </div>
+    {onEvidence ? <a className="runtime-timeline-event__evidence" href={`#runtime-evidence-${event.id}`}
+      aria-label={`Open evidence ${event.evidence_id}`} aria-haspopup="dialog" onClick={click => { click.preventDefault(); onEvidence(event); }}>View evidence</a>
+      : <p className="runtime-session-note">Evidence: <code>{event.evidence_id}</code> · Event: <code>{event.id}</code></p>}
   </li>;
 }

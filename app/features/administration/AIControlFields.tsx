@@ -23,6 +23,36 @@ export function OrganizationFields({ policy, change }: { policy: AISettings["org
   </>;
 }
 
+export function OrganizationPolicySummary({ policy }: { policy: AISettings["organization"] }) {
+  return <dl className="detail-facts ai-policy-summary">
+    <div><dt>Optional AI</dt><dd>{policy.ai_enabled ? "Enabled" : "Off"}</dd></div>
+    <div><dt>Allowed hosting modes</dt><dd>{policy.allowed_modes.map(mode => modeLabels[mode]).join(" · ")}</dd></div>
+    <div><dt>Data residency</dt><dd>{residencyLabels[policy.allowed_residency]}</dd></div>
+    <div><dt>Approved private code</dt><dd>{policy.allow_private_code_egress ? "Sharing allowed" : "Sharing blocked"}</dd></div>
+    <div><dt>Provider data retention</dt><dd>{policy.require_zero_retention ? "Zero retention required" : "Zero retention not required"}</dd></div>
+  </dl>;
+}
+
+export function EnvironmentPolicySummary({ settings }: { settings: AISettings }) {
+  const environment = settings.environment;
+  const capabilities = keysOf(capabilityLabels).filter(key => environment[key]).map(key => capabilityLabels[key]);
+  const content = keysOf(consentLabels).filter(key => environment[key]).map(key => consentLabels[key]);
+  const bindings = keysOf(bindingLabels).filter(key => key !== "tier2_profile" && environment[key]);
+  return <div className="ai-policy-details">
+    <dl className="detail-facts ai-policy-summary">
+      <div><dt>Environment hosting mode</dt><dd>{modeLabels[environment.mode]}</dd></div>
+      {environment.tier2_profile && <div><dt>{bindingLabels.tier2_profile}</dt><dd>{environment.tier2_profile}</dd></div>}
+      <div><dt>Model capabilities</dt><dd>{capabilities.join(" · ") || "None enabled"}</dd></div>
+      <div><dt>Content permissions</dt><dd>{content.join(" · ") || "None enabled"}</dd></div>
+      <div><dt>Monthly budget (nano-credits)</dt><dd>{environment.monthly_budget_nano_credits.toLocaleString("en-US")}</dd></div>
+    </dl>
+    {bindings.length > 0 && <details className="ai-bindings">
+      <summary>Model and credential bindings</summary>
+      <dl className="detail-facts ai-policy-summary">{bindings.map(key => <div key={key}><dt>{bindingLabels[key]}</dt><dd>{environment[key]}</dd></div>)}</dl>
+    </details>}
+  </div>;
+}
+
 function allowedModes(settings: AISettings) {
   const { organization, environment } = settings;
   return organization.allowed_modes.filter(mode => {

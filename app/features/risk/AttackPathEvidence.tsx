@@ -7,6 +7,7 @@ import { RelationshipExplorer } from "./RelationshipExplorer";
 import type { RelationshipReader } from "../../../apps/web/api/relationship-graph";
 import type { AttackPath, BreakOption } from "../../../apps/web/api/generated";
 import { EvidenceGraph, type EvidenceEdge } from "../../components/EvidenceGraph";
+import { Button } from "../../components/ui";
 import type { PathNode, ProductionRiskAPI } from "./api";
 
 function pathNodeLabel(node: PathNode): string {
@@ -20,8 +21,8 @@ function pathNodeLabel(node: PathNode): string {
 }
 
 type Navigation = { activityScope?: ActivityScope; onNavigate?: (path: string) => void };
-export function AttackPathEvidence({ path, nodes, read, ...navigation }: {
-  path: AttackPath; nodes: Readonly<Record<string, PathNode>>; read?: RelationshipReader;
+export function AttackPathEvidence({ path, nodes, read, showDetails = true, ...navigation }: {
+  path: AttackPath; nodes: Readonly<Record<string, PathNode>>; read?: RelationshipReader; showDetails?: boolean;
 } & Navigation) {
   const [selected, setSelected] = useState(path.entry_id);
   const steps = path.node_ids.map(id => ({
@@ -32,11 +33,14 @@ export function AttackPathEvidence({ path, nodes, read, ...navigation }: {
     kind: path.state === "blocked" && path.blocked_edge === index ? "blocked" : "inferred",
   }));
   return <>
-    <p><span className="label">State</span> {path.state}{path.state === "blocked" && ` · blocked edge ${path.blocked_edge}`}</p>
+    {showDetails && <p><span className="label">Path state</span> {path.state}{path.state === "blocked" && ` · blocked edge ${path.blocked_edge}`}</p>}
     {read ? <RelationshipExplorer read={read} rootID={path.entry_id} rootLabel={steps[0].label} focus={{ nodes: steps, edges }} {...navigation} /> :
       <><EvidenceGraph label="Attack path" nodes={steps} edges={edges} selectedID={selected} onSelect={setSelected} />
         <p aria-live="polite"><span className="label">Selected object</span> <code>{selected}</code></p></>}
-    <h3>{read ? "Path evidence" : "Evidence"}</h3><ul>{path.evidence_ids.map(id => <li key={id}><code>{id}</code></li>)}</ul>
+    {showDetails && path.evidence_ids.length > 0 && <details className="risk-detail-disclosure">
+      <summary>Path evidence ({path.evidence_ids.length})</summary>
+      <ul>{path.evidence_ids.map(id => <li key={id}><code>{id}</code></li>)}</ul>
+    </details>}
   </>;
 }
 
@@ -59,15 +63,19 @@ export function FindingRelationshipEvidence({ pathID, agentID, agentName, api, .
   </>;
 }
 
-export function PathBreakOptions({ options, nodes, error }: {
-  options: readonly BreakOption[] | null; nodes: Readonly<Record<string, PathNode>>; error: string | null;
+export function PathBreakOptions({ options, nodes, error, onRetry }: {
+  options: readonly BreakOption[] | null; nodes: Readonly<Record<string, PathNode>>; error: string | null; onRetry: () => void;
 }) {
-  return <section aria-label="Break path"><h3>Break path</h3>
-    {error ? <p role="alert">{error}</p> : options === null ? <p role="status">Loading break options…</p>
+  return <section className="risk-detail-section" aria-label="Break path"><h3>Break path</h3>
+    {error ? <div className="risk-detail-feedback"><p role="alert">{error}</p><Button type="button" onClick={onRetry}>Retry break options</Button></div>
+      : options === null ? <p role="status">Loading break options…</p>
       : options.length === 0 ? <p>No deterministic break options are available.</p>
-      : options.map(option => <details key={option.kind + option.target_id}>
+      : options.map(option => <details className="risk-detail-disclosure" key={option.kind + option.target_id}>
         <summary>{option.rank}. {option.kind === "remove_node" ? "Remove node" : "Enforce policy"} at {nodes[option.target_id]?.name ?? option.target_id}</summary>
-        <dl><dt>Target</dt><dd><code>{option.target_id}</code></dd><dt>Supporting evidence</dt><dd><code>{option.evidence_id}</code></dd></dl>
+        <dl className="detail-facts">
+          <div><dt>Target</dt><dd><code>{option.target_id}</code></dd></div>
+          <div><dt>Supporting evidence</dt><dd><code>{option.evidence_id}</code></dd></div>
+        </dl>
       </details>)}
   </section>;
 }

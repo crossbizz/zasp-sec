@@ -50,25 +50,25 @@ export function RuntimeSessionEvidence({ target, api }: { target: RuntimeEvidenc
   }, [query]);
   const current = load?.query === query ? load : null;
   if (!current) return <LoadingState label="Loading evidence metadata…" />;
-  if (current.error || !current.event) return <div role="alert"><p>Evidence metadata could not be loaded. It may be unavailable or outside your current authorization.</p><Button onClick={() => setAttempt(value => value + 1)}>Retry evidence metadata</Button></div>;
+  if (current.error || !current.event) return <div className="runtime-evidence-error" role="alert"><p>Evidence metadata could not be loaded. It may be unavailable or outside your current authorization.</p><Button onClick={() => setAttempt(value => value + 1)}>Retry evidence metadata</Button></div>;
   const event = current.event;
-  return <section id={`runtime-evidence-${event.id}`} aria-label="Canonical evidence metadata">
-    <p>{event.label}</p>
-    <dl>
-      <dt>Evidence reference</dt><dd>{event.evidence_id}</dd>
-      <dt>Canonical event</dt><dd>{event.id}</dd>
-      <dt>Event type</dt><dd>{event.class} / {event.action}</dd>
-      <dt>Source</dt><dd>{event.source}</dd>
-      {event.outcome && <><dt>Observed outcome</dt><dd><OutcomeBadge outcome={event.outcome} /></dd></>}
-      <dt>Correlation confidence</dt><dd><RuntimeConfidence confidence={event.confidence} /></dd>
-      <dt>Agent</dt><dd>{event.agent_id ?? "Unknown"}</dd>
-      <dt>Session</dt><dd>{event.session_id ?? "Unattributed collection"}</dd>
-      <dt>Sandbox</dt><dd>{event.sandbox_id ?? "Unknown (not recorded)"}</dd>
-      {event.sandbox_source_sensor_id && <><dt>Sandbox source sensor</dt><dd>{event.sandbox_source_sensor_id}</dd></>}
-      <dt>Canonical event time</dt><dd><time dateTime={event.at}>{event.at}</time></dd>
-      <dt>Projection time</dt><dd><time dateTime={event.projected_at}><Time value={event.projected_at} /></time></dd>
+  return <section className="runtime-evidence-detail" id={`runtime-evidence-${event.id}`} aria-label="Canonical evidence metadata">
+    <h3 className="runtime-evidence-detail__label">{event.label}</h3>
+    <dl className="detail-facts runtime-evidence-detail__facts">
+      <div><dt>Evidence reference</dt><dd><code>{event.evidence_id}</code></dd></div>
+      <div><dt>Canonical event</dt><dd><code>{event.id}</code></dd></div>
+      <div><dt>Event type</dt><dd>{event.class} / {event.action}</dd></div>
+      <div><dt>Source</dt><dd>{event.source}</dd></div>
+      {event.outcome && <div><dt>Observed outcome</dt><dd><OutcomeBadge outcome={event.outcome} /></dd></div>}
+      <div><dt>Correlation confidence</dt><dd><RuntimeConfidence confidence={event.confidence} /></dd></div>
+      <div><dt>Agent</dt><dd>{event.agent_id ? <code>{event.agent_id}</code> : "Unknown"}</dd></div>
+      <div><dt>Session</dt><dd>{event.session_id ? <code>{event.session_id}</code> : "Unattributed collection"}</dd></div>
+      <div className={event.sandbox_id && event.sandbox_id.length > 48 ? "runtime-evidence-detail__wide-value" : undefined}><dt>Sandbox</dt><dd>{event.sandbox_id ? <code>{event.sandbox_id}</code> : "Unknown (not recorded)"}</dd></div>
+      {event.sandbox_source_sensor_id && <div><dt>Sandbox source sensor</dt><dd><code>{event.sandbox_source_sensor_id}</code></dd></div>}
+      <div><dt>Canonical event time</dt><dd><time dateTime={event.at}>{event.at}</time></dd></div>
+      <div><dt>Projection time</dt><dd><Time value={event.projected_at} /></dd></div>
     </dl>
-    <p>Raw archive content is not included in this view.</p>
-    {(event.class === "credential" || (event.class === "policy" && event.source !== "gateway")) && <p>This is a source observation, not proof of credential ownership or policy enforcement.</p>}
+    <p className="runtime-session-note">Raw archive content is not included in this view.</p>
+    {(event.class === "credential" || (event.class === "policy" && event.source !== "gateway")) && <p className="runtime-session-note">This is a source observation, not proof of credential ownership or policy enforcement.</p>}
   </section>;
 }

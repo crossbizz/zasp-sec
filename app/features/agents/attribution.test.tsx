@@ -63,7 +63,8 @@ describe("inventory attribution", () => {
     const updateAgent = vi.fn(async (_id: string, _version: number, input: { owner: string; team: string; tags: readonly string[] }) => ({ agent: { ...value, ...input, management_state: "managed" as const, version: 2, attribution: { ...full, suggested_owner: null, suggested_team: null } }, audit_id: ids.evidence }));
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={agentsAPI(value, updateAgent as never)} canWrite onNavigate={() => undefined} /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Open order-support-assistant" }));
-    expect(await screen.findByLabelText("Owner")).toHaveValue("");
+    await user.click(await screen.findByRole("tab", { name: "Ownership" }));
+    expect(screen.getByLabelText("Owner")).toHaveValue("");
     await user.click(screen.getByRole("button", { name: "Assign suggested owner" }));
     // Nothing is saved by the button: it fills the two fields.
     expect(updateAgent).not.toHaveBeenCalled();
@@ -71,9 +72,12 @@ describe("inventory attribution", () => {
     expect(screen.getByLabelText("Team")).toHaveValue("Customer Platform");
     await user.click(screen.getByRole("button", { name: "Save ownership" }));
     await waitFor(() => expect(updateAgent).toHaveBeenCalledWith(ids.agent, 1, { owner: "dana.reyes@example.com", team: "Customer Platform", tags: [] }, expect.stringMatching(/^agent_/)));
-    expect(await screen.findByText("dana.reyes@example.com · Customer Platform")).toBeVisible();
     // Once assigned there is no suggestion left to assign.
     await waitFor(() => expect(screen.queryByRole("button", { name: "Assign suggested owner" })).not.toBeInTheDocument());
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    const summary = screen.getByRole("region", { name: "Record summary" });
+    expect(within(summary).getByText("dana.reyes@example.com")).toBeVisible();
+    expect(within(summary).getByText("Customer Platform")).toBeVisible();
   });
 
   it("leaves the team to the person when only an owner is suggested, and calls a CODEOWNERS owner a named owner", async () => {
@@ -81,6 +85,7 @@ describe("inventory attribution", () => {
     const codeowners: Attribution = { location: { kind: "github_repository", id: "acme/alpha", label: "acme/alpha" }, integration: { id: ids.integration, name: "GitHub" }, creator: { identity: "@acme/platform", created_at: null, source: "codeowners" }, suggested_owner: { value: "@acme/platform", source: "codeowners" }, suggested_team: null };
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={agentsAPI(agent(codeowners, { provider: "github", source_kind: "github_agent_project", discovery: { method: "inferred", platform: "github_repository", signals: ["manifest:mcp_config"] } }))} canWrite onNavigate={() => undefined} /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Open order-support-assistant" }));
+    await user.click(await screen.findByRole("tab", { name: "Ownership" }));
     const section = await screen.findByRole("region", { name: "Location and creator" });
     expect(within(section).getByText("Named owner").nextElementSibling).toHaveTextContent("@acme/platform, from the repository's CODEOWNERS file");
     expect(within(section).queryByText("Created by")).not.toBeInTheDocument();
@@ -95,6 +100,7 @@ describe("inventory attribution", () => {
     const tenant: Attribution = { location: { kind: "salesforce_org", id: "00D5g000004C9ACEA0", label: "Acme Sales" }, integration: { id: ids.integration, name: "Salesforce" }, creator: null, suggested_owner: null, suggested_team: null };
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={agentsAPI(agent(tenant, { provider: "salesforce", source_kind: "salesforce_agent", discovery: { method: "provider_api", platform: "agentforce", signals: [] } }))} canWrite onNavigate={() => undefined} /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Open order-support-assistant" }));
+    await user.click(await screen.findByRole("tab", { name: "Ownership" }));
     const section = await screen.findByRole("region", { name: "Location and creator" });
     expect(within(section).getByText("Location").nextElementSibling).toHaveTextContent("Salesforce org Acme Sales (00D5g000004C9ACEA0)");
     expect(within(section).getByText("Created by").nextElementSibling).toHaveTextContent("Not reported by the provider");
@@ -115,7 +121,9 @@ describe("inventory attribution", () => {
     expect(locationLabel(agent())).toBe("");
     render(<APIProvider><ProductionAgentSecurityView path="/discovery/assets" api={agentsAPI(agent())} onNavigate={() => undefined} /></APIProvider>);
     await user.click(await screen.findByRole("button", { name: "Open order-support-assistant" }));
-    expect(await screen.findByText("Canonical record")).toBeVisible();
+    await user.click(await screen.findByRole("tab", { name: "Evidence" }));
+    await user.click(screen.getByText("Record identifiers"));
+    expect(screen.getByText("Canonical record")).toBeVisible();
     expect(screen.queryByRole("region", { name: "Location and creator" })).not.toBeInTheDocument();
   });
 });

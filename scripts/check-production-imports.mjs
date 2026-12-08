@@ -24,6 +24,7 @@ const allowedExactSources = new Set([
   "app/features/sensors/EndpointPolicyCohort.tsx",
   "app/features/sensors/ManagedDeployments.tsx",
   "app/features/sensors/api.ts",
+  "app/features/sensors/sensor-enrollment.css",
   // API-backed production views that live beside the demo views of the same
   // feature. Each imports only the API client, decoders and shared UI.
   "app/features/guardrails/ProductionGuardrailsView.tsx",
@@ -33,6 +34,7 @@ const allowedExactSources = new Set([
   "app/features/guardrails/CalibrationExports.tsx",
   "app/features/guardrails/CalibrationChart.tsx",
   "app/features/guardrails/calibration-api.ts",
+  "app/features/guardrails/guardrail-rules.css",
   "app/features/tools/DeploymentReviews.tsx",
   "app/features/tools/MCPServersView.tsx",
   "app/features/tools/EndpointMCPUsage.tsx",
@@ -43,6 +45,7 @@ const allowedExactSources = new Set([
   "app/features/tools/SkillScannerPanel.tsx",
   "app/features/tools/AutomaticSkillScans.tsx",
   "app/features/tools/SkillRuleLabel.tsx",
+  "app/features/tools/local-scan-help.css",
   // The download view reads the release metadata staged by the operator.
   "app/features/tools/CLIReleaseDownloads.tsx",
   "app/features/tools/cli-release-pin.json",

@@ -70,11 +70,12 @@ function EvidenceList({ api, selector, scope }: { api: CoverageAPI; selector: Ev
   const fromSource = "source_kind" in selector;
   return <ProtectedRead load={load}>{page => <>
     {!page.items.length && <p>No mapped evidence is available for this selection in this Environment.</p>}
-    {page.items.length > 0 && <ul aria-label="Mapped evidence">{page.items.map(row => {
+    {page.items.length > 0 && <ul className="coverage-evidence-list" aria-label="Mapped evidence">{page.items.map(row => {
       const target = referenceLink(row, scope);
       const key = [row.framework, row.edition, row.upstream_id, row.source_kind, row.source_id, row.rule, row.rule_version, row.evidence_kind, row.occurred_at].join("/");
       return <li key={key}>
-        <strong>{evidenceNames[row.evidence_kind]}</strong> · {row.rule} ({row.rule_version}) · <Time value={row.occurred_at} />{" "}
+        <div className="coverage-evidence-summary"><strong>{evidenceNames[row.evidence_kind]}</strong><Time value={row.occurred_at} /></div>
+        <div className="coverage-evidence-rule">{row.rule} ({row.rule_version})</div>
         {fromSource ? <a className="evidence-reference-link" href={catalogLink(row, scope)}>{frameworkLabel(row.framework)} {row.edition} · {row.upstream_id}</a> :
           target ? <a className="evidence-reference-link" href={target.href}>{target.label}</a> : <span>Decision <code>{row.source_id}</code> · linked product session unavailable</span>}
         {row.manifest_digest && <details><summary>Skill manifest digest</summary><code>{row.manifest_digest}</code></details>}
@@ -91,7 +92,7 @@ export function SourceFrameworkEvidence({ client, scope, kind, id }: {
   const [open, setOpen] = useState(false);
   const api = useMemo(() => frameworkCoverageAPI(client), [client]);
   const selector = useMemo(() => ({ source_kind: kind, source_id: id }), [kind, id]);
-  return <section aria-label="Framework references"><Button aria-expanded={open} onClick={() => setOpen(!open)}>
+  return <section className="coverage-source-references" aria-label="Framework references"><Button aria-expanded={open} onClick={() => setOpen(!open)}>
     {open ? "Hide framework references" : "View framework references"}
   </Button>{open && <EvidenceList key={kind + id} api={api} selector={selector} scope={scope} />}</section>;
 }
@@ -240,10 +241,10 @@ function ControlRow({ row, api, scope, selector, initialOpen, exportable, create
   const counts = Object.entries(row.evidence_counts).filter(([, n]) => n > 0);
   const current = Boolean(row.last_verified_at && Date.parse(asOf) - Date.parse(row.last_verified_at) <= 30 * 86400000);
   return <><tr className="coverage-control-row">
-    <th scope="row"><Button className="coverage-control-toggle" variant="ghost" aria-expanded={open} aria-controls={open ? detailID : undefined}
+    <th scope="row"><Button type="button" className="coverage-control-toggle" variant="ghost" aria-expanded={open} aria-controls={open ? detailID : undefined}
       aria-label={c.upstream_id + " · " + c.title} onClick={() => setOpen(!open)}>
+      <span className="coverage-control-label"><span className="coverage-upstream-id">{c.upstream_id}</span><span className="coverage-title">{c.title}</span></span>
       <ChevronDown size={16} aria-hidden="true" />
-      <span><span className="coverage-upstream-id">{c.upstream_id}</span><span className="coverage-title">{c.title}</span></span>
     </Button></th>
     <td><span className="coverage-mobile-label" aria-hidden="true">Applicability</span><Badge tone={c.applicability === "applicable" ? "info" : "neutral"}>{applicabilityNames[c.applicability]}</Badge></td>
     <td><span className="coverage-mobile-label" aria-hidden="true">Mapped evidence</span>{counts.length ? counts.map(([kind, count]) => <div key={kind}>{evidenceNames[kind as EvidenceKind]} · {count}</div>) : <span className="coverage-muted">Unknown — no mapped evidence</span>}</td>
@@ -253,10 +254,18 @@ function ControlRow({ row, api, scope, selector, initialOpen, exportable, create
   </tr>{open && <tr className="coverage-detail-row"><td colSpan={4}><section id={detailID} aria-label={c.upstream_id + " details"} className="coverage-details">
     <div className="coverage-tags"><Badge>{entryKinds[c.kind]}</Badge>{c.status === "retired" && <Badge>Retired</Badge>}{c.parent_id && <span>Parent {c.parent_id}</span>}</div>
     <dl className="coverage-facts"><div><dt>Owner</dt><dd>{c.owner}</dd></div><div><dt>Scope</dt><dd>{c.scope}</dd></div><div><dt>Applicability rationale</dt><dd>{c.rationale}</dd></div></dl>
-    <FrameworkSurfaceReview scope={c.scope} applicability={c.applicability} />
-    <p><a className="evidence-reference-link" href={c.source_url} target="_blank" rel="noreferrer">{imported ? "Reference supplied by your organization" : "Upstream reference"}</a> · {c.attribution} · {c.license}</p>
-    <details><summary>Catalog source digest</summary><p>{digestNames[c.digest_basis]}</p><code>{c.source_digest}</code></details>
-    <EvidenceList api={api} selector={target} scope={scope} />
-    {!selector.upstream_id && create && <Button disabled={!exportable} onClick={() => create(target)}>Export {c.upstream_id} evidence</Button>}
+    <div className="coverage-detail-columns">
+      <div className="coverage-detail-group">
+        <h3>Catalog reference</h3>
+        <p><a className="evidence-reference-link" href={c.source_url} target="_blank" rel="noreferrer">{imported ? "Reference supplied by your organization" : "Upstream reference"}</a><span className="coverage-reference-credit">{c.attribution} · {c.license}</span></p>
+        <FrameworkSurfaceReview scope={c.scope} applicability={c.applicability} />
+        <details><summary>Catalog source digest</summary><p>{digestNames[c.digest_basis]}</p><code>{c.source_digest}</code></details>
+      </div>
+      <div className="coverage-detail-group">
+        <h3>Mapped evidence</h3>
+        <EvidenceList api={api} selector={target} scope={scope} />
+        {!selector.upstream_id && create && <Button disabled={!exportable} onClick={() => create(target)}>Export {c.upstream_id} evidence</Button>}
+      </div>
+    </div>
   </section></td></tr>}</>;
 }

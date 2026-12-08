@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { APITransportError, requireAPIData, type APIClient } from "../../../apps/web/api/client";
 import type { RuntimeSession, RuntimeSessionPage, RuntimeSessionSearchStatus } from "../../../apps/web/api/generated";
 import { decodeRuntimeSessionPage } from "../../../apps/web/api/runtime-session-decoders";
 import { activityLink, type ActivityScope } from "../../domain/activity-links";
-import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeader, Select } from "../../components/ui";
+import { Badge, Button, Card, Drawer, EmptyState, Field, LoadingState, PageHeader, Select } from "../../components/ui";
 import { SessionsComplianceView } from "./SessionsComplianceView";
 import { createRuntimeSessionTimelineAPI, RuntimeSessionTimeline, verifyRuntimeSessionScope, type RuntimeSessionTimelineAPI, type RuntimeSessionActivity } from "./RuntimeSessionTimeline";
 import { createRuntimeSessionEvidenceAPI, type RuntimeSessionEvidenceAPI } from "./RuntimeSessionEvidence";
-import { InlineSessionDetail } from "./InlineSessionDetail";
 import { Time } from "../../components/time";
+import "./runtime-sessions.css";
 
 const textSelectors = [
   ["agent_id", "Agent ID", 40], ["principal_id", "Principal ID", 40],
@@ -18,6 +18,10 @@ const textSelectors = [
   ["domain", "Domain", 253], ["credential_id", "Credential ID", 40], ["resource", "Resource", 4096],
 ] as const;
 type TextSelector = typeof textSelectors[number][0];
+const primarySelectors = textSelectors.filter(([key]) => key === "agent_id" || key === "process");
+const additionalSelectors = textSelectors.filter(([key]) => key !== "agent_id" && key !== "process");
+const confidenceLevels = ["exact", "strong", "probable", "unattributed"] as const;
+const confidenceTones = { exact: "success", strong: "info", probable: "warning", unattributed: "neutral" } as const;
 export type RuntimeSessionFilters = Partial<Record<TextSelector | "from" | "to", string>> & { decision?: "allow" | "monitor" | "block" };
 export interface RuntimeSessionsAPI {
   list(filters: RuntimeSessionFilters, cursor: string | null, signal: AbortSignal): Promise<RuntimeSessionPage>;
@@ -42,7 +46,11 @@ export function ProductionSessionsView({ client, enableInvestigation = false, ca
   const timelineAPI = useMemo(() => createRuntimeSessionTimelineAPI(client, activityScope), [client, activityScope]);
   const evidenceAPI = useMemo(() => createRuntimeSessionEvidenceAPI(client), [client]);
   const activity = activityScope && onNavigate ? { scope: activityScope, canReadRuns, onNavigate } : undefined;
-  if (selectedID) return <div className="page"><PageHeader title="Runtime session detail" description="Exact activity record in the selected scope." /><p>Session <code>{selectedID}</code></p>{onNavigate && <Button onClick={() => onNavigate("/investigate/sessions")}>All sessions</Button>}<RuntimeSessionTimeline key={selectedID} id={selectedID} enableInvestigation={enableInvestigation} api={timelineAPI} evidenceAPI={evidenceAPI} activity={activity} /></div>;
+  if (selectedID) return <div className="page runtime-session-detail">
+    <PageHeader title="Runtime session detail" actions={onNavigate && <Button onClick={() => onNavigate("/investigate/sessions")}>All sessions</Button>} />
+    <p className="runtime-session-reference"><span>Session ID</span> <code>{selectedID}</code></p>
+    <RuntimeSessionTimeline key={selectedID} id={selectedID} enableInvestigation={enableInvestigation} api={timelineAPI} evidenceAPI={evidenceAPI} activity={activity} />
+  </div>;
   return <>
     <div className="page session-types" aria-label="Session types">
       <Button aria-pressed={surface === "runtime"} onClick={() => setSurface("runtime")}>Agent runtime</Button>
@@ -61,6 +69,7 @@ export function RuntimeSessionsView({ api, timelineAPI, evidenceAPI, activity, e
   const [query, setQuery] = useState<Query>({ filters: {}, cursor: null, page: 1 });
   const [load, setLoad] = useState<Load | null>(null);
   const [selection, setSelection] = useState<{ id: string; query: Query; api: RuntimeSessionsAPI } | null>(null);
+  const additionalFilters = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const controller = new AbortController();
     queueMicrotask(() => {
@@ -78,6 +87,10 @@ export function RuntimeSessionsView({ api, timelineAPI, evidenceAPI, activity, e
   const current = load?.api === api && load.query === query ? load : null;
   const page = current?.page;
   const loading = !current;
+  const additionalFilterCount = additionalSelectors.filter(([key]) => Boolean(query.filters[key])).length +
+    Number(Boolean(query.filters.from)) + Number(Boolean(query.filters.to));
+  const renderSelector = ([key, label, maximum]: typeof textSelectors[number]) =>
+    <Field key={key} label={label} value={draft[key] ?? ""} maxLength={maximum} onChange={event => setDraft({ ...draft, [key]: event.target.value })} />;
   const search = () => {
     try {
       const filters: RuntimeSessionFilters = {};
@@ -90,66 +103,116 @@ export function RuntimeSessionsView({ api, timelineAPI, evidenceAPI, activity, e
       if (filters.from && filters.to && Date.parse(filters.from) > Date.parse(filters.to)) throw new Error();
       setFilterError(null);
       setQuery({ filters, cursor: null, page: 1 });
-    } catch { setFilterError("Enter a valid UTC time range with From no later than To."); }
+    } catch {
+      setFilterError("Enter a valid UTC time range with From no later than To.");
+      if (additionalFilters.current) additionalFilters.current.open = true;
+    }
   };
-  return <div className="page">
-    <PageHeader title="Runtime session investigations" description="Search observed agent activity in this authorized scope. Unknown attribution stays explicit." />
-    <Card title="Structured filters">
-      <form onSubmit={event => { event.preventDefault(); search(); }}>
-        <div className="dashboard-grid">
-          {textSelectors.map(([key, label, maximum]) => <Field key={key} label={label} value={draft[key] ?? ""} maxLength={maximum} onChange={event => setDraft({ ...draft, [key]: event.target.value })} />)}
+  return <div className="page runtime-sessions">
+    <PageHeader title="Runtime session investigations" description="Search observed agent activity in this scope." />
+    <Card>
+      <form className="runtime-session-filters" aria-label="Session filters" onSubmit={event => { event.preventDefault(); search(); }}>
+        <div className="runtime-session-filters__fields">
+          {primarySelectors.map(renderSelector)}
           <Select label="Decision" value={draft.decision ?? ""} onChange={event => setDraft({ ...draft, decision: event.target.value })}>
-            <option value="">Any observed decision</option><option value="allow">Allow</option><option value="monitor">Monitor</option><option value="block">Block</option>
+            <option value="">Any decision</option><option value="allow">Allow</option><option value="monitor">Monitor</option><option value="block">Block</option>
           </Select>
-          <Field label="From (UTC)" type="datetime-local" step="1" value={draft.from ?? ""} onChange={event => setDraft({ ...draft, from: event.target.value })} />
-          <Field label="To (UTC)" type="datetime-local" step="1" value={draft.to ?? ""} onChange={event => setDraft({ ...draft, to: event.target.value })} />
         </div>
-        <p>All filters must match the same observed event. Counts describe the whole investigation. Unobserved metadata cannot match a filter.</p>
+        <details className="runtime-session-disclosure" ref={additionalFilters}>
+          <summary>More filters{additionalFilterCount > 0 && <span> ({additionalFilterCount} applied)</span>}</summary>
+          <div className="runtime-session-filters__fields">
+            {additionalSelectors.map(renderSelector)}
+            <Field label="From (UTC)" type="datetime-local" step="1" value={draft.from ?? ""} onChange={event => setDraft({ ...draft, from: event.target.value })} />
+            <Field label="To (UTC)" type="datetime-local" step="1" value={draft.to ?? ""} onChange={event => setDraft({ ...draft, to: event.target.value })} />
+          </div>
+        </details>
+        <p className="runtime-session-note">Filters match observed fields on the same event. Counts cover the whole investigation.</p>
         {filterError && <p role="alert">{filterError}</p>}
-        <Button type="submit">Search sessions</Button>
-        <Button type="button" onClick={() => { setDraft({}); setFilterError(null); setQuery({ filters: {}, cursor: null, page: 1 }); }}>Clear filters</Button>
+        <div className="button-row">
+          <Button variant="primary" type="submit">Search sessions</Button>
+          <Button variant="ghost" type="button" onClick={() => { setDraft({}); setFilterError(null); setQuery({ filters: {}, cursor: null, page: 1 }); }}>Clear filters</Button>
+        </div>
       </form>
     </Card>
     {loading && <LoadingState label="Searching runtime sessions…" />}
     {current?.error && <div role="alert"><p>Runtime sessions could not be loaded. Results are unavailable, not empty.</p><Button onClick={() => setQuery({ ...query })}>Retry runtime search</Button></div>}
     {page && <>
       {page.search ? <SearchCheckpoint status={page.search} /> : <p role="alert">Indexing status is unavailable. Search completeness is unknown.</p>}
-      {page.items.length === 0 ? <EmptyState title="No matching runtime sessions" description="No indexed events matched these filters. Check indexing status and collection coverage before drawing conclusions." /> : page.items.map(item => <RuntimeSessionSummary key={item.id} item={item} scope={activity?.scope} onSelect={timelineAPI ? () => setSelection({ id: item.id, query, api }) : undefined} />)}
-      <nav className="table-pagination" aria-label="Runtime session pages">
-        <Button disabled={loading || query.page === 1} onClick={() => setQuery({ ...query, cursor: null, page: 1 })}>First session page</Button>
-        <span>Page {query.page}</span>
-        <Button disabled={loading || !page.page_info.has_more} onClick={() => setQuery({ ...query, cursor: page.page_info.next_cursor, page: query.page + 1 })}>Next session page</Button>
-      </nav>
-      <p>Pages are not a snapshot. Newly indexed activity may change results; start again from the first page to refresh.</p>
+      <section className="runtime-session-result-panel" aria-label="Session results">
+        <h2>Session results</h2>
+        {page.items.length === 0 ? <EmptyState title="No matching runtime sessions" description="No indexed events matched these filters." />
+          : <ul className="runtime-session-results" aria-label="Runtime session results">
+            {page.items.map(item => <RuntimeSessionSummary key={item.id} item={item} scope={activity?.scope} onSelect={timelineAPI ? () => setSelection({ id: item.id, query, api }) : undefined} />)}
+          </ul>}
+        <nav className="table-pagination" aria-label="Runtime session pages">
+          <Button disabled={loading || query.page === 1} onClick={() => setQuery({ ...query, cursor: null, page: 1 })}>First session page</Button>
+          <span>Page {query.page}</span>
+          <Button disabled={loading || !page.page_info.has_more} onClick={() => setQuery({ ...query, cursor: page.page_info.next_cursor, page: query.page + 1 })}>Next session page</Button>
+        </nav>
+      </section>
+      <p className="runtime-session-note">Newly indexed activity may change results. Return to the first page to refresh.</p>
     </>}
-    {selection && selection.query === query && selection.api === api && timelineAPI && <InlineSessionDetail title="Runtime timeline" onClose={() => setSelection(null)}><RuntimeSessionTimeline key={selection.id} id={selection.id} enableInvestigation={enableInvestigation} api={timelineAPI} evidenceAPI={evidenceAPI} activity={activity} /></InlineSessionDetail>}
+    {selection && selection.query === query && selection.api === api && timelineAPI && <Drawer open title="Runtime timeline"
+      headerMeta={selection.id === "unattributed" ? "Unattributed evidence" : <code>{selection.id}</code>} onClose={() => setSelection(null)}>
+      <RuntimeSessionTimeline key={selection.id} id={selection.id} enableInvestigation={enableInvestigation} api={timelineAPI} evidenceAPI={evidenceAPI} activity={activity} />
+    </Drawer>}
   </div>;
 }
 
 function SearchCheckpoint({ status }: { status: RuntimeSessionSearchStatus }) {
   const label = { empty: "No indexing checkpoints yet", catching_up: "Indexing is catching up", blocked: "Some indexing work is quarantined", current: "Known indexing work is current" }[status.state];
   const count = (value: number, capped: boolean) => `${value.toLocaleString("en-US")}${capped ? "+" : ""}`;
-  return <Card title="Search indexing status">
-    <p><Badge tone={status.state === "blocked" || status.state === "catching_up" ? "warning" : "neutral"}>{label}</Badge></p>
-    <p>{count(status.pending_batches, status.pending_batches_capped)} pending batches · {count(status.quarantined_batches, status.quarantined_batches_capped)} quarantined batches</p>
-    <p>Checked <time dateTime={status.checked_at}><Time value={status.checked_at} /></time>{status.last_indexed_at && <> · Last indexed <time dateTime={status.last_indexed_at}><Time value={status.last_indexed_at} /></time></>}</p>
-    {status.oldest_pending_at && <p>Oldest pending batch: <time dateTime={status.oldest_pending_at}><Time value={status.oldest_pending_at} /></time></p>}
-    <p>Observed metadata only. Checkpoints do not establish complete collection, complete selector coverage, or current provider health.</p>
-  </Card>;
+  return <section className="runtime-search-checkpoint" aria-label="Search indexing status">
+    <div className="runtime-search-checkpoint__status">
+      <Badge tone={status.state === "blocked" || status.state === "catching_up" ? "warning" : "neutral"}>{label}</Badge>
+      <span>{count(status.pending_batches, status.pending_batches_capped)} pending batches · {count(status.quarantined_batches, status.quarantined_batches_capped)} quarantined batches</span>
+    </div>
+    <p className="runtime-session-note">Observed metadata only. Checkpoints measure known indexing work.</p>
+    <details className="runtime-session-disclosure">
+      <summary>Checkpoint details</summary>
+      <dl className="runtime-session-facts">
+        <div><dt>Checked</dt><dd><Time value={status.checked_at} /></dd></div>
+        {status.last_indexed_at && <div><dt>Last indexed</dt><dd><Time value={status.last_indexed_at} /></dd></div>}
+        {status.oldest_pending_at && <div><dt>Oldest pending batch</dt><dd><Time value={status.oldest_pending_at} /></dd></div>}
+      </dl>
+      <p className="runtime-session-note">Checkpoints do not establish collection coverage or provider health.</p>
+    </details>
+  </section>;
 }
 
 function RuntimeSessionSummary({ item, scope, onSelect }: { item: RuntimeSession; scope?: ActivityScope; onSelect?: () => void }) {
-  const title = item.kind === "unattributed" ? "Unattributed evidence" : scope
-    ? <a href={activityLink({ kind: "session", id: item.id }, scope)} aria-label={`Open session ${item.id}`}>{item.id}</a>
-    : item.id;
-  return <Card title={title} action={onSelect && <Button aria-label={`Open runtime timeline ${item.id}`} onClick={onSelect}>View timeline</Button>}>
-    {item.kind === "unattributed" && <p>This is an evidence collection, not an inferred agent session.</p>}
-    <p>{item.agent_id ?? "Unknown or multiple agents"} · Principal: {item.principal_id ?? "Unknown"}</p>
-    <p>{item.event_count.toLocaleString("en-US")} canonical events</p>
-    <p>{(["exact", "strong", "probable", "unattributed"] as const).map(confidence => <Badge key={confidence} tone={confidence === "exact" ? "success" : confidence === "strong" ? "info" : confidence === "probable" ? "warning" : "neutral"}>{confidence}: {item.confidence_counts[confidence].toLocaleString("en-US")}</Badge>)}</p>
-    <p>First event <time dateTime={item.first_event_at}><Time value={item.first_event_at} /></time> · Last event <time dateTime={item.last_event_at}><Time value={item.last_event_at} /></time></p>
-    <p>Summary projected <time dateTime={item.projected_at}><Time value={item.projected_at} /></time></p>
-  </Card>;
+  const unattributed = item.kind === "unattributed";
+  const title = unattributed ? "Unattributed evidence" : scope
+    ? <a href={activityLink({ kind: "session", id: item.id }, scope)} aria-label={`Open session ${item.id}`}><code>{item.id}</code></a>
+    : <code>{item.id}</code>;
+  return <li className="runtime-session-row">
+    <div className="runtime-session-row__summary">
+      <div className="runtime-session-row__identity">
+        <h3>{title}</h3>
+        {!item.agent_id && <p className="runtime-session-note">Unknown or multiple agents</p>}
+      </div>
+      <div className="runtime-session-row__events">
+        <p>{item.event_count.toLocaleString("en-US")} canonical events</p>
+        <div className="runtime-session-row__confidence">
+          {confidenceLevels.filter(confidence => item.confidence_counts[confidence] > 0).map(confidence =>
+            <Badge key={confidence} tone={confidenceTones[confidence]}>{confidence}: {item.confidence_counts[confidence].toLocaleString("en-US")}</Badge>)}
+        </div>
+      </div>
+      <div className="runtime-session-row__latest"><span>Last event</span><Time value={item.last_event_at} /></div>
+      {onSelect && <Button aria-label={`Open runtime timeline ${item.id}`} onClick={onSelect}>View timeline</Button>}
+    </div>
+    <details className="runtime-session-disclosure">
+      <summary>{unattributed ? "Collection metadata" : "Session metadata"}</summary>
+      {unattributed && <p className="runtime-session-note">This collection groups evidence without inferring a shared session.</p>}
+      <dl className="runtime-session-facts">
+        <div><dt>Agent ID</dt><dd>{item.agent_id ? <code>{item.agent_id}</code> : "Unknown"}</dd></div>
+        <div><dt>Principal ID</dt><dd>{item.principal_id ? <code>{item.principal_id}</code> : "Unknown"}</dd></div>
+        <div><dt>First event</dt><dd><Time value={item.first_event_at} /></dd></div>
+        <div><dt>Summary projected</dt><dd><Time value={item.projected_at} /></dd></div>
+        <div><dt>Confidence breakdown</dt><dd>{confidenceLevels.map(confidence => `${confidence}: ${item.confidence_counts[confidence].toLocaleString("en-US")}`).join(" · ")}</dd></div>
+      </dl>
+    </details>
+  </li>;
 }
 
 function utcInput(value: string): string {

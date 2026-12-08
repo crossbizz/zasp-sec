@@ -78,6 +78,7 @@ describe("production scoped activity navigation", () => {
     const view = render(<ZaspProductionApp />);
     expect(await screen.findByRole("heading", { name: "Risk exception approvals" })).toBeVisible();
     const row = await screen.findByRole("row", { name: /Scoped dependency finding.*Pending independent review/ });
+    await userEvent.click(within(row).getByText("Evidence and occurrence"));
     expect(within(row).getByText(evidenceID)).toBeVisible();
     expect(detailRequests).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Next requests" }));
@@ -87,6 +88,7 @@ describe("production scoped activity navigation", () => {
     expect(new URL(link.getAttribute("href") ?? "", window.location.origin).searchParams.get("occurrence_id")).toBe(occurrenceID);
     await userEvent.click(link);
     const drawer = await screen.findByRole("dialog", { name: finding.title });
+    expect(within(drawer).getByRole("tab", { name: "Evidence" })).toHaveAttribute("aria-selected", "true");
     expect(within(drawer).getByText(/Migrate the approved scope/)).toBeVisible();
     expect(Boolean(within(drawer).queryByRole("button", { name: "Approve exception" }))).toBe(reviewer);
     expect(detailRequests).toEqual([`/api/v1/findings/${findingID}`]);
@@ -301,25 +303,30 @@ describe("production scoped activity navigation", () => {
         throw new Error(`Unexpected inventory route request ${path}`);
       });
       const view = render(<ZaspProductionApp />);
+      const checkRecord = async () => {
+        const drawer = await screen.findByRole("dialog", { name }, { timeout: 3000 });
+        expect(within(drawer).getByRole("heading", { name: "Record summary" })).toBeVisible();
+        await userEvent.click(within(drawer).getByRole("tab", { name: "Evidence" }));
+        await userEvent.click(within(drawer).getByText("Record identifiers"));
+        expect(within(drawer).getByText(id)).toBeVisible();
+      };
       if (mode === "click") {
         // Tools & MCP shows its tool list on its own tab.
         if (name === "Support tool") await userEvent.click(await screen.findByRole("tab", { name: /^Tools/ }));
         await userEvent.click(await screen.findByRole("button", { name: `Open ${name}` }));
-        expect(await screen.findByRole("heading", { name: "Canonical record" })).toBeVisible();
+        expect(await screen.findByRole("heading", { name: "Record summary" })).toBeVisible();
         expect(window.location.pathname + window.location.search).toBe(location);
         // History traversal must pass the product-generated selector through the
         // actual shell parser too, without substituting a fixture route.
         await act(async () => window.dispatchEvent(new PopStateEvent("popstate")));
       }
-      expect(await screen.findByRole("heading", { name: "Canonical record" })).toBeVisible();
-      expect(screen.getByRole("dialog", { name })).toHaveTextContent(id);
+      await checkRecord();
       expect(screen.queryByText(/This activity link is invalid/)).not.toBeInTheDocument();
       expect(requests.some(request => new URL(request.url).pathname === `/api/v1/${endpoint}/${id}`)).toBe(true);
       expect(requests.every(request => request.method === "GET")).toBe(true);
       view.unmount();
       render(<ZaspProductionApp />);
-      expect(await screen.findByRole("heading", { name: "Canonical record" }, { timeout: 3000 })).toBeVisible();
-      expect(screen.getByRole("dialog", { name })).toHaveTextContent(id);
+      await checkRecord();
     });
   });
 
@@ -359,6 +366,7 @@ describe("production scoped activity navigation", () => {
     });
     render(<ZaspProductionApp />);
     if (mode === "normal") { await userEvent.click(await screen.findByRole("tab", { name: /^Runs/ })); await userEvent.click(await screen.findByRole("button", { name: `Open run ${principal}` })); }
+    await userEvent.click(await screen.findByRole("tab", { name: "Execution" }));
     await screen.findByRole("region", { name: "Recorded test evidence" });
     if (permitted) expect(screen.getByRole("link", { name: "Open linked test run" })).toHaveAttribute("href", `/red-team/results?entity_id=${otherPrincipal}&${query}`);
     else expect(screen.queryByRole("link", { name: "Open linked test run" })).not.toBeInTheDocument();
@@ -432,6 +440,7 @@ describe("production scoped activity navigation", () => {
       throw new Error(`Unexpected request ${pathname}`);
     });
     const view = render(<ZaspProductionApp />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Activity" }));
     await userEvent.click(await screen.findByRole("button", { name: `Open run ${otherPrincipal}` }));
     expect(await screen.findByRole("dialog", { name: `Run ${otherPrincipal}` })).toBeVisible();
     expect(window.location.pathname + window.location.search).toBe(`/protect/security-agents?entity_id=${otherPrincipal}&${scopeQuery}`);
@@ -439,8 +448,9 @@ describe("production scoped activity navigation", () => {
     expect(relationReads).toHaveLength(1);
     expect(relationReads[0].headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
     expect(reads.some(request => ["/api/v1/findings", "/api/v1/attack-paths", "/api/v1/security-agent-runs"].includes(new URL(request.url).pathname))).toBe(false);
+    await userEvent.click(await screen.findByRole("tab", { name: "Related records" }));
     await userEvent.click(await screen.findByRole("button", { name: `Open ${kind === "finding" ? "finding" : "attack path"} ${entityID}` }));
-    expect(await screen.findByRole(kind === "finding" ? "dialog" : "region", { name: kind === "finding" ? finding.title : "Attack path detail" })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: kind === "finding" ? finding.title : "Attack path detail" })).toBeVisible();
     expect(window.location.pathname + window.location.search).toBe(`${route}?entity_id=${entityID}&${scopeQuery}`);
     view.unmount();
   });
@@ -464,6 +474,7 @@ describe("production scoped activity navigation", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open Security Agent run" }));
     expect(await screen.findByRole("dialog", { name: `Run ${pathID}` })).toBeVisible();
     expect(window.location.pathname + window.location.search).toBe(`/protect/security-agents?entity_id=${pathID}&${scopeQuery}`);
+    await userEvent.click(await screen.findByRole("tab", { name: "Related records" }));
     await userEvent.click(await screen.findByRole("button", { name: `Open audit record ${findingID}` }));
     expect(await screen.findByText("worker-linked-audit")).toBeVisible();
     expect(window.location.pathname + window.location.search).toBe(location);
@@ -498,6 +509,7 @@ describe("production scoped activity navigation", () => {
     await userEvent.click(await screen.findByRole("button", { name: `Open run ${findingID}` }));
     expect(await screen.findByRole("dialog", { name: `Run ${findingID}` })).toBeVisible();
     expect(window.location.pathname + window.location.search).toBe(`/protect/security-agents?entity_id=${findingID}&${scopeQuery}`);
+    await userEvent.click(await screen.findByRole("tab", { name: "Related records" }));
     await userEvent.click(await screen.findByRole("button", { name: `Open session ${pathID}` }));
     expect(await screen.findByText("Run-linked runtime evidence")).toBeVisible();
     expect(window.location.pathname + window.location.search).toBe(`/investigate/sessions?entity_id=${pathID}&${scopeQuery}`);
@@ -572,7 +584,11 @@ describe("production scoped activity navigation", () => {
     const main = screen.getByRole("main");
     main.scrollTop = 240;
     await user.click(await screen.findByRole("button", { name: row }));
-    expect(await screen.findByRole("dialog", { name: finding.title })).toHaveTextContent("Matching production evidence");
+    const detail = await screen.findByRole("dialog", { name: finding.title });
+    expect(within(detail).getByRole("tab", { name: "Evidence" })).toHaveAttribute("aria-selected", "true");
+    expect(within(detail).getByRole("tabpanel")).toHaveTextContent("support-api/Dockerfile:1");
+    await user.click(within(detail).getByRole("tab", { name: "Overview" }));
+    expect(within(detail).getByRole("tabpanel")).toHaveTextContent("Matching production evidence");
     expect(window.location.search).toBe(`?entity_id=${findingID}&${scopeQuery}`);
     await user.click(screen.getByRole("button", { name: "Open in Fix" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Fix" })).toBeVisible();
@@ -584,7 +600,9 @@ describe("production scoped activity navigation", () => {
     expect(handoff).toHaveTextContent("Link the current base digest to build evidence and the affected workloads");
     expect(screen.queryByRole("button", { name: "Request draft pull request" })).toBeNull();
     await act(async () => window.history.back());
-    expect(await screen.findByRole("dialog", { name: finding.title })).toHaveTextContent("Support Platform");
+    const restoredDetail = await screen.findByRole("dialog", { name: finding.title });
+    await user.click(within(restoredDetail).getByRole("tab", { name: "Overview" }));
+    expect(within(restoredDetail).getByRole("tabpanel")).toHaveTextContent("Support Platform");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.getByRole("button", { name: row })).toHaveFocus());
     expect(main.scrollTop).toBe(240);
@@ -618,10 +636,12 @@ describe("production scoped activity navigation", () => {
       throw new Error(`Unexpected request ${url.pathname}`);
     });
     const view = render(<ZaspProductionApp />);
-    expect(await screen.findByRole("dialog", { name: finding.title })).toHaveTextContent(principal);
+    const findingDetail = await screen.findByRole("dialog", { name: finding.title });
+    const affectedAgent = within(findingDetail).getByRole("region", { name: "Affected agent" });
+    expect(await within(affectedAgent).findByText("Reader")).toBeVisible();
     await waitFor(() => expect(screen.getByRole("button", { name: "Open attack path" })).toBeEnabled());
     await userEvent.click(screen.getByRole("button", { name: "Open attack path" }));
-    expect(await screen.findByRole("region", { name: "Attack path detail" })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: "Attack path detail" })).toBeVisible();
     const pathSteps = await screen.findByRole("list", { name: "Path steps" });
     expect(within(pathSteps).getByRole("button", { name: "Object outside your access" })).toBeDisabled();
     const identityNode = within(pathSteps).getByRole("button", { name: "Identity · Reader identity" });
@@ -629,6 +649,7 @@ describe("production scoped activity navigation", () => {
     expect(identityNode).toHaveAttribute("aria-pressed", "true");
     expect(new Set(graphRoots)).toEqual(new Set([principal, otherPrincipal]));
     expect(screen.queryByText(hidden, { selector: "code" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText("Object ID", { selector: "summary" }));
     expect(screen.getByText(otherPrincipal, { selector: "code" })).toBeVisible();
     expect(window.location.pathname + window.location.search).toBe(`/exposure/attack-paths?entity_id=${pathID}&${scopeQuery}`);
     expect(requested).not.toContain("/api/v1/findings");
@@ -740,13 +761,14 @@ describe("production audit identity wiring", () => {
     });
     const view = render(<ZaspProductionApp />);
     try {
-      await screen.findByText("audit.original");
+      expect(await screen.findByText("Audit original")).toBeVisible();
       await userEvent.click(screen.getByRole("button", { name: "Next" }));
       await waitFor(() => expect(auditRequests).toHaveLength(2));
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Authorized scope" }), `${stagingWorkspace}/${stagingEnvironment}`);
       await waitFor(() => expect(screen.getByRole("combobox", { name: "Authorized scope" })).toHaveValue(`${stagingWorkspace}/${stagingEnvironment}`));
       await screen.findByLabelText("Action (exact)");
       expect(auditRequests[1].signal.aborted).toBe(true);
+      expect(screen.queryByText("Audit original")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.original")).not.toBeInTheDocument();
       expect(auditRequests).toHaveLength(2);
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Authorized scope" }), `${workspace}/${environment}`);
@@ -755,10 +777,11 @@ describe("production audit identity wiring", () => {
       expect(auditRequests).toHaveLength(2);
       expect(scopeMutations).toHaveLength(2);
       await act(async () => resolveOld(page("audit.obsolete")));
-      expect(await screen.findByText("audit.current")).toBeVisible();
+      expect(await screen.findByText("Audit current")).toBeVisible();
       expect(auditRequests).toHaveLength(3);
       expect(auditRequests[2].headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
       expect(Object.fromEntries(new URL(auditRequests[2].url).searchParams)).toEqual({ limit: "50" });
+      expect(screen.queryByText("Audit obsolete")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.obsolete")).not.toBeInTheDocument();
     } finally { view.unmount(); await act(async () => resolveOld(page("audit.obsolete"))); }
   });
@@ -773,9 +796,10 @@ describe("production audit identity wiring", () => {
       throw new Error(`Unexpected request ${path}`);
     });
     render(<ZaspProductionApp />);
-    await screen.findByText("audit.private");
+    expect(await screen.findByText("Audit private")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByRole("heading", { name: "Sign in to Zasp" })).toBeVisible();
+    expect(screen.queryByText("Audit private")).not.toBeInTheDocument();
     expect(screen.queryByText("audit.private")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
   });
@@ -794,15 +818,17 @@ describe("production audit identity wiring", () => {
     });
     render(<ZaspProductionApp />);
     try {
-      await screen.findByText("audit.original");
+      expect(await screen.findByText("Audit original")).toBeVisible();
       await userEvent.click(screen.getByRole("button", { name: "Next" }));
       await waitFor(() => expect(requests).toHaveLength(2));
       await userEvent.click(screen.getByRole("button", { name: "Invalidate test query cache" }));
       expect(requests[1].signal.aborted).toBe(true);
+      expect(screen.queryByText("Audit original")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.original")).not.toBeInTheDocument();
       await act(async () => resolveOld(page("audit.late")));
-      expect(await screen.findByText("audit.current")).toBeVisible();
+      expect(await screen.findByText("Audit current")).toBeVisible();
       expect(new URL(requests[2].url).searchParams.has("cursor")).toBe(false);
+      expect(screen.queryByText("Audit late")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.late")).not.toBeInTheDocument();
     } finally { await act(async () => resolveOld(page("audit.late"))); }
   });
@@ -830,7 +856,7 @@ describe("production audit identity wiring", () => {
     });
     render(<ZaspProductionApp />);
     try {
-      await screen.findByText("audit.original");
+      expect(await screen.findByText("Audit original")).toBeVisible();
       expect(auditRequests[0].headers.get("X-Zasp-Expected-Scope")).toBe(`${organization}/${workspace}/${environment}`);
       expect(auditRequests[0].headers.has("X-CSRF-Token")).toBe(false);
       await userEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -842,10 +868,12 @@ describe("production audit identity wiring", () => {
       await act(async () => { releaseScopeResponse(); });
       await waitFor(() => expect(auditRequests[1].signal.aborted).toBe(true));
       await act(async () => resolveOld(page("audit.late")));
-      expect(await screen.findByText("audit.revalidated")).toBeVisible();
+      expect(await screen.findByText("Audit revalidated")).toBeVisible();
       expect(new URL(auditRequests[2].url).searchParams.has("cursor")).toBe(false);
+      expect(screen.queryByText("Audit original")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.original")).not.toBeInTheDocument();
       await act(async () => resolveOld(page("audit.late")));
+      expect(screen.queryByText("Audit late")).not.toBeInTheDocument();
       expect(screen.queryByText("audit.late")).not.toBeInTheDocument();
       expect(screen.getByText("Audit exports unavailable")).toBeVisible();
       expect(screen.queryByRole("button", { name: /export|reauthenticate/i })).not.toBeInTheDocument();

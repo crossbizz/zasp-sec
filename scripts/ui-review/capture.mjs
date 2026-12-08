@@ -126,6 +126,7 @@ for (viewport of viewports) {
             if (item.route === '/protect/approvals' && name === 'Risk exceptions') {
               const table = page.getByRole('table', { name: 'Risk exception requests', exact: true });
               const request = table.getByRole('row', { name: /Upgrade the production request library.*Pending independent review/ });
+              await request.getByText('Evidence and occurrence', { exact: true }).click();
               await request.getByText(id(200), { exact: true }).waitFor();
               assert.deepEqual([...(riskExceptionRead?.searchParams ?? [])].sort(), [['limit', '25'], ['risk_exceptions', 'true']]);
               const reviewLink = await request.getByRole('link', { name: 'Review in Findings', exact: true }).getAttribute('href');
@@ -156,10 +157,15 @@ for (viewport of viewports) {
             await page.getByText('2 groups · 2 occurrences', { exact: true }).waitFor();
             await page.getByRole('button', { name: 'Remove Recently discovered filter', exact: true }).click();
             await page.getByText('3 groups · 3 occurrences', { exact: true }).waitFor();
+            const filters = page.getByRole('button', { name: 'Filters', exact: true });
+            assert.equal(await filters.getAttribute('aria-expanded'), 'false');
+            await filters.click();
+            await page.getByRole('combobox', { name: 'Finding type', exact: true }).waitFor();
+            await filters.click();
             if (viewport.width === 390) {
               const table = page.getByRole('region', { name: 'Findings table', exact: true });
-              assert(await table.evaluate(node => node.scrollWidth > node.clientWidth && document.documentElement.scrollWidth <= innerWidth),
-                'Wide findings tables scroll inside the page on mobile');
+              assert(await table.evaluate(node => node.scrollWidth <= node.clientWidth && document.documentElement.scrollWidth <= innerWidth),
+                'Findings fit their container on mobile');
             }
             assertions.push(`${theme} ${viewport.width}px: refinement focus, independent discovery filters and scoped counts`);
           }
@@ -194,8 +200,9 @@ for (theme of ['light', 'dark']) {
   const firstRow = page.getByRole('button', { name: 'Open Support agent', exact: true });
   await firstRow.click();
   await page.getByRole('dialog', { name: 'Support agent', exact: true }).waitFor();
-  await page.getByRole('heading', { name: 'Canonical record', exact: true }).waitFor();
-  await capture('Agent details', '/discovery/assets', 'Drawer', page.getByRole('heading', {name:'Canonical record', exact:true}));
+  const summary = page.getByRole('heading', { name: 'Record summary', exact: true });
+  await summary.waitFor();
+  await capture('Agent details', '/discovery/assets', 'Drawer', summary);
   const dialog = page.getByRole('dialog');
   audit.push({title:'Agent details',theme,viewport:viewport.width,drawer:await inspectDrawer(page,dialog)});
   await page.keyboard.press('Shift+Tab');

@@ -27,6 +27,8 @@ describe("Security Agent activity panel", () => {
     render(<APIProvider client={client}><SecurityAgentActivityPanel direction="runs" kind="session" entityID={id} scope={scope} permitted onNavigate={onNavigate} showRunState /></APIProvider>);
     await userEvent.click(await screen.findByRole("button", { name: `Open run ${other}` }));
     expect(screen.getByText("queued", { exact: true })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Next related page" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Previous related page" })).not.toBeInTheDocument();
     expect(onNavigate.mock.calls[0][0]).toContain(`/protect/security-agents?entity_id=${other}`);
     expect(requests).toHaveLength(1); expect(new URL(requests[0].url).pathname).toBe(`/api/v1/security-agent-activity/session/${id}/runs`);
   });

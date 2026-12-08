@@ -1,0 +1,150 @@
+.sensor-enrollment-form > *,
+.sensor-enrollment-form :is(input, select) {
+  min-inline-size: 0;
+}
+
+.sensor-enrollment-form select {
+  max-inline-size: 100%;
+  text-overflow: ellipsis;
+}
+
+.sensor-enrollment-result {
+  display: grid;
+  gap: 14px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.sensor-enrollment-result :is(p, h3, pre) {
+  margin: 0;
+}
+
+.sensor-enrollment-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.sensor-credential,
+.sensor-setup-instructions {
+  min-inline-size: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+
+.sensor-credential {
+  display: grid;
+  gap: 10px;
+  background: var(--surface2);
+}
+
+.sensor-credential h3 {
+  font-size: 1rem;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.sensor-credential p,
+.sensor-setup-instructions p {
+  color: var(--muted);
+}
+
+.sensor-enrollment-result :is(.sensor-credential-value, pre) {
+  display: block;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-geist-mono);
+  font-size: var(--text-code, .8125rem);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.sensor-credential-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.sensor-credential-actions p,
+.sensor-copy-feedback {
+  font-size: var(--text-meta, .8125rem);
+}
+
+.sensor-copy-feedback:empty {
+  position: absolute;
+}
+
+.sensor-enrollment-result [role="alert"],
+.sensor-enrollment-result .sensor-copy-feedback[data-state="alert"] {
+  color: var(--critical);
+}
+
+.sensor-setup-instructions summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.sensor-setup-instructions ol {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0 0;
+  padding-inline-start: 20px;
+  list-style: decimal;
+}
+
+.sensor-setup-instructions li {
+  min-inline-size: 0;
+}
+
+.sensor-setup-instructions li::marker {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.sensor-setup-instructions li > * + * {
+  margin-block-start: 6px;
+}
+
+.sensor-setup-instructions pre {
+  background: var(--surface2);
+}
+
+.sensor-deployment-tools {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-block-start: 10px;
+}
+
+.sensor-deployment-preview {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sensor-deployment-preview summary {
+  color: var(--muted);
+  font-size: var(--text-meta, .8125rem);
+  font-weight: 500;
+}
+
+.sensor-deployment-preview[open] > pre {
+  margin-top: 6px;
+}
+
+.sensor-setup-instructions pre code {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.sensor-heartbeat > .button {
+  margin-top: 6px;
+}

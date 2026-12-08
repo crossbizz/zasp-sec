@@ -88,7 +88,12 @@ export function ScopeOnboardingView({ api: suppliedAPI, client, onScopeChange, o
   }, [api, session, workspaceId]);
   if (loading) return <LoadingState label="Loading authorized scopes…" />;
 
-  const run = async (operation: () => Promise<void>, message: string) => { setError(null); try { await operation(); setNotice(message); } catch (cause) { setError(organizationPlanMessage(cause) ?? "Scope action could not be completed"); } };
+  const run = async (operation: () => Promise<void>, message: string) => {
+    setError(null);
+    setNotice(null);
+    try { await operation(); setNotice(message); }
+    catch (cause) { setError(organizationPlanMessage(cause) ?? "Scope action could not be completed"); }
+  };
   const scopeOnly = session?.status === "authenticated" && !session.hasCapability("identity.manage") && !session.hasCapability("identity.groups.manage");
   return <section id="scope-onboarding" tabIndex={-1} className="page identity-access">
     {scopeOnly && <PageHeader title="Identity & Access" eyebrow="Administration" description="Manage authorized workspaces and environments." />}

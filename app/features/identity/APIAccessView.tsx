@@ -11,6 +11,8 @@ import type { ApiToken, ApiTokenPage, ApiTokenPolicy, ApiTokenRevealedCredential
 import { decodeAPIToken, decodeAPITokenPage, decodeAPITokenPolicy, decodeAPITokenRevealedCredential, decodeAPITokenRevealGrant, decodeAPITokenRevealGrantPage } from "../../../apps/web/api/administration-decoders";
 import { useOptionalSession } from "../../auth/SessionProvider";
 import { Badge, Button, Card, EmptyState, Field, LoadingState, Modal, PageHeader, Select } from "../../components/ui";
+import { Time } from "../../components/time";
+import "./api-access.css";
 
 const MAXIMUM_LIST_ITEMS = 2_000;
 const MAXIMUM_LIST_PAGES = 20;
@@ -121,6 +123,7 @@ export function APIAccessView({ api: suppliedAPI, client }: { api?: APIAccessAPI
   const [notice, setNotice] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<APIAccessRevealedCredential | null>(null);
   const [secretStatus, setSecretStatus] = useState("");
+  const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
   const [acknowledging, setAcknowledging] = useState(false);
   const [name, setName] = useState("");
   // What the new token may do. A gateway that only asks for guardrail
@@ -135,6 +138,7 @@ export function APIAccessView({ api: suppliedAPI, client }: { api?: APIAccessAPI
   const [loadedAt, setLoadedAt] = useState(0);
   const pendingMutation = useRef<PendingMutation | null>(null);
   const createTokenButton = useRef<HTMLButtonElement>(null);
+  const revealButtons = useRef(new Map<string, HTMLButtonElement>());
   const [unresolvedMutation, setUnresolvedMutation] = useState<PendingMutation | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -160,6 +164,7 @@ export function APIAccessView({ api: suppliedAPI, client }: { api?: APIAccessAPI
       if (!active) return;
       setRevealed(null);
       setSecretStatus("");
+      setAcknowledgementFailed(false);
       setAcknowledging(false);
       setError("Fresh authentication or session validity expired; the revealed token was cleared. Reauthenticate to recover the pending grant.");
     });
@@ -169,15 +174,32 @@ export function APIAccessView({ api: suppliedAPI, client }: { api?: APIAccessAPI
 
   const reveal = async (grant: APIAccessGrant) => {
     if (!api || !fresh) return;
-    setError(null); setSecretStatus("");
+    setError(null); setSecretStatus(""); setAcknowledgementFailed(false);
     try { setRevealed(await api.revealGrant(grant.grantId)); }
     catch { await load(); setError("The API token reveal grant is unavailable or expired"); }
   };
+  const hideSecret = () => {
+    setRevealed(null);
+    setSecretStatus("");
+    setAcknowledgementFailed(false);
+  };
+  const dismissSecret = () => {
+    const grantId = revealed?.grantId;
+    hideSecret();
+    if (grantId) window.requestAnimationFrame(() => revealButtons.current.get(grantId)?.focus());
+  };
+  const copySecret = async () => {
+    if (!fresh || !revealed) return;
+    try {
+      await navigator.clipboard.writeText(revealed.rawToken);
+      setSecretStatus("Token copied to clipboard");
+    } catch { setSecretStatus("Copy failed. Select and copy the token manually."); }
+  };
   const closeSecret = async () => {
     if (!api || !revealed || acknowledging || !fresh) return;
-    setAcknowledging(true); setSecretStatus("Destroying the encrypted recovery copy…");
-    try { await api.acknowledgeGrant(revealed.grantId); setGrants((current) => current.filter((grant) => grant.grantId !== revealed.grantId)); pendingMutation.current = null; setUnresolvedMutation(null); setRevealed(null); setSecretStatus(""); setNotice("API token saved and reveal grant acknowledged"); window.requestAnimationFrame(() => createTokenButton.current?.focus()); }
-    catch { setSecretStatus("Acknowledgement failed. Keep this dialog open and retry."); }
+    setAcknowledging(true); setAcknowledgementFailed(false); setSecretStatus("Destroying the encrypted recovery copy…");
+    try { await api.acknowledgeGrant(revealed.grantId); setGrants((current) => current.filter((grant) => grant.grantId !== revealed.grantId)); pendingMutation.current = null; setUnresolvedMutation(null); hideSecret(); setNotice("API token saved and reveal grant acknowledged"); window.requestAnimationFrame(() => createTokenButton.current?.focus()); }
+    catch { setAcknowledgementFailed(true); setSecretStatus("Acknowledgement failed. Keep this dialog open and retry."); }
     finally { setAcknowledging(false); }
   };
   const retainMutation = (value: PendingMutation | null) => { pendingMutation.current = value; setUnresolvedMutation(value); };
@@ -207,16 +229,22 @@ export function APIAccessView({ api: suppliedAPI, client }: { api?: APIAccessAPI
     {unresolvedMutation && <div className="error-banner" role="status">A token mutation has an ambiguous response. Other token controls stay locked until its durable reveal grant is recovered or the exact retained operation is retried.</div>}
     {expiringSoon.length > 0 && <div className="error-banner" role="status" aria-label="API tokens that expire soon">{expiringSoon.length === 1 ? "1 API token expires" : `${expiringSoon.length} API tokens expire`} within {EXPIRY_WARNING_DAYS} days: {expiringSoon.map((token) => token.name).join(", ")}. Create a replacement before then and update whatever uses the token. Rotating a token keeps its expiry.</div>}
     {!fresh && <div className="error-banner" role="alert">Fresh authentication expired. <Button onClick={() => session?.reauthenticate()}>Reauthenticate</Button></div>}
-    <Modal open={fresh && revealed !== null} title="Save API token" closeDisabled={acknowledging || !fresh} onClose={() => void closeSecret()} footer={<Button disabled={acknowledging || !fresh} onClick={() => void closeSecret()}>I saved it — destroy recovery copy</Button>}>
-      <p>This secret is recoverable only until you acknowledge it or the reveal grant expires.</p><pre aria-label="API token credential">{fresh ? revealed?.rawToken : ""}</pre>
-      <Button disabled={!fresh || !revealed || acknowledging} onClick={() => void (async () => { try { if (!fresh || !revealed) return; await navigator.clipboard.writeText(revealed.rawToken); setSecretStatus("Token copied to clipboard"); } catch { setSecretStatus("Copy failed. Select and copy the token manually."); } })()}>Copy token</Button>
-      <p role="status" aria-live="polite">{secretStatus}</p>
+    <Modal open={fresh && revealed !== null} title="Save API token" closeDisabled={acknowledging || acknowledgementFailed || !fresh} onClose={dismissSecret} footer={<Button disabled={acknowledging || !fresh} onClick={() => void closeSecret()}>I saved it — destroy recovery copy</Button>}>
+      <div className="api-token-reveal">
+        <p>Save the token before destroying its recovery copy. You can reopen this dialog from Pending reveal grants until {revealed && <Time value={revealed.expiresAt} />}.</p>
+        <pre aria-label="API token credential">{fresh ? revealed?.rawToken : ""}</pre>
+        <Button variant="primary" disabled={!fresh || !revealed || acknowledging} onClick={() => void copySecret()}>Copy token</Button>
+        <p role="status" aria-live="polite">{secretStatus}</p>
+      </div>
     </Modal>
     <Card
       title={<h2>Pending reveal grants</h2>}
       action={grants.length === 0 && <span className="api-grants-empty">No pending credentials</span>}
     >
-      {grants.length > 0 && <ul className="identity-list">{grants.map((grant) => <li key={grant.grantId}><span><strong>{grant.operation === "createAPIToken" ? "Created token" : "Rotated token"}</strong><small>expires {grant.expiresAt}</small></span><Button disabled={!fresh || revealed !== null} onClick={() => void reveal(grant)}>Reveal token</Button></li>)}</ul>}
+      {grants.length > 0 && <ul className="identity-list">{grants.map((grant) => <li key={grant.grantId}>
+        <span><strong>{tokens.find((token) => token.id === grant.tokenId)?.name ?? (grant.operation === "createAPIToken" ? "Created token" : "Rotated token")}</strong><small>{grant.operation === "createAPIToken" ? "Created" : "Rotated"} · expires <Time value={grant.expiresAt} /></small></span>
+        <Button ref={button => { if (button) revealButtons.current.set(grant.grantId, button); else revealButtons.current.delete(grant.grantId); }} variant="primary" disabled={!fresh || revealed !== null} onClick={() => void reveal(grant)}>Reveal token</Button>
+      </li>)}</ul>}
     </Card>
     <Card title={<h2>Create API token</h2>}><div className="identity-form-grid"><Field disabled={!fresh || recoveryLocked || activeScope === null} label="Token name" value={name} onChange={(event) => setName(event.target.value)} />
       <Select disabled={!fresh || recoveryLocked || activeScope === null} label="Token use" value={tokenUse} onChange={(event) => {
@@ -231,7 +259,7 @@ export function APIAccessView({ api: suppliedAPI, client }: { api?: APIAccessAPI
       <Button ref={createTokenButton} variant="primary" disabled={!fresh || activeScope === null || revealed !== null || grants.length > 0 || unresolvedMutation?.kind === "rotate"} onClick={() => void (async () => {
         setError(null); setNotice(null); if (!name.trim()) { setError("Enter a token name"); return; } if (!api || !activeScope) { setError("An authenticated active scope is required"); return; }
         const retained = pendingMutation.current; const input: CreateTokenInput = retained?.kind === "create" ? retained.input : { name: name.trim(), workspaceId: activeScope.workspaceId, environmentId: activeScope.environmentId, permissions: [tokenUse], expiresAt: expiresAt() }; const key = retained?.kind === "create" ? retained.key : `admin_${crypto.randomUUID()}`; retainMutation({ kind: "create", key, input });
-        try { const created = await api.createToken(input, key); setTokens((current) => [...current.filter((item) => item.id !== created.token.id), created.token]); setGrants((current) => [...current.filter((item) => item.grantId !== created.grant.grantId), created.grant]); retainMutation(null); setNotice("API token created; reveal it before the grant expires"); await reveal(created.grant); }
+        try { const created = await api.createToken(input, key); setTokens((current) => [...current.filter((item) => item.id !== created.token.id), created.token]); setGrants((current) => [...current.filter((item) => item.grantId !== created.grant.grantId), created.grant]); retainMutation(null); setName(""); setNotice("API token created; reveal it before the grant expires"); await reveal(created.grant); }
         catch { await reconcileMutation(); setError("Create response was interrupted. Recover a pending grant or retry the exact retained operation."); }
       })()}>{unresolvedMutation?.kind === "create" ? "Retry retained API token create" : "Create API token"}</Button>
     </Card>

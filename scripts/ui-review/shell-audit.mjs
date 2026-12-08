@@ -7,25 +7,45 @@ export async function inspectLayout(page, routes) {
     const problems = [];
     const visuallyPresent = e => e.checkVisibility({visibilityProperty:true}) && e.getClientRects().length > 0;
     const name = e => (e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.innerText || e.getAttribute('type') || e.tagName).trim().slice(0,90);
-    // Compare computed colors on every captured page, including standalone auth
-    // and dialog portals. Native file inputs paint their own button.
     const colors = getComputedStyle(document.documentElement);
-    const ink = document.createElement('canvas').getContext('2d');
-    function normalizedColor(value) {
-      ink.fillStyle = value.trim();
-      return ink.fillStyle;
+    const ink = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    function rgba(value) {
+      ink.clearRect(0, 0, 1, 1);
+      ink.fillStyle = value;
+      ink.fillRect(0, 0, 1, 1);
+      return Array.from(ink.getImageData(0, 0, 1, 1).data);
     }
-    const fills = ['--action-bg', '--action-hover'].map(token => normalizedColor(colors.getPropertyValue(token)));
-    const foreground = normalizedColor(colors.getPropertyValue('--action-fg'));
-    if (fills[0] !== '#0064ed' || fills[1] !== '#0056d8' || foreground !== '#ffffff') {
-      problems.push('Action palette must match the original Search button in both themes');
+    function composite(color, background) {
+      const alpha = color[3] / 255;
+      return color.slice(0, 3).map((channel, i) => channel * alpha + background[i] * (1 - alpha));
     }
+    function contrast(foreground, background) {
+      const luminance = color => color.reduce((sum, channel, i) => {
+        const s = channel / 255;
+        return sum + [0.2126, 0.7152, 0.0722][i] * (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+      }, 0);
+      const fg = luminance(composite(rgba(foreground), background));
+      const bg = luminance(background);
+      return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+    }
+    const fills = ['--action-bg', '--action-hover'].map(token => rgba(colors.getPropertyValue(token).trim()).join());
+    const primary = '.button--primary, .global-search-submit, .auth-page > :is(a,button):not(.button)';
     const actions = document.querySelectorAll('.button, .icon-button, .global-search-submit, .avatar, .auth-page > a, .auth-page > button, .quick-prompts button, .notification-panel > div button, input[type=file]');
     for (const action of actions) {
-      if (!visuallyPresent(action) || action.matches(':disabled')) continue;
-      const style = getComputedStyle(action, action.matches('input[type=file]') ? '::file-selector-button' : null);
-      if (!fills.includes(normalizedColor(style.backgroundColor)) || normalizedColor(style.color) !== foreground) {
-        problems.push('Inconsistent action color: ' + name(action));
+      if (!visuallyPresent(action) || action.matches(':disabled') || action.closest('[inert]')) continue;
+      const file = action.matches('input[type=file]');
+      const style = getComputedStyle(action, file ? '::file-selector-button' : null);
+      const fill = rgba(style.backgroundColor);
+      if (fills.includes(fill.join()) !== action.matches(primary)) problems.push('Incorrect action emphasis: ' + name(action));
+      const layers = [fill];
+      for (let parent = action.parentElement; parent && layers.at(-1)[3] < 255; parent = parent.parentElement) {
+        layers.push(rgba(getComputedStyle(parent).backgroundColor));
+      }
+      const background = layers.reverse().reduce((back, layer) => composite(layer, back), [255, 255, 255]);
+      const labels = [...action.querySelectorAll('span')].filter(span => span.textContent.trim() && visuallyPresent(span));
+      const fg = labels.length > 0 ? labels.map(span => getComputedStyle(span).color) : [style.color];
+      if (fg.some(color => contrast(color, background) < (file || action.textContent.trim() ? 4.5 : 3))) {
+        problems.push('Low-contrast action: ' + name(action));
       }
     }
     const receivesPointer = e => {
@@ -130,7 +150,7 @@ export async function visitTabs(page, visit) {
   for (;;) {
     const groups=await page.getByRole('tablist').evaluateAll(lists=>lists.map((list,index)=>{
       const ancestors=[]; for(let node=list.parentElement;node;node=node.parentElement)
-        if(node.getAttribute('role')==='tabpanel') ancestors.unshift(node.getAttribute('aria-label') || 'panel');
+        if(node.getAttribute('role')==='tabpanel') ancestors.unshift(node.getAttribute('aria-label') || document.getElementById(node.getAttribute('aria-labelledby'))?.textContent?.trim() || 'panel');
       const tabs=[...list.querySelectorAll(':scope > [role=tab]')].map((tab,i)=>({
         index:i,name:tab.innerText.trim().replace(/\s+\d+$/,''),selected:tab.getAttribute('aria-selected')==='true',disabled:tab.disabled,
       }));
@@ -169,7 +189,7 @@ export async function inspectDrawer(page, dialog) {
     }
   }
   const close=dialog.getByRole('button',{name:/close/i}).first();
-  const actions=dialog.locator('a[href]:visible,button:not([disabled]):visible,input:not([disabled]):visible,select:not([disabled]):visible,summary:visible');
+  const actions=dialog.locator(':is(a[href],button,input,select,textarea,summary,[tabindex="0"]):not(:disabled):not([tabindex="-1"]):visible');
   const last=actions.last();
   await close.focus();
   // Use real tabbing through the scrollable body; programmatic focus on a

@@ -1,16 +1,24 @@
-@font-face { font-family: "Roboto"; src: url("/fonts/Roboto-400.woff2") format("woff2"); font-style: normal; font-weight: 400; font-display: swap; }
-@font-face { font-family: "Roboto"; src: url("/fonts/Roboto-500.woff2") format("woff2"); font-style: normal; font-weight: 500; font-display: swap; }
-@font-face { font-family: "Roboto"; src: url("/fonts/Roboto-700.woff2") format("woff2"); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/Inter-Latin-Variable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
 
 /* Reference tokens for the Aegis demo. Map into the existing app's token system. */
 :root {
   color-scheme: light;
-  --font-ui: "Roboto", Arial, sans-serif;
+  --font-ui: "Inter", system-ui, sans-serif;
+  --text-body: .9375rem;
+  --text-ui: .875rem;
+  --text-meta: .8125rem;
   --blue: var(--action-bg);
   --blue-hover: var(--action-hover);
   --blue-soft: #eff4fe;
   --blue-text: #366fae;
-  --bg: #ffffff;
+  --bg: #f8f9fc;
   --surface: #ffffff;
   --surface2: #f6f6f8;
   --text: #303030;
@@ -19,6 +27,7 @@
   --icon-muted: #686c74;
   --line: #dedee2;
   --border-control: #d2d4db;
+  --input-border: #888d99;
   --hover: #f2f2f4;
   --focus: #0064ed;
   --brand-ink: #30353d;
@@ -37,13 +46,14 @@
   --action-bg: #0064ed;
   --action-hover: #0056d8;
   --action-border: var(--action-bg);
-  --sidebar-width: 276px;
+  --sidebar-width: 244px;
   --sidebar-collapsed-width: 68px;
   --header-height: 64px;
-  --page-gutter: 20px;
+  --page-gutter: clamp(16px, 2vw, 32px);
+  --detail-gutter: clamp(16px, 2.5vw, 28px);
   --control-height: 36px;
   --filter-height: 38px;
-  --row-height: 52px;
+  --row-height: 48px;
   --radius-panel: 12px;
   --radius-control: 5px;
 }
@@ -54,7 +64,7 @@
   --blue-hover: #91b8ff;
   --blue-soft: #28354c;
   --blue-text: #a5c3ff;
-  --bg: #1b1c21;
+  --bg: #17181d;
   --surface: #1b1c21;
   --surface2: #26272e;
   --text: #ededf0;
@@ -63,6 +73,7 @@
   --icon-muted: #b0b3c0;
   --line: #414149;
   --border-control: #51535f;
+  --input-border: #777c8b;
   --hover: #292a33;
   --focus: #9dbdff;
   --brand-ink: #f0f1f5;

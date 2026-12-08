@@ -104,6 +104,8 @@ describe("API Access product surface", () => {
     await waitFor(() => expect(acknowledgeGrant).toHaveBeenCalledWith("pid_grant"));
     expect(screen.queryByRole("dialog", { name: "Save API token" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Create API token" })).toHaveFocus());
+    expect(screen.getByLabelText("Token name")).toBeEnabled();
+    expect(screen.getByLabelText("Token name")).toHaveValue("");
 
     vi.spyOn(window, "confirm").mockReturnValue(true);
     await user.click(screen.getByRole("button", { name: "Revoke CI scanner" }));
@@ -161,6 +163,28 @@ describe("API Access product surface", () => {
     expect(document.body.textContent?.match(/zasp_pat_/g)).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "I saved it — destroy recovery copy" }));
     await waitFor(() => expect(acknowledgeGrant).toHaveBeenCalledWith("pid_grant"));
+  });
+
+  it("hides a revealed token without destroying its recovery copy when the dialog is dismissed", async () => {
+    const user = userEvent.setup();
+    const api = fixtureAPI();
+    const { grant } = await api.createToken({ name: "Fixture", workspaceId: activeWorkspaceID, environmentId: activeEnvironmentID, permissions: ["view"], expiresAt: "2099-01-01T00:00:00Z" }, "fixture");
+    const acknowledgeGrant = vi.fn(api.acknowledgeGrant);
+    renderAuthenticated({ ...api, listPendingGrants: async () => [grant], acknowledgeGrant });
+
+    await user.click(await screen.findByRole("button", { name: "Reveal token" }));
+    expect(await screen.findByLabelText("API token credential")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByLabelText("API token credential")).not.toBeInTheDocument();
+    expect(acknowledgeGrant).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Token name")).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reveal token" })).toHaveFocus());
+
+    await user.click(screen.getByRole("button", { name: "Reveal token" }));
+    expect(await screen.findByLabelText("API token credential")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "I saved it — destroy recovery copy" }));
+    await waitFor(() => expect(acknowledgeGrant).toHaveBeenCalledExactlyOnceWith(grant.grantId));
+    expect(await screen.findByLabelText("Token name")).toBeEnabled();
   });
 
   it("retains and locks an ambiguous create until the exact idempotent retry reconciles", async () => {

@@ -20,7 +20,7 @@ const coverageReasons = {
 } as const;
 const impactLabels = { affected: "Affected", assessed_without_match: "No match in the current assessment", unknown: "Unknown" } as const;
 
-export function FindingVerification({ finding }: { finding: Finding }) {
+export function FindingVerification({ finding, compact = false }: { finding: Finding; compact?: boolean }) {
   const entries = finding.production_verification ?? [];
   const ticketRequest = finding.ticket_verification_request;
   return <section aria-label="Production verification">
@@ -31,9 +31,9 @@ export function FindingVerification({ finding }: { finding: Finding }) {
     </section>}
     {entries.length === 0 ? <p>Independent production evidence is pending.</p> : entries.map(({ occurrence_id, status, history, repository_association }) => {
       const occurrence = finding.occurrences?.find(value => value.id === occurrence_id);
+      const location = occurrence?.location ?? "Runtime occurrence";
       const disposition = status.currently_verified ? "Verified" : status.disposition === "reopened" ? "Reopened" : "Verification pending";
-      return <section key={occurrence_id} aria-label={occurrence?.location ?? "Runtime occurrence"}>
-        <h4>{occurrence?.location ?? "Runtime occurrence"}</h4>
+      const details = <>
         <dl className="detail-facts">
           <div><dt>Change progress</dt><dd>{changeLabels[status.change_progress]}</dd></div>
           <div><dt>Production coverage</dt><dd>{status.coverage === "current" ? "Current" : status.coverage === "partial" ? "Partial" : "Unknown"}</dd></div>
@@ -48,6 +48,13 @@ export function FindingVerification({ finding }: { finding: Finding }) {
         {status.last_verification && <p>Last verified <Time value={status.last_verification.recorded_at} /> · Receipt <code>{status.last_verification.id}</code></p>}
         {history.length > 0 && <details><summary>Verification history</summary><ul>{history.map(receipt =>
           <VerificationReceipt key={receipt.id} receipt={receipt} />)}</ul></details>}
+      </>;
+      return compact ? <details key={occurrence_id} className="risk-detail-disclosure">
+        <summary>{location}<small>{disposition}</small></summary>
+        {details}
+      </details> : <section key={occurrence_id} aria-label={location}>
+        <h4>{location}</h4>
+        {details}
       </section>;
     })}
   </section>;

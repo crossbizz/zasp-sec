@@ -68,7 +68,11 @@ describe("AI & Models", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Environment AI controls saved.")).toBeVisible();
     expect(patches[0].body).toEqual({ mode: "zasp_vpc_slm", tier2_profile: "review-model", tier2_prompt_injection_enabled: true });
-    expect(await screen.findByRole("combobox", { name: "Private model profile" })).toHaveValue("review-model");
+    expect(await screen.findByText("review-model", { selector: "dd" })).toBeVisible();
+    expect(screen.getByText("Screen untrusted content", { selector: "dd" })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Private model profile" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit environment policy" }));
+    expect(screen.getByRole("combobox", { name: "Private model profile" })).toHaveValue("review-model");
     expect(screen.getByLabelText("Screen untrusted content")).toBeChecked();
   });
 

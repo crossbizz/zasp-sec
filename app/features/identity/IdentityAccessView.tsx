@@ -187,7 +187,7 @@ export function IdentityAccessView({ api: suppliedAPI, organizationName, plan }:
         scopeLabel={session?.status === "authenticated" ? session.scopes.find(scope => scope.workspace_id === session.workspaceID && scope.environment_id === session.environmentID)?.label : undefined}
       />}
       <Card title={<h2 id="identity-roles" tabIndex={-1}>Built-in roles</h2>}>
-        {roles.length === 0 ? <EmptyState title="No roles" /> :
+        {roles.length === 0 ? <EmptyState title="No roles" description="Built-in roles appear here when they are available for this organization." /> :
           <ul className="identity-list">{roles.map((role) => <li key={role.role}><span><strong>{role.role.replaceAll("_", " ")}</strong><small>{role.permissions.join(" · ")}</small></span></li>)}</ul>}
       </Card>
       <Card title={<h2 id="identity-provider" tabIndex={-1}>Enterprise identity</h2>}>
@@ -205,9 +205,15 @@ export function IdentityAccessView({ api: suppliedAPI, organizationName, plan }:
         {enterpriseIdentityEnabled ? <div className="form-grid">
           <Field label="SCIM display name" value={scimDisplayName} maxLength={128} disabled={!fresh} onChange={(event) => setSCIMDisplayName(event.target.value)} />
           <Select label="SCIM identity provider" value={scimProvider} disabled={!fresh} onChange={(event) => setSCIMProvider(event.target.value)}><option value="generic">Generic</option><option value="okta">Okta</option><option value="microsoft-entra">Microsoft Entra</option></Select>
-          <Button disabled={!fresh || scimDisplayName.trim().length === 0} onClick={() => void action(async () => { if (!api) throw new Error(); const created = await api.createSCIMConnection({ displayName: scimDisplayName.trim(), identityProvider: scimProvider }); setState((current) => ({ ...current, scimConnections: [...current.scimConnections, created] })); setRevealedCredential(created); setSCIMDisplayName(""); }, "SCIM connection created")}>Add SCIM connection</Button>
+          <Button disabled={!fresh || scimDisplayName.trim().length === 0} onClick={() => void action(async () => {
+            if (!api) throw new Error();
+            const { bearerToken, ...connection } = await api.createSCIMConnection({ displayName: scimDisplayName.trim(), identityProvider: scimProvider });
+            setState((current) => ({ ...current, scimConnections: [...current.scimConnections, connection] }));
+            setRevealedCredential({ ...connection, bearerToken });
+            setSCIMDisplayName("");
+          }, "SCIM connection created")}>Add SCIM connection</Button>
         </div> : <p>New SCIM connections are unavailable for this organization.</p>}
-        {revealedCredential && <div className="success-banner" role="status"><strong>Copy the SCIM bearer token now. It will not appear in connection lists.</strong><code>{revealedCredential.bearerToken}</code><Button onClick={() => setRevealedCredential(null)}>Hide token</Button></div>}
+        {fresh && revealedCredential && <SCIMCredential key={revealedCredential.id} token={revealedCredential.bearerToken} onHide={() => setRevealedCredential(null)} />}
         {state.scimConnections.length === 0 ? <EmptyState title="No SCIM connections" /> : <ul className="identity-list">{state.scimConnections.map((connection) => <li key={connection.id}><span><strong>{connection.displayName}</strong><small>{connection.identityProvider} · {connection.baseURL}</small></span><div className="row-actions"><Badge tone={connection.status === "active" ? "success" : "warning"}>{connection.status}</Badge><Button aria-label={`Delete ${connection.displayName}`} variant="danger" disabled={!fresh} onClick={() => void action(async () => { if (!api) throw new Error(); await api.deleteSCIMConnection(connection.id); setState((current) => ({ ...current, scimConnections: current.scimConnections.filter((item) => item.id !== connection.id) })); }, "SCIM connection deleted")}>Delete</Button></div></li>)}</ul>}
       </Card>
       </>}
@@ -229,4 +235,20 @@ export function IdentityAccessView({ api: suppliedAPI, organizationName, plan }:
       </Card>}
     </div>
   </div>;
+}
+
+function SCIMCredential({ token, onHide }: { token: string; onHide(): void }) {
+  const [feedback, setFeedback] = useState("");
+  async function copyToken() {
+    try {
+      await navigator.clipboard.writeText(token);
+      setFeedback("Token copied to clipboard.");
+    } catch { setFeedback("Copy failed. Select and copy the token manually."); }
+  }
+  return <section className="success-banner identity-scim-credential" aria-label="New SCIM credential">
+    <strong>Copy this SCIM bearer token before hiding it.</strong>
+    <code>{token}</code>
+    <div className="row-actions"><Button variant="primary" onClick={() => void copyToken()}>Copy token</Button><Button onClick={onHide}>Hide token</Button></div>
+    <p role="status" aria-live="polite">{feedback}</p>
+  </section>;
 }

@@ -77,7 +77,17 @@ describe("Sessions, compliance, and data controls", () => {
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ retention_days: 3650 }));
   });
 
-  it("updates versioned metadata-only production controls", async () => { const update = vi.fn(api().updateDataControls); render(<SessionsComplianceView surface="data-controls" api={api({ updateDataControls: update })} canMutate />); expect(await screen.findByDisplayValue("30")).toBeVisible(); await userEvent.clear(screen.getByLabelText("Retention days")); await userEvent.type(screen.getByLabelText("Retention days"), "60"); await userEvent.click(screen.getByRole("button", { name: "Save data controls" })); expect(update).toHaveBeenCalledWith(expect.objectContaining({ retention_days: 60, version: 1 })); });
+  it("updates versioned metadata-only production controls", async () => {
+    const update = vi.fn(api().updateDataControls);
+    render(<SessionsComplianceView surface="data-controls" api={api({ updateDataControls: update })} canMutate />);
+    expect(await screen.findByDisplayValue("30")).toBeVisible();
+    expect(screen.getByText("Data deletion unavailable")).toBeVisible();
+    expect(screen.getByText("Your environment policy permits deletion once request processing is available.")).toBeVisible();
+    await userEvent.clear(screen.getByLabelText("Retention days"));
+    await userEvent.type(screen.getByLabelText("Retention days"), "60");
+    await userEvent.click(screen.getByRole("button", { name: "Save data controls" }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ retention_days: 60, version: 1 }));
+  });
 });
 
 function awaitableSession() { return { id: "session-live", agent_id: "product-console", principal_id: principal, workspace_id: workspace, environment_id: environment, state: "active" as const, authenticated_at: "2026-08-19T00:00:00Z", expires_at: "2026-08-20T00:00:00Z", version: 1, events: [] }; }
@@ -261,6 +271,19 @@ describe("current compliance UI", () => {
     expect(screen.getByText(/definition_only/)).toBeVisible();
     expect(reads.some(url => url.endsWith("/compliance/evidence/policy/policy-production?source_version=2"))).toBe(true);
     expect(reads.some(url => url.includes("security-agent"))).toBe(false);
+  });
+  it("retries the same evidence source version after a temporary read failure", async () => {
+    const reads: string[] = [];
+    const client = complianceClient(async request => {
+      const url = new URL(request.url);
+      if (!url.pathname.endsWith("/policy/policy-production")) return undefined;
+      reads.push(url.search);
+      if (reads.length === 1) return response({ code: "dependency_unavailable", message: "Transient failure", correlation_id: principal, retryable: true }, 503);
+    });
+    render(<SessionsComplianceView surface="compliance" client={client} complianceBoundary={boundary} selectedSource={target} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry evidence source" }));
+    expect(await screen.findByRole("heading", { name: "Evidence source" })).toBeVisible();
+    expect(reads).toEqual(["?source_version=2", "?source_version=2"]);
   });
   it.each([[409, "source_changed", "Evidence source changed", /Source changed/], [404, "not_found", "not_found", /Source unavailable/], [403, "forbidden", "forbidden", /Access denied/]] as const)("keeps deterministic detail denial %s", async (status, code, message, expected) => {
     render(<SessionsComplianceView surface="compliance" client={complianceClient(async request => new URL(request.url).pathname.endsWith("/policy/policy-production") ? response({ code, message, correlation_id: principal, retryable: false }, status) : undefined)} complianceBoundary={boundary} selectedSource={target} />);

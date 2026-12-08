@@ -22,6 +22,7 @@ import { useOptionalSession } from "../../auth/SessionProvider";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
 import { Button, Card } from "../../components/ui";
+import "./local-scan-help.css";
 
 const originLabels: Record<AddonVersion["origin"], string> = {local: "local", ci: "CI", private_worker: "Private scanner", endpoint: "Managed endpoint"};
 
@@ -43,7 +44,7 @@ export function LocalScanHelp() {
   const environment = session?.status === "authenticated" ? session.environmentID : "ENV_ID";
   const cli = "cmd/zaspctl/zaspctl";
   return (
-    <details>
+    <details className="local-scan-help">
       <summary>Scan this device</summary>
       <CLIReleaseDownloads />
       <p>

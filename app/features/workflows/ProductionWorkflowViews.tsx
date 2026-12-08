@@ -9,7 +9,9 @@ import type { ConnectorManifest, Integration, IntegrationAuthorization, Integrat
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
 import { useOptionalSession, useSession } from "../../auth/SessionProvider";
-import { Badge, Button, Card, EmptyState, Field, LoadingState, Modal, PageHeader } from "../../components/ui";
+import { Badge, Button, Card, Drawer, EmptyState, Field, LoadingState, Modal, PageHeader, Select } from "../../components/ui";
+import { SectionTabs } from "../../components/section-tabs";
+import { PagedTable } from "../../components/table-tools";
 import { AgentPurposeDraft } from "../policies/AgentPurposeDraft";
 import "../policies/policy-forms.css";
 import { PolicyDefinitionFields, defaultPolicyDefinition, validDefinition, type PolicyDefinition } from "../policies/PolicyDefinitionFields";
@@ -20,6 +22,7 @@ import { useRetainedWorkflowMutation } from "./useRetainedWorkflowMutation";
 import { Time } from "../../components/time";
 import { isSaaSCallback } from "./saasSignIn";
 import { ConnectorCatalog } from "./ConnectorCatalog";
+import "./integration-layout.css";
 import { organizationPlanQuery, planConnectionUsage } from "../identity/OrganizationPlanView";
 import { organizationPlanMessage } from "../identity/organization-plan-errors";
 import { planPath } from "../../domain/production-routes";
@@ -67,7 +70,10 @@ function FeedbackLine({ value }: { value: Feedback }) {
 }
 
 function PolicyRiskField({ label, value, disabled, onChange }: { label: string; value: Policy["risk"] | ""; disabled: boolean; onChange(value: Policy["risk"] | ""): void }) {
-  return <label className="field"><span>{label}</span><select value={value} disabled={disabled} onChange={event => onChange(event.target.value as Policy["risk"] | "")}><option value="">Unknown (not annotated)</option>{["low", "medium", "high", "critical"].map(risk => <option key={risk} value={risk}>{risk}</option>)}</select></label>;
+  return <Select label={label} value={value ?? ""} disabled={disabled} onChange={event => onChange(event.target.value as Policy["risk"] | "")}>
+    <option value="">Unspecified</option>
+    {["low", "medium", "high", "critical"].map(risk => <option key={risk} value={risk}>{risk[0].toUpperCase() + risk.slice(1)}</option>)}
+  </Select>;
 }
 
 export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }: { canWrite: boolean; initialAgent?: string; initialPolicy?: string }) {
@@ -76,6 +82,7 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
   const api = useMemo(() => createPoliciesAPI(client), [client]);
   const mutation = useRetainedWorkflowMutation<PolicyMutationIntent>("policies");
   const query = useAPIQuery("workflow:policies", api.listPolicies);
+  const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<Versioned<Policy> | null>(null);
   const [policyID, setPolicyID] = useState("policy-production");
   const [name, setName] = useState("Production runtime policy");
@@ -90,6 +97,10 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
 	const [simulation, setSimulation] = useState<DiscoveryLoad<PolicySimulation>>({ status: "idle" });
 	const [decisions, setDecisions] = useState<DiscoveryLoad<readonly RuntimeDecision[]>>({ status: "idle" });
 	const decisionHistoryGeneration = useRef(0);
+  const policyHeading = useRef<HTMLHeadingElement>(null);
+  const selectedPolicyID = selected?.value.id;
+
+  useLayoutEffect(() => { policyHeading.current?.focus(); }, [selectedPolicyID]);
 
   useEffect(() => {
     if (!initialPolicy) return;
@@ -118,6 +129,7 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
     } finally { setBusy(false); }
   };
   const applyMutation = (result: PolicyMutationResult) => {
+    if (result.kind === "created") setCreating(false);
     setEditedDefinition(null);
     setConfirmDelete(false);
     setSimulation({ status: "idle" });
@@ -142,11 +154,11 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
 			() => { if (decisionHistoryGeneration.current === generation) setDecisions({ status: "error" }); },
 		);
 	};
-	const open = (id: string) => void run(async () => { const current = await api.getPolicy(id); setEditedDefinition(null); setSelected(current); setEditName(current.value.name); setEditRisk(current.value.risk ?? ""); setSimulation({ status: "idle" }); loadDecisions(id); });
+	const open = (id: string) => void run(async () => { const current = await api.getPolicy(id); setEditedDefinition(null); setConfirmDelete(false); setSelected(current); setEditName(current.value.name); setEditRisk(current.value.risk ?? ""); setSimulation({ status: "idle" }); loadDecisions(id); });
 	const simulate = () => selected && void run(async () => {
 		setSimulation({ status: "loading" });
 		try { setSimulation({ status: "success", value: await api.simulatePolicy(selected.value.id) }); }
-		catch (error) { setSimulation({ status: "error" }); throw error; }
+		catch { setSimulation({ status: "error" }); }
 	});
   const createDraft = (value: Policy) => void run(async () => {
     if (!canWrite || value.rollout !== "draft" || busy || mutation.isUnresolved) return;
@@ -162,14 +174,77 @@ export function ProductionPoliciesView({ canWrite, initialAgent, initialPolicy }
   const sessionScope = session.status === "authenticated" && session.hasCapability("sessions.read") ? session : undefined;
   const policyIDValid = /^policy-[a-z0-9-]+$/.test(policyID);
 
-  return <div className="page policies-page"><PageHeader title="Policies" description="Durable scoped runtime controls with version checks and audit receipts." />
-    <FeedbackLine value={feedback} /><QueryBoundary status={query.status} label="policies" onRetry={query.retry} disabled={mutation.isUnresolved} />
-    {mutation.canRetry && <p role="alert">The response was lost. The exact operation and idempotency key are retained. <Button disabled={busy} onClick={retryMutation}>Retry retained policy operation</Button></p>}
-    {canWrite && <Card title="Create policy"><div className="policy-form-body"><div className="policy-fields policy-fields--identity"><Field label="Policy ID" value={policyID} disabled={mutation.isUnresolved} pattern="policy-[a-z0-9-]+" hint="Starts with policy- followed by lowercase letters, digits or hyphens." error={policyID && !policyIDValid ? "Use the form policy-name, for example policy-production." : undefined} onChange={(event) => setPolicyID(event.target.value)} /><Field label="Name" value={name} disabled={mutation.isUnresolved} maxLength={128} onChange={(event) => setName(event.target.value)} /><PolicyRiskField label="Policy risk" value={risk} disabled={busy || mutation.isUnresolved} onChange={setRisk} /></div><PolicyDefinitionFields label="New policy" value={definition} onChange={setDefinition} disabled={busy || mutation.isUnresolved} templates /><Button variant="primary" disabled={busy || mutation.isUnresolved || !policyIDValid || !name || !validDefinition(definition)} onClick={create}>Create policy</Button></div></Card>}
-    <AgentPurposeDraft key={initialAgent ?? "choose-agent"} initialAgent={initialAgent} canManage={canWrite} disabled={busy || mutation.isUnresolved} onCreate={createDraft} />
-    <Card title="Authorized policies">{query.data?.length ? <div className="connection-list">{query.data.map((policy) => <button type="button" key={policy.id} disabled={busy || mutation.isUnresolved} onClick={() => open(policy.id)} aria-label={`Open ${policy.name}`}><strong>{policy.name}</strong><span>{policy.action}</span><span>{policy.rollout}</span></button>)}</div> : query.status === "empty" ? <EmptyState title="No policies" description="Create the first scoped runtime policy when write access is enabled." /> : null}</Card>
-		{selected && <Card title={`Policy detail · ${selected.value.id}`}><div className="policy-form-body"><p><Badge tone="info">{selected.value.rollout}</Badge> Version {selected.version}</p><p>Rollout changes the policy in this Environment. Review its conditions and runtime decisions before enforcement. Sensors → Devices shows the cohort and acknowledged revision for each managed device’s signed ticket rule.</p><div className="policy-fields"><Field label="Policy name" value={editName} disabled={!canWrite || busy || mutation.isUnresolved} onChange={(event) => setEditName(event.target.value)} /><PolicyRiskField label="Edit policy risk" value={editRisk} disabled={!canWrite || busy || mutation.isUnresolved} onChange={setEditRisk} /></div>{canWrite && selected.value.rollout === "draft" && <PolicyDefinitionFields label="Draft policy" value={editedDefinition ?? selected.value} onChange={setEditedDefinition} disabled={busy || mutation.isUnresolved} />}<p>{selected.value.conditions.map((condition) => `${condition.field} ${condition.operator} ${condition.value}`).join(", ")}</p>{canWrite && <div className="button-row"><Button disabled={busy || mutation.isUnresolved || (editedDefinition !== null && !validDefinition(editedDefinition))} onClick={update}>Save changes</Button><Button disabled={busy || mutation.isUnresolved || simulation.status === "loading"} onClick={simulate}>Simulate against runtime history</Button>{selected.value.rollout === "draft" && <Button disabled={busy || mutation.isUnresolved} onClick={() => rollout("monitor")}>Roll to monitor</Button>}{selected.value.rollout === "monitor" && <Button variant="primary" disabled={busy || mutation.isUnresolved} onClick={() => rollout("enforced")}>Enforce policy</Button>}{selected.value.rollout === "enforced" && <Button disabled={busy || mutation.isUnresolved} title="Restore the preceding monitor state for an unedited enforcement revision" onClick={() => rollout("monitor")}>Return to monitor</Button>}{(selected.value.rollout === "monitor" || selected.value.rollout === "enforced") && <Button disabled={busy || mutation.isUnresolved} onClick={disable}>Disable policy</Button>}{confirmDelete ? <><Button variant="danger" disabled={busy || mutation.isUnresolved} onClick={remove}>Confirm delete of {selected.value.id}</Button><Button disabled={busy} onClick={() => setConfirmDelete(false)}>Keep policy</Button></> : <Button variant="danger" disabled={busy || mutation.isUnresolved} onClick={() => setConfirmDelete(true)}>Delete policy</Button>}</div>}{canWrite && <ScopedReplay key={`${selected.value.id}/${selected.version}`} policy={selected.value} version={selected.version} sessionScope={sessionScope} disabled={busy || mutation.isUnresolved} runReplay={input => api.replayPolicy(selected.value.id, input)} />}{simulation.status === "loading" && <LoadingState label="Simulating policy…" />}{simulation.status === "error" && <p role="alert">Policy simulation is unavailable.</p>}{simulation.status === "success" && simulation.value && <div><p>{simulation.value.matches} matched historical actions · {simulation.value.would_block} would block</p><p>This preview evaluates up to 100 indexed events in this Environment. Scoped replay evaluates up to 5,000 indexed events for a selected agent, time window and policy revision.</p><PolicyExampleSessions ids={simulation.value.example_session_ids} scope={sessionScope} /></div>}</div></Card>}
-		{selected && <Card title="Runtime decision history">{decisions.status === "loading" && <LoadingState label="Loading policy decisions…" />}{decisions.status === "error" && <p role="alert">Runtime decision history is unavailable. <Button disabled={busy} onClick={() => loadDecisions(selected.value.id)}>Retry</Button></p>}{decisions.status === "success" && decisions.value?.length ? <ul>{decisions.value.map((decision) => <li key={decision.id}><strong>{decision.result} · {decision.at}</strong><span>{decision.correlation_id}</span></li>)}</ul> : decisions.status === "success" ? <EmptyState title="No runtime decisions" description="This policy has no durable runtime decisions in the current tenant scope." /> : null}</Card>}
+  const locked = busy || mutation.isUnresolved;
+  const notice = (feedback || mutation.canRetry) && <div className="policy-feedback"><FeedbackLine value={feedback} />{mutation.canRetry && <div className="policy-retry" role="alert">
+    The response was lost. The exact operation and idempotency key are retained.
+    <Button disabled={busy} onClick={retryMutation}>Retry retained policy operation</Button>
+  </div>}</div>;
+
+  return <div className="page policies-page">
+    <PageHeader title="Policies" description="Manage rules that monitor or block runtime actions in this environment."
+      actions={canWrite && <Button variant="primary" disabled={locked} onClick={() => { setFeedback(null); setCreating(true); }}>Create policy</Button>} />
+    {!creating && !selected && notice}
+    <QueryBoundary status={query.status} label="policies" onRetry={query.retry} disabled={mutation.isUnresolved} />
+    {selected && <Card title={<h2 ref={policyHeading} tabIndex={-1}>{selected.value.name}</h2>}
+      action={<Button variant="ghost" disabled={busy} onClick={() => { setSelected(null); setConfirmDelete(false); }}>Close policy details</Button>}>
+      <div className="policy-form-body">
+        <div className="policy-detail-meta"><Badge tone="info">{selected.value.rollout}</Badge><span>Version {selected.version}</span><code>{selected.value.id}</code></div>
+        <SectionTabs key={selected.value.id} sections={[
+          { id: "rule", label: "Rule", content: <div className="policy-stack">
+            <div className="policy-fields"><Field label="Policy name" value={editName} disabled={!canWrite || locked} onChange={event => setEditName(event.target.value)} /><PolicyRiskField label="Edit policy risk" value={editRisk} disabled={!canWrite || locked} onChange={setEditRisk} /></div>
+            {canWrite && selected.value.rollout === "draft"
+              ? <PolicyDefinitionFields value={editedDefinition ?? selected.value} onChange={setEditedDefinition} disabled={locked} />
+              : <dl className="detail-facts"><div><dt>Trigger</dt><dd>{selected.value.trigger}</dd></div><div><dt>Action</dt><dd>{selected.value.action}</dd></div><div><dt>Conditions</dt><dd>{selected.value.conditions.map(condition => `${condition.field} ${condition.operator} ${condition.value}`).join(", ")}</dd></div><div><dt>Failure mode</dt><dd>{selected.value.failure_mode}</dd></div></dl>}
+            {canWrite && <div className="policy-form-actions"><Button variant="primary" disabled={locked || (editedDefinition !== null && !validDefinition(editedDefinition))} onClick={update}>Save changes</Button></div>}
+          </div> },
+          canWrite && { id: "test", label: "Test", content: <div className="policy-stack">
+            <div><Button disabled={locked || simulation.status === "loading"} onClick={simulate}>Simulate against runtime history</Button></div>
+            {simulation.status === "loading" && <LoadingState label="Simulating policy…" />}
+            {simulation.status === "error" && <p role="alert">Policy simulation is unavailable.</p>}
+            {simulation.status === "success" && simulation.value && <div className="policy-stack"><strong>{simulation.value.matches} matched historical actions · {simulation.value.would_block} would block</strong><p>Simulation checks up to 100 events. Scoped replay checks up to 5,000 events for a selected agent, time window and revision.</p><PolicyExampleSessions ids={simulation.value.example_session_ids} scope={sessionScope} /></div>}
+            <ScopedReplay key={`${selected.value.id}/${selected.version}`} policy={selected.value} version={selected.version} sessionScope={sessionScope} disabled={locked} runReplay={input => api.replayPolicy(selected.value.id, input)} />
+          </div> },
+          { id: "decisions", label: "Runtime decisions", content: <>
+            {decisions.status === "loading" && <LoadingState label="Loading policy decisions…" />}
+            {decisions.status === "error" && <p role="alert">Runtime decision history is unavailable. <Button disabled={busy} onClick={() => loadDecisions(selected.value.id)}>Retry</Button></p>}
+            {decisions.status === "success" && (decisions.value?.length ? <ul className="policy-decisions">{decisions.value.map(decision => <li key={decision.id}><strong>{decision.result} · {decision.at}</strong><code>{decision.correlation_id}</code></li>)}</ul> : <p>No runtime decisions</p>)}
+          </> },
+          canWrite && { id: "rollout", label: "Rollout", content: <div className="policy-stack">
+            <p>Review the rule and runtime decisions before enforcing it in this environment. Open Sensors → Devices to check delivery to managed devices.</p>
+            <div className="button-row">
+              {selected.value.rollout === "draft" && <Button variant="primary" disabled={locked} onClick={() => rollout("monitor")}>Roll to monitor</Button>}
+              {selected.value.rollout === "monitor" && <Button variant="primary" disabled={locked} onClick={() => rollout("enforced")}>Enforce policy</Button>}
+              {selected.value.rollout === "enforced" && <Button disabled={locked} title="Restore the preceding monitor state for an unedited enforcement revision" onClick={() => rollout("monitor")}>Return to monitor</Button>}
+              {(selected.value.rollout === "monitor" || selected.value.rollout === "enforced") && <Button disabled={locked} onClick={disable}>Disable policy</Button>}
+              {confirmDelete ? <><Button variant="danger" disabled={locked} onClick={remove}>Confirm delete of {selected.value.id}</Button><Button disabled={busy} onClick={() => setConfirmDelete(false)}>Keep policy</Button></> : <Button variant="danger" disabled={locked} onClick={() => setConfirmDelete(true)}>Delete policy</Button>}
+            </div>
+          </div> },
+        ]} />
+        {!creating && notice}
+      </div>
+    </Card>}
+    <SectionTabs key={initialAgent ?? "all-policies"} initial={initialAgent ? "purpose" : "rules"} sections={[
+      { id: "rules", label: "All policies", content: query.data?.length ? <Card className="policy-table">
+        <PagedTable items={query.data} text={policy => `${policy.name} ${policy.id} ${policy.action} ${policy.rollout}`} label="policies" placeholder="Filter by name, ID, or status"
+          head={<tr><th scope="col">Policy</th><th scope="col">Action</th><th scope="col">Rollout</th></tr>}
+          row={policy => <tr key={policy.id}><td><button type="button" className="row-title" disabled={locked} onClick={() => open(policy.id)} aria-label={`Open ${policy.name}`}>{policy.name}</button></td><td>{policy.action === "block" ? "Block" : "Monitor"}</td><td><Badge tone={policy.rollout === "enforced" ? "success" : "neutral"}>{policy.rollout}</Badge></td></tr>} />
+        </Card> : query.status === "empty" && <Card>
+          <EmptyState title="No policies" description={canWrite ? "Create a policy to start monitoring runtime actions." : "No runtime policies have been created in this environment."} />
+        </Card> },
+      { id: "purpose", label: "Agent purpose", content: <AgentPurposeDraft key={initialAgent ?? "choose-agent"} initialAgent={initialAgent} canManage={canWrite} disabled={locked} onCreate={createDraft} /> },
+    ]} />
+    {canWrite && creating && <Drawer open title="Create policy" onClose={() => setCreating(false)} closeDisabled={busy}
+      footer={<><Button variant="ghost" onClick={() => setCreating(false)} disabled={busy}>Cancel</Button><Button variant="primary" disabled={locked || !policyIDValid || !name || !validDefinition(definition)} onClick={create}>Save draft</Button></>}>
+      <div className="policies-page policy-create"><div className="policy-form-body">
+        {notice}
+        <div className="policy-fields policy-fields--identity">
+          <Field label="Name" value={name} disabled={locked} maxLength={128} onChange={event => setName(event.target.value)} />
+          <Field label="Policy ID" value={policyID} disabled={locked} pattern="policy-[a-z0-9-]+" hint="Use policy- followed by lowercase letters, numbers or hyphens." error={policyID && !policyIDValid ? "Use the form policy-name, for example policy-production." : undefined} onChange={event => setPolicyID(event.target.value)} />
+          <PolicyRiskField label="Policy risk" value={risk} disabled={locked} onChange={setRisk} />
+        </div>
+        <PolicyDefinitionFields value={definition} onChange={setDefinition} disabled={locked} templates />
+      </div></div>
+    </Drawer>}
   </div>;
 }
 
@@ -556,11 +631,12 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
   const connectionCount = plan ? planConnectionUsage(plan) : 0;
   const discoveryWriteAllowed = Boolean(discoveryPlanEnabled && canWrite && selected?.value.status === "active" && isFirstPartyConnector(selected.value.connector_key) && selectedManifest?.actions.includes("inventory_read"));
   const manualSyncAllowed = discoveryWriteAllowed && freshness.status === "success" && syncs.status === "success";
+  const configurationChanged = selected !== null && (name !== selected.value.name || Object.entries(configuration).some(([key, value]) => value !== selected.value.configuration[key]));
   return (
-    <div className="page">
+    <div className="page integrations-page">
       <PageHeader
         title="Integrations"
-        description="Durable connector configuration, provider authorization, and automatic inventory discovery."
+        description="Connect data sources, verify provider access, and check discovery syncs."
       />
       {plan && plan.status !== "legacy" && <Card title="Organization connection capacity">
         <p><strong>{connectionCount} of {plan.limits.discovery_connections} connections used</strong> ({plan.usage.reserved_connections} reserved)</p>
@@ -607,7 +683,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         ) : (integrations.status === "empty" || integrations.status === "success") && (!requireCatalogMatch || catalogReady) ? (
           <EmptyState
             title="No integrations"
-            description={discoveryPlanEnabled && canWrite ? "Choose a provider under Add a source to connect this environment." : discoveryPlanEnabled ? "Ask an environment administrator to connect a Nango source for this environment." : undefined}
+            description={discoveryPlanEnabled && canWrite ? "Choose a provider under Add a source to connect this environment." : discoveryPlanEnabled ? "Ask an environment administrator to connect a Nango source for this environment." : "Hosted discovery is unavailable on this organization’s plan."}
           />
         ) : null}
       </Card>
@@ -653,7 +729,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         }
       >
         {manifest && (
-          <div className="form-stack">
+          <div className="form-stack integration-dialog">
             {!mutation.canRetry && <FeedbackLine value={feedback} />}
             {mutation.canRetry && (
               <p role="alert">
@@ -724,18 +800,13 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
                   </Button>
                 )}
                 {oauthAuthorizationCandidate && selected?.value.connector_key === SAAS_CONNECTOR_KEY && !fresh && session?.status === "authenticated" && <Button onClick={session.reauthenticate}>Reauthenticate to start sign-in</Button>}
-                {activeSignIn && <section aria-label="Provider sign-in">
-                  <a href={activeSignIn.authorization.authorization_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Continue to provider</a>
-                  <p>Complete sign-in in the provider tab, then return here.</p>
-                  <Button variant="primary" disabled={busy || mutation.isUnresolved} onClick={finishSignIn}>Finish sign-in</Button>
-                  <Button disabled={busy || mutation.isUnresolved || !fresh} onClick={authorizeOAuth}>Start a new sign-in</Button>
-                </section>}
-                <Button
-                  disabled={busy || mutation.isUnresolved}
+                {(configurationChanged || mutation.isUnresolved) && <Button
+                  variant={configurationChanged && !activeSignIn && !referenceAuthorizationCandidate && !oauthAuthorizationCandidate ? "primary" : "secondary"}
+                  disabled={busy || mutation.isUnresolved || !configurationChanged || !name.trim()}
                   onClick={update}
                 >
                   Save changes
-                </Button>
+                </Button>}
                 <Button
                   variant="danger"
                   disabled={busy || mutation.isUnresolved}
@@ -749,7 +820,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
         }
       >
         {visibleSelected && (
-          <div className="form-stack">
+          <div className="form-stack integration-dialog">
             {pendingReferenceConflict ? (
               <>
                 <FeedbackLine value={feedback} />
@@ -812,38 +883,46 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
                   )}
                 </p>
               )}
-            <p>
-              <Badge tone="info">{visibleSelected.value.status}</Badge> Version{" "}
-              {visibleSelected.version}
-            </p>
-            <Field
-              label="Integration name"
-              value={selected ? name : visibleSelected.value.name}
-              disabled={!canWrite || mutation.isUnresolved}
-              onChange={(event) => setName(event.target.value)}
-            />
-            {Object.entries(visibleConfiguration).map(([key, value]) => {
-              const reference = key.endsWith("_reference");
-              // The platform of a saas integration is what the integration is; it is not edited.
-              const fixed = visibleSelected.value.connector_key === SAAS_CONNECTOR_KEY && key === "platform";
-              return (
-                <Field
-                  key={key}
-                  label={key.replaceAll("_", " ")}
-                  value={reference ? "Configured reference" : value}
-                  disabled={!canWrite || mutation.isUnresolved || reference || fixed}
-                  onChange={
-                    reference
-                      ? undefined
-                      : (event) =>
-                          setConfiguration((current) => ({
-                            ...current,
-                            [key]: event.target.value,
-                          }))
-                  }
-                />
-              );
-            })}
+            <p className="integration-meta"><Badge tone={visibleSelected.value.status === "active" ? "success" : "neutral"}>{titleCase(visibleSelected.value.status.replaceAll("_", " "))}</Badge> Version {visibleSelected.version}</p>
+            {activeSignIn && <section className="integration-sign-in" aria-label="Provider sign-in">
+              <h3>Provider sign-in</h3>
+              <p>Complete sign-in in the provider tab, then return here.</p>
+              <a href={activeSignIn.authorization.authorization_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Continue to provider</a>
+              <div className="button-row">
+                <Button variant="primary" disabled={busy || mutation.isUnresolved} onClick={finishSignIn}>Finish sign-in</Button>
+                <Button disabled={busy || mutation.isUnresolved || !fresh} onClick={authorizeOAuth}>Start a new sign-in</Button>
+              </div>
+            </section>}
+            <div className="integration-configuration">
+              <Field
+                label="Integration name"
+                value={selected ? name : visibleSelected.value.name}
+                disabled={!canWrite || mutation.isUnresolved}
+                onChange={(event) => setName(event.target.value)}
+              />
+              {Object.entries(visibleConfiguration).map(([key, value]) => {
+                const reference = key.endsWith("_reference");
+                // The platform of a saas integration is what the integration is; it is not edited.
+                const fixed = visibleSelected.value.connector_key === SAAS_CONNECTOR_KEY && key === "platform";
+                return (
+                  <Field
+                    key={key}
+                    label={key.replaceAll("_", " ")}
+                    value={reference ? "Configured reference" : value}
+                    disabled={!canWrite || mutation.isUnresolved || reference || fixed}
+                    onChange={
+                      reference
+                        ? undefined
+                        : (event) =>
+                            setConfiguration((current) => ({
+                              ...current,
+                              [key]: event.target.value,
+                            }))
+                    }
+                  />
+                );
+              })}
+            </div>
             <p>
               {isSaaSSignInPending(visibleSelected.value, selectedManifest)
                 ? "Sign in to the platform to connect this integration. The provider's credentials stay with Nango and are never returned to this browser."
@@ -921,28 +1000,25 @@ function IntegrationDiscoveryPanel({ freshness, schedule, syncs, syncDetail, cad
 }) {
   const cadenceValue = Number(cadence);
   const cadenceValid = Number.isSafeInteger(cadenceValue) && cadenceValue >= 300 && cadenceValue <= 2_678_400;
-  return <section aria-label="Automatic discovery" className="form-stack">
-    <h3>Automatic discovery</h3>
-    <Button disabled={locked || freshness.status === "loading" || syncs.status === "loading"} onClick={onRefresh}>Refresh discovery status</Button>
+  return <section aria-label="Automatic discovery" className="form-stack integration-discovery">
+    <div className="integration-section-heading">
+      <h3>Automatic discovery</h3>
+      <div className="button-row">
+        {canSync && <Button variant="primary" disabled={locked} onClick={onSync}>Sync inventory now</Button>}
+        <Button disabled={locked || freshness.status === "loading" || syncs.status === "loading"} onClick={onRefresh}>Refresh discovery status</Button>
+      </div>
+    </div>
     {freshness.status === "loading" && <p>Loading discovery freshness…</p>}
     {freshness.status === "error" && <p>Discovery freshness is unavailable.</p>}
-    {freshness.status === "success" && freshness.value && <div aria-label="Projection freshness">
+    {freshness.status === "success" && freshness.value && <div className="integration-projections" aria-label="Projection freshness">
       <p>Risk projection: {freshness.value.value.projections.risk.state}</p>
       <p>Graph projection: {freshness.value.value.projections.graph.state}</p>
       <p>Search projection: {freshness.value.value.projections.search.state}</p>
-      {freshness.value.value.last_good && <p>Last good inventory: {freshness.value.value.last_good.discovered_count} discovered · {freshness.value.value.last_good.changed_count} changed · {freshness.value.value.last_good.removed_count} removed</p>}
+      {freshness.value.value.last_good && <p className="integration-last-sync">Last good inventory: {freshness.value.value.last_good.discovered_count} discovered · {freshness.value.value.last_good.changed_count} changed · {freshness.value.value.last_good.removed_count} removed</p>}
     </div>}
     {freshness.status === "success" && freshness.value && freshness.value.value.coverage_gaps.length > 0 && <>
       <h4>Agent discovery coverage</h4>
       <ul aria-label="Agent discovery coverage">{freshness.value.value.coverage_gaps.map((gap) => <li key={gap.service}>{coverageGapText(gap)}</li>)}</ul>
-    </>}
-    {canSync && <Button variant="primary" disabled={locked} onClick={onSync}>Sync inventory now</Button>}
-    <h3>Automatic sync schedule</h3>
-    {schedule.status === "loading" && <p>Loading automatic sync schedule…</p>}
-    {schedule.status === "error" && <p>Automatic sync schedule is unavailable.</p>}
-    {schedule.status === "success" && <>
-      {schedule.value ? <><p>Every {schedule.value.value.cadence_seconds} seconds · {schedule.value.value.time_zone}</p><p>Schedule state: {schedule.value.value.state}</p></> : <p>No automatic sync schedule.</p>}
-      {canWrite && <div className="form-stack"><Field label="Automatic sync cadence seconds" value={cadence} disabled={locked} onChange={(event) => onCadence(event.target.value)} /><div className="button-row"><Button disabled={locked || !cadenceValid} onClick={() => onSaveSchedule()}>Save automatic sync</Button>{schedule.value && <Button disabled={locked || !cadenceValid} onClick={() => onSaveSchedule(schedule.value?.value.state === "enabled" ? "disabled" : "enabled")}>{schedule.value.value.state === "enabled" ? "Disable" : "Enable"} automatic sync</Button>}{schedule.value && <Button variant="danger" disabled={locked} onClick={onDeleteSchedule}>Delete automatic sync</Button>}</div></div>}
     </>}
     <h3>Sync history</h3>
     {syncs.status === "loading" && <p>Loading sync history…</p>}
@@ -951,6 +1027,15 @@ function IntegrationDiscoveryPanel({ freshness, schedule, syncs, syncDetail, cad
     {syncDetail.status === "loading" && <p>Loading sync detail…</p>}
     {syncDetail.status === "error" && <p>Sync detail is unavailable.</p>}
     {syncDetail.status === "success" && syncDetail.value && <p>Sync detail: {syncDetail.value.value.status} · {syncDetail.value.value.discovered_count} discovered · {syncDetail.value.value.changed_count} changed · {syncDetail.value.value.removed_count} removed</p>}
+    {schedule.status === "loading" && <p>Loading automatic sync schedule…</p>}
+    {schedule.status === "error" && <p>Automatic sync schedule is unavailable.</p>}
+    {schedule.status === "success" && <details className="integration-schedule">
+      <summary>Automatic sync schedule <span>{schedule.value ? `Every ${schedule.value.value.cadence_seconds} seconds · ${schedule.value.value.time_zone}` : "No automatic sync schedule."}</span></summary>
+      <div className="form-stack">
+        {schedule.value ? <p>Schedule state: {schedule.value.value.state}</p> : <p>Inventory syncs start manually until a schedule is enabled.</p>}
+        {canWrite && <><Field label="Automatic sync cadence seconds" value={cadence} disabled={locked} onChange={(event) => onCadence(event.target.value)} /><div className="button-row"><Button variant="primary" disabled={locked || !cadenceValid} onClick={() => onSaveSchedule()}>Save automatic sync</Button>{schedule.value && <Button disabled={locked || !cadenceValid} onClick={() => onSaveSchedule(schedule.value?.value.state === "enabled" ? "disabled" : "enabled")}>{schedule.value.value.state === "enabled" ? "Disable" : "Enable"} automatic sync</Button>}{schedule.value && <Button variant="danger" disabled={locked} onClick={onDeleteSchedule}>Delete automatic sync</Button>}</div></>}
+      </div>
+    </details>}
   </section>;
 }
 

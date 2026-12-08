@@ -3,36 +3,52 @@
 import { useState } from "react";
 
 import { findingBuckets, findingPriorities, findingSurfaces, type GroupedFinding } from "../../../apps/web/api/finding-queue";
+import { TablePagination, usePagedRows } from "../../components/table-tools";
 import { Time } from "../../components/time";
 import { Button, Field } from "../../components/ui";
 import { activityLink, type ActivityScope } from "../../domain/activity-links";
 import { FindingOccurrenceActions, type OccurrenceControls } from "./FindingOccurrenceActions";
+import { compactFindingLocation } from "./finding-location";
 
 const dispositions = { active: "Active", auto_ignored: "Auto-ignored", accepted_exception: "Accepted exception", verified: "Verified" } as const;
 
-export function FindingGroupEvidence({ finding, selectedOccurrence, controls }: { finding: GroupedFinding; selectedOccurrence?: string; controls?: OccurrenceControls }) {
+export function FindingRefinement({ finding }: { finding: GroupedFinding }) {
   const decision = finding.refinement;
+  return <section className="risk-detail-section" aria-label="Refinement decision">
+    <h3>Refinement decision</h3>
+    <p><strong>{findingBuckets[decision.bucket]}</strong> · {decision.reason}</p>
+    <dl className="detail-facts">
+      <div><dt>Priority</dt><dd>{findingPriorities[finding.priority]}</dd></div>
+      <div><dt>Owner</dt><dd>{finding.owner || "No owner assigned"}</dd></div>
+      {finding.application && <div><dt>Application</dt><dd>{finding.application}</dd></div>}
+      {finding.sla_due && <div><dt>SLA due</dt><dd><Time value={finding.sla_due} /></dd></div>}
+    </dl>
+    <details className="risk-detail-disclosure">
+      <summary>Decision details</summary>
+      <dl className="detail-facts">
+        <div><dt>Confidence</dt><dd>{decision.confidence}</dd></div>
+        <div><dt>Evidence coverage</dt><dd>{decision.coverage}</dd></div>
+        <div><dt>First discovered</dt><dd><Time value={finding.first_seen} /></dd></div>
+        <div><dt>Rule version</dt><dd>{decision.rule_version}</dd></div>
+      </dl>
+    </details>
+  </section>;
+}
+
+export function FindingGroupEvidence({ finding, selectedOccurrence, controls }: { finding: GroupedFinding; selectedOccurrence?: string; controls?: OccurrenceControls }) {
   const occurrences = finding.occurrences ?? [];
   const selected = occurrences.find(occurrence => occurrence.id === selectedOccurrence);
   const ordered = selected ? [selected, ...occurrences.filter(occurrence => occurrence.id !== selected.id)] : occurrences;
-  return <section aria-label="Refinement and observations">
-    <h3>Refinement decision</h3>
-    <p>{findingBuckets[decision.bucket]} · {decision.reason}</p>
-    <dl className="detail-facts">
-      <div><dt>Priority</dt><dd>{findingPriorities[finding.priority]}</dd></div>
-      <div><dt>Rule version</dt><dd>{decision.rule_version}</dd></div>
-      <div><dt>Confidence</dt><dd>{decision.confidence}</dd></div>
-      <div><dt>Evidence coverage</dt><dd>{decision.coverage}</dd></div>
-      <div><dt>First discovered</dt><dd><Time value={finding.first_seen} /></dd></div>
-      <div><dt>Owner</dt><dd>{finding.owner || "No owner assigned"}</dd></div>
-      {finding.application && <div><dt>Application</dt><dd>{finding.application}</dd></div>}
-      <div><dt>Effort</dt><dd>Unknown</dd></div>
-      <div><dt>SLA due</dt><dd><Time value={finding.sla_due} /></dd></div>
-    </dl>
+  const paged = usePagedRows(ordered, occurrence => occurrence.location, 6);
+  return <section className="risk-detail-section" aria-label="Occurrences">
     <h3>Occurrences</h3>
-    {ordered.length === 0 ? <p>No individual observations were recorded for this finding.</p> : ordered.map(occurrence =>
-      <details key={occurrence.id} open={occurrence.id === selectedOccurrence ? true : undefined}>
-        <summary>{occurrence.location} · {findingSurfaces[occurrence.surface]} · {dispositions[occurrence.disposition]}</summary>
+    {ordered.length === 0 ? <p>No individual observations were recorded for this finding.</p> : ordered.map(occurrence => {
+      const location = compactFindingLocation(occurrence.location);
+      return <details key={occurrence.id} className="risk-detail-disclosure" hidden={!paged.rows.includes(occurrence)} open={occurrence.id === selectedOccurrence ? true : undefined}>
+        <summary title={occurrence.location}><span>{location}</span><small>{findingSurfaces[occurrence.surface]} · {dispositions[occurrence.disposition]}</small></summary>
+        {location !== occurrence.location && <details className="risk-detail-full-location">
+          <summary>Full location</summary><code>{occurrence.location}</code>
+        </details>}
         <dl className="detail-facts">
           <div><dt>Occurrence ID</dt><dd><code>{occurrence.id}</code></dd></div>
           <div><dt>Original severity</dt><dd>{occurrence.original_severity ?? findingPriorities[occurrence.severity]}</dd></div>
@@ -47,8 +63,9 @@ export function FindingGroupEvidence({ finding, selectedOccurrence, controls }: 
           {occurrence.evidence_ids.map(id => <li key={id}><code>{id}</code></li>)}
         </ul>}
         {controls && <FindingOccurrenceActions finding={finding} occurrence={occurrence} controls={controls} />}
-      </details>
-    )}
+      </details>;
+    })}
+    <TablePagination paged={paged} label="Occurrences" />
   </section>;
 }
 
@@ -74,11 +91,11 @@ export function FindingHandoff({ finding, scope, guidance }: {
     "Test\nRerun the corresponding source check on the reviewed change.",
     `Verification\n${guidance.verify}`,
   ].join("\n\n");
-  return <section aria-label="Developer handoff">
+  return <section className="risk-detail-section" aria-label="Developer handoff">
     <h3>Developer handoff</h3>
-    <Button type="button" aria-expanded={preview} onClick={() => setPreview(!preview)}>Preview fix instructions</Button>
+    <Button type="button" variant="secondary" aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? "Hide fix instructions" : "Preview fix instructions"}</Button>
     {preview && <>
-      <Field multiline label="Fix instructions" value={text} readOnly />
+      <Field multiline label="Fix instructions" value={text} rows={8} readOnly />
       <Button type="button" onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);

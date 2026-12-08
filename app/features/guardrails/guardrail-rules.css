@@ -1,0 +1,53 @@
+.guardrail-rules { container: guardrail-rules / inline-size; }
+.guardrail-rules__editor {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-block-size: clamp(17rem, calc(100dvh - 23rem), 44rem);
+}
+.guardrail-rules__scroll { min-block-size: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.guardrail-rules__scroll:focus-visible { outline-offset: -2px; }
+.guardrail-rules__table.data-table { table-layout: fixed; white-space: normal; }
+.guardrail-rules__table th:first-child { width: 26%; }
+.guardrail-rules__table th:nth-child(2) { width: 17%; }
+.guardrail-rules__table th:last-child { width: clamp(11rem, 24%, 14rem); }
+.guardrail-rules__table td { padding-block: 9px; overflow-wrap: anywhere; }
+.guardrail-rules__table .field > span:first-child:not(.select-wrap) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.guardrail-rules__mobile-label { display: none; }
+.guardrail-rules__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 16px;
+  padding: 9px 12px;
+  border-block-start: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.guardrail-rules__footer :is(.error-banner, .success-banner) { flex: 1 1 18rem; margin: 0; }
+.guardrail-rules__footer .row-actions { flex-wrap: wrap; justify-content: flex-end; }
+
+@container guardrail-rules (max-width: 41rem) {
+  .guardrail-rules__editor { max-block-size: clamp(16rem, calc(100dvh - 32rem), 36rem); }
+  .guardrail-rules__table, .guardrail-rules__table tbody { display: block; }
+  .guardrail-rules__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .guardrail-rules__table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 6px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .guardrail-rules__table tbody tr:last-child { border-bottom: 0; }
+  .guardrail-rules__table tbody td { display: block; height: auto; border: 0; padding: 0; }
+  .guardrail-rules__table .guardrail-rules__name { grid-area: 1 / 1 / 2 / -1; }
+  .guardrail-rules__table .guardrail-rules__description { grid-area: 2 / 1 / 3 / -1; }
+  .guardrail-rules__mobile-label { display: block; margin-bottom: 4px; color: var(--muted); font-size: var(--text-meta); }
+}
