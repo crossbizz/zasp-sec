@@ -17,7 +17,7 @@ import "../policies/policy-forms.css";
 import { PolicyDefinitionFields, defaultPolicyDefinition, validDefinition, type PolicyDefinition } from "../policies/PolicyDefinitionFields";
 import { PolicyExampleSessions, ScopedReplay } from "../policies/ScopedReplay";
 import { IntegrationRemediationRole } from "./IntegrationRemediationRole";
-import { createNangoIntegrationsAPI, createPoliciesAPI, manifestServes, type IntegrationsAPI, IntegrationDiscoveryConflict, IntegrationRevocationPending, ReferenceAuthorizationConflict, type Versioned, type WorkflowReceipt } from "./api";
+import { createNangoIntegrationsAPI, createPoliciesAPI, isGitHubAppManifest, manifestServes, type IntegrationsAPI, IntegrationDiscoveryConflict, IntegrationRevocationPending, ReferenceAuthorizationConflict, type Versioned, type WorkflowReceipt } from "./api";
 import { useRetainedWorkflowMutation } from "./useRetainedWorkflowMutation";
 import { Time } from "../../components/time";
 import { isSaaSCallback } from "./saasSignIn";
@@ -367,7 +367,16 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
     setManifest(null); setFeedback({ tone: "status", message: `Integration ${result.kind}. Audit ${result.receipt.auditID}` });
   };
   const runMutation = (operation: () => Promise<IntegrationMutationResult>) => void run(async () => { applyMutation(await operation()); });
-  const choose = (value: ConnectorManifest) => { setFeedback(null); setDetailReadFailure(null); setManifest(value); setName(value.provider); setConfiguration(Object.fromEntries(value.setup_schema.map((field) => [field.key, ""]))); };
+  const choose = (value: ConnectorManifest) => {
+    setFeedback(null);
+    setDetailReadFailure(null);
+    setManifest(value);
+    setName(value.provider);
+    setConfiguration(Object.fromEntries(value.setup_schema.map((field) => [
+      field.key,
+      isGitHubAppManifest(value) && field.key === "authorization_mode" ? "github_app" : "",
+    ])));
+  };
   // An optional setup field left empty is not part of the configuration.
   const create = () => manifest && runMutation(() => mutation.execute({ kind: "create", value: { connector_key: manifestConnectorKey(manifest), name, configuration: manifestConfiguration(manifest, configuration) } }, async (intent, attempt) => { if (intent.kind !== "create") throw new TypeError("Invalid retained integration intent"); return { kind: "created", receipt: await api.createIntegration(intent.value, attempt) }; }));
   const readSetupStatus = (id: string, current: () => boolean) => {
@@ -799,6 +808,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
                 value={configuration[field.key] ?? ""}
                 type={field.type === "secret_reference" ? "password" : field.type === "uri" ? "url" : "text"}
                 disabled={mutation.isUnresolved}
+                readOnly={isGitHubAppManifest(manifest) && field.key === "authorization_mode"}
                 onChange={(event) =>
                   setConfiguration((current) => ({
                     ...current,
@@ -945,8 +955,9 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
               />
               {Object.entries(visibleConfiguration).map(([key, value]) => {
                 const reference = key.endsWith("_reference");
-                // The platform of a saas integration is what the integration is; it is not edited.
-                const fixed = visibleSelected.value.connector_key === SAAS_CONNECTOR_KEY && key === "platform";
+                const connectorKey = visibleSelected.value.connector_key;
+                const fixed = (connectorKey === SAAS_CONNECTOR_KEY && key === "platform")
+                  || (connectorKey === "github" && key === "authorization_mode");
                 return (
                   <Field
                     key={key}

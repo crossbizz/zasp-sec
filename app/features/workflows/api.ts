@@ -288,21 +288,31 @@ export function createPoliciesAPI(client: APIClient) {
 
 export type PoliciesAPI = ReturnType<typeof createPoliciesAPI>;
 
+export function isGitHubAppManifest(manifest: ConnectorManifest): boolean {
+  return manifest.key === "github" && manifest.auth_mode === "github_app_oauth";
+}
+
+function isGitHubAppIntegration(integration: Integration): boolean {
+  return integration.connector_key === "github" && integration.configuration.authorization_mode === "github_app";
+}
+
 export function isNangoIntegration(integration: Integration): boolean {
-  return integration.connector_key === "saas" || integration.connector_key === "slack"
+  return integration.connector_key === "saas" || integration.connector_key === "slack" || isGitHubAppIntegration(integration)
     || Object.values(integration.configuration).some(isNangoConnectionReference);
 }
 
 export function isNangoManifest(manifest: ConnectorManifest): boolean {
   return manifest.auth_mode === "nango_connection"
     || (manifest.platform !== undefined && manifest.auth_mode === "nango_sign_in")
-    || (manifest.key === "slack" && manifest.auth_mode === "managed_oauth");
+    || (manifest.key === "slack" && manifest.auth_mode === "managed_oauth")
+    || isGitHubAppManifest(manifest);
 }
 
 export function manifestServes(manifest: ConnectorManifest, integration: Integration): boolean {
   if (manifest.platform !== undefined) {
     return integration.connector_key === "saas" && integration.configuration.platform === manifest.platform;
   }
+  if (isGitHubAppManifest(manifest)) return isGitHubAppIntegration(integration);
   return manifest.key === integration.connector_key && (manifest.auth_mode !== "nango_connection"
     || manifest.setup_schema.some(field => field.type === "connection_reference" && isNangoConnectionReference(integration.configuration[field.key])));
 }

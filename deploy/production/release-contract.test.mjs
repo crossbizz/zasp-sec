@@ -16,6 +16,20 @@ import { goTestRuntime, requireGoTestVersion } from "./go-test-runtime.mjs";
 
 const exec = promisify(execFile);
 
+test("hosted GitHub App client IDs accept legacy and current formats exactly", () => {
+  const releaseWithClientID = (githubClientID) => ({ ...release, connectors: { ...release.connectors, githubClientID } });
+  for (const clientID of ["Iv1.1234567890abcdef", "Iv23a1B2c3D4e5F6g7H8"]) {
+    assert.equal(new Map(hostedReleaseInputs(releaseWithClientID(clientID)).set).get("connectors.githubClientID"), clientID);
+  }
+  const malformed = [
+    "Iv23.a1B2c3D4e5F6g7H8", "Iv24a1B2c3D4e5F6g7H8", "Iv23a1B2c3D4e5F6g7H-",
+    "Iv23a1B2c3D4e5F6g7H", "Iv23a1B2c3D4e5F6g7H8x", "Iv23a1B2c3D4e5F6g7H8\n", ["Iv23a1B2c3D4e5F6g7H8"],
+  ];
+  for (const clientID of malformed) {
+    assert.throws(() => hostedReleaseInputs(releaseWithClientID(clientID)), /release rejected/);
+  }
+});
+
 test("T-R02 T-R04 T-R05 T-R06 hosted GitHub App and assessment inputs are opt-in and scoped to their consumers", async () => {
   const { set } = hostedReleaseInputs(release);
   const chart = new URL("../staging/product/", import.meta.url).pathname;

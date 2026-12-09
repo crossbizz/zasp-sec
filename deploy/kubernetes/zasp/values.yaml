@@ -75,6 +75,16 @@ nango:
     roleARNs: []           # Additional discovery role ARNs under a named IAM path.
     externalIDsSecret: ""  # Secret with one exact STS external ID per reference name.
 
+# Optional read-only GitHub App for repository discovery through Nango.
+# The API reads client-secret and app-private-key from the existing Secret.
+# The discovery worker reads app-private-key only.
+githubDiscovery:
+  appSlug: ""
+  appID: ""
+  clientID: ""
+  existingSecret: ""
+  installationWebhookSecret: ""  # Separate existing Secret with key webhook-secret.
+
 # The identity provider. Stytch B2B is the only one the product supports and
 # it is a hosted service: it cannot run in the cluster.
 identity:

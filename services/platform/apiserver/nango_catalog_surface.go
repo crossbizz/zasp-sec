@@ -9,10 +9,11 @@ import (
 )
 
 // NangoCatalogCapabilities uses the deployment's current Nango inventory to
-// resolve the available cloud, SaaS and managed Slack connections.
+// resolve the available cloud, SaaS and managed OAuth connections.
 type NangoCatalogCapabilities struct {
 	CombinedConnectorCapabilities
 	AllowEmulatedAWSSetup bool
+	GitHubNangoEnabled    bool
 }
 
 type nangoCatalogRequestKey struct{}
@@ -31,6 +32,14 @@ func (c NangoCatalogCapabilities) nangoCloudManifest(ctx context.Context, key st
 		return platformintegration.ConnectorManifest{}, false
 	}
 	return platformintegration.NangoCloudManifest(key)
+}
+
+func (c NangoCatalogCapabilities) nangoGitHubAvailable(ctx context.Context) bool {
+	if !c.GitHubNangoEnabled {
+		return false
+	}
+	configured, _ := c.ConfiguredNangoIntegrations(ctx)
+	return configured[nango.GitHubDiscoveryConnectorKey] == nango.GitHubDiscoveryConnectorKey && c.ConnectorAvailable(ctx, "github")
 }
 
 func (c NangoCatalogCapabilities) ConfiguredNangoIntegrations(ctx context.Context) (map[string]string, bool) {

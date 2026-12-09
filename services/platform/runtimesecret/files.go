@@ -32,14 +32,24 @@ func ReadPrivateFile(path string, limit int64) ([]byte, error) {
 	return readFile(path, limit, 0077)
 }
 
+// ReadProjectedPrivateFile permits a Kubernetes Secret projection readable by
+// the workload's group.
+func ReadProjectedPrivateFile(path string, limit int64) ([]byte, error) {
+	return readFile(path, limit, 0037)
+}
+
 // ReadTrustFile permits a public CA bundle while protecting it against modification.
 func ReadTrustFile(path string, limit int64) ([]byte, error) {
 	return readFile(path, limit, 0022)
 }
 
+func ValidFilePath(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path && !strings.ContainsAny(path, "\r\n\x00")
+}
+
 func readFile(path string, limit int64, forbidden os.FileMode) ([]byte, error) {
 	invalid := errors.New("invalid protected credential file")
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.ContainsAny(path, "\r\n\x00") || !trustedParents(path) {
+	if !ValidFilePath(path) || !trustedParents(path) {
 		return nil, invalid
 	}
 	real, err := filepath.EvalSymlinks(path)

@@ -27,6 +27,7 @@ const authLabels: Readonly<Record<string, string>> = {
   nango_sign_in: "Sign in",
   okta_oauth_pkce: "OAuth",
   github_app: "GitHub App",
+  github_app_oauth: "GitHub App",
 };
 
 function authLabel(mode: string): string {

@@ -131,8 +131,23 @@ Arguments: root, name, image, args (list).
   {{- $nangoClient := and .root.Values.nango.enabled (has .name (list "api" "worker-discovery")) }}
   {{- $console := and (eq .name "api") .root.Values.deploymentAdmin.enabled }}
   {{- $posthog := and (eq .name "api") .root.Values.posthog.enabled }}
-  {{- if or $nangoClient $console $posthog }}
+  {{- $github := .root.Values.githubDiscovery | default dict }}
+  {{- $githubClient := and $github.appSlug (has .name (list "api" "worker-discovery")) }}
+  {{- $githubWebhook := and $githubClient (eq .name "api") $github.installationWebhookSecret }}
+  {{- if or $nangoClient $console $posthog $githubClient }}
   env:
+    {{- if $githubClient }}
+    - { name: ZASP_GITHUB_APP_ID, value: {{ $github.appID | quote }} }
+    - { name: ZASP_GITHUB_PRIVATE_KEY_FILE, value: /var/run/secrets/zasp-github-discovery/app-private-key }
+    {{- if eq .name "api" }}
+    - { name: ZASP_GITHUB_CLIENT_ID, value: {{ $github.clientID | quote }} }
+    - { name: ZASP_GITHUB_CLIENT_SECRET_FILE, value: /var/run/secrets/zasp-github-discovery/client-secret }
+    - { name: ZASP_GITHUB_NANGO_APP_SLUG, value: {{ $github.appSlug | quote }} }
+    {{- if $githubWebhook }}
+    - { name: ZASP_GITHUB_WEBHOOK_SECRET_FILE, value: /var/run/secrets/zasp-github-webhook/webhook-secret }
+    {{- end }}
+    {{- end }}
+    {{- end }}
     {{- if $posthog }}
     - { name: ZASP_POSTHOG_HOST, value: {{ required "posthog.host is required" .root.Values.posthog.host | quote }} }
     - name: ZASP_POSTHOG_PROJECT_KEY
@@ -171,6 +186,12 @@ Arguments: root, name, image, args (list).
   resources: {{ toJson . }}
   {{- end }}
   volumeMounts:
+    {{- if $githubClient }}
+    - { name: {{ ternary "github-discovery-api-credentials" "github-discovery-worker-credentials" (eq .name "api") }}, mountPath: /var/run/secrets/zasp-github-discovery, readOnly: true }
+    {{- end }}
+    {{- if $githubWebhook }}
+    - { name: github-installation-webhook, mountPath: /var/run/secrets/zasp-github-webhook, readOnly: true }
+    {{- end }}
     {{- if $console }}
     - { name: deployment-admin, mountPath: /var/run/secrets/zasp-deployment-admin, readOnly: true }
     {{- end }}

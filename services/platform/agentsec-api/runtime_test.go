@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/apiserver"
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/githubdiscovery"
 )
 
 func fixtureRuntimeEnvironment() map[string]string {
@@ -88,6 +89,66 @@ func TestLoadRuntimeConfigIsStrict(t *testing.T) {
 	values["ZASP_ORGANIZATION_ID"] = ""
 	if _, err := loadRuntimeConfig(func(key string) string { return values[key] }); !errors.Is(err, errInvalidRuntimeConfig) {
 		t.Fatalf("single tenant without organization error = %v", err)
+	}
+}
+
+func TestGitHubDiscoveryCredentialFileRequiresCanonicalPathAndExactReference(t *testing.T) {
+	for _, setting := range []struct{ file, ref, exact string }{
+		{"ZASP_GITHUB_CLIENT_SECRET_FILE", "ZASP_GITHUB_CLIENT_SECRET_REFERENCE", "ref:github/client-secret"},
+		{"ZASP_GITHUB_PRIVATE_KEY_FILE", "ZASP_GITHUB_PRIVATE_KEY_REFERENCE", "ref:github/app-private-key"},
+	} {
+		t.Run(setting.file, func(t *testing.T) {
+			values := fixtureRuntimeEnvironment()
+			get := func(key string) string { return values[key] }
+			values[setting.file] = "/var/run/secrets/zasp-github-discovery/credential"
+			if _, err := loadRuntimeConfig(get); !errors.Is(err, errInvalidRuntimeConfig) {
+				t.Fatalf("credential file accepted for alternate reference: %v", err)
+			}
+			values[setting.ref] = setting.exact
+			if _, err := loadRuntimeConfig(get); err != nil {
+				t.Fatalf("canonical credential file setting rejected: %v", err)
+			}
+			values[setting.file] = "./credential"
+			if _, err := loadRuntimeConfig(get); !errors.Is(err, errInvalidRuntimeConfig) {
+				t.Fatalf("relative credential file path accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestGitHubAppClientIDFormatsAgreeBetweenRuntimeAndAdapter(t *testing.T) {
+	for _, test := range []struct {
+		name, clientID string
+		valid          bool
+	}{
+		{"legacy App", "Iv1.1234567890abcdef", true},
+		{"current App", "Iv23a1B2c3D4e5F6g7H8", true},
+		{"missing legacy separator", "Iv11234567890abcdef", false},
+		{"unexpected current separator", "Iv23.a1B2c3D4e5F6g7H8", false},
+		{"unknown prefix", "Iv24a1B2c3D4e5F6g7H8", false},
+		{"punctuation", "Iv23a1B2c3D4e5F6g7H-", false},
+		{"short ID", "Iv23a1B2c3D4e5F6g7H", false},
+		{"long ID", "Iv23a1B2c3D4e5F6g7H8x", false},
+		{"trailing line break", "Iv23a1B2c3D4e5F6g7H8\n", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			values := fixtureRuntimeEnvironment()
+			values["ZASP_GITHUB_CLIENT_ID"] = test.clientID
+			config, runtimeErr := loadRuntimeConfig(func(key string) string { return values[key] })
+			adapter, adapterErr := githubdiscovery.NewAdapter(githubdiscovery.Config{
+				ClientID: test.clientID, ClientSecretReference: values["ZASP_GITHUB_CLIENT_SECRET_REFERENCE"],
+				CallbackURL: values["ZASP_PUBLIC_ORIGIN"] + "/api/v1/integrations/oauth/callback",
+			}, &githubExchangeClient{}, time.Second)
+			if test.valid {
+				if runtimeErr != nil || config.GitHubClientID != test.clientID || adapterErr != nil || adapter == nil {
+					t.Fatalf("valid GitHub App rejected: runtime=%v adapter=%v", runtimeErr, adapterErr)
+				}
+				return
+			}
+			if !errors.Is(runtimeErr, errInvalidRuntimeConfig) || !errors.Is(adapterErr, githubdiscovery.ErrInvalid) {
+				t.Fatalf("malformed GitHub App client ID accepted: runtime=%v adapter=%v", runtimeErr, adapterErr)
+			}
+		})
 	}
 }
 

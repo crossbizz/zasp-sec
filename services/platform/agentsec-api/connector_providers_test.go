@@ -8,6 +8,8 @@ import (
 	"encoding/pem"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +26,46 @@ func (function connectorRoundTripFunc) RoundTrip(request *http.Request) (*http.R
 
 func connectorJSONResponse(status int, body string) *http.Response {
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
+}
+
+func TestGitHubDiscoveryCredentialFileOverridesOnlyItsStoreReference(t *testing.T) {
+	ctx := context.Background()
+	const clientRef, fixRef = "ref:github/client-secret", "ref:github/fix/signing-key"
+	secretAPI := &connectorSecretsAPIStub{values: map[string][]byte{
+		"zasp/github/client-secret":   []byte("store-client-secret"),
+		"zasp/github/fix/signing-key": []byte("store-fix-key"),
+	}}
+	store := &connectorProviderSecrets{driver: &connectorSecretsDriver{client: secretAPI}, root: "zasp"}
+	path := filepath.Join(t.TempDir(), "client-secret")
+	if err := os.WriteFile(path, []byte("mounted-client-secret\n"), 0440); err != nil {
+		t.Fatal(err)
+	}
+	githubStore := *store
+	githubStore.githubCredentialFiles = map[string]string{clientRef: path}
+	for _, test := range []struct {
+		resolver  *connectorProviderSecrets
+		ref, want string
+	}{
+		{&githubStore, clientRef, "mounted-client-secret"},
+		{&githubStore, fixRef, "store-fix-key"},
+		{store, clientRef, "store-client-secret"},
+	} {
+		if value, err := test.resolver.resolve(ctx, test.ref); err != nil || string(value) != test.want {
+			t.Fatalf("incorrect resolution for %s: %v", test.ref, err)
+		}
+	}
+	if err := os.Chmod(path, 0444); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := githubStore.resolve(ctx, clientRef); err == nil || value != nil {
+		t.Fatal("world-readable projection accepted or fell back to the store")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := githubStore.resolve(ctx, clientRef); err == nil || value != nil {
+		t.Fatal("missing projection fell back to the store")
+	}
 }
 
 func TestGitHubExchangeUsesFixedEndpointsStrictParsersAndReferenceOnlyResult(t *testing.T) {

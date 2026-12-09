@@ -403,7 +403,12 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 		}
 	}
 	providerSecrets := &connectorProviderSecrets{driver: secretsDriver, root: strings.TrimSuffix(config.ConnectorSecretPrefix, "/oauth"), kmsKey: config.ConnectorKMSKeyARN}
-	githubAdapter, err := githubdiscovery.NewAdapter(githubdiscovery.Config{ClientID: config.GitHubClientID, ClientSecretReference: config.GitHubSecretReference, CallbackURL: config.PublicOrigin + "/api/v1/integrations/oauth/callback"}, &githubExchangeClient{http: providerHTTP, secrets: providerSecrets, appID: config.GitHubAppID, privateKeyReference: config.GitHubPrivateKeyReference}, config.ProviderTimeout)
+	githubSecrets := *providerSecrets
+	githubSecrets.githubCredentialFiles = map[string]string{
+		githubdiscovery.ClientSecretReference: config.GitHubClientSecretFile,
+		githubdiscovery.PrivateKeyReference:   config.GitHubPrivateKeyFile,
+	}
+	githubAdapter, err := githubdiscovery.NewAdapter(githubdiscovery.Config{ClientID: config.GitHubClientID, ClientSecretReference: config.GitHubSecretReference, CallbackURL: config.PublicOrigin + "/api/v1/integrations/oauth/callback"}, &githubExchangeClient{http: providerHTTP, secrets: &githubSecrets, appID: config.GitHubAppID, privateKeyReference: config.GitHubPrivateKeyReference}, config.ProviderTimeout)
 	if err != nil {
 		return RuntimeDependencies{}, markRuntimeDependencyFailure("connector-providers", errRuntimeUnavailable)
 	}
@@ -413,7 +418,7 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 	}
 	connectorChecks := map[string]apiserver.ConnectorCapabilityCheck{
 		"github": func(ctx context.Context) error {
-			return errors.Join(providerSecrets.ready(ctx, config.GitHubSecretReference), providerSecrets.ready(ctx, config.GitHubPrivateKeyReference))
+			return errors.Join(githubSecrets.ready(ctx, config.GitHubSecretReference), githubSecrets.ready(ctx, config.GitHubPrivateKeyReference))
 		},
 		"okta": func(ctx context.Context) error { return providerSecrets.ready(ctx, config.OktaSecretReference) },
 	}
@@ -582,7 +587,11 @@ func composeRuntimeDependenciesWithRecoveryDiagnostic(ctx context.Context, confi
 			return nangoCloser.connection.ConfiguredIntegrations(ctx, config.NangoBaseURL, config.NangoServiceSecretReference)
 		}
 	}
-	catalog := apiserver.NangoCatalogCapabilities{CombinedConnectorCapabilities: capabilities, AllowEmulatedAWSSetup: localcloud.Current().Enabled()}
+	catalog := apiserver.NangoCatalogCapabilities{
+		CombinedConnectorCapabilities: capabilities,
+		AllowEmulatedAWSSetup:         localcloud.Current().Enabled(),
+		GitHubNangoEnabled:            config.GitHubNangoAppSlug != "",
+	}
 	cookie := apiserver.CookiePolicy{Secure: config.CookieSecure, WorkflowSigningKey: []byte(config.WorkflowSigningKey), TokenRevealKey: config.TokenRevealKey, Clock: func() time.Time { return time.Now().UTC().Truncate(time.Second) }, BuildVersion: buildVersion, DeploymentMode: config.DeploymentMode, OrganizationID: config.OrganizationID, DiscoveryParserVersion: config.DiscoveryParserVersion, DiscoveryToolVersion: config.DiscoveryToolVersion, ConnectorCapabilities: catalog, FindingTickets: ticketService, IntegrationWebhookTests: webhookTestService}
 	if config.DiscoverySignInEnabled {
 		identityProvider, ok := provider.(*apiserver.RepositoryIdentityProvider)

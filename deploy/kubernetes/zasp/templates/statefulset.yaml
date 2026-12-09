@@ -8,6 +8,32 @@
 {{- $product := .Values.product.enabled -}}
 {{- $aws := .Values.nango.aws | default dict -}}
 {{- $awsExternalIDs := and $product .Values.nango.enabled $aws.roleARNs -}}
+{{- $github := .Values.githubDiscovery | default dict -}}
+{{- $githubConfigured := or $github.appSlug $github.appID $github.clientID $github.existingSecret $github.installationWebhookSecret -}}
+{{- if $githubConfigured -}}
+{{- if not .Values.nango.enabled -}}
+{{- fail "githubDiscovery requires nango.enabled" -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9-]{0,37}[a-z0-9])?$" (toString $github.appSlug)) -}}
+{{- fail "githubDiscovery.appSlug must be the canonical GitHub App slug" -}}
+{{- end -}}
+{{- if not (and (regexMatch "^[1-9][0-9]{0,15}$" (toString $github.appID)) (le (int64 $github.appID) 9007199254740992)) -}}
+{{- fail "githubDiscovery.appID must be a positive GitHub App ID" -}}
+{{- end -}}
+{{- if not (regexMatch "^(Iv1[.][A-Za-z0-9]{16}|Iv23[A-Za-z0-9]{16})$" (toString $github.clientID)) -}}
+{{- fail "githubDiscovery.clientID must be a GitHub App OAuth client ID" -}}
+{{- end -}}
+{{- $secretNamePattern := "^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" -}}
+{{- if not (and (kindIs "string" $github.existingSecret) (le (len $github.existingSecret) 253) (regexMatch $secretNamePattern $github.existingSecret)) -}}
+{{- fail "githubDiscovery.existingSecret must name an existing credential Secret" -}}
+{{- end -}}
+{{- with $github.installationWebhookSecret -}}
+{{- if not (and (kindIs "string" .) (le (len .) 253) (regexMatch $secretNamePattern .) (ne . $github.existingSecret)) -}}
+{{- fail "githubDiscovery.installationWebhookSecret must name a separate existing Secret" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $githubDiscovery := and $product $githubConfigured -}}
 {{- $external := eq (include "zasp.databaseMode" .) "external" -}}
 {{- $dedicated := eq (include "zasp.searchMode" .) "dedicated" -}}
 {{- $dataNode := include "zasp.searchDataEnabled" . -}}
@@ -484,6 +510,27 @@ spec:
             items: [{ key: service-key, path: service-key }]
         - name: nango-tmp
           emptyDir: { sizeLimit: 64Mi }
+        {{- end }}
+        {{- if $githubDiscovery }}
+        - name: github-discovery-api-credentials
+          secret:
+            secretName: {{ $github.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - { key: client-secret, path: client-secret }
+              - { key: app-private-key, path: app-private-key }
+        - name: github-discovery-worker-credentials
+          secret:
+            secretName: {{ $github.existingSecret | quote }}
+            defaultMode: 0440
+            items: [{ key: app-private-key, path: app-private-key }]
+        {{- with $github.installationWebhookSecret }}
+        - name: github-installation-webhook
+          secret:
+            secretName: {{ . | quote }}
+            defaultMode: 0440
+            items: [{ key: webhook-secret, path: webhook-secret }]
+        {{- end }}
         {{- end }}
         - name: config
           configMap: { name: {{ $name }}-files, defaultMode: 0555 }

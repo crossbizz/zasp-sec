@@ -356,6 +356,22 @@ func TestDiscoveryRuntimeRequiresExactProviderQueueAndCloudAuthority(t *testing.
 	}
 }
 
+func TestGitHubDiscoveryWorkerKeyFileRequiresCanonicalPathAndExactReference(t *testing.T) {
+	values := validDiscoveryRuntimeEnvironment()
+	values["ZASP_GITHUB_PRIVATE_KEY_FILE"] = "/var/run/secrets/zasp-github-discovery/private-key"
+	if _, err := loadWorkerRuntimeConfig(mapLookup(values)); !errors.Is(err, errWorkerConfiguration) {
+		t.Fatalf("credential file accepted for alternate reference: %v", err)
+	}
+	values["ZASP_GITHUB_PRIVATE_KEY_REFERENCE"] = "ref:github/app-private-key"
+	if _, err := loadWorkerRuntimeConfig(mapLookup(values)); err != nil {
+		t.Fatalf("canonical credential file setting rejected: %v", err)
+	}
+	values["ZASP_GITHUB_PRIVATE_KEY_FILE"] = "./private-key"
+	if _, err := loadWorkerRuntimeConfig(mapLookup(values)); !errors.Is(err, errWorkerConfiguration) {
+		t.Fatalf("relative credential file path accepted: %v", err)
+	}
+}
+
 func validDiscoveryRuntimeEnvironment() map[string]string {
 	return map[string]string{
 		"ZASP_WORKER_MODE": "discovery", "ZASP_POSTGRES_DSN": "postgres://discovery@postgres.internal/zasp?sslmode=verify-full", "ZASP_DATABASE_AUTHORITY": "zasp_discovery_worker", "ZASP_WORKER_ID": "discovery-01",
