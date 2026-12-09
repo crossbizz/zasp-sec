@@ -1,7 +1,8 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PostHogConfig } from "posthog-js/dist/module.no-external";
 import {
-  captureConsoleInteraction, getConsoleFlag, recordConsoleFlagExposure, setConsoleAnalyticsSession, setConsoleFeature,
+  captureConsoleInteraction, getConsoleAnalyticsConsent, getConsoleFlag, recordConsoleFlagExposure,
+  setConsoleAnalyticsConsent, setConsoleAnalyticsSession, setConsoleFeature,
 } from "./browser";
 import { OVERVIEW_SETUP_GUIDE } from "./privacy";
 
@@ -27,6 +28,12 @@ const header = (distinctId = "c".repeat(64)) => JSON.stringify({
   replaySampleRate: 0,
   errorTracking: true,
   featureFlags: true,
+});
+
+const consentCookie = "zasp_analytics_consent";
+
+beforeEach(() => {
+  document.cookie = consentCookie + "=accepted; Path=/";
 });
 
 afterEach(() => {
@@ -110,4 +117,54 @@ it("does not activate analytics after navigating to a sign-up page during SDK lo
   await vi.dynamicImportSettled();
   expect(mock.init).not.toHaveBeenCalled();
   expect(mock.sdk.reset).not.toHaveBeenCalled();
+});
+
+it("starts analytics after acceptance and closes capture when consent is withdrawn", async () => {
+  document.cookie = consentCookie + "=; Path=/; Max-Age=0";
+  mock.sdk.capture.mockClear();
+  mock.sdk.reset.mockClear();
+  setConsoleAnalyticsSession(header());
+  setConsoleFeature("/");
+  await vi.dynamicImportSettled();
+
+  expect(getConsoleAnalyticsConsent()).toBe("undecided");
+  expect(mock.sdk.capture).not.toHaveBeenCalled();
+
+  setConsoleAnalyticsConsent("accepted");
+  await vi.waitFor(() => expect(mock.sdk.capture).toHaveBeenCalledExactlyOnceWith("feature_viewed", { feature: "/" }));
+  expect(document.cookie).toContain(consentCookie + "=accepted");
+
+  setConsoleAnalyticsConsent("declined");
+  expect(document.cookie).toContain(consentCookie + "=declined");
+  expect(mock.sdk.set_config).toHaveBeenLastCalledWith({
+    advanced_disable_flags: true, advanced_disable_feature_flags: true, disable_session_recording: true,
+  });
+  expect(mock.sdk.reset).toHaveBeenLastCalledWith({ resetDeviceID: true });
+  setConsoleFeature("/inventory/tools");
+  captureConsoleInteraction("search_completed", "empty");
+  expect(mock.sdk.capture).toHaveBeenCalledTimes(1);
+});
+
+it("cancels a pending SDK activation when consent changes during loading", async () => {
+  document.cookie = consentCookie + "=declined; Path=/";
+  mock.sdk.capture.mockClear();
+  setConsoleAnalyticsSession(header());
+  setConsoleFeature("/");
+
+  setConsoleAnalyticsConsent("accepted");
+  setConsoleAnalyticsConsent("declined");
+  await vi.dynamicImportSettled();
+
+  expect(mock.sdk.capture).not.toHaveBeenCalled();
+});
+
+it("drops interactions as soon as consent is withdrawn in another tab", async () => {
+  mock.sdk.capture.mockClear();
+  setConsoleAnalyticsSession(header());
+  setConsoleFeature("/");
+  await vi.waitFor(() => expect(mock.sdk.capture).toHaveBeenCalledTimes(1));
+
+  document.cookie = consentCookie + "=declined; Path=/";
+  captureConsoleInteraction("search_completed", "empty");
+  expect(mock.sdk.capture).toHaveBeenCalledTimes(1);
 });

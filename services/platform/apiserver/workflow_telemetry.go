@@ -47,7 +47,8 @@ func withWorkflowTelemetry(op Operation, tracker WorkflowTelemetry) http.Handler
 		identity, ok := IdentityFromRequest(r)
 		// Composite reports and assistant tools can dispatch subsidiary requests with
 		// the same browser identity. Only the outer browser operation represents usage.
-		if ok && identity.CredentialKind == CredentialBrowserSession && r.Context().Value(productRouterContextKey{}) == nil &&
+		if ok && identity.CredentialKind == CredentialBrowserSession && browserAnalyticsAllowed(r, tracker) &&
+			r.Context().Value(productRouterContextKey{}) == nil &&
 			!prefetchedWorkflow(r) && !(source == producttelemetry.AuditLogRead && r.URL.Query().Has("cursor")) {
 			capture := &workflowCapture{tracker: tracker, scope: identity.Scope, source: source}
 			r = r.WithContext(context.WithValue(r.Context(), workflowTelemetryKey{}, capture))

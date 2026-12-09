@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { NavigationIcon } from "./NavigationIcon";
 import { ThemeControl } from "./ThemeControl";
+import { ConsoleAnalyticsConsent } from "./ConsoleAnalyticsConsent";
 import { BrandLogo } from "./BrandLogo";
 
 import type { APIClient } from "../../apps/web/api/client";
@@ -374,7 +375,7 @@ function ProductionAppContent({ discovery, salesURL }: { discovery?: DiscoveryFl
         <button className="brand" onClick={() => navigate(routes[0].path)} aria-label={routes[0].path === "/" ? "Zasp overview" : `Zasp · ${routes[0].label}`}><BrandLogo /></button>
         <span className="shell-context">Agent Security</span>
         <ProductionGlobalSearch key={expectedScope + location} client={client} onNavigate={navigate} resultsHost={searchHost} scope={session} routes={routes} />
-        <ProductionSignOutControl /><ThemeControl />
+        <ProductionSignOutControl /><ThemeControl /><ConsoleAnalyticsConsent />
       </header>
       <aside id="product-navigation" className={`sidebar${mobileOpen ? " sidebar--expanded" : ""}`}><div className="scope-control">{discovery?.signIn && <OrganizationSwitchControl />}<ProductionScopeSelector /></div>{navigation}</aside>
       <main ref={mainContent} className="main-content" id="main-content" tabIndex={-1}><div ref={setSearchHost} id="product-search-results" />{session.scopeSwitch.status === "pending" ? <LoadingState label="Switching environment…" /> : <ProductionRouteSurface key={`${session.organizationID}/${session.workspaceID}/${session.environmentID}`} path={visiblePath} location={visiblePath === path ? location : visiblePath} navigate={navigate} plan={plan} salesURL={salesURL} />}</main>

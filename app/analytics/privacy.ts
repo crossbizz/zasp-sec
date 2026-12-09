@@ -79,7 +79,7 @@ export function safeException(source: ExceptionSource, reason: unknown, origin: 
   }
 }
 
-export function filterCapture(event: CaptureResult | null, config: AnalyticsConfig): CaptureResult | null {
+export function filterCapture(event: CaptureResult | null, config: AnalyticsConfig, origin?: string): CaptureResult | null {
   if (!event) return null;
   const input = event.properties;
   const properties: CaptureResult["properties"] = {
@@ -94,6 +94,10 @@ export function filterCapture(event: CaptureResult | null, config: AnalyticsConf
     case "console_interaction":
       if (!isConsoleFeature(input.feature)) return null;
       properties.feature = input.feature;
+      if (origin === "https://app.zasp.dev") {
+        properties.$host = "app.zasp.dev";
+        properties.$geoip_disable = event.event !== "feature_viewed";
+      }
       if (event.event === "console_interaction") {
         if (!validInteraction(input.interaction, input.detail)) return null;
         properties.interaction = input.interaction;

@@ -732,7 +732,9 @@ The existing `workflow_action` and `workflow_usage` events count organizations. 
 
 Console events use a stable, project- and organization-scoped pseudonym for each signed-in user. Matching web API events use the same identity. The browser creates a minimal PostHog person profile for user insights and supplies no name, email or account details. Use `surface=web` for people and report `surface=api` on its own for API token activity.
 
-Analytics use a fixed schema and leave out credentials, request bodies, user-entered text, prompts, raw security evidence, resource IDs and URL query strings. GeoIP enrichment is disabled. Replay records interaction with the shell and blocks console content and scope selectors. It masks text and inputs and omits network payloads and console logs. Delivery is best effort, and missing coverage during an outage can affect counts.
+Analytics use a fixed schema and leave out credentials, request bodies, user-entered text, prompts, raw security evidence, resource IDs and URL query strings. When browser analytics are enabled, signed-in users can accept or decline analytics cookies and change their choice in Cookie settings. Browser events and usage events from console API requests require acceptance. On `app.zasp.dev`, PostHog uses the browser IP to infer country for signed-in feature views. You can report on this in Trends with `feature_viewed`, Unique users, the event filter `$host=app.zasp.dev` and the `$geoip_country_code` breakdown. Server events and self-hosted consoles keep GeoIP disabled.
+
+Replay records interaction with the shell and blocks console content and scope selectors. It masks text and inputs and omits network payloads and console logs. Delivery is best effort, and missing coverage during an outage can affect counts.
 
 #### Who came back this week?
 
