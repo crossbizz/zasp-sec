@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { APIProductError, APITransportError } from "../../../apps/web/api/client";
 import type { GuardrailMode, GuardrailPolicy, GuardrailPolicyRule } from "../../../apps/web/api/decoders";
 import { Time } from "../../components/time";
 import { Badge, Button, Card, EmptyState, LoadingState, SearchBox, Select } from "../../components/ui";
 import "./guardrail-rules.css";
 
-type RuleLoad = { status: "loading" } | { status: "error" } | { status: "ready"; policy: GuardrailPolicy };
+export type GuardrailPolicyLoad = { status: "loading" } | { status: "error"; issue: unknown } | { status: "ready"; policy: GuardrailPolicy };
 
 const ruleNames: Record<GuardrailPolicyRule["id"], string> = {
   "injection.instruction_override": "Instruction override",
@@ -25,7 +26,7 @@ const categoryLabels = { prompt_injection: "Prompt injection", sensitive_data: "
 const modeLabels = { block: "Block", redact: "Redact", monitor: "Monitor only", off: "Off" } as const;
 
 export function GuardrailRulesPanel({ load, draft, canWrite, busy, feedback, onChange, onDiscard, onSave, onRetry }: {
-  load: RuleLoad;
+  load: GuardrailPolicyLoad;
   draft: Readonly<Record<string, GuardrailMode>>;
   canWrite: boolean;
   busy: boolean;
@@ -46,10 +47,7 @@ export function GuardrailRulesPanel({ load, draft, canWrite, busy, feedback, onC
   return <div className="guardrail-rules">
     <Card title="Guardrail policy" action={policy && <Badge tone={policy.version ? "brand" : "neutral"}>{policy.version ? `Version ${policy.version}` : "Defaults"}</Badge>}>
       {load.status === "loading" && <LoadingState label="Loading guardrail rules…" />}
-      {load.status === "error" && <div className="guardrail-rules__unavailable">
-        <p role="alert">The guardrail policy is unavailable.</p><Button variant="primary" onClick={onRetry}>Retry</Button>
-        {feedback}
-      </div>}
+      {load.status === "error" && <GuardrailPolicyError issue={load.issue} onRetry={onRetry} />}
       {policy && <>
         <div className="guardrail-rules__toolbar">
           <div className="guardrail-rules__intro">
@@ -114,5 +112,23 @@ export function GuardrailRulesPanel({ load, draft, canWrite, busy, feedback, onC
         </div>
       </>}
     </Card>
+  </div>;
+}
+
+function GuardrailPolicyError({ issue, onRetry }: { issue: unknown; onRetry(): void }) {
+  const failure = issue instanceof APIProductError ? issue : undefined;
+  const accessDenied = failure?.status === 403;
+  const expired = failure?.status === 401;
+  const invalid = issue instanceof APITransportError && issue.kind === "invalid_response";
+  const accessUnconfirmed = failure && ["scope_stale", "authorization_changed", "authorization_pending", "authorization_unavailable"].includes(failure.product.code);
+  return <div className="guardrail-rules__unavailable" role="alert">
+    <strong>The guardrail policy is unavailable.</strong>
+    <p>{accessDenied ? "Ask an administrator to check your access to this environment."
+      : expired ? "Sign in again to view the policy."
+      : accessUnconfirmed ? "The server couldn’t verify access to this environment. Retry to check your current access."
+      : invalid ? "The server returned settings this page couldn’t verify. Retry before making changes."
+      : "Retry to load the current rules before making changes."}</p>
+    {failure && failure.status >= 500 && <details><summary>Support reference</summary><code>{failure.correlationID}</code></details>}
+    {!accessDenied && !expired && <Button variant="primary" onClick={onRetry}>Retry</Button>}
   </div>;
 }

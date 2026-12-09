@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { APIProductError } from "../../../apps/web/api/client";
 import type { GuardrailMode, GuardrailPolicy } from "../../../apps/web/api/decoders";
 import { captureConsoleInteraction } from "../../analytics/browser";
 import { useAPI } from "../../api/APIProvider";
@@ -11,9 +12,10 @@ import { PageHeader } from "../../components/ui";
 import { gatewayServersLocation } from "../../domain/activity-links";
 import { createGatewayAPI, type GatewayAPI } from "../gateway/gateway-api";
 import { GatewayActivityCard, GatewayPolicyCard } from "../gateway/GatewayViews";
+import { organizationPlanMessage } from "../identity/organization-plan-errors";
 import { createGuardrailPolicyAPI, GuardrailPolicyConflict, type GuardrailPolicyAPI } from "./guardrail-policy-api";
 import { CalibrationPanel } from "./CalibrationPanel";
-import { GuardrailRulesPanel } from "./GuardrailRulesPanel";
+import { GuardrailRulesPanel, type GuardrailPolicyLoad } from "./GuardrailRulesPanel";
 import { GuardrailSuggestionsPanel } from "./GuardrailSuggestionsPanel";
 import { GuardrailsSetup, type SetupMethod } from "./GuardrailsSetup";
 
@@ -27,16 +29,16 @@ function modesOf(policy: GuardrailPolicy): Record<string, GuardrailMode> {
   return Object.fromEntries(policy.rules.map((rule) => [rule.id, rule.mode]));
 }
 
-type Load = { status: "loading" } | { status: "error" } | { status: "ready"; policy: GuardrailPolicy };
-
-export function ProductionGuardrailsView({ canWrite, api: providedAPI, gatewayAPI: providedGatewayAPI, origin, onNavigate, initialSection = "rules" }: { canWrite: boolean; api?: GuardrailPolicyAPI; gatewayAPI?: GatewayAPI; origin?: string; initialSection?: "rules" | "calibration"; onNavigate?(path: string): void }) {
+export function ProductionGuardrailsView({ canWrite, canReadGateway = true, api: providedAPI, gatewayAPI: providedGatewayAPI, origin, onNavigate, initialSection = "rules" }: { canWrite: boolean; canReadGateway?: boolean; api?: GuardrailPolicyAPI; gatewayAPI?: GatewayAPI; origin?: string; initialSection?: "rules" | "calibration"; onNavigate?(path: string): void }) {
   const { client } = useAPI();
   const session = useOptionalSession();
-  const api = useMemo(() => providedAPI ?? createGuardrailPolicyAPI(client), [providedAPI, client]);
+  const environmentID = session?.status === "authenticated" ? session.environmentID : undefined;
+  const api = useMemo(() => providedAPI ?? createGuardrailPolicyAPI(client, environmentID), [providedAPI, client, environmentID]);
   // The hosted gateway's cards are shown with the product's own client, or
   // with the API a caller supplies.
-  const gatewayAPI = useMemo(() => providedGatewayAPI ?? (providedAPI ? null : createGatewayAPI(client)), [providedGatewayAPI, providedAPI, client]);
-  const [load, setLoad] = useState<Load>({ status: "loading" });
+  const gatewayAPI = useMemo(() => canReadGateway ? providedGatewayAPI ?? (providedAPI ? null : createGatewayAPI(client, environmentID)) : null,
+    [canReadGateway, providedGatewayAPI, providedAPI, client, environmentID]);
+  const [load, setLoad] = useState<GuardrailPolicyLoad>({ status: "loading" });
   const [section, setSection] = useState<string>(initialSection);
   const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set([initialSection]));
   const [setupMethod, setSetupMethod] = useState<SetupMethod | null>(null);
@@ -50,11 +52,13 @@ export function ProductionGuardrailsView({ canWrite, api: providedAPI, gatewayAP
   const reload = useCallback(async (signal?: AbortSignal) => {
     try {
       const policy = await api.getPolicy(signal);
-      if (signal?.aborted) return;
+      if (signal?.aborted) return false;
       setLoad({ status: "ready", policy });
       setDraft(modesOf(policy));
-    } catch {
-      if (!signal?.aborted) setLoad({ status: "error" });
+      return true;
+    } catch (issue) {
+      if (!signal?.aborted) setLoad({ status: "error", issue });
+      return false;
     }
   }, [api]);
   useEffect(() => {
@@ -76,10 +80,12 @@ export function ProductionGuardrailsView({ canWrite, api: providedAPI, gatewayAP
     } catch (failure) {
       if (failure instanceof GuardrailPolicyConflict) {
         // Someone else saved first. Show their policy; nothing of this draft was applied.
-        await reload();
-        setError("The policy was changed by someone else since this page loaded it. The current policy is shown; make your changes again and save.");
+        if (await reload()) setError("The policy was changed by someone else. Review the latest settings before making your changes again.");
+      } else if (failure instanceof APIProductError && ["scope_stale", "authorization_changed"].includes(failure.product.code)) {
+        setLoad({ status: "error", issue: failure });
+        setDraft({});
       } else {
-        setError("The policy was not saved. Check your permission to manage workflows and try again.");
+        setError(organizationPlanMessage(failure) ?? guardrailSaveFailure(failure));
       }
     } finally {
       setBusy(false);
@@ -114,13 +120,21 @@ export function ProductionGuardrailsView({ canWrite, api: providedAPI, gatewayAP
       { id: "rules", label: "Rules", content: <GuardrailRulesPanel load={load} draft={draft} canWrite={canWrite} busy={busy} feedback={feedback}
         onChange={(id, mode) => setDraft(current => ({ ...current, [id]: mode }))}
         onDiscard={() => { if (policy) setDraft(modesOf(policy)); setError(""); setNotice(""); }}
-        onSave={() => void save()} onRetry={() => { setLoad({ status: "loading" }); void reload(); }} /> },
+        onSave={() => void save()} onRetry={() => { setError(""); setNotice(""); setLoad({ status: "loading" }); void reload(); }} /> },
       gatewayAPI && { id: "gateway", label: "Hosted gateway", content: visited.has("gateway") && <GatewayPolicyCard api={gatewayAPI} canWrite={canWrite} onOpenSetup={openGatewaySetup} /> },
       gatewayAPI && { id: "activity", label: "Activity", content: visited.has("activity") && <div tabIndex={-1} ref={activityPanel}><GatewayActivityCard api={gatewayAPI} onOpenSetup={openGatewaySetup} /></div> },
       { id: "calibration", label: "Calibration", content: visited.has("calibration") && <CalibrationPanel canWrite={canWrite} ruleIDs={policy?.rules.map(rule => rule.id) ?? []} /> },
       openPolicies && { id: "suggestions", label: "Suggestions", content: <GuardrailSuggestionsPanel onOpenPolicies={openPolicies} /> },
-      { id: "setup", label: "Set up", content: visited.has("setup") && <GuardrailsSetup active={setupMethod} onChange={setSetupMethod} headingRef={setupHeading} origin={origin}
+      canReadGateway && { id: "setup", label: "Set up", content: visited.has("setup") && <GuardrailsSetup active={setupMethod} onChange={setSetupMethod} headingRef={setupHeading} origin={origin}
         hostedGateway={gatewayAPI !== null} openAPIAccess={openAPIAccess} openTools={openTools} openPolicies={openPolicies} onOpenActivity={gatewayAPI ? openActivity : undefined} /> },
     ]} />
   </div>;
+}
+
+function guardrailSaveFailure(issue: unknown): string {
+  if (issue instanceof APIProductError) {
+    if (issue.status === 401) return "Sign in again to save this policy.";
+    if (issue.status === 403) return "Managing workflows is required to save this policy.";
+  }
+  return "The save couldn’t be confirmed. Your draft is still here.";
 }

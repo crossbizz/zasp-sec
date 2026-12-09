@@ -192,7 +192,7 @@ func TestP7PostLoginMountedPostgres(t *testing.T) {
 			if n := checks.Load(); n != 12 {
 				t.Errorf("environment-allowed bootstrap made %d Checks; want 11 scoped permissions + organization identity", n)
 			}
-			for _, cap := range []string{"inventory.read", "identity.manage", "identity.groups.manage", "identity.scopes.manage", "security-agents.controls.manage", "security-agents.catalog.read", "scope.switch"} {
+			for _, cap := range []string{"inventory.read", "identity.manage", "identity.groups.manage", "identity.scopes.manage", "security-agents.controls.manage", "security-agents.catalog.read", "scope.switch", "gateway.read"} {
 				if !slices.Contains(body.Capabilities, cap) {
 					t.Errorf("missing %s", cap)
 				}

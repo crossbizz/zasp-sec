@@ -130,6 +130,22 @@
 .relationship-explorer__history-disclosure summary { cursor: pointer; font-weight: 500; }
 .relationship-explorer__history { border-inline-start: 2px solid var(--line); padding-inline-start: 1.4rem; }
 .relationship-explorer__history li + li { margin-top: .625rem; }
-.relationship-explorer__coverage { padding: .5rem .75rem; border: 1px solid var(--line); border-radius: .5rem; font-size: .8125rem; }
-.relationship-explorer__coverage summary { cursor: pointer; overflow-wrap: anywhere; }
-.relationship-explorer__coverage ul { padding-inline-start: 1rem; margin-block: .5rem 0; }
+.evidence-disclosure { min-width: 0; border: 1px solid var(--line); border-radius: .5rem; overflow-wrap: anywhere; }
+.evidence-disclosure > summary {
+  padding: .625rem .75rem;
+  border-radius: inherit;
+  color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.evidence-disclosure > summary:hover { background: var(--hover); }
+.evidence-disclosure__items {
+  margin: 0 .75rem .625rem;
+  padding-inline-start: 1rem;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  list-style: disc;
+}
+.evidence-disclosure__items li + li { margin-top: .375rem; }

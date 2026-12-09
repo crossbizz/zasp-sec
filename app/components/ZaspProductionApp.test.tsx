@@ -290,12 +290,15 @@ describe("production scoped activity navigation", () => {
   }, 15_000);
 
   it.each([
-    ["", "MCP servers"], ["?tab=addons#addon-scan-receipt", "Add-ons"], ["?tab=gateway", "Gateway servers"],
-  ])("opens the Tools tab from %s", async (selection, tab) => {
+    ["", "MCP servers", true],
+    ["?tab=addons#addon-scan-receipt", "Add-ons", true],
+    ["?tab=gateway", "Gateway servers", true],
+    ["?tab=gateway", "MCP servers", false],
+  ] as const)("opens the Tools tab from %s as %s with gateway access %s", async (selection, tab, canReadGateway) => {
     window.history.replaceState({}, "", `/inventory/tools${selection}`);
     vi.stubGlobal("fetch", async (request: Request) => {
       const path = new URL(request.url).pathname;
-      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["inventory.read"] });
+      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["inventory.read", ...(canReadGateway ? ["gateway.read"] : [])] });
       if (path === "/api/v1/addon-versions") return json({ items: [], next_cursor: null });
       return json({ items: [], page_info: { has_more: false, next_cursor: null } });
     });
@@ -315,7 +318,7 @@ describe("production scoped activity navigation", () => {
     const version = { id: otherPrincipal, manifest_digest: `sha256:${"a".repeat(64)}`, origin: "local", provenance: "reported", ruleset: "zasp-static.v2", findings: [], review_state: "pending", revision: 1 };
     vi.stubGlobal("fetch", async (request: Request) => {
       const path = new URL(request.url).pathname;
-      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), fresh_auth_expires_at: new Date(Date.now() + 60_000).toISOString(), capabilities: ["inventory.read", "inventory.write"], permissions: canManageEnvironment ? ["view", "manage_workflows"] : ["view"] });
+      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), fresh_auth_expires_at: new Date(Date.now() + 60_000).toISOString(), capabilities: ["inventory.read", "inventory.write", "gateway.read"], permissions: canManageEnvironment ? ["view", "manage_workflows"] : ["view"] });
       if (path === "/api/v1/gateway/mcp-servers") return json({ items: [], gateway_enabled: true });
       if (path === "/api/v1/mcp-servers") return json({ items: [server], page_info: { has_more: false, next_cursor: null } });
       if (path === "/api/v1/mcp-registry" || path === "/api/v1/workflow-mutation-receipts") return json({ items: [] });

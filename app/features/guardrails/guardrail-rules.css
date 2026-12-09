@@ -6,6 +6,8 @@
 }
 .guardrail-rules__toolbar { margin-block-end: 12px; }
 .guardrail-rules__unavailable { justify-items: start; }
+.guardrail-rules__unavailable details { max-inline-size: 100%; overflow-wrap: anywhere; }
+.guardrail-rules__unavailable summary { cursor: pointer; }
 .guardrail-rules__toolbar p, .guardrail-rules__unavailable p { margin: 0; }
 .guardrail-rules__intro details { margin-block-start: 6px; }
 .guardrail-rules__intro summary { cursor: pointer; font-weight: 500; }

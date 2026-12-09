@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { bootstrap, fixture, fixtureStatus, id } from './fixtures.mjs';
 import { captureViewport } from './viewport-capture.mjs';
-import { assertBluePrimaryAction, inspectLayout, inspectDrawer, inspectSignOutFailure, visitTabs } from './shell-audit.mjs';
+import { assertBluePrimaryAction, inspectLayout, inspectDrawer, inspectSignOutFailure, reviewEvidenceDisclosures, visitTabs } from './shell-audit.mjs';
 import { captureWorkflows } from './workflows.mjs';
-import { investigationStream, reviewGuardrailSetup, reviewModelWorkflows, reviewQualification } from './model-workflows.mjs';
+import { investigationStream, reviewCoreGuardrails, reviewGuardrailSetup, reviewModelWorkflows, reviewQualification } from './model-workflows.mjs';
 import { buildWalkthrough } from './walkthrough.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -169,6 +169,8 @@ for (viewport of viewports) {
                 'Findings fit their container on mobile');
             }
             assertions.push(`${theme} ${viewport.width}px: refinement focus, independent discovery filters and scoped counts`);
+            await reviewEvidenceDisclosures(page);
+            assertions.push(`${theme} ${viewport.width}px: Connector coverage and Path evidence share disclosure sizing and keyboard behavior`);
           }
           if (item.route === '/compliance/evidence') {
             const coverage = page.getByRole('button', {name:'Framework coverage',exact:true});
@@ -190,8 +192,10 @@ for (viewport of viewports) {
     }
     await captureWorkflows({page, open, capture});
     if ([1440, 390].includes(viewport.width)) {
-      await reviewGuardrailSetup(page, open, capture);
+      await reviewGuardrailSetup(page, open, capture, fixture);
       assertions.push(`${theme} ${viewport.width}px: Overview scanner, gateway policy draft, activity filters and configuration disclosure`);
+      await reviewCoreGuardrails(page, open, capture, fixture);
+      assertions.push(`${theme} ${viewport.width}px: Core guardrail rules load without unavailable gateway tabs or requests`);
     }
     console.log(`Captured ${workflowsOnly ? 'workflows' : 'pages and workflows'} at ${viewport.width}px in ${theme} theme`);
   }

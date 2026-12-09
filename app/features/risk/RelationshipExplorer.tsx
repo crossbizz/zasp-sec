@@ -306,8 +306,8 @@ function GraphExpansion({ rootID, rootLabel, read, direction = "both", state, gr
         stale={Boolean(edge.fresh_until && Date.parse(edge.fresh_until) < now)} activityScope={activityScope} onNavigate={onNavigate} />)}</div>
     </div> : focus && unavailable.size === 0 && queries.some(([, expansion]) => expansion.pages.some(page => page.items.length > 0)) &&
       <p className="relationship-explorer__message">No observations match the focused path.</p>}
-    {coverage.size > 0 && <details className="relationship-explorer__coverage"><summary>Connector coverage ({coverage.size}{incompleteCount > 0 && `, ${incompleteCount} incomplete`})</summary>
-      <ul>{[...coverage.entries()].map(([key, item]) => <li key={key}>{providerName(item.provider)}{item.capability && " · " + words(item.capability)} · <code>{item.authority_scope}</code> · {words(item.coverage)} · <Time value={item.checked_at} />
+    {coverage.size > 0 && <details className="evidence-disclosure"><summary>Connector coverage ({coverage.size}{incompleteCount > 0 && `, ${incompleteCount} incomplete`})</summary>
+      <ul className="evidence-disclosure__items">{[...coverage.entries()].map(([key, item]) => <li key={key}>{providerName(item.provider)}{item.capability && " · " + words(item.capability)} · <code>{item.authority_scope}</code> · {words(item.coverage)} · <Time value={item.checked_at} />
         <div>Source record <code>{item.record_id}</code>{item.sync_id && <> · Sync <code>{item.sync_id}</code></>}</div>
       </li>)}</ul></details>}
   </>;

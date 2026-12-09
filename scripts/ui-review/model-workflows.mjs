@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { id } from './fixtures.mjs';
+import { bootstrap, id } from './fixtures.mjs';
 
 // This response is generated inside the browser test context. It never invokes a model.
 export function investigationStream(route) {
@@ -37,7 +37,7 @@ export async function reviewModelWorkflows(page, open, capture) {
   await capture('Saved workflow investigation', '/protect/security-agents', 'Model review', answer);
 }
 
-export async function reviewGuardrailSetup(page, open, capture) {
+export async function reviewGuardrailSetup(page, open, capture, fixture) {
   const guardrails = '/protect/guardrails';
   await open('/');
   await page.getByText('Scan this device', { exact: true }).click();
@@ -47,6 +47,10 @@ export async function reviewGuardrailSetup(page, open, capture) {
   await capture('Scan an add-on from Overview', '/', 'Device scanner', scan);
 
   await open(guardrails);
+  await page.route('**/api/v1/gateway/policy', route => route.fulfill({
+    json: fixture(new URL(route.request().url())),
+    headers: { ETag: 'W/"1"', 'Cache-Control': 'private, no-store', 'Content-Encoding': 'gzip' },
+  }), { times: 1 });
   await page.getByRole('tab', { name: 'Hosted gateway', exact: true }).click();
   await page.getByText('Gateway available', { exact: true }).waitFor();
   const unapproved = page.getByRole('combobox', { name: 'Unapproved MCP servers', exact: true });
@@ -80,6 +84,40 @@ export async function reviewGuardrailSetup(page, open, capture) {
   await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
   assert.equal(await unapproved.inputValue(), 'refuse');
   assert(await save.isDisabled());
+}
+
+export async function reviewCoreGuardrails(page, open, capture, fixture) {
+  const bootstrapURL = '**/api/v1/session/bootstrap';
+  const gatewayURL = '**/api/v1/gateway/**';
+  const policyURL = '**/api/v1/guardrails/policy';
+  const gatewayRequests = [];
+  await page.route(bootstrapURL, route => route.fulfill({
+    json: { ...bootstrap, capabilities: bootstrap.capabilities.filter(value => value !== 'gateway.read') },
+  }));
+  await page.route(gatewayURL, route => {
+    gatewayRequests.push(new URL(route.request().url()).pathname);
+    return route.abort();
+  });
+  await page.route(policyURL, route => route.fulfill({
+    json: { ...fixture(new URL(route.request().url())), version: 0, updated_at: null },
+    headers: { ETag: 'W/"0"', 'Cache-Control': 'private, no-store', 'Content-Encoding': 'gzip' },
+  }));
+  try {
+    const path = '/protect/guardrails';
+    await open(path);
+    await page.getByRole('table', { name: 'Guardrail rules', exact: true }).waitFor();
+    await page.getByText('Defaults', { exact: true }).waitFor();
+    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['Rules', 'Calibration', 'Suggestions']);
+    await capture('Guardrail rules on Core', path, 'Core profile');
+    await open('/inventory/tools?tab=gateway');
+    assert.equal(await page.getByRole('tab', { name: 'Gateway servers' }).count(), 0);
+    await page.getByRole('tab', { name: 'MCP servers', exact: true }).waitFor();
+    assert.deepEqual(gatewayRequests, []);
+  } finally {
+    await page.unroute(bootstrapURL);
+    await page.unroute(gatewayURL);
+    await page.unroute(policyURL);
+  }
 }
 
 export async function reviewQualification(page, open, capture, fixture) {

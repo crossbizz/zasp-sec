@@ -163,6 +163,7 @@ func (c *postLoginCapabilityChecks) capabilities(ctx context.Context, environmen
 	for _, rule := range []struct{ capability, permissions, collections string }{
 		{"inventory.read", "view", "listAgents listTools listIdentities listRuntimes"},
 		{"policies.read", "view", "listPolicies"}, {"integrations.read", "view", "listIntegrations"}, {"sensors.read", "view", "listSensors"},
+		{"gateway.read", "view", ""},
 		{"findings.read", "view", "listFindings"}, {"attack-paths.read", "view", "listAttackPaths"},
 		{"security-agents.read", "view", "listSecurityAgents listSecurityAgentRuns listSecurityAgentApprovals"},
 		{"security-agents.catalog.read", "view", ""},

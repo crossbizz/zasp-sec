@@ -384,13 +384,14 @@ describe("Hosted gateway on the Guardrails page", () => {
 
 describe("gateway API client", () => {
   const policyBody = policy(4, { unapproved_servers: "refuse" });
-  it("loads unsaved defaults and saves the first policy with the zero version precondition", async () => {
+  it("loads compressed defaults and saves the first policy with the strong zero version precondition", async () => {
     const defaults = policy(0, { gateway_enabled: false });
     const input: GatewayPolicyInput = { unapproved_servers: "refuse", denied_tool_risks: [], requests_per_minute: 0 };
     const first = policy(1, { ...input, gateway_enabled: false });
-    const GET = vi.fn(async () => response(200, defaults, { ETag: '"0"', "Cache-Control": "no-store" }));
-    const PUT = vi.fn(async () => response(200, first, { ETag: '"1"', "Cache-Control": "no-store" }));
-    const api = createGatewayAPI({ GET, PUT } as unknown as APIClient);
+    const metadata = { "Cache-Control": "private, no-store, max-age=0", "Content-Encoding": "br" };
+    const GET = vi.fn(async () => response(200, defaults, { ETag: 'W/"0"', ...metadata }));
+    const PUT = vi.fn(async () => response(200, first, { ETag: 'W/"1"', ...metadata }));
+    const api = createGatewayAPI({ GET, PUT } as unknown as APIClient, environmentID);
 
     await expect(api.getPolicy()).resolves.toEqual(defaults);
     await expect(api.savePolicy(input, defaults.version)).resolves.toEqual(first);

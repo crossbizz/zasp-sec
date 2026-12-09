@@ -143,7 +143,7 @@ type AgentContext = {
   sessions: readonly AgentSession[];
 };
 
-export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI, mcpAPI: suppliedMCPAPI, gatewayAPI: suppliedGatewayAPI, canWrite = false, plan }: { path: string; onNavigate(path: string): void; api?: ProductionAgentSecurityAPI; mcpAPI?: MCPInventoryAPI; gatewayAPI?: GatewayAPI; canWrite?: boolean; plan?: OrganizationPlan }) {
+export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI, mcpAPI: suppliedMCPAPI, gatewayAPI: suppliedGatewayAPI, canWrite = false, canReadGateway = true, plan }: { path: string; onNavigate(path: string): void; api?: ProductionAgentSecurityAPI; mcpAPI?: MCPInventoryAPI; gatewayAPI?: GatewayAPI; canWrite?: boolean; canReadGateway?: boolean; plan?: OrganizationPlan }) {
   const { client, queryScopeKey, queryGeneration } = useAPI();
   const session = useOptionalSession();
   const planRequired = session?.hasCapability("organization.plan.read") === true;
@@ -155,7 +155,8 @@ export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI
   // too, or the page shows the inventory alone.
   const mcpAPI = useMemo(() => suppliedMCPAPI ?? (suppliedAPI ? null : createMCPInventoryAPI(client)), [client, suppliedAPI, suppliedMCPAPI]);
   // The servers registered behind the hosted gateway, on the Tools & MCP page.
-  const gatewayAPI = useMemo(() => suppliedGatewayAPI ?? (suppliedAPI || suppliedMCPAPI ? null : createGatewayAPI(client)), [client, suppliedAPI, suppliedMCPAPI, suppliedGatewayAPI]);
+  const gatewayAPI = useMemo(() => canReadGateway ? suppliedGatewayAPI ?? (suppliedAPI || suppliedMCPAPI ? null : createGatewayAPI(client)) : null,
+    [canReadGateway, client, suppliedAPI, suppliedMCPAPI, suppliedGatewayAPI]);
   const search = typeof window === "undefined" ? "" : window.location.search;
   const initialDetailID = inventoryDetailIDFromSearch(search);
   const supported = connectedPaths.has(path);

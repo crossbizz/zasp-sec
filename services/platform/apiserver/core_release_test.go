@@ -26,6 +26,11 @@ func TestCoreReleaseRoutes(t *testing.T) {
 		{"GET", "/api/v1/integrations", 401},
 		{"GET", "/api/v1/sensors", 401},
 		{"GET", "/api/v1/findings", 401},
+		{"GET", "/api/v1/guardrails/policy", 401},
+		{"GET", "/api/v1/calibration/metrics", 401},
+		{"GET", "/api/v1/gateway/policy", 404},
+		{"GET", "/api/v1/gateway/activity", 404},
+		{"GET", "/api/v1/gateway/mcp-servers", 404},
 		{"PUT", "/api/v1/assessment-producer-grants/" + testCorrelationID, 401},
 		{"POST", "/api/v1/assessment-reports", 401},
 		{"POST", "/api/v1/build-attestations", 401},
@@ -51,7 +56,7 @@ func TestCoreReleaseRoutes(t *testing.T) {
 func TestCoreReleaseBootstrapCapabilities(t *testing.T) {
 	actor := fixtureRequestIdentity(t)
 	actor.Permissions = []string{"view", "manage_workflows", "manage_identity", "run_tests"}
-	grants := []string{"sensors.read", "identity.manage", "integrations.read", "red-team.read", "security-agents.write", "unregistered"}
+	grants := []string{"sensors.read", "identity.manage", "integrations.read", "red-team.read", "security-agents.write", "gateway.read", "unregistered"}
 	grant := postLoginAuthorization{purpose: "bootstrapSession", identity: actor, permissions: actor.Permissions, capabilities: grants}
 	for _, ctx := range []context.Context{context.Background(), context.WithValue(context.Background(), postLoginContextKey{}, grant)} {
 		buf, err := postLoginBootstrap(ctx, json.RawMessage(`{}`), actor, bootstrapInstallation{coreRelease: true})

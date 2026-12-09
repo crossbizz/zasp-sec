@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { createAPIClient, type APIClient } from "../../../apps/web/api/client";
+import { APIProductError, APITransportError, createAPIClient, type APIClient } from "../../../apps/web/api/client";
 import { decodeGuardrailPolicy, GUARDRAIL_RULE_IDS, type GuardrailMode, type GuardrailPolicy } from "../../../apps/web/api/decoders";
 import { APIProvider } from "../../api/APIProvider";
 import { SessionProvider } from "../../auth/SessionProvider";
@@ -108,6 +108,43 @@ describe("Guardrails page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The guardrail policy is unavailable.");
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("table", { name: "Guardrail rules" })).toBeInTheDocument();
+  });
+
+  it("explains a policy response it cannot verify and keeps the editor closed", async () => {
+    show({ getPolicy: async () => { throw new APITransportError("invalid_response", "Invalid policy metadata"); }, savePolicy: vi.fn() });
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server returned settings this page couldn’t verify.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(screen.queryByRole("table", { name: "Guardrail rules" })).not.toBeInTheDocument();
+  });
+
+  it("keeps access denial distinct from a response validation failure", async () => {
+    const issue = new APIProductError(403, { code: "request_forbidden", message: "Request forbidden", correlation_id: environmentID, retryable: false });
+    show({ getPolicy: async () => { throw issue; }, savePolicy: vi.fn() });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ask an administrator to check your access to this environment.");
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("lets the user copy the support reference for a provider failure", async () => {
+    const issue = new APIProductError(503, { code: "provider_unavailable", message: "Provider unavailable", correlation_id: environmentID, retryable: true });
+    show({ getPolicy: async () => { throw issue; }, savePolicy: vi.fn() });
+    const alert = await screen.findByRole("alert");
+    await userEvent.click(within(alert).getByText("Support reference"));
+    expect(within(alert).getByText(environmentID)).toBeVisible();
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeVisible();
+  });
+
+  it("reloads access before editing again after a scope change on save", async () => {
+    const issue = new APIProductError(409, { code: "scope_stale", message: "Session scope changed; rebootstrap required", correlation_id: environmentID, retryable: true });
+    const getPolicy = vi.fn(async () => policy(0));
+    const savePolicy = vi.fn(async () => { throw issue; });
+    show({ getPolicy, savePolicy });
+    fireEvent.change(await screen.findByLabelText("Mode of pii.email"), { target: { value: "off" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save policy" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server couldn’t verify access to this environment.");
+    expect(screen.queryByRole("button", { name: "Save policy" })).not.toBeInTheDocument();
+    expect(getPolicy).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByLabelText("Mode of pii.email")).toHaveValue("redact");
   });
 
   it("shows how a gateway asks for a decision, with a token that can do nothing else", async () => {
@@ -216,8 +253,44 @@ describe("guardrail policy API", () => {
     await expect(api.savePolicy({ "pii.email": "off" }, 0)).rejects.toThrow();
     PUT.mockResolvedValueOnce(response(200, policy(1), { ETag: '"1"', "Cache-Control": "no-store" }));
     await expect(api.savePolicy({ "pii.email": "off" }, 0)).rejects.toThrow();
-    PUT.mockResolvedValueOnce(response(409, { code: "conflict", message: "Conflict", retryable: false, correlation_id: "pid_90000001-0000-4000-8000-000000000001" }));
+    PUT.mockResolvedValueOnce(response(409, { code: "operation_conflict", message: "Conflict", retryable: false, correlation_id: "pid_90000001-0000-4000-8000-000000000001" }));
     await expect(api.savePolicy({ "pii.email": "off" }, 0)).rejects.toBeInstanceOf(GuardrailPolicyConflict);
+  });
+
+  it("reads and saves compressed policies using a strong write precondition", async () => {
+    const metadata = { "Cache-Control": "private, NO-STORE, no-transform", "Content-Encoding": "gzip" };
+    const saved = policy(1, { "pii.email": "off" });
+    const GET = vi.fn(async () => response(200, policy(0), { ETag: 'W/"0"', ...metadata }));
+    const PUT = vi.fn(async () => response(200, saved, { ETag: 'W/"1"', ...metadata }));
+    const api = createGuardrailPolicyAPI({ GET, PUT } as unknown as APIClient, environmentID);
+
+    const current = await api.getPolicy();
+    expect(current.version).toBe(0);
+    await expect(api.savePolicy({ "pii.email": "off" }, current.version)).resolves.toEqual(saved);
+    expect(PUT).toHaveBeenCalledWith("/api/v1/guardrails/policy", {
+      body: { rules: { "pii.email": "off" } },
+      params: { header: { "If-Match": '"0"', "Idempotency-Key": expect.any(String) } },
+    });
+  });
+
+  it.each<Record<string, string>>([
+    { ETag: 'W/"0"', "Cache-Control": "no-store" },
+    { ETag: 'W/"0"', "Cache-Control": "no-store", "Content-Encoding": "identity" },
+    { ETag: 'W/"1"', "Cache-Control": "no-store", "Content-Encoding": "gzip" },
+    { ETag: 'W/"0"', "Cache-Control": "no-store", "Content-Encoding": "gzip, unknown" },
+    { ETag: '"0"', "Cache-Control": "private, max-age=0" },
+    { ETag: '"0"', "Cache-Control": "private, no-store, must-understand" },
+    { ETag: '"0"', "Cache-Control": 'extension="value,no-store,part"' },
+  ])("rejects unverified policy metadata %j", async headers => {
+    const GET = async () => response(200, policy(0), headers);
+    const api = createGuardrailPolicyAPI({ GET } as unknown as APIClient, environmentID);
+    await expect(api.getPolicy()).rejects.toMatchObject({ kind: "invalid_response" });
+  });
+
+  it("checks that the response policy belongs to the selected environment", async () => {
+    const GET = async () => response(200, policy(0), { ETag: '"0"', "Cache-Control": "no-store" });
+    const api = createGuardrailPolicyAPI({ GET } as unknown as APIClient, "pid_80000000-0000-4000-8000-000000000001");
+    await expect(api.getPolicy()).rejects.toThrow("Policy returned a different environment");
   });
 
   it("decodes only a complete policy", () => {
