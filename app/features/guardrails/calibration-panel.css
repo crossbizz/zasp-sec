@@ -1,0 +1,52 @@
+.calibration { container: calibration / inline-size; min-width: 0; }
+.calibration__stack, .calibration__rule { display: grid; gap: 12px; min-width: 0; }
+.calibration__toolbar, .calibration__status, .calibration__mode {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.calibration__toolbar { justify-content: space-between; color: var(--muted); }
+.calibration__status p, .calibration__rule p { margin: 0; }
+.calibration__rule-evidence { margin: 0; }
+.calibration .card > .field { max-width: 24rem; }
+.calibration__actions { flex-wrap: wrap; gap: 6px; }
+.calibration__actions .button { white-space: normal; }
+.calibration__disclosure {
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+.calibration__disclosure > summary { padding-block: 10px; cursor: pointer; font-weight: 500; }
+.calibration__disclosure + .calibration__disclosure { margin-block-start: 8px; }
+.calibration__disclosure > .table-scroll { margin-block-end: 8px; }
+.calibration__threshold { display: grid; gap: 8px; min-width: 0; padding-block-end: 12px; }
+.calibration__threshold label { display: grid; gap: 5px; max-width: 24rem; }
+.calibration__threshold p { margin: 0; }
+.calibration__feedback.data-table { white-space: normal; }
+.calibration__feedback :is(th, td) { vertical-align: top; overflow-wrap: anywhere; }
+.calibration__feedback tbody th { background: var(--surface); color: var(--text); }
+.calibration__feedback tbody tr:last-child th { border-bottom: 0; }
+.calibration__feedback time { white-space: normal; }
+
+@container calibration (max-width: 40rem) {
+  .calibration__feedback, .calibration__feedback tbody { display: block; }
+  .calibration__feedback thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .calibration__feedback tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .calibration__feedback tbody tr:last-child { border-bottom: 0; }
+  .calibration__feedback tbody :is(th, td) { display: block; height: auto; padding: 0; border: 0; }
+  .calibration__feedback tbody :is(th, td:has(.calibration__actions)) { grid-column: 1 / -1; }
+  .calibration__feedback td[data-label]::before {
+    display: block;
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: var(--text-meta);
+  }
+}

@@ -6,7 +6,7 @@ import { APIProvider } from "../../api/APIProvider";
 import { scopedAddonFromSearch, scanReceiptLink, addonVersionLink } from "../../domain/addon-links";
 import { parseActivityLink } from "../../domain/activity-links";
 import { createAPIClient } from "../../../apps/web/api/client";
-import { AddonReviews, addonFromSearch } from "./AddonReviews";
+import { AddonReviews, addonFromSearch, LocalScanHelp } from "./AddonReviews";
 import {
   decodeAddonScan,
   decodeAddonVersion,
@@ -44,7 +44,30 @@ describe("private add-on review", () => {
     render(<APIProvider><AddonReviews api={{ ...api(), list: async () => ({ items: [], next_cursor: null }) }} canReview={false} /></APIProvider>);
     expect(await screen.findByRole("heading", { name: "Scan your first add-on" })).toBeVisible();
     await user.click(screen.getByText("Scan this device"));
-    expect(screen.getByText(/Preview the fields/)).toBeVisible();
+    expect(screen.getByRole("region", { name: "Scan an add-on" })).toBeVisible();
+  });
+
+  it("copies only the selected offline command and keeps report creation optional", async () => {
+    const user = userEvent.setup();
+    const copy = vi.spyOn(navigator.clipboard, "writeText");
+    render(<LocalScanHelp />);
+    await user.click(screen.getByText("Scan this device"));
+    await user.click(screen.getByRole("button", { name: "Copy scan command" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Copied to clipboard");
+    expect(copy.mock.calls).toEqual([['zaspctl addons scan "./path/to/skill" --local']]);
+    expect(screen.getByText("Save a report").closest("details")).not.toHaveAttribute("open");
+    await user.click(screen.getByText("Save a report"));
+    await user.click(screen.getByRole("button", { name: "Copy macOS or Linux report command" }));
+    await user.click(screen.getByRole("button", { name: "Copy PowerShell report command" }));
+    expect(copy.mock.calls.slice(1)).toEqual([
+      ['(set -C; zaspctl addons scan "./path/to/skill" --local --json > scan.json)'],
+      ['zaspctl addons scan "./path/to/skill" --local --json | Out-File -Encoding utf8NoBOM -NoClobber -FilePath scan.json'],
+    ]);
+    await user.click(screen.getByText("Share findings (optional)"));
+    expect(screen.getByText(/Ask your administrator for permission/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Copy sign-in command" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy submission command" })).toBeNull();
+    copy.mockRestore();
   });
 
   it("shows what a reported version proves and requires an explicit review confirmation", async () => {

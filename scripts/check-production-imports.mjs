@@ -28,6 +28,9 @@ const allowedExactSources = new Set([
   // API-backed production views that live beside the demo views of the same
   // feature. Each imports only the API client, decoders and shared UI.
   "app/features/guardrails/ProductionGuardrailsView.tsx",
+  "app/features/guardrails/GuardrailRulesPanel.tsx",
+  "app/features/guardrails/GuardrailSuggestionsPanel.tsx",
+  "app/features/guardrails/GuardrailsSetup.tsx",
   "app/features/guardrails/ClaudeEnterpriseSetup.tsx",
   "app/features/guardrails/guardrail-policy-api.ts",
   "app/features/guardrails/CalibrationPanel.tsx",
@@ -35,6 +38,8 @@ const allowedExactSources = new Set([
   "app/features/guardrails/CalibrationChart.tsx",
   "app/features/guardrails/calibration-api.ts",
   "app/features/guardrails/guardrail-rules.css",
+  "app/features/guardrails/guardrails-setup.css",
+  "app/features/guardrails/calibration-panel.css",
   "app/features/tools/DeploymentReviews.tsx",
   "app/features/tools/MCPServersView.tsx",
   "app/features/tools/EndpointMCPUsage.tsx",

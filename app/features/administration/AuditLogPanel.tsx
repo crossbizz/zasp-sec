@@ -38,6 +38,14 @@ function auditActionLabel(action: string) {
   return action.replace(/[._-]/g, " ").replace(/^\p{L}/u, letter => letter.toUpperCase());
 }
 
+function auditAccessUnconfirmed(error: unknown): boolean {
+  if (!(error instanceof APIProductError)) return false;
+  const { code } = error.product;
+  return error.status === 401 || error.status === 403
+    || code === "authorization_changed" || code === "scope_stale"
+    || code === "authorization_unavailable" || code === "authorization_pending";
+}
+
 export function AuditLogPanel({ api, boundary = unscoped }: { api: AuditLogAPI | null; boundary?: AuditReadBoundary }) {
   if (boundary.identityKey === null) return <LoadingState label="Checking audit access…" />;
   return <AuditLogBrowser key={boundary.identityKey} api={api} boundary={boundary} />;
@@ -67,7 +75,7 @@ function AuditLogBrowser({ api, boundary }: { api: AuditLogAPI | null; boundary:
         setResult({ api, query });
       }).catch(error => {
         if (current()) {
-          if (error instanceof APIProductError && error.status === 403 && error.product.code === "request_forbidden") setRetained(null);
+          if (auditAccessUnconfirmed(error)) setRetained(null);
           setResult({ api, query, error: true });
         }
       });

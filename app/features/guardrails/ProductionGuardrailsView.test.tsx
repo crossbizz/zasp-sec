@@ -37,7 +37,6 @@ function response(status: number, body: unknown, headers: Record<string, string>
 
 describe("Guardrails page", () => {
   it("shows every rule with its mode and saves the whole policy against the loaded version", async () => {
-    const user = userEvent.setup();
     const savePolicy = vi.fn(async (rules: Readonly<Record<string, GuardrailMode>>) => policy(1, rules));
     show({ getPolicy: async () => policy(0), savePolicy });
     const table = await screen.findByRole("table", { name: "Guardrail rules" });
@@ -45,7 +44,7 @@ describe("Guardrails page", () => {
     expect(within(table).getAllByText("Hard rule")).toHaveLength(7);
     expect(within(table).getAllByText("Heuristic rule")).toHaveLength(4);
     expect(screen.getByText("Defaults")).toBeInTheDocument();
-    expect(screen.getByText(/No policy has been saved for this Environment/)).toBeInTheDocument();
+    expect(screen.getByText("Rules use their default modes until a policy is saved.")).toBeInTheDocument();
     // A rule that cannot redact does not offer it; a redactable one does.
     const injection = screen.getByLabelText("Mode of injection.instruction_override");
     expect(within(injection).queryByRole("option", { name: /Redact/ })).not.toBeInTheDocument();
@@ -53,10 +52,20 @@ describe("Guardrails page", () => {
 
     const save = screen.getByRole("button", { name: "Save policy" });
     expect(save).toBeDisabled();
-    await user.selectOptions(injection, "monitor");
-    await user.selectOptions(screen.getByLabelText("Mode of pii.email"), "block");
+    fireEvent.change(injection, { target: { value: "monitor" } });
+    const search = screen.getByRole("searchbox", { name: "Search guardrail rules" });
+    fireEvent.change(search, { target: { value: "missing rule" } });
+    expect(screen.getByText("No matching rules")).toBeVisible();
+    expect(screen.getByText(/1 unsaved change/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByLabelText("Mode of injection.instruction_override")).toHaveValue("monitor");
+    fireEvent.change(screen.getByLabelText("Rule category"), { target: { value: "sensitive_data" } });
+    expect(screen.queryByLabelText("Mode of injection.instruction_override")).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "email" } });
+    expect(screen.queryByLabelText("Mode of pii.phone")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Mode of pii.email"), { target: { value: "block" } });
     expect(save).toBeEnabled();
-    await user.click(save);
+    fireEvent.click(save);
     await waitFor(() => expect(savePolicy).toHaveBeenCalledTimes(1));
     const [rules, version] = savePolicy.mock.calls[0] as unknown as [Record<string, GuardrailMode>, number];
     expect(version).toBe(0);
@@ -106,16 +115,22 @@ describe("Guardrails page", () => {
     const user = userEvent.setup();
     const onNavigate = vi.fn();
     show({ getPolicy: async () => policy(0), savePolicy: vi.fn() }, true, onNavigate);
+    await user.click(screen.getByRole("tab", { name: "Set up" }));
+    expect(captureConsoleInteraction.mock.calls).toEqual([["guardrails_section_viewed", "setup"]]);
+    expect(screen.queryByLabelText("Decision request example")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Your existing gateway" }));
+    expect(screen.getByLabelText("Decision request example")).not.toBeVisible();
+    await user.click(screen.getByText("Show example request"));
     const example = await screen.findByLabelText("Decision request example");
-    expect(example).toHaveTextContent("POST https://zasp.example/api/v1/guardrails/decisions");
+    expect(example).toHaveTextContent("POST 'https://zasp.example/api/v1/guardrails/decisions'");
     expect(example).toHaveTextContent('Authorization: Bearer $ZASP_GUARDRAIL_TOKEN');
     expect(example).toHaveTextContent('"direction":"input"');
     expect(screen.getByText(/Guardrail decisions only/)).toBeInTheDocument();
-    expect(screen.getByText(/it is not stored/)).toBeInTheDocument();
-    // The setup is one tab of the page.
-    await user.click(screen.getByRole("tab", { name: "Set up" }));
-    expect(captureConsoleInteraction.mock.calls).toEqual([["guardrails_section_viewed", "setup"]]);
-    await user.click(screen.getByRole("button", { name: "API Access" }));
+    expect(screen.getByText(/uses the text for that request only/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy request" }));
+    expect(await navigator.clipboard.readText()).toBe(example.textContent);
+    expect(await screen.findByRole("status")).toHaveTextContent("Copied to clipboard.");
+    await user.click(screen.getByRole("button", { name: "Open API Access" }));
     expect(onNavigate).toHaveBeenCalledWith("/administration/api-access");
   });
 
@@ -139,16 +154,17 @@ describe("Guardrails page", () => {
       canWrite={false} api={{ getPolicy: async () => policy(0), savePolicy }} onNavigate={onNavigate}
     /></SessionProvider></APIProvider>);
     await user.click(screen.getByRole("tab", { name: "Set up" }));
-    const guide = screen.getByText("Set up Claude Enterprise").closest("details")!;
-    await user.click(within(guide).getByText("Set up Claude Enterprise"));
+    const button = screen.getByRole("button", { name: "Claude Enterprise" });
+    await user.click(button);
+    const guide = document.getElementById(button.getAttribute("aria-controls")!)!;
     const content = within(guide);
-    expect(guide).toHaveTextContent("Leave it unbound to any agent or runtime session");
+    expect(guide).toHaveTextContent("Leave agent and runtime session bindings empty.");
     expect(guide).toHaveTextContent("read-only secret file");
     expect(guide).toHaveTextContent("decide_actions");
     expect(guide).toHaveTextContent("ZASP_CLAUDE_ENTERPRISE_HOOK_FILE");
-    expect(guide).toHaveTextContent("start in shadow mode");
+    expect(guide).toHaveTextContent("Start Claude in shadow mode");
     expect(guide).toHaveTextContent("monitor mode");
-    expect(guide).toHaveTextContent("check the target independently");
+    expect(guide).toHaveTextContent("Verify the timeout and failure policy in staging");
     expect(content.getByRole("link", { name: "Anthropic setup instructions" })).toHaveAttribute("href", "https://platform.claude.com/docs/en/manage-claude/inference-hooks-configuration");
     // Only public address components belong in the browser. Editing them cannot activate or call a hook.
     expect(content.getAllByRole("textbox")).toHaveLength(2);
@@ -167,7 +183,7 @@ describe("Guardrails page", () => {
     expect(content.queryByLabelText("Claude Enterprise callback URL")).toBeNull();
     await user.click(await content.findByRole("button", { name: "Open runtime policies" }));
     expect(onNavigate).toHaveBeenCalledWith("/policies");
-    expect(Boolean(screen.queryByRole("button", { name: "API Access" }))).toBe(managesTokens);
+    expect(Boolean(content.queryByRole("button", { name: "Open API Access" }))).toBe(managesTokens);
     if (managesTokens) {
       await user.click(content.getByRole("button", { name: "Open API Access" }));
       expect(onNavigate).toHaveBeenCalledWith("/administration/api-access");

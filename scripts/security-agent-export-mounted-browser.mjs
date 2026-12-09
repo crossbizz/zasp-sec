@@ -89,7 +89,7 @@ export async function runSecurityAgentExportMountedBrowser({ sql, author, login,
   const route = async pathname => { await navigateBrowser(cdp,publicOrigin+pathname); };
   const read = async pathname => { const response = await browserFetchJSON(cdp,pathname,{"X-Zasp-Expected-Scope":scope,"X-Zasp-Action-Details":"v1","X-Zasp-Run-Context":"v1"}); assert.equal(response.status,200,JSON.stringify(response)); return response.body; };
   await login("author", author, "/protect/security-agents"); await waitForBrowserScope(cdp,scope);
-  await waitForBrowserText(cdp,/Tenant-scoped response definitions/);
+  await waitForBrowserText(cdp,/Security Agent definitions/);
   const controls = await read("/api/v1/security-agent-execution-controls");
   assert.deepEqual(controls.actions.map(value=>value.action_key),["attach_bedrock_guardrail","create_evidence_export","create_temporary_policy","detach_role_administrator_policy","isolate_session","rerun_test","revoke_integration_connection","run_test","start_attack_lab","update_finding_response"]);
   assert.equal(controls.actions[1].enabled,false); assert.equal(controls.actions[1].version,0);
@@ -106,8 +106,11 @@ export async function runSecurityAgentExportMountedBrowser({ sql, author, login,
   await record("draft",cdp,{controls});
   await fillBrowserLabel(cdp,"Definition name","Browser run-scoped export updated"); await clickBrowserText(cdp,"Save definition");
   await waitForBrowserText(cdp,/Resource version 2/); await clickBrowserAria(cdp,"Close");
-  await clickBrowserText(cdp,"Enable environment automation"); await waitForBrowserText(cdp,/Environment automation enabled/);
-  await clickBrowserText(cdp,"Enable create_evidence_export"); await waitForBrowserText(cdp,/create_evidence_export enabled/);
+  await clickBrowserText(cdp,"Execution controls");
+  await clickBrowserText(cdp,"Enable environment automation");
+  await clickBrowserText(cdp,"Enable create evidence export");
+  await waitForBrowserText(cdp,/Create evidence export\s+Enabled/);
+  await waitForBrowserAction(cdp, `(() => { const tab = [...document.querySelectorAll('[role="tab"]')].find(item => item.firstChild?.textContent === 'Agents'); if (!tab) return false; tab.click(); return true; })()`);
   await clickBrowserAria(cdp,"Open Browser run-scoped export updated");
   await clickBrowserText(cdp,"Validate definition"); await waitForBrowserText(cdp,/Resource version 3/);
   await clickBrowserText(cdp,"Enable supervised execution"); await waitForBrowserText(cdp,/Resource version 4/);

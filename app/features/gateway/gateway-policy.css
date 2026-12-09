@@ -1,0 +1,34 @@
+.production-app .gateway-policy.card > .gateway-policy__body { display: grid; gap: 16px; margin: 0; padding: 16px; }
+.gateway-policy .gateway-policy__body :where(p, h3) { margin: 0; }
+.gateway-policy__availability, .gateway-policy__recovery {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  border-radius: 8px;
+  background: var(--surface2);
+  padding: 16px;
+}
+.gateway-policy__availability > svg { color: var(--info); margin-block-start: 2px; }
+.gateway-policy__recovery > svg { color: var(--critical); margin-block-start: 2px; }
+.gateway-policy__recovery h3 { font-size: var(--text-body); }
+.gateway-policy__recovery details { margin-block-start: 6px; overflow-wrap: anywhere; font-size: var(--text-meta); }
+.gateway-policy__recovery summary { cursor: pointer; }
+.gateway-policy__body :is(.gateway-policy__availability, .gateway-policy__recovery) p { margin-block-start: 4px; }
+.gateway-policy__form { display: grid; gap: 20px; }
+.gateway-policy__settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.gateway-policy__form :where(.gateway-policy__settings p, .gateway-policy__risks p, .gateway-policy__read-only, .gateway-policy__footer p) { font-size: var(--text-ui); color: var(--muted); }
+.gateway-policy__body .gateway-policy__settings p { margin-block-start: 6px; font-size: var(--text-meta); }
+.gateway-policy__risks { margin: 0; min-width: 0; padding: 12px 14px 14px; border-radius: 8px; border: 1px solid var(--line); }
+.gateway-policy__risks legend { padding-inline: 4px; font-weight: 600; }
+.gateway-policy__risks > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 6px; margin-block-start: 10px; }
+.gateway-policy__risks label { display: flex; gap: 8px; align-items: center; min-height: var(--control-height); font-size: var(--text-ui); }
+.gateway-policy__risks input { margin: 0; flex: 0 0 auto; }
+.gateway-policy__form :where(.error-banner, .success-banner) { margin: 0; }
+.gateway-policy__footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-block-start: 14px; border-top: 1px solid var(--line); }
+.gateway-policy__footer .row-actions { margin: 0; }
+@media (max-width: 640px) {
+  .gateway-policy__settings { grid-template-columns: 1fr; }
+  .gateway-policy__availability, .gateway-policy__recovery { grid-template-columns: auto minmax(0, 1fr); }
+  .gateway-policy__availability > button, .gateway-policy__recovery > button { grid-column: 2; justify-self: start; }
+}

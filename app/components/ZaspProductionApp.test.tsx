@@ -252,6 +252,90 @@ describe("production scoped activity navigation", () => {
       .toBe(manage && mode === "extended" && worker === "encrypted_24h");
     expect(reads).not.toContain("/api/v1/addon-scan-uploads");
   });
+  it.each([
+    ["organization_admin", true], ["developer_owner", true], ["organization_admin", false], ["read_only_viewer", false],
+  ] as const)("offers offline device scans and gates sharing for %s (permission %s)", async (role, share) => {
+    window.history.replaceState({}, "", "/");
+    const requests: Request[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      requests.push(request);
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/session/bootstrap") {
+        const session = bootstrap(principal);
+        return json({ ...session, principal: { ...session.principal, role }, capabilities: ["inventory.read", ...(share ? ["addon-scans.share"] : [])], permissions: ["view", ...(share ? ["run_tests"] : [])] });
+      }
+      if (path === "/api/v1/home/summary") return json({
+        agent_count: 1, high_risk_paths: 0, verified_changes: 0, blocked_changes: 0, pending_approvals: 0,
+        oldest_approval_age_seconds: 0, needs_human_runs: 0, failed_runs: 0, inconclusive_runs: 0,
+        recent_contained: 0, recent_remediated: 0, healthy: true, attention_required: false,
+      });
+      return json({ items: [] });
+    });
+    const user = userEvent.setup();
+    render(<ZaspProductionApp />);
+    await user.click(await screen.findByText("Scan this device"));
+    expect(screen.getByRole("button", { name: "Copy scan command" })).toBeVisible();
+    expect(screen.getByText("Share findings (optional)").closest("details")).not.toHaveAttribute("open");
+    await user.click(screen.getByText("Share findings (optional)"));
+    expect(screen.getByRole("link", { name: "Find a scan receipt" })).toHaveAttribute("href", "/inventory/tools?tab=addons#addon-scan-receipt");
+    expect(screen.getByLabelText("Preview what would be shared")).toHaveTextContent(`zaspctl addons submit scan.json --mode findings-only --environment ${environment} --dry-run`);
+    if (share) {
+      expect(screen.getByLabelText("Sign in from your terminal")).toHaveTextContent(`zaspctl auth login --environment ${environment}`);
+      expect(screen.getByLabelText("Share the previewed findings")).toHaveTextContent(`zaspctl addons submit scan.json --mode findings-only --environment ${environment}`);
+    } else {
+      expect(screen.queryByRole("button", { name: "Copy sign-in command" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Copy submission command" })).toBeNull();
+    }
+    expect(requests.every(request => request.method === "GET")).toBe(true);
+  }, 15_000);
+
+  it.each([
+    ["", "MCP servers"], ["?tab=addons#addon-scan-receipt", "Add-ons"], ["?tab=gateway", "Gateway servers"],
+  ])("opens the Tools tab from %s", async (selection, tab) => {
+    window.history.replaceState({}, "", `/inventory/tools${selection}`);
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), capabilities: ["inventory.read"] });
+      if (path === "/api/v1/addon-versions") return json({ items: [], next_cursor: null });
+      return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+    });
+    render(<ZaspProductionApp />);
+    expect(await screen.findByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+    if (tab === "Add-ons") expect(screen.getByRole("region", { name: "Find a scan receipt" })).toHaveAttribute("id", "addon-scan-receipt");
+  });
+
+  it.each([false, true])("gates Tools management on the environment grant (%s)", async (canManageEnvironment) => {
+    window.history.replaceState({}, "", "/inventory/tools?tab=gateway");
+    const seen = "2026-12-01T12:00:00Z";
+    const server = {
+      id: otherPrincipal, name: "Support MCP", provider: "github", source_kind: "github_mcp_server", source: "repository_config", transport: "http",
+      endpoint_host: "mcp.example.test", command: null, package: null, package_pinned: null, plain_http: false, auth: "none", identity: "host:mcp.example.test",
+      approval: "unapproved", tools: [], tool_count: 0, agents: [], agent_count: 0, first_seen_at: seen, last_seen_at: seen,
+    };
+    const version = { id: otherPrincipal, manifest_digest: `sha256:${"a".repeat(64)}`, origin: "local", provenance: "reported", ruleset: "zasp-static.v2", findings: [], review_state: "pending", revision: 1 };
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), fresh_auth_expires_at: new Date(Date.now() + 60_000).toISOString(), capabilities: ["inventory.read", "inventory.write"], permissions: canManageEnvironment ? ["view", "manage_workflows"] : ["view"] });
+      if (path === "/api/v1/gateway/mcp-servers") return json({ items: [], gateway_enabled: true });
+      if (path === "/api/v1/mcp-servers") return json({ items: [server], page_info: { has_more: false, next_cursor: null } });
+      if (path === "/api/v1/mcp-registry" || path === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
+      if (path === "/api/v1/addon-versions") return json({ items: [version], next_cursor: null });
+      if (path === `/api/v1/addon-versions/${version.id}`) return json(version);
+      return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+    });
+    const user = userEvent.setup();
+    render(<ZaspProductionApp />);
+    expect(await screen.findByRole("heading", { name: "Connect your first gateway server" })).toBeVisible();
+    expect(Boolean(screen.queryByRole("button", { name: "Register a server" }))).toBe(canManageEnvironment);
+    await user.click(screen.getByRole("tab", { name: "MCP servers" }));
+    expect(await screen.findByRole("rowheader", { name: /^Support MCP/ })).toBeVisible();
+    expect(Boolean(screen.queryByRole("button", { name: "Approve Support MCP" }))).toBe(canManageEnvironment);
+    await user.click(screen.getByRole("tab", { name: "Add-ons" }));
+    await user.click(await screen.findByRole("button", { name: `${version.manifest_digest.slice(0, 24)}…` }));
+    expect(await screen.findByText("No findings from this scan.")).toBeVisible();
+    expect(Boolean(screen.queryByRole("button", { name: "Approve version" }))).toBe(canManageEnvironment);
+  }, 15_000);
+
   it("reads Endpoint usage only from the authenticated Tools & MCP tab and retains the active Environment", async () => {
     window.history.replaceState({}, "", "/inventory/tools");
     const requests: Request[] = [];

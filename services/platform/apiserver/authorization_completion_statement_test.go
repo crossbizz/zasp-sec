@@ -207,6 +207,31 @@ func TestCompletionRepositoryReadsUseAuthorizedStatements(t *testing.T) {
 	})
 	authorizer := &OpenFGAAuthorizer{Reader: authorizationRevisionFixture{rev}, Checker: checker, Resolver: resolver, StoreID: rev.StoreID, ModelID: rev.ModelID, AttestationKey: authorizationFixtureAttestor(t)}
 	before := time.Time{}
+	legacyControlActions := []string{"create_evidence_export", "create_temporary_policy", "isolate_session", "rerun_test", "revoke_integration_connection", "run_test", "start_attack_lab", "update_finding_response"}
+	currentControlActions := []string{"attach_bedrock_guardrail", "create_evidence_export", "create_temporary_policy", "detach_role_administrator_policy", "isolate_session", "rerun_test", "revoke_integration_connection", "run_test", "start_attack_lab", "update_finding_response"}
+	controlPayload := func(actions []string) string {
+		value := SecurityAgentExecutionControls{
+			Global:      SecurityAgentExecutionControl{Target: "global", ActionKey: "*", Enabled: true, Version: 1},
+			Environment: SecurityAgentExecutionControl{Target: "environment", ActionKey: "*"},
+		}
+		for _, action := range actions {
+			value.Actions = append(value.Actions, SecurityAgentExecutionControl{Target: "action", ActionKey: action})
+		}
+		payload, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(payload)
+	}
+	readControls := func(want int) func(context.Context, *PostgresRepository) error {
+		return func(ctx context.Context, r *PostgresRepository) error {
+			controls, err := r.GetSecurityAgentExecutionControls(ctx, i)
+			if err == nil && len(controls.Actions) != want {
+				return errors.New("execution controls lost an action")
+			}
+			return err
+		}
+	}
 	for _, tc := range []struct {
 		operation, statement, payload string
 		tail                          []any // Arguments after organization, workspace, environment.
@@ -216,13 +241,8 @@ func TestCompletionRepositoryReadsUseAuthorizedStatements(t *testing.T) {
 			_, err := r.ListWorkflowPageForIdentity(ctx, i, "security_agent", "", 25)
 			return err
 		}},
-		{"getSecurityAgentExecutionControls", currentSecurityAgentExecutionControlsSQL, `{"global":{"target":"global","action_key":"*","enabled":true,"version":1},"environment":{"target":"environment","action_key":"*","enabled":false,"version":0},"actions":[{"target":"action","action_key":"create_evidence_export","enabled":false,"version":0},{"target":"action","action_key":"create_temporary_policy","enabled":false,"version":0},{"target":"action","action_key":"isolate_session","enabled":false,"version":0},{"target":"action","action_key":"rerun_test","enabled":false,"version":0},{"target":"action","action_key":"revoke_integration_connection","enabled":false,"version":0},{"target":"action","action_key":"run_test","enabled":false,"version":0},{"target":"action","action_key":"start_attack_lab","enabled":false,"version":0},{"target":"action","action_key":"update_finding_response","enabled":false,"version":0}]}`, []any{p}, func(ctx context.Context, r *PostgresRepository) error {
-			controls, err := r.GetSecurityAgentExecutionControls(ctx, i)
-			if err == nil && len(controls.Actions) != 8 {
-				return errors.New("execution controls lost an action")
-			}
-			return err
-		}},
+		{"getSecurityAgentExecutionControls", currentSecurityAgentExecutionControlsSQL, controlPayload(currentControlActions), []any{p}, readControls(10)},
+		{"getSecurityAgentExecutionControls", currentSecurityAgentExecutionControlsSQL, controlPayload(legacyControlActions), []any{p}, readControls(8)},
 		{"listSecurityAgentRuns", currentSecurityAgentRunPageSQL, `{"items":[],"next_created_at":null,"next_id":null}`, []any{"", "", nil, "", 25}, func(ctx context.Context, r *PostgresRepository) error {
 			_, err := r.ListSecurityAgentRuns(ctx, i, SecurityAgentRunPageRequest{Limit: 25, BeforeCreatedAt: before})
 			return err

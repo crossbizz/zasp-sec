@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -66,6 +66,42 @@ describe("production risk views", () => {
     await userEvent.type(await screen.findByRole("searchbox", { name: filter }), "unmatched");
     expect(screen.getByText(/Nothing matches/)).toBeVisible();
     expect(screen.queryByRole("heading", { name: heading })).toBeNull();
+  });
+
+  it("filters attack paths by their actual state and canonical identifiers", async () => {
+    const sink = "pid_30000003-0000-4000-8000-000000000009";
+    const blocked = {
+      ...path,
+      id: "pid_30000001-0000-4000-8000-000000000002",
+      state: "blocked" as const,
+      blocked_edge: 0,
+      sink_id: sink,
+      node_ids: [path.entry_id, sink],
+    };
+    const verified = [path, ...Array.from({ length: 7 }, (_, index) => ({ ...path, id: path.id.slice(0, -1) + (index + 3) }))];
+    renderRisk("/exposure/attack-paths", fixtureAPI({ listAttackPaths: async () => [blocked, ...verified] }));
+    const filter = await screen.findByRole("searchbox", { name: "Filter attack paths" });
+    const row = (id: string) => screen.queryByRole("button", { name: `Open attack path ${id}` });
+
+    expect(row(blocked.id)).toHaveTextContent(`To ${sink} From ${path.entry_id}`);
+    expect(row(path.id)).toHaveTextContent(`To ${path.sink_id} From ${path.entry_id}`);
+    expect(row(blocked.id)).toHaveAccessibleDescription(`To ${sink} From ${path.entry_id}`);
+    expect(row(blocked.id)).toHaveAttribute("title", `${path.entry_id} → ${sink}`);
+
+    fireEvent.change(filter, { target: { value: "blocked" } });
+    expect(row(blocked.id)).toBeVisible();
+    expect(row(path.id)).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("1 of 9 match");
+
+    fireEvent.change(filter, { target: { value: "verified" } });
+    expect(row(blocked.id)).toBeNull();
+    expect(row(path.id)).toBeVisible();
+
+    for (const value of [blocked.id, sink]) {
+      fireEvent.change(filter, { target: { value } });
+      expect(row(blocked.id)).toBeVisible();
+      expect(row(path.id)).toBeNull();
+    }
   });
 
   it.each([

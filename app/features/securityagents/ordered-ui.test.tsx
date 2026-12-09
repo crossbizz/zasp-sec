@@ -127,7 +127,9 @@ describe("ordered run drawer", () => {
     expect(within(drawer).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     expect(within(drawer).queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
     await user.click(within(drawer).getByRole("button", { name: "Close" }));
-    expect(screen.getByRole("button", { name: `Open approval ${id(6)}` })).toHaveTextContent(decision);
+    const historyRow = screen.getByRole("button", { name: `Open approval ${id(6)}` });
+    const stateLabel = decision === "approved" ? "Approved" : "Rejected";
+    expect(within(historyRow).getByText(`${stateLabel} · ${approval.expected_effect}`)).toBeVisible();
   });
   it("keeps the decision error visible when a pre-decision refresh fails late", async () => {
     const user = userEvent.setup(); const approval = detail().approvals[0];

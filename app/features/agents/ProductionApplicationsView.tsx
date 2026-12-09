@@ -40,20 +40,26 @@ export function ProductionApplicationsView({ scope, selectedID, canReadFindings,
     return requireAPIData(await client.GET("/api/v1/applications/{id}", { params: { path: { id: selectedID } }, signal }),
       value => decodeApplicationDetail(value, selectedID));
   }, [client, selectedID]);
-  const list = useAPIQuery("inventory:applications", load, !selectedID, { clearOnReload: true });
+  const [visitedList, setVisitedList] = useState(() => !selectedID);
+  if (!selectedID && !visitedList) setVisitedList(true);
+  // Keep a visited list mounted so the drawer can return focus to its row.
+  const listVisible = !selectedID || visitedList;
+  const list = useAPIQuery("inventory:applications", load, listVisible, { clearOnReload: true });
   const detail = useAPIQuery(`inventory:applications:${selectedID ?? ""}`, read, Boolean(selectedID), { clearOnReload: true });
   const close = () => onNavigate(applicationInventoryPath);
   const open = (id: string) => onNavigate(activityLink({ kind: "application", id }, scope));
 
   return <div className="page">
     <PageHeader title="Applications" description="Review owning teams and the assets linked to each application." />
-    {selectedID ? <>
-      <Button type="button" onClick={close}>Back to applications</Button>
-      {detail.status === "loading" || detail.status === "idle" ? <p role="status">Loading application…</p>
-        : detail.status !== "success" || !detail.data ? <p role="alert">The application is unavailable in this environment.</p>
-          : <ApplicationDrawer key={selectedID} detail={detail.data} onNavigate={onNavigate} onClose={close}
-            onOpenFindings={canReadFindings ? () => onNavigate(findingApplicationLink(selectedID, scope)) : undefined} />}
-    </> : list.status === "loading" || list.status === "idle" ? <p role="status">Loading applications…</p>
+    {selectedID && (detail.status === "success" && detail.data
+      ? <ApplicationDrawer key={selectedID} detail={detail.data} onNavigate={onNavigate} onClose={close}
+        onOpenFindings={canReadFindings ? () => onNavigate(findingApplicationLink(selectedID, scope)) : undefined} />
+      : <>
+        <Button type="button" onClick={close}>Back to applications</Button>
+        {detail.status === "loading" || detail.status === "idle" ? <p role="status">Loading application…</p>
+          : <p role="alert">The application is unavailable in this environment.</p>}
+      </>)}
+    {listVisible && (list.status === "loading" || list.status === "idle" ? <p role="status">Loading applications…</p>
       : list.status === "forbidden" ? <p role="alert">You don’t have access to applications in this environment.</p>
         : !list.data ? <div role="alert">
           <p>Applications could not be loaded.</p><Button type="button" onClick={() => void list.retry()}>Retry</Button>
@@ -65,7 +71,7 @@ export function ProductionApplicationsView({ scope, selectedID, canReadFindings,
                 row={application => <tr key={application.id}><td><button type="button" className="row-title" title={application.name} onClick={() => open(application.id)}>{application.name}</button></td>
                   <td className="inventory-owner-cell"><span className="inventory-cell-preview" title={application.owner || undefined}>{application.owner || "Unassigned"}</span></td>
                   <td className="numeric">{application.asset_count}</td><td><Time value={application.updated_at} /></td></tr>} />
-            </Card>}
+            </Card>)}
   </div>;
 }
 

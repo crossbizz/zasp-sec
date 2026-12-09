@@ -5,6 +5,16 @@ import { describe, expect, it, vi } from "vitest";
 import { AdminOperationsView, type AdminOperationsAPI } from "./AdminOperationsView";
 
 const productID = "pid_10000001-0000-4000-8000-000000000001";
+const checkedAt = "2026-08-19T00:00:00Z";
+function healthResponse(request: Request, versionStatus = 200, code = "provider_unavailable", healthy = false) {
+  const endpoint = new URL(request.url).pathname;
+  if (endpoint === "/api/v1/system/status") return Response.json({ security_plane_healthy: healthy, optional_degraded: !healthy, fresh_at: checkedAt });
+  if (endpoint === "/api/v1/system/components") return Response.json({ items: [{ id: "postgresql", required: true, state: healthy ? "healthy" : "unavailable", fresh_at: checkedAt }] });
+  if (endpoint !== "/api/v1/system/version") throw new Error(`Unexpected health endpoint: ${endpoint}`);
+  return versionStatus === 200 ? Response.json({ version: "1.0.0" }) :
+    Response.json({ code, message: "Build version unavailable", correlation_id: productID, retryable: versionStatus >= 500 }, { status: versionStatus });
+}
+
 function api(overrides: Partial<AdminOperationsAPI> = {}): AdminOperationsAPI { return {
   getHealth: async () => ({ status: { security_plane_healthy: false, optional_degraded: false, fresh_at: "2026-08-19T00:00:00Z" }, components: [{ id: "postgresql", required: true, state: "healthy", fresh_at: "2026-08-19T00:00:00Z" }, { id: "identity-provider", required: true, state: "unavailable", fresh_at: "2026-08-19T00:00:00Z" }], version: "1.0.0" }),
   getExternalFlows: async () => [{ id: "identity-provider", required: true, categories: ["identity_metadata"], enabled: true, health: "degraded" }],
@@ -56,6 +66,40 @@ describe("production administration state", () => {
     expect(screen.getByText("Optional components need attention.")).toBeVisible();
     expect(screen.getByText("unknown")).toBeVisible();
   });
+  it("keeps current health diagnostics visible when only the build version is unavailable", async () => {
+    let versionStatus = 200;
+    let healthy = true;
+    const client = createAPIClient({ fetch: async request => healthResponse(request, versionStatus, "provider_unavailable", healthy) });
+    const user = userEvent.setup();
+    render(<AdminOperationsView surface="health" client={client} />);
+    expect(await screen.findByText("Security plane healthy")).toBeVisible();
+    expect(screen.getByText(/Version 1\.0\.0/)).toBeVisible();
+
+    versionStatus = 503;
+    healthy = false;
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("Security plane degraded")).toBeVisible();
+    expect(screen.getByText(/Build version unavailable/)).toBeVisible();
+    expect(screen.getByRole("row", { name: /postgresql Required unavailable/ })).toBeVisible();
+    expect(screen.queryByText("Release test coverage")).not.toBeInTheDocument();
+
+    versionStatus = 200;
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText(/Version 1\.0\.0/)).toBeVisible();
+    expect(screen.getByText("Release test coverage")).toBeVisible();
+  });
+  it.each([[403, "request_forbidden"], [409, "authorization_changed"], [503, "authorization_unavailable"]])(
+    "clears diagnostics on a build-version response that reports lost authority (%i, %s)", async (status, code) => {
+      let versionStatus = 200;
+      const client = createAPIClient({ fetch: async request => healthResponse(request, versionStatus, code) });
+      render(<AdminOperationsView surface="health" client={client} />);
+      expect(await screen.findByText("Security plane degraded")).toBeVisible();
+      versionStatus = status;
+      await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Administration data could not be loaded");
+      expect(screen.queryByRole("rowheader", { name: "postgresql" })).not.toBeInTheDocument();
+    },
+  );
   it("shows a registered adapter's actual egress categories and enablement", async () => {
     render(<AdminOperationsView surface="external" api={api({ getExternalFlows: async () => [
       { id: "private-model", required: false, enabled: true, health: "unknown", categories: ["redacted_summary", "approved_code_snippet", "private_addon"] },

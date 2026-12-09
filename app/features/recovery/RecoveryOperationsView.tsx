@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { parseRecoveryLink, recoveryLink, type RecoverySelection } from "../../domain/recovery-links";
-import type { APIClient } from "../../../apps/web/api/client";
+import { APIProductError, type APIClient } from "../../../apps/web/api/client";
 import type { RecoveryBackup, RecoveryRestore } from "../../../apps/web/api/generated";
 import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeader } from "../../components/ui";
 import { createRecoveryAPI, type RecoveryAPI, type StartBackupInput, type StartRestoreInput } from "./api";
@@ -27,6 +27,7 @@ type RecoveryOperationsViewProps = Readonly<{
 
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
 const DEFAULT_MAXIMUM_POLLS = 120;
+const statusUnavailable = "Recovery state could not be verified. Retry the authoritative status check.";
 
 export function RecoveryOperationsView({ expectedScope, canWrite, fresh, onReauthenticate, api: suppliedAPI, client, pollIntervalMs = DEFAULT_POLL_INTERVAL_MS, maximumPolls = DEFAULT_MAXIMUM_POLLS }: RecoveryOperationsViewProps) {
   const api = useMemo(() => suppliedAPI ?? (client ? createRecoveryAPI(client, expectedScope) : null), [suppliedAPI, client, expectedScope]);
@@ -36,6 +37,7 @@ export function RecoveryOperationsView({ expectedScope, canWrite, fresh, onReaut
   const [reference, setReference] = useState<RecoverySelection | null>(linked);
   const [retained, setRetained] = useState<RetainedRecovery>({ backup: null, restore: null });
   const [lookupVersion, setLookupVersion] = useState(0);
+  const [pollVersion, setPollVersion] = useState(0);
   const [backup, setBackup] = useState<RecoveryBackup | null>(null);
   const [restore, setRestore] = useState<RecoveryRestore | null>(null);
   const [retentionDays, setRetentionDays] = useState(30);
@@ -47,6 +49,21 @@ export function RecoveryOperationsView({ expectedScope, canWrite, fresh, onReaut
   const mutation = useRef<AbortController | null>(null);
   const backupPollingSeed = useRef(backup);
   const restorePollingSeed = useRef(restore);
+
+  const applyStatusRead = useCallback(([backupResult, restoreResult]: RecoveryStatusRead, intent: RetainedRecovery, allowRetry: boolean) => {
+    const backupWithheld = recoveryReadWithheld(backupResult);
+    const available = {
+      backup: backupWithheld ? null : intent.backup,
+      restore: backupWithheld || recoveryReadWithheld(restoreResult) ? null : intent.restore,
+    };
+    setBackup(backupResult.status === "fulfilled" ? backupResult.value : null);
+    setRestore(restoreResult.status === "fulfilled" ? restoreResult.value : null);
+    setRetained(available);
+    setAmbiguous(allowRetry && restoreResult.status === "rejected" && available.restore ? "restore"
+      : allowRetry && backupResult.status === "rejected" && available.backup ? "backup" : null);
+    setError(backupResult.status === "rejected" || restoreResult.status === "rejected" ? statusUnavailable : null);
+    setPollVersion(version => version + 1);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController(); let current = true;
@@ -63,41 +80,54 @@ export function RecoveryOperationsView({ expectedScope, canWrite, fresh, onReaut
           if (p.backup_id !== linked.backup || p.kind !== (linked.restore ? "restore" : "backup")) throw Error("Recovery request mismatch");
           if (p.kind === "backup") startup = {backup: {id: linked.backup, retention_days: p.retention_days, idempotency_key: operationKey("backup", linked.backup)}, restore: null};
           else startup = {backup: null, restore: {id: saved.id, target_environment: p.target_environment, idempotency_key: operationKey("restore", saved.id)}};
-          setRetained(startup);
           if (p.kind === "restore") setTargetEnvironment(p.target_environment);
           else setRetentionDays(p.retention_days);
         } catch { if (controller.signal.aborted) return; }
       }
       const backupID = linked?.backup ?? startup.backup?.id;
       const restoreID = linked?.restore ?? startup.restore?.id;
-      const [backupResult, restoreResult] = await Promise.allSettled([
-        backupID ? api.getBackup(backupID, controller.signal) : Promise.resolve(null),
-        restoreID ? api.getRestore(restoreID, controller.signal) : Promise.resolve(null),
-      ]);
+      const results = await readRecoveryStatus(api, backupID, restoreID, controller.signal);
       if (controller.signal.aborted || !current) return;
-      if (backupResult.status === "fulfilled") setBackup(backupResult.value);
-      if (restoreResult.status === "fulfilled") setRestore(restoreResult.value);
-      if (backupResult.status === "rejected" || restoreResult.status === "rejected") {
-        setAmbiguous(restoreResult.status === "rejected" && startup.restore ? "restore" : "backup");
-        setError("Recovery state could not be verified. Retry the authoritative status check.");
-      } else {
-        setAmbiguous(null);
-        setError(null);
-      }
+      applyStatusRead(results, startup, true);
       setLoading(false);
     };
     void load();
     return () => { current = false; controller.abort(new DOMException("Recovery page changed", "AbortError")); };
-  }, [api, linked, lookupVersion]);
+  }, [api, applyStatusRead, linked, lookupVersion]);
 
   useEffect(() => { backupPollingSeed.current = backup; }, [backup]);
   useEffect(() => { restorePollingSeed.current = restore; }, [restore]);
-  useEffect(() => pollBackup(api, backupPollingSeed.current, pollIntervalMs, maximumPolls, setBackup, setError), [api, backup?.id, pollIntervalMs, maximumPolls]);
-  useEffect(() => pollRestore(api, restorePollingSeed.current, pollIntervalMs, maximumPolls, setRestore, setError), [api, restore?.id, pollIntervalMs, maximumPolls]);
+  const checking = loading || busy;
+  useEffect(() => {
+    if (checking) return;
+    return pollRecovery(api?.getBackup.bind(api), backupPollingSeed.current, terminalBackup, pollIntervalMs, maximumPolls, setBackup, (message, failure) => {
+      if (failure) {
+        setBackup(null);
+        if (recoveryReadWithheld(failure)) {
+          setRetained({ backup: null, restore: null });
+          setAmbiguous(null);
+        }
+      }
+      setError(message);
+    });
+  }, [api, backup?.id, checking, pollIntervalMs, maximumPolls, pollVersion]);
+  useEffect(() => {
+    if (checking) return;
+    return pollRecovery(api?.getRestore.bind(api), restorePollingSeed.current, terminalRestore, pollIntervalMs, maximumPolls, setRestore, (message, failure) => {
+      if (failure) {
+        setRestore(null);
+        if (recoveryReadWithheld(failure)) {
+          setRetained(current => ({ ...current, restore: null }));
+          setAmbiguous(current => current === "restore" ? null : current);
+        }
+      }
+      setError(message);
+    });
+  }, [api, restore?.id, checking, pollIntervalMs, maximumPolls, pollVersion]);
   useEffect(() => () => mutation.current?.abort(new DOMException("Recovery page changed", "AbortError")), []);
 
   const startBackup = async (retry: boolean) => {
-    if (!api || busy || !canWrite) return;
+    if (!api || checking || !canWrite) return;
     if (!retry && !validRetentionDays(retentionDays)) return;
     if (!fresh) { onReauthenticate(); return; }
     if (!retry && !window.confirm("Start a tenant-scoped signed backup? Mutations in this scope will drain briefly.")) return;
@@ -121,7 +151,7 @@ export function RecoveryOperationsView({ expectedScope, canWrite, fresh, onReaut
   };
 
   const startRestore = async (retry: boolean) => {
-    if (!api || busy || !canWrite || backup?.state !== "succeeded" || !backup.manifest) return;
+    if (!api || checking || !canWrite || backup?.state !== "succeeded" || !backup.manifest) return;
     if (!retry && !validRecoveryTarget(targetEnvironment, expectedScope)) return;
     if (!fresh) { onReauthenticate(); return; }
     if (!retry && !window.confirm("Start an isolated restore rehearsal and delete its temporary resources after validation?")) return;
@@ -145,16 +175,17 @@ export function RecoveryOperationsView({ expectedScope, canWrite, fresh, onReaut
   };
 
   const refresh = async () => {
-    if (!api || busy || loading) return;
+    if (!api || checking) return;
     if (linked && linked.backup === reference?.backup && linked.restore === reference.restore) { setLoading(true); setLookupVersion(version => version + 1); return; }
-    setBusy(true); setError(null); mutation.current?.abort(); mutation.current = new AbortController();
+    setLoading(true); setError(null); mutation.current?.abort();
+    const controller = new AbortController();
+    mutation.current = controller;
     try {
       const backupID = reference?.backup ?? retained.backup?.id;
       const restoreID = reference?.restore ?? retained.restore?.id;
-      if (backupID) setBackup(await api.getBackup(backupID, mutation.current.signal));
-      if (restoreID) setRestore(await api.getRestore(restoreID, mutation.current.signal));
-      setAmbiguous(null);
-    } catch { if (!mutation.current.signal.aborted) setError("Recovery state could not be verified. Retry the authoritative status check."); } finally { setBusy(false); }
+      const results = await readRecoveryStatus(api, backupID, restoreID, controller.signal);
+      if (!controller.signal.aborted) applyStatusRead(results, retained, ambiguous !== null);
+    } finally { if (!controller.signal.aborted) setLoading(false); }
   };
 
   const clearSelection = () => {
@@ -176,11 +207,11 @@ export function RecoveryOperationsView({ expectedScope, canWrite, fresh, onReaut
     {loading && <LoadingState label="Loading recovery state…" />}
     {!loading && backup === null && !error && !unavailableLink && <EmptyState title="No recovery operation in this scope" description="Start with a signed tenant backup." />}
     {backup && <RecoveryBackupCard value={backup} />}
-    {configuringRestore && <Card title="Restore rehearsal"><Field label="Recovery target" value={targetEnvironment} disabled={busy} onChange={(event) => setTargetEnvironment(event.target.value)} /><Button variant="primary" disabled={busy || (fresh && !validRecoveryTarget(targetEnvironment, expectedScope))} onClick={fresh ? () => void startRestore(false) : onReauthenticate}>{fresh ? "Start restore rehearsal" : "Reauthenticate to start restore"}</Button></Card>}
+    {configuringRestore && <Card title="Restore rehearsal"><Field label="Recovery target" value={targetEnvironment} disabled={checking} onChange={(event) => setTargetEnvironment(event.target.value)} /><Button variant="primary" disabled={checking || (fresh && !validRecoveryTarget(targetEnvironment, expectedScope))} onClick={fresh ? () => void startRestore(false) : onReauthenticate}>{fresh ? "Start restore rehearsal" : "Reauthenticate to start restore"}</Button></Card>}
     {restore && <RecoveryRestoreCard value={restore} />}
     {error && <p role="alert">{error}</p>}
-    {ambiguous === "backup" && retained.backup && <Button disabled={!canWrite || busy} onClick={() => void startBackup(true)}>Retry retained backup</Button>}
-    {ambiguous === "restore" && retained.restore && <Button disabled={!canWrite || busy || backup?.state !== "succeeded"} onClick={() => void startRestore(true)}>Retry retained restore</Button>}
+    {ambiguous === "backup" && retained.backup && <Button disabled={!canWrite || checking} onClick={() => void startBackup(true)}>Retry retained backup</Button>}
+    {ambiguous === "restore" && retained.restore && <Button disabled={!canWrite || checking || backup?.state !== "succeeded"} onClick={() => void startRestore(true)}>Retry retained restore</Button>}
     {(unavailableLink || reference !== null || retained.backup !== null) && <Button disabled={busy || loading} onClick={clearSelection}>Close recovery details</Button>}
   </div>;
 }
@@ -193,16 +224,45 @@ function RecoveryRestoreCard({ value }: { value: RecoveryRestore }) {
   return <Card title={`Restore ${stateLabel(value.state)}`} action={<Badge tone={stateTone(value.state)}>{stateLabel(value.state)}</Badge>}><p>Target {value.target_environment} · attempt {value.attempt}</p><p className="recovery-reference">Reference <code>{value.id}</code></p>{value.observed_counts && <ul className="recovery-counts"><li>{value.observed_counts.assets} assets</li><li>{value.observed_counts.findings} findings</li><li>{value.observed_counts.policies} policies</li></ul>}{value.cleanup_evidence?.state === "deleted" && <p>Temporary resources deleted</p>}{value.state === "failed_cleanup" && <p role="alert">Temporary recovery resources require manual cleanup. Follow the recovery runbook before another rehearsal.</p>}{value.state === "failed" && <p role="alert">The restore did not validate. Review recovery worker health and the public operation reference.</p>}</Card>;
 }
 
-function pollBackup(api: RecoveryAPI | null, initial: RecoveryBackup | null, delay: number, maximum: number, update: (value: RecoveryBackup) => void, fail: (message: string) => void): (() => void) | undefined {
-  if (!api || !initial || terminalBackup(initial.state)) return undefined; const controller = new AbortController(); let stopped = false;
-  void (async () => { let current = initial; for (let count = 0; count < maximum && !terminalBackup(current.state); count += 1) { await wait(delay, controller.signal); current = await api.getBackup(current.id, controller.signal); if (!stopped) update(current); } if (!stopped && !terminalBackup(current.state)) fail("Automatic status checks paused after reaching the safe polling limit. Refresh authoritative status to continue."); })().catch(() => { if (!controller.signal.aborted && !stopped) fail("Recovery state could not be verified. Retry the authoritative status check."); });
-  return () => { stopped = true; controller.abort(new DOMException("Recovery status superseded", "AbortError")); };
+function readRecoveryStatus(api: RecoveryAPI, backupID: string | undefined, restoreID: string | undefined, signal: AbortSignal) {
+  return Promise.allSettled([
+    backupID ? api.getBackup(backupID, signal) : Promise.resolve(null),
+    restoreID ? api.getRestore(restoreID, signal) : Promise.resolve(null),
+  ]);
 }
 
-function pollRestore(api: RecoveryAPI | null, initial: RecoveryRestore | null, delay: number, maximum: number, update: (value: RecoveryRestore) => void, fail: (message: string) => void): (() => void) | undefined {
-  if (!api || !initial || terminalRestore(initial.state)) return undefined; const controller = new AbortController(); let stopped = false;
-  void (async () => { let current = initial; for (let count = 0; count < maximum && !terminalRestore(current.state); count += 1) { await wait(delay, controller.signal); current = await api.getRestore(current.id, controller.signal); if (!stopped) update(current); } if (!stopped && !terminalRestore(current.state)) fail("Automatic status checks paused after reaching the safe polling limit. Refresh authoritative status to continue."); })().catch(() => { if (!controller.signal.aborted && !stopped) fail("Recovery state could not be verified. Retry the authoritative status check."); });
-  return () => { stopped = true; controller.abort(new DOMException("Recovery status superseded", "AbortError")); };
+type RecoveryStatusRead = Awaited<ReturnType<typeof readRecoveryStatus>>;
+
+function recoveryReadWithheld(result: PromiseSettledResult<unknown>): boolean {
+  if (result.status !== "rejected" || !(result.reason instanceof APIProductError)) return false;
+  const { status, product: { code } } = result.reason;
+  return status === 401 || status === 403 || code === "scope_stale" || code === "authorization_changed"
+    || code === "authorization_unavailable" || code === "authorization_pending";
+}
+
+function pollRecovery<T extends { id: string; state: string }>(
+  read: ((id: string, signal: AbortSignal) => Promise<T>) | undefined,
+  initial: T | null,
+  terminal: (state: T["state"]) => boolean,
+  delay: number,
+  maximum: number,
+  update: (value: T) => void,
+  fail: (message: string, failure?: PromiseRejectedResult) => void,
+): (() => void) | undefined {
+  if (!read || !initial || terminal(initial.state)) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  void (async () => {
+    let current = initial;
+    for (let count = 0; count < maximum && !terminal(current.state); count += 1) {
+      await wait(delay, signal);
+      current = await read(current.id, signal);
+      if (signal.aborted) return;
+      update(current);
+    }
+    if (!terminal(current.state)) fail("Automatic status checks paused after reaching the safe polling limit. Refresh authoritative status to continue.");
+  })().catch(reason => { if (!signal.aborted) fail(statusUnavailable, { status: "rejected", reason }); });
+  return () => controller.abort(new DOMException("Recovery status superseded", "AbortError"));
 }
 
 function wait(delay: number, signal: AbortSignal): Promise<void> { return new Promise((resolve, reject) => { const timer = window.setTimeout(resolve, delay); signal.addEventListener("abort", () => { window.clearTimeout(timer); reject(signal.reason); }, { once: true }); }); }

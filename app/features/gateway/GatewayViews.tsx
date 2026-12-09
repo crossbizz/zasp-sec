@@ -1,20 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, Cpu, Plug, RefreshCw } from "lucide-react";
 
-import { GATEWAY_TOOL_RISKS, type GatewayDecision, type GatewayPolicy, type MCPGatewayServer, type MCPToolRiskClass } from "../../../apps/web/api/gateway-decoders";
-import { Badge, Button, Card, Field, LoadingState, Select } from "../../components/ui";
+import { APIProductError } from "../../../apps/web/api/client";
+import type { GatewayDecision, GatewayDecisionPage, MCPGatewayServer } from "../../../apps/web/api/gateway-decoders";
+import { Badge, Button, Card, Drawer, EmptyState, Field, LoadingState, Select } from "../../components/ui";
 import { GatewayConflict, newGatewayServerID, type GatewayActivityFilter, type GatewayAPI } from "./gateway-api";
 import { Time } from "../../components/time";
+import "./gateway-activity.css";
 
 // The hosted gateway in the product: its policy and its activity on the
 // Guardrails page, and the MCP servers registered behind it on the MCP
 // servers page. The gateway's traffic itself is sent by agents with an API
 // token, never by these views.
 
-const riskLabels: Readonly<Record<MCPToolRiskClass, string>> = {
-  execute: "Execute (runs code or commands)", write: "Write (changes something)", network: "Network (fetches from an address)", read: "Read", unclassified: "Unclassified",
-};
 const riskTone = { execute: "critical", write: "warning", network: "info", read: "neutral", unclassified: "neutral" } as const;
 const approvalTone = { approved: "success", unapproved: "warning", blocked: "critical" } as const;
 const approvalLabels = { approved: "Approved", unapproved: "Unapproved", blocked: "Blocked" } as const;
@@ -28,178 +28,205 @@ function baseOrigin(origin?: string): string {
   return origin ?? (typeof window === "undefined" ? "https://<your Zasp address>" : window.location.origin);
 }
 
-type PolicyLoad = { status: "loading" } | { status: "error" } | { status: "ready"; policy: GatewayPolicy };
-type PolicyDraft = { unapproved: "allow" | "refuse"; risks: readonly MCPToolRiskClass[]; rate: string };
-
-function draftOf(policy: GatewayPolicy): PolicyDraft {
-  return { unapproved: policy.unapproved_servers, risks: policy.denied_tool_risks, rate: String(policy.requests_per_minute) };
-}
-
-// The gateway policy of the Environment: what happens to a server the MCP
-// registry has no decision for, the risk classes of tools the gateway hides
-// and refuses, and the rate of one token. It is saved as a whole against the
-// version the card loaded.
-export function GatewayPolicyCard({ api, canWrite }: { api: GatewayAPI; canWrite: boolean }) {
-  const [load, setLoad] = useState<PolicyLoad>({ status: "loading" });
-  const [draft, setDraft] = useState<PolicyDraft>({ unapproved: "allow", risks: [], rate: "600" });
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  const reload = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const policy = await api.getPolicy(signal);
-      if (signal?.aborted) return;
-      setLoad({ status: "ready", policy }); setDraft(draftOf(policy));
-    } catch { if (!signal?.aborted) setLoad({ status: "error" }); }
-  }, [api]);
-  useEffect(() => {
-    const controller = new AbortController();
-    queueMicrotask(() => void reload(controller.signal));
-    return () => controller.abort();
-  }, [reload]);
-  const policy = load.status === "ready" ? load.policy : null;
-  const rate = /^(0|[1-9][0-9]{0,5})$/.test(draft.rate) ? Number(draft.rate) : Number.NaN;
-  const validRate = Number.isInteger(rate) && rate <= 100_000;
-  const dirty = policy !== null && (draft.unapproved !== policy.unapproved_servers || draft.rate !== String(policy.requests_per_minute) || [...draft.risks].sort().join() !== [...policy.denied_tool_risks].sort().join());
-  const save = async () => {
-    if (!policy || !dirty || !validRate || busy || !canWrite) return;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const saved = await api.savePolicy({ unapproved_servers: draft.unapproved, denied_tool_risks: GATEWAY_TOOL_RISKS.filter((risk) => draft.risks.includes(risk)), requests_per_minute: rate }, policy.version);
-      setLoad({ status: "ready", policy: saved }); setDraft(draftOf(saved));
-      setNotice(`Gateway policy saved as version ${saved.version}. It applies to the next request through the gateway.`);
-    } catch (failure) {
-      if (failure instanceof GatewayConflict) {
-        await reload();
-        setError("The gateway policy was changed by someone else since this page loaded it. The current policy is shown; make your changes again and save.");
-      } else setError("The gateway policy was not saved. Check your permission to manage workflows and try again.");
-    } finally { setBusy(false); }
-  };
-  return <Card title={<h2>Hosted gateway policy</h2>} action={policy ? <Badge tone={policy.version === 0 ? "neutral" : "brand"}>{policy.version === 0 ? "Defaults" : `Version ${policy.version}`}</Badge> : undefined}>
-    {error && <div className="error-banner" role="alert">{error}</div>}
-    {notice && <div className="success-banner" role="status">{notice}</div>}
-    {load.status === "loading" && <LoadingState label="Loading gateway policy…" />}
-    {load.status === "error" && <p role="alert">The gateway policy is unavailable. <Button onClick={() => { setLoad({ status: "loading" }); void reload(); }}>Retry</Button></p>}
-    {policy && <>
-      {!policy.gateway_enabled && <p role="note"><strong>This deployment does not host the gateway&apos;s traffic routes.</strong> The policy and the registered servers can be prepared here; an operator turns the gateway on in the deployment (<code>hostedGateway.enabled</code>).</p>}
-      <p>The hosted gateway stands between your agents and their MCP servers and model providers. The guardrail rules above decide what it blocks and redacts in prompts, tool arguments, tool results and answers; this policy decides which servers and tools it lets through.</p>
-      <div className="identity-form-grid">
-        <Select label="MCP servers the registry has no decision for" value={draft.unapproved} disabled={!canWrite || busy} onChange={(event) => setDraft((current) => ({ ...current, unapproved: event.target.value === "refuse" ? "refuse" : "allow" }))}>
-          <option value="allow">Allow (a blocked server is always refused)</option>
-          <option value="refuse">Refuse until approved in the MCP registry</option>
-        </Select>
-        <Field label="Requests a minute for one token (0 is no limit)" inputMode="numeric" value={draft.rate} disabled={!canWrite || busy} error={validRate ? undefined : "Enter a whole number from 0 to 100000"} onChange={(event) => setDraft((current) => ({ ...current, rate: event.target.value.trim() }))} />
-      </div>
-      <fieldset disabled={!canWrite || busy}><legend>Tool risk classes the gateway hides from the tool list and refuses to call</legend>
-        {GATEWAY_TOOL_RISKS.map((risk) => <label key={risk} style={{ display: "block" }}><input type="checkbox" checked={draft.risks.includes(risk)} onChange={(event) => setDraft((current) => ({ ...current, risks: event.target.checked ? [...current.risks, risk] : current.risks.filter((value) => value !== risk) }))} /> {riskLabels[risk]}</label>)}
-      </fieldset>
-      <p>A tool&apos;s risk class is read from the words of its name; a tool can also be allowed or denied by name on each server, under MCP servers.</p>
-      {canWrite
-        ? <div className="row-actions"><Button variant="primary" disabled={!dirty || !validRate || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save gateway policy"}</Button><Button disabled={!dirty || busy} onClick={() => { setDraft(draftOf(policy)); setError(""); setNotice(""); }}>Discard changes</Button></div>
-        : <p>You can view this policy. Changing it needs permission to manage workflows.</p>}
-    </>}
-  </Card>;
-}
-
-// How an agent is pointed at the hosted gateway: a URL changes and a token is
-// presented. Nothing is installed.
-export function HostedGatewaySetupCard({ origin, openAPIAccess, openTools }: { origin?: string; openAPIAccess?(): void; openTools?(): void }) {
-  const base = baseOrigin(origin);
-  return <Card title={<h2>Route an agent through the hosted gateway</h2>}>
-    <p>Nothing is installed in your environment. The platform hosts the gateway; an agent reaches it by changing one address in its configuration and presenting a platform token. Your MCP server&apos;s credential and your model provider&apos;s key travel in a header of each request and are never stored.</p>
-    <ol>
-      <li>Create an API token under {openAPIAccess ? <Button onClick={openAPIAccess}>API Access</Button> : "Administration, API Access"} with the use “Hosted gateway only”. That token can send traffic through the gateway and can read nothing.</li>
-      <li><strong>MCP:</strong> register the server under {openTools ? <Button onClick={openTools}>MCP servers</Button> : "Inventory, Tools, MCP servers"} and put the gateway address it shows in the agent&apos;s MCP configuration in place of the server&apos;s own:</li>
-    </ol>
-    <pre aria-label="MCP configuration example">{`{
-  "mcpServers": {
-    "tickets": {
-      "type": "http",
-      "url": "${base}/api/v1/gateway/mcp/<gateway server id>",
-      "headers": {
-        "Authorization": "Bearer <platform token>",
-        "X-Zasp-Upstream-Authorization": "Bearer <the MCP server's own token>",
-        "X-Zasp-Agent-Id": "<the agent's id in the inventory>"
-      }
-    }
-  }
-}`}</pre>
-    <ol start={3}><li><strong>Models:</strong> point the SDK&apos;s base URL at the gateway, use the platform token as the SDK&apos;s key, and send the provider&apos;s key in <code>X-Zasp-Upstream-Authorization</code>:</li></ol>
-    <pre aria-label="Model SDK configuration example">{`# Chat completions and responses format
-base_url = "${base}/api/v1/gateway/llm/v1"
-api_key  = "<platform token>"
-default_headers = {"X-Zasp-Upstream-Authorization": "Bearer <provider key>"}
-
-# Messages format
-base_url   = "${base}/api/v1/gateway/llm"
-auth_token = "<platform token>"   # sent as Authorization: Bearer
-default_headers = {"X-Zasp-Upstream-Authorization": "Bearer <provider key>"}`}</pre>
-    <p>The gateway applies the guardrail rules to prompts, tool arguments, tool results and answers, streamed answers included, and records each decision without any text. Limits, latency and what is not covered are in <code>docs/operations/hosted-gateway.md</code>.</p>
-  </Card>;
-}
+export { GatewayPolicyCard } from "./GatewayPolicyCard";
+export { HostedGatewaySetupCard } from "./HostedGatewaySetupCard";
 
 function subject(decision: GatewayDecision): string {
-  if (decision.surface === "mcp") return `${decision.server_name ?? "removed server"}${decision.tool_name ? ` · ${decision.tool_name}` : ""}`;
-  return `${decision.provider ?? ""}${decision.model ? ` · ${decision.model}` : ""}`;
+  if (decision.surface === "mcp") return `${decision.server_name ?? "Removed MCP server"}${decision.tool_name ? ` · ${decision.tool_name}` : ""}`;
+  return `${decision.provider ?? "Model provider"}${decision.model ? ` · ${decision.model}` : ""}`;
 }
 
-// The decision records of the gateway, newest first. A record holds a
-// decision and identifiers; it never holds a prompt, an argument, a result or
-// an answer.
-export function GatewayActivityCard({ api }: { api: GatewayAPI }) {
-  const [filter, setFilter] = useState<GatewayActivityFilter>({});
-  const [items, setItems] = useState<readonly GatewayDecision[]>([]);
-  const [next, setNext] = useState<string | null>(null);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [more, setMore] = useState(false);
+const decisionLabel = { allow: "Allowed", redact: "Redacted", block: "Blocked" } as const;
+const directionLabel = { request: "Request", response: "Response" } as const;
+const matchedModeLabel = { block: "Block", redact: "Redact", monitor: "Monitor" } as const;
+const activityPageSize = 25;
+
+type ActivityFilter = Pick<GatewayActivityFilter, "surface" | "decision">;
+type ActivityRequest = { api: GatewayAPI; filter: ActivityFilter; revision: number };
+type ActivityRead = { request: ActivityRequest; status: "error" | "restricted" }
+  | { request: ActivityRequest; status: "ready"; page: GatewayDecisionPage; older?: "loading" | "error" };
+
+function activityAuthorizationFailure(error: unknown): "restricted" | "error" | undefined {
+  if (!(error instanceof APIProductError)) return;
+  if (error.status === 401 || error.status === 403) return "restricted";
+  const { code } = error.product;
+  if (code === "authorization_changed" || code === "scope_stale"
+    || code === "authorization_unavailable" || code === "authorization_pending") return "error";
+}
+
+export function GatewayActivityCard({ api, onOpenSetup }: { api: GatewayAPI; onOpenSetup?: () => void }) {
+  const [filter, setFilter] = useState<ActivityFilter>({});
+  const [revision, setRevision] = useState(0);
+  const [read, setRead] = useState<ActivityRead | null>(null);
+  const [selection, setSelection] = useState<{ request: ActivityRequest; decision: GatewayDecision } | null>(null);
+  const olderRequest = useRef<AbortController>(null);
+  const request = useMemo(() => ({ api, filter, revision }), [api, filter, revision]);
+  const current = read?.request === request ? read : null;
+  const results = current?.status === "ready" ? current : null;
+  const selected = results && selection?.request === request ? selection.decision : null;
+  const filtered = Boolean(filter.surface || filter.decision);
+  const refresh = () => setRevision(value => value + 1);
+  const clear = () => setFilter({});
+
   useEffect(() => {
     const controller = new AbortController();
-    queueMicrotask(() => {
-      setStatus("loading");
-      api.listActivity({ ...filter, limit: 25 }, controller.signal).then(
-        (page) => { if (!controller.signal.aborted) { setItems(page.items); setNext(page.next_cursor); setStatus("ready"); } },
-        () => { if (!controller.signal.aborted) setStatus("error"); },
-      );
+    queueMicrotask(async () => {
+      if (controller.signal.aborted) return;
+      try {
+        const page = await request.api.listActivity({ ...request.filter, limit: activityPageSize }, controller.signal);
+        if (!controller.signal.aborted) setRead({ request, status: "ready", page });
+      } catch (error) {
+        if (!controller.signal.aborted) setRead({ request, status: activityAuthorizationFailure(error) ?? "error" });
+      }
     });
-    return () => controller.abort();
-  }, [api, filter]);
+    return () => {
+      controller.abort();
+      olderRequest.current?.abort();
+      olderRequest.current = null;
+    };
+  }, [request]);
+
   const loadMore = async () => {
-    if (next === null || more) return;
-    setMore(true);
+    const cursor = results?.page.next_cursor;
+    if (!results || !cursor || olderRequest.current) return;
+    const controller = new AbortController();
+    olderRequest.current = controller;
+    setRead({ ...results, older: "loading" });
     try {
-      const page = await api.listActivity({ ...filter, limit: 25, before: next });
-      setItems((current) => [...current, ...page.items]); setNext(page.next_cursor);
-    } catch { setStatus("error"); } finally { setMore(false); }
+      const page = await api.listActivity({ ...filter, limit: activityPageSize, before: cursor }, controller.signal);
+      if (controller.signal.aborted) return;
+      const existing = new Set(results.page.items.map(decision => decision.id));
+      const appended = page.items.filter(decision => !existing.has(decision.id));
+      setRead({ request, status: "ready", page: {
+        items: [...results.page.items, ...appended],
+        next_cursor: page.next_cursor === cursor ? null : page.next_cursor,
+      } });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const status = activityAuthorizationFailure(error);
+      if (status) {
+        setSelection(null);
+        setRead({ request, status });
+      } else {
+        setRead({ ...results, older: "error" });
+      }
+    } finally {
+      if (olderRequest.current === controller) olderRequest.current = null;
+    }
   };
-  return <Card title={<h2>Gateway activity</h2>}>
-    <p>Every decision of the hosted gateway. A record holds the decision, the matched rules, the size and SHA-256 digest of the body, and the server, tool, provider, model and agent. It never holds a prompt, an argument, a tool result or an answer.</p>
-    <div className="page-actions">
-      <Select label="Traffic" value={filter.surface ?? ""} onChange={(event) => setFilter((current) => ({ ...current, surface: event.target.value === "mcp" ? "mcp" : event.target.value === "llm" ? "llm" : undefined }))}>
-        <option value="">MCP and models</option><option value="mcp">MCP</option><option value="llm">Models</option>
-      </Select>
-      <Select label="Decision" value={filter.decision ?? ""} onChange={(event) => setFilter((current) => ({ ...current, decision: event.target.value === "allow" || event.target.value === "redact" || event.target.value === "block" ? event.target.value : undefined }))}>
-        <option value="">Every decision</option><option value="block">Blocked</option><option value="redact">Redacted</option><option value="allow">Allowed</option>
-      </Select>
+
+  return <Card className="gateway-activity" title="Gateway activity"
+    action={results && <Button type="button" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={refresh}>Refresh activity</Button>}>
+    <div className="gateway-activity__body">
+      <p className="gateway-activity__intro">Review decisions for MCP and model traffic through the hosted gateway.</p>
+      <div className="gateway-activity__filters" role="group" aria-label="Activity filters">
+        <Select label="Traffic" value={filter.surface ?? ""} onChange={(event) => {
+          const surface = event.target.value;
+          setFilter(value => ({ ...value, surface: surface === "mcp" || surface === "llm" ? surface : undefined }));
+        }}>
+          <option value="">All traffic</option><option value="mcp">MCP</option><option value="llm">Models</option>
+        </Select>
+        <Select label="Decision" value={filter.decision ?? ""} onChange={(event) => {
+          const decision = event.target.value;
+          setFilter(value => ({ ...value, decision: decision === "allow" || decision === "redact" || decision === "block" ? decision : undefined }));
+        }}>
+          <option value="">All decisions</option><option value="block">Blocked</option><option value="redact">Redacted</option><option value="allow">Allowed</option>
+        </Select>
+        {filtered && results?.page.items.length !== 0 && <Button type="button" variant="ghost" onClick={clear}>Clear filters</Button>}
+        {results && results.page.items.length > 0 && <p className="gateway-activity__count" role="status">
+          {results.page.items.length} {results.page.items.length === 1 ? "decision" : "decisions"} shown
+        </p>}
+      </div>
+      {!current && <div className="gateway-activity__state" role="status"><LoadingState label="Loading gateway activity…" /></div>}
+      {current?.status === "error" && <div className="gateway-activity__state gateway-activity__error" role="alert">
+        <strong>Couldn’t load gateway activity</strong><Button type="button" onClick={refresh}>Retry activity</Button>
+      </div>}
+      {current?.status === "restricted" && <div className="gateway-activity__state gateway-activity__error" role="alert">
+        <strong>Gateway activity is restricted</strong><p>You don’t have access to these decisions in this environment.</p>
+      </div>}
+      {results?.page.items.length === 0 && <div className="gateway-activity__state" role="status">
+        {filtered
+          ? <EmptyState title="No matching decisions" description="Try a different traffic or decision filter." action={<Button type="button" onClick={clear}>Clear filters</Button>} />
+          : <EmptyState title="No gateway activity yet" description="Decisions appear here after an agent sends traffic through the hosted gateway."
+            action={onOpenSetup && <Button type="button" variant="primary" onClick={onOpenSetup}>View gateway setup</Button>} />}
+      </div>}
+      {results && results.page.items.length > 0 &&
+        <GatewayDecisionTable items={results.page.items} onSelect={decision => setSelection({ request, decision })} />}
+      {results?.older === "error" && <p className="gateway-activity__paging-error" role="alert">Couldn’t load older decisions. The current results are still shown.</p>}
+      {results?.page.next_cursor && <div className="gateway-activity__pagination">
+        <Button type="button" disabled={results.older === "loading"} onClick={() => void loadMore()}>
+          {results.older === "loading" ? "Loading older decisions…" : results.older === "error" ? "Retry older decisions" : "Load older decisions"}
+        </Button>
+      </div>}
+      {selected && <GatewayDecisionDetails decision={selected} onClose={() => setSelection(null)} />}
     </div>
-    {status === "loading" && <LoadingState label="Loading gateway activity…" />}
-    {status === "error" && <p role="alert">Gateway activity is unavailable.</p>}
-    {status === "ready" && (items.length === 0 ? <p>No decision was recorded{filter.surface || filter.decision ? " for this filter" : ""}. Decisions appear here once an agent sends traffic through the gateway.</p> :
-      <div className="table-scroll"><table className="data-table" aria-label="Gateway activity"><thead><tr><th scope="col">Time</th><th scope="col">Traffic</th><th scope="col">Server or provider</th><th scope="col">Operation</th><th scope="col">Direction</th><th scope="col">Decision</th><th scope="col">Reason</th><th scope="col">Rules</th><th scope="col">Agent</th><th scope="col">Size</th></tr></thead><tbody>
-        {items.map((decision) => <tr key={decision.id}>
-          <td><Time value={decision.created_at} /></td>
-          <td>{decision.surface === "mcp" ? "MCP" : "Model"}</td>
-          <td>{subject(decision)}</td>
-          <td><code>{decision.operation}</code></td>
-          <td>{decision.direction === "request" ? "Request" : "Response"}</td>
-          <td><Badge tone={decisionTone[decision.decision]}>{decision.decision}</Badge></td>
-          <td>{reasonLabels[decision.reason]}</td>
-          <td>{decision.rules.length === 0 ? "—" : decision.rules.map((rule) => `${rule.id} ×${rule.count} (${rule.mode})`).join(", ")}</td>
-          <td>{decision.agent_id ?? "—"}</td>
-          <td title={decision.content_digest}>{decision.bytes} bytes</td>
-        </tr>)}
-      </tbody></table></div>)}
-    {status === "ready" && next !== null && <div className="row-actions"><Button disabled={more} onClick={() => void loadMore()}>{more ? "Loading…" : "Load older decisions"}</Button></div>}
   </Card>;
+}
+
+function GatewayDecisionTable({ items, onSelect }: { items: readonly GatewayDecision[]; onSelect(decision: GatewayDecision): void }) {
+  return <div className="gateway-activity__table-frame">
+    <table className="data-table gateway-activity__table" aria-label="Gateway activity" role="table">
+      <thead><tr role="row">
+        <th scope="col" role="columnheader">Target</th><th scope="col" role="columnheader">Decision</th>
+        <th scope="col" role="columnheader">Operation</th><th scope="col" role="columnheader">Time</th>
+      </tr></thead>
+      <tbody>{items.map(decision => {
+        const target = subject(decision);
+        const Icon = decision.surface === "mcp" ? Plug : Cpu;
+        return <tr key={decision.id} role="row">
+          <td className="gateway-activity__target">
+            <button type="button" className="gateway-activity__inspect" aria-label={`View decision for ${target}`} aria-haspopup="dialog" onClick={() => onSelect(decision)}>
+              <span className="gateway-activity__target-icon"><Icon size={16} aria-hidden="true" /></span>
+              <span className="gateway-activity__target-copy"><strong>{target}</strong><small>{decision.surface === "mcp" ? "MCP" : "Model"}</small></span>
+              <ChevronRight size={14} aria-hidden="true" className="gateway-activity__chevron" />
+            </button>
+          </td>
+          <td className="gateway-activity__decision">
+            <Badge tone={decisionTone[decision.decision]}>{decisionLabel[decision.decision]}</Badge>
+            {decision.reason !== "none" && <small>{reasonLabels[decision.reason]}</small>}
+          </td>
+          <td className="gateway-activity__operation"><code>{decision.operation}</code><small>{directionLabel[decision.direction]}</small></td>
+          <td className="gateway-activity__time"><Time value={decision.created_at} /></td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}
+
+function GatewayDecisionDetails({ decision, onClose }: { decision: GatewayDecision; onClose(): void }) {
+  return <Drawer open title="Gateway decision" width="medium" onClose={onClose} headerMeta={<Badge tone={decisionTone[decision.decision]}>{decisionLabel[decision.decision]}</Badge>}>
+    <div className="gateway-decision">
+      <header className="gateway-decision__heading">
+        <h3>{subject(decision)}</h3>
+        <p>{decision.surface === "mcp" ? "MCP" : "Model"} · <Time value={decision.created_at} /></p>
+      </header>
+      <dl className="gateway-decision__facts">
+        <div><dt>Operation</dt><dd><code>{decision.operation}</code></dd></div>
+        <div><dt>Direction</dt><dd>{directionLabel[decision.direction]}</dd></div>
+        {decision.reason !== "none" && <div><dt>Reason</dt><dd>{reasonLabels[decision.reason]}</dd></div>}
+        <div><dt>Body size</dt><dd>{decision.bytes} {decision.bytes === 1 ? "byte" : "bytes"}</dd></div>
+        {decision.agent_id && <div><dt>Agent</dt><dd><code>{decision.agent_id}</code></dd></div>}
+      </dl>
+      {decision.rules.length > 0 && <details className="gateway-decision__rules" open={decision.rules.length <= 3}>
+        <summary>Matched rules ({decision.rules.length})</summary>
+        <ul className="gateway-decision__rule-list">
+          {decision.rules.map(rule => <li key={rule.id}>
+            <code>{rule.id}</code><span>{rule.count} {rule.count === 1 ? "match" : "matches"} · {matchedModeLabel[rule.mode]}</span>
+          </li>)}
+        </ul>
+      </details>}
+      <details className="gateway-decision__metadata">
+        <summary>Record metadata</summary>
+        <p>Gateway decisions store metadata only.</p>
+        <dl className="gateway-decision__facts">
+          <div><dt>Decision ID</dt><dd><code>{decision.id}</code></dd></div>
+          {decision.server_id && <div><dt>Gateway server ID</dt><dd><code>{decision.server_id}</code></dd></div>}
+          <div><dt>Principal ID</dt><dd><code>{decision.principal_id}</code></dd></div>
+          <div className="gateway-decision__digest"><dt>Body SHA-256 digest</dt><dd><code>{decision.content_digest}</code></dd></div>
+        </dl>
+      </details>
+    </div>
+  </Drawer>;
 }
 
 function toolNames(value: string): readonly string[] | null {

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -14,10 +14,10 @@ const application = { id: id(10), owner: "Support Platform", name: "Support Assi
 const member = { id: id(11), kind: "repository", name: "northstar/support-api", evidence_id: id(12), observed_at: at };
 const otherApplication = { ...application, id: id(15), owner: "", name: "CI-only application", asset_count: 0 };
 
-function fixture() {
+function fixture(applications = [application, otherApplication]) {
   const fetch = vi.fn(async (request: Request) => {
     const { pathname } = new URL(request.url);
-    if (pathname === "/api/v1/applications") return json({ items: [application, otherApplication], page_info: { has_more: false, next_cursor: null } });
+    if (pathname === "/api/v1/applications") return json({ items: applications, page_info: { has_more: false, next_cursor: null } });
     if (pathname === `/api/v1/applications/${application.id}`) return json({ application, members: [member], complete: true });
     if (pathname === `/api/v1/applications/${otherApplication.id}`) return json({ application: otherApplication, members: [], complete: true });
     return json({ code: "not_found", message: "Resource not found", retryable: false, correlation_id: id(30) }, 404);
@@ -35,6 +35,31 @@ function json(value: unknown, status = 200) {
 }
 
 describe("production application inventory", () => {
+  it("returns to the filtered application list and restores focus when closing details", async () => {
+    const applications = [application, ...Array.from({ length: 8 }, (_, index) => ({
+      ...otherApplication, id: id(15 + index), name: `Application ${index + 1}`,
+    }))];
+    const { fetch, view, navigate } = fixture(applications);
+    const rendered = render(view());
+    const user = userEvent.setup();
+    const filter = await screen.findByRole("searchbox", { name: "Filter applications" });
+    await user.type(filter, "Support");
+    const row = screen.getByRole("button", { name: application.name });
+    await user.click(row);
+    rendered.rerender(view(application.id));
+    expect(await screen.findByRole("dialog", { name: application.name })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(navigate).toHaveBeenLastCalledWith("/inventory/applications");
+    rendered.rerender(view());
+    await waitFor(() => expect(row).toHaveFocus());
+    expect(filter).toHaveValue("Support");
+    expect(screen.getByRole("button", { name: application.name })).toBe(row);
+    expect(screen.queryByRole("button", { name: "Application 1" })).toBeNull();
+    expect(fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual([
+      "/api/v1/applications", `/api/v1/applications/${application.id}`,
+    ]);
+  });
+
   it("T-G03-a opens the stable application, an authorized repository and the scoped findings queue", async () => {
     const user = userEvent.setup();
     const { view, navigate } = fixture();

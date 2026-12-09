@@ -127,6 +127,29 @@
 .risk-detail-acceptance textarea { min-height: 0; }
 .risk-detail-acceptance .risk-detail-section-actions { justify-content: flex-end; }
 
+.attack-path-list .attack-path-list__path {
+  display: grid;
+  gap: 3px;
+  inline-size: clamp(11rem, 60vw, 24rem);
+  max-width: none;
+  overflow: visible;
+  white-space: normal;
+}
+
+.attack-path-list__endpoint {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 500;
+}
+
+.attack-path-list .attack-path-list__endpoint code { overflow-wrap: anywhere; }
+.attack-path-list .attack-path-list__endpoint:first-child code { color: var(--text); font-weight: 600; }
+.attack-path-list__path:hover .attack-path-list__endpoint:first-child code { text-decoration: underline; }
+
 @media (max-width: 820px) {
   .risk-detail-overview .risk-detail-section > .detail-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

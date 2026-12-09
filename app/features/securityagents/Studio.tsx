@@ -148,7 +148,7 @@ export function SecurityAgentStudio({ canWrite, fresh, reauthenticate }: { canWr
     requireAPIData(await client.GET("/api/v1/security-agents/custom/{id}", { params: { path: {id: selected ?? ""} }, signal }), value => {
       const agent=decodeAgent(value); if (agent.id !== selected) throw Error("Wrong definition"); return agent;
     }), [client,selected]), !!selected && selected !== "new");
-  return <div className="studio"><Card title={<h2>Investigation workflows</h2>} action={canWrite && <Button onClick={() => {setNotice("");setSelected("new");}}>New workflow</Button>}>
+  return <div className="studio"><Card title={<h2>Investigation workflows</h2>} action={canWrite && <Button type="button" variant="primary" onClick={() => {setNotice("");setSelected("new");}}>New workflow</Button>}>
     {notice && <p role="status">{notice}</p>}
     {list.data ? <>{list.data.items.length ? <ul>{list.data.items.map(a => <li key={a.id}><button className="row-title" onClick={() => {setNotice("");setSelected(a.id);}}>{a.definition.name}</button> · Revision {a.revision}</li>)}</ul> : <p>No investigation workflows in this environment.</p>}
       {(cursor || list.data.next) && <div className="row-actions"><Button disabled={!cursor} onClick={() => setCursor(null)}>First page</Button><Button disabled={!list.data.next} onClick={() => setCursor(list.data?.next ?? null)}>Next page</Button></div>}</>

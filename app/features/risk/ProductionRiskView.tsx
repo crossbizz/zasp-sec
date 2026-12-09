@@ -414,6 +414,10 @@ function navigateInBrowser(path: string): void {
   if (typeof window !== "undefined") window.location.assign(path);
 }
 
+function attackPathSearchText(path: AttackPath): string {
+  return [path.id, path.state, ...path.node_ids, ...path.evidence_ids, path.updated_at].join(" ");
+}
+
 function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope, canReadRuns }: { api: ProductionRiskAPI; selectedID?: string; onNavigate: (path: string) => void; activityScope?: ActivityScope; canReadRuns: boolean }) {
   const query = useAPIQuery("risk:attack-paths", useCallback((signal?: AbortSignal) => api.listAttackPaths(signal), [api]), !selectedID);
   const [selectedPathID, setSelectedPathID] = useState<string | null>(null);
@@ -496,7 +500,34 @@ function ProductionAttackPathsView({ api, selectedID, onNavigate, activityScope,
   if (query.status === "error") return <RiskState title="Attack Paths" alert="Attack paths are unavailable." retry={() => void query.retry()} />;
   const paths = query.data ?? [];
   return <div className="page"><PageHeader title="Attack Paths" description="Review how connected assets and permissions could expose your environment." />{query.status === "stale" && <div role="alert" className="form-error">Showing stale attack paths.</div>}
-    {query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="paths" onNavigate={onNavigate} /> : <Card>{selectedID ? <><p>Linked attack path <code>{selectedID}</code></p><Button onClick={() => onNavigate("/exposure/attack-paths")}>All attack paths</Button></> : paths.length === 0 ? <p>No attack paths at the last refresh.</p> : <PagedTable items={paths} text={(path) => JSON.stringify(path)} label="attack paths" placeholder="Filter by path ID, node ID or state" head={<tr><th>Path</th><th>State</th><th>Nodes</th><th>Updated</th></tr>} row={(path) => <tr key={path.id}><td><button className="row-title" aria-label={`Open attack path ${path.id}`} onClick={() => void open(path)}>{path.entry_id} → {path.sink_id}</button></td><td>{path.state}</td><td>{path.node_ids.length}</td><td><Time value={path.updated_at} /></td></tr>} />}</Card>}
+    {query.status === "empty" && !selectedID ? <CaptureGettingStarted kind="paths" onNavigate={onNavigate} /> : <Card className="attack-path-list">
+      {selectedID ? <>
+        <p>Linked attack path <code>{selectedID}</code></p>
+        <Button onClick={() => onNavigate("/exposure/attack-paths")}>All attack paths</Button>
+      </> : paths.length === 0 ? <p>No attack paths at the last refresh.</p> : <PagedTable
+        items={paths}
+        text={attackPathSearchText}
+        label="attack paths"
+        placeholder="Filter by path ID, node ID or state"
+        head={<tr><th>Path</th><th>State</th><th>Nodes</th><th>Updated</th></tr>}
+        row={(path) => <tr key={path.id}>
+          <td><button
+            type="button"
+            className="row-title attack-path-list__path"
+            aria-label={`Open attack path ${path.id}`}
+            aria-describedby={`attack-path-destination-${path.id} attack-path-entry-${path.id}`}
+            title={`${path.entry_id} → ${path.sink_id}`}
+            onClick={() => void open(path)}
+          >
+            <span className="attack-path-list__endpoint" id={`attack-path-destination-${path.id}`}><span>To</span>{" "}<code>{path.sink_id}</code></span>{" "}
+            <span className="attack-path-list__endpoint" id={`attack-path-entry-${path.id}`}><span>From</span>{" "}<code>{path.entry_id}</code></span>
+          </button></td>
+          <td>{path.state}</td>
+          <td>{path.node_ids.length}</td>
+          <td><Time value={path.updated_at} /></td>
+        </tr>}
+      />}
+    </Card>}
     {selectedPathID !== null && <RiskDetailDrawer
       key={selectedPathID}
       title="Attack path detail"

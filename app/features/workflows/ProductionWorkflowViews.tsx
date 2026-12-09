@@ -24,7 +24,7 @@ import { isSaaSCallback } from "./saasSignIn";
 import { ConnectorCatalog } from "./ConnectorCatalog";
 import "./integration-layout.css";
 import { organizationPlanQuery, planConnectionUsage } from "../identity/OrganizationPlanView";
-import { organizationPlanMessage } from "../identity/organization-plan-errors";
+import { discoveryConnectionCapacityHelp, organizationPlanMessage } from "../identity/organization-plan-errors";
 import { planPath } from "../../domain/production-routes";
 
 type Feedback = { tone: "status" | "alert"; message: string } | null;
@@ -295,6 +295,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
 
   useLayoutEffect(() => () => { epoch.current += 1; }, [selected?.value.id, selected?.version]);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [detailReadFailure, setDetailReadFailure] = useState<{ id: string; denied: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [freshness, setFreshness] = useState<DiscoveryLoad<Versioned<IntegrationFreshness>>>({ status: "idle" });
   const [setupStatus, setSetupStatus] = useState<DiscoveryLoad<IntegrationSetupStatus>>({ status: "idle" });
@@ -303,11 +304,13 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
   const [syncs, setSyncs] = useState<DiscoveryLoad<readonly IntegrationSync[]>>({ status: "idle" });
   const [syncDetail, setSyncDetail] = useState<DiscoveryLoad<Versioned<IntegrationSync>>>({ status: "idle" });
   const [scheduleCadence, setScheduleCadence] = useState("3600");
+  const detailReadGeneration = useRef(0);
   const discoveryGeneration = useRef(0);
   const discoveryRefreshGeneration = useRef(0);
   const syncDetailGeneration = useRef(0);
   const selectedSyncID = useRef<string | null>(null);
   useEffect(() => () => {
+    detailReadGeneration.current += 1;
     discoveryGeneration.current += 1;
     discoveryRefreshGeneration.current += 1;
     syncDetailGeneration.current += 1;
@@ -364,9 +367,24 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
     setManifest(null); setFeedback({ tone: "status", message: `Integration ${result.kind}. Audit ${result.receipt.auditID}` });
   };
   const runMutation = (operation: () => Promise<IntegrationMutationResult>) => void run(async () => { applyMutation(await operation()); });
-  const choose = (value: ConnectorManifest) => { setFeedback(null); setManifest(value); setName(value.provider); setConfiguration(Object.fromEntries(value.setup_schema.map((field) => [field.key, ""]))); };
+  const choose = (value: ConnectorManifest) => { setFeedback(null); setDetailReadFailure(null); setManifest(value); setName(value.provider); setConfiguration(Object.fromEntries(value.setup_schema.map((field) => [field.key, ""]))); };
   // An optional setup field left empty is not part of the configuration.
   const create = () => manifest && runMutation(() => mutation.execute({ kind: "create", value: { connector_key: manifestConnectorKey(manifest), name, configuration: manifestConfiguration(manifest, configuration) } }, async (intent, attempt) => { if (intent.kind !== "create") throw new TypeError("Invalid retained integration intent"); return { kind: "created", receipt: await api.createIntegration(intent.value, attempt) }; }));
+  const readSetupStatus = (id: string, current: () => boolean) => {
+    setSetupStatus({ status: "loading" });
+    void api.getIntegrationSetupStatus(id).then(
+      (value) => { if (current()) setSetupStatus({ status: "success", value }); },
+      () => { if (current()) setSetupStatus({ status: "error" }); },
+    );
+  };
+  const readSchedule = (id: string, current: () => boolean) => {
+    setSchedule({ status: "loading" });
+    void api.getIntegrationSchedule(id).then((value) => {
+      if (!current()) return;
+      setSchedule({ status: "success", value });
+      if (value) setScheduleCadence(String(value.value.cadence_seconds));
+    }, () => { if (current()) setSchedule({ status: "error" }); });
+  };
   const loadDiscovery = (integration: Integration) => {
     const id = integration.id;
     const generation = discoveryGeneration.current + 1;
@@ -381,13 +399,31 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
       void api.getIntegrationWebhookStatus(id).then((value) => { if (discoveryGeneration.current === generation) setWebhookStatus({ status: "success", value }); }, () => { if (discoveryGeneration.current === generation) setWebhookStatus({ status: "error" }); });
       return;
     }
-    setFreshness({ status: "loading" }); setSetupStatus({ status: "loading" }); setSchedule({ status: "loading" }); setSyncs({ status: "loading" }); setSyncDetail({ status: "idle" });
+    setFreshness({ status: "loading" }); setSyncs({ status: "loading" }); setSyncDetail({ status: "idle" });
     void api.getIntegrationFreshness(id).then((value) => { if (discoveryGeneration.current === generation) setFreshness({ status: "success", value }); }, () => { if (discoveryGeneration.current === generation) setFreshness({ status: "error" }); });
-    void api.getIntegrationSetupStatus(id).then((value) => { if (discoveryGeneration.current === generation) setSetupStatus({ status: "success", value }); }, () => { if (discoveryGeneration.current === generation) setSetupStatus({ status: "error" }); });
-    void api.getIntegrationSchedule(id).then((value) => { if (discoveryGeneration.current === generation) { setSchedule({ status: "success", value }); if (value) setScheduleCadence(String(value.value.cadence_seconds)); } }, () => { if (discoveryGeneration.current === generation) setSchedule({ status: "error" }); });
+    const current = () => discoveryGeneration.current === generation;
+    readSetupStatus(id, current);
+    readSchedule(id, current);
     void api.listIntegrationSyncs(id).then((value) => { if (discoveryGeneration.current === generation) setSyncs({ status: "success", value }); }, () => { if (discoveryGeneration.current === generation) setSyncs({ status: "error" }); });
   };
-  const open = (id: string) => void run(async () => { epoch.current += 1; setPendingSignIn(null); const value = await api.getIntegration(id); setSelected(value); setName(value.value.name); setConfiguration({ ...value.value.configuration }); loadDiscovery(value.value); });
+  const open = async (id: string) => {
+    if (busy || mutation.isUnresolved) return;
+    const generation = ++detailReadGeneration.current;
+    const sessionGeneration = getSessionInvalidationGeneration(), scopeGeneration = getScopeStaleGeneration();
+    const current = () => detailReadGeneration.current === generation && sessionGeneration === getSessionInvalidationGeneration() && scopeGeneration === getScopeStaleGeneration();
+    epoch.current += 1;
+    setPendingSignIn(null); setDetailReadFailure(null); setFeedback(null); setBusy(true);
+    try {
+      const value = await api.getIntegration(id);
+      if (!current()) return;
+      setSelected(value); setName(value.value.name); setConfiguration({ ...value.value.configuration });
+      loadDiscovery(value.value);
+    } catch (error) {
+      if (current()) setDetailReadFailure({ id, denied: error instanceof APIProductError && (error.status === 401 || error.status === 403) });
+    } finally {
+      if (detailReadGeneration.current === generation) setBusy(false);
+    }
+  };
   const testWebhook = () => {
     if (!selected || selected.value.connector_key !== "generic-webhook") return;
     discoveryGeneration.current += 1;
@@ -588,9 +624,12 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
     const id = selected.value.id;
     const generation = discoveryGeneration.current;
     const refreshGeneration = ++discoveryRefreshGeneration.current;
-    const current = () => discoveryGeneration.current === generation && discoveryRefreshGeneration.current === refreshGeneration;
+    const sameSelection = () => discoveryGeneration.current === generation;
+    const current = () => sameSelection() && discoveryRefreshGeneration.current === refreshGeneration;
     setFreshness({ status: "loading" });
     setSyncs({ status: "loading" });
+    if (setupStatus.status === "error") readSetupStatus(id, sameSelection);
+    if (schedule.status === "error") readSchedule(id, sameSelection);
     void api.getIntegrationFreshness(id).then(
       (value) => { if (current()) setFreshness({ status: "success", value }); },
       () => { if (current()) setFreshness({ status: "error" }); },
@@ -640,11 +679,15 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
       />
       {plan && plan.status !== "legacy" && <Card title="Organization connection capacity">
         <p><strong>{connectionCount} of {plan.limits.discovery_connections} connections used</strong> ({plan.usage.reserved_connections} reserved)</p>
-        {plan.limits.discovery_connections > 0 && connectionCount >= plan.limits.discovery_connections && <p>Disable a connection or cancel a pending setup to free a slot.</p>}
+        {plan.limits.discovery_connections > 0 && connectionCount >= plan.limits.discovery_connections && <p>{discoveryConnectionCapacityHelp}</p>}
         {!discoveryPlanEnabled && <p>Hosted discovery is unavailable on this organization’s plan.</p>}
         <p><a href={planPath}>Plan &amp; usage</a></p>
       </Card>}
       {!visibleSelected && !manifest && (revocationPending ? revocationNotice : <FeedbackLine value={feedback} />)}
+      {!visibleSelected && !manifest && detailReadFailure && !mutation.isUnresolved && <p role="alert">
+        {detailReadFailure.denied ? "You don’t have access to these integration details." : "Couldn’t load integration details."}{" "}
+        {!detailReadFailure.denied && <Button disabled={busy} onClick={() => void open(detailReadFailure.id)}>Retry integration details</Button>}
+      </p>}
       {mutation.canRetry && !visibleSelected && !revocationPending && (
         <p role="alert">
           The response was lost. The exact operation and idempotency key are
@@ -672,7 +715,7 @@ export function IntegrationsWorkspace({ api, requireCatalogMatch = false, canWri
                 key={value.id}
                 disabled={busy || mutation.isUnresolved}
                 aria-label={`Open ${value.name}`}
-                onClick={() => open(value.id)}
+                onClick={() => void open(value.id)}
               >
                 <strong>{value.name}</strong>
                 <span>{integrationConnectorLabel(value)}</span>

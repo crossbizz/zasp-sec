@@ -1,5 +1,8 @@
 import { addonID } from "../../apps/web/api/addon-reviews";
 
+export const addonRegistryPath = "/inventory/tools?tab=addons";
+export const addonReceiptLookupPath = `${addonRegistryPath}#addon-scan-receipt`;
+
 export function scanReceiptLink(id: string, environment: string) {
   return "/inventory/tools?" + new URLSearchParams({ scan: id, environment_id: environment });
 }

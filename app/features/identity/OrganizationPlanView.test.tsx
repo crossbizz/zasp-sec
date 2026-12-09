@@ -46,6 +46,7 @@ describe("Plan & usage", () => {
     render(<APIProvider client={createAPIClient({ fetch })}><View /></APIProvider>);
     expect(await screen.findByText("5 of 5 connections used")).toBeVisible();
     expect(screen.getByText("4 active · 1 reserved")).toBeVisible();
+    expect(screen.getByText("Connection capacity reached. Cancel an unused setup or delete an integration you no longer need to free a slot.")).toBeVisible();
     expect(screen.getByRole("link", { name: "Manage connections" })).toHaveAttribute("href", "/connectors");
     expect(screen.getByText("Every 24 hours per source")).toBeVisible();
     expect(screen.getByText("30 days")).toBeVisible();

@@ -9,6 +9,7 @@ import { useAPIQuery, type QueryState } from "../../api/query";
 import { Badge, Button, Card, LoadingState, PageHeader } from "../../components/ui";
 import { Time } from "../../components/time";
 import { planPath, samplePath } from "../../domain/production-routes";
+import { discoveryConnectionCapacityHelp } from "./organization-plan-errors";
 
 export const organizationPlanQuery = "identity:organization-plan";
 
@@ -102,7 +103,7 @@ function PlanSummary({ plan, canReadConnections, navigate }: { plan: Organizatio
         <div><dt>Full sync allowance</dt><dd>{legacy ? "Existing agreement" : interval > 0 ? `Every ${intervalText} per source` : "Unavailable"}</dd></div>
         <div><dt>Sync history</dt><dd>{legacy ? "Existing agreement" : limits.sync_history_days > 0 ? `${limits.sync_history_days} days` : "Unavailable"}</dd></div>
       </dl>
-      {full && <p>Connection capacity reached. Disable a connection or cancel a pending setup to free a slot.</p>}
+      {full && <p>Connection capacity reached. {discoveryConnectionCapacityHelp}</p>}
       {tier === "free" && <p>Free includes local scanning and sample data. A paid plan is required to connect customer data.</p>}
       {canReadConnections && (count > 0 || plan.capabilities.discovery.enabled) && <p><PlanNavigationLink path="/connectors" navigate={navigate}>Manage connections</PlanNavigationLink></p>}
     </Card>}
