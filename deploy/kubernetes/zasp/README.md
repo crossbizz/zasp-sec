@@ -109,3 +109,16 @@ Keep the updated chart in the site installer used by CD and verify its Helm serv
 After a cold restart, both dedicated Pods need their original claims to reform the cluster. Both Pods and both claims must be available for full replication and green health. The elected manager and all accepted and committed voters must belong to the dedicated StatefulSet. The CLI starts both search Pods and the application, then checks the election, shard placement and search. `logs opensearch-0` and `logs opensearch-1` select the corresponding OpenSearch process.
 
 On this VPS, install the site-admin certificate renewal timer. It checks daily, renews one-year certificates when 30 days remain, reloads both ends of the connection and verifies search. Use `systemctl status zasp-search-tls-renew.service zasp-search-tls-renew.timer` to check it. [Site TLS renewal](../../vps/opensearch/tls/)
+
+### Enable disk watermarks on dedicated OpenSearch
+
+Check that the cluster is green and both data paths are below the low disk watermark. From the VPS, enable disk allocation protection through the dedicated node's loopback API.
+
+```sh
+sudo k3s kubectl -n zasp exec zasp-opensearch-data-0 -c opensearch -- \
+  curl --noproxy '*' -fsS --max-time 15 -X PUT \
+  'http://127.0.0.1:9200/_cluster/settings' -H 'Content-Type: application/json' \
+  --data '{"persistent":{"cluster.routing.allocation.disk.threshold_enabled":true}}'
+```
+
+The setting persists with the cluster state on the data claims. Check that the response is acknowledged and that `zasp status opensearch` still reports a green cluster. Confirm the effective low, high, and flood-stage watermarks in the cluster settings. The installation uses 85%, 90%, and 95%. Include an off-host OpenSearch snapshot in the VPS recovery plan and verify it with a restore. [VPS backup and restore](../../../docs/operations/vps-backups.md)
