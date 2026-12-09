@@ -64,14 +64,9 @@ The operator creates a GitHub App once and configures it in the deployment. Ever
 
 ## Configure
 
-Ask your operator to create the GitHub integration through `POST /api/v1/integrations`.
+Open **Integrations**, find GitHub under **Add a source**, and choose **Connect**. Name the integration and save it. Zasp fills in the fixed GitHub App authorization mode.
 
-| Field | Value |
-| --- | --- |
-| Integration name | A name you will recognise |
-| Authorization mode | `github_app`. It is the only value the field accepts. |
-
-Start authorization, then continue on GitHub and choose the organization and repository access for the App installation. Run a sync once authorization completes. [User guide](/user-guide#github)
+Choose **Authorize GitHub**, then select the organization and repositories in GitHub. Run a sync after authorization completes. If GitHub is missing from the source catalog, ask your deployment operator to enable GitHub App discovery. [User guide](/user-guide#github)
 
 After authorization the integration shows the organization, the repository scope and the read-only permissions of the installation.
 

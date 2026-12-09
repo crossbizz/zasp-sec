@@ -13,7 +13,7 @@ import (
 var ErrInvalid = errors.New("GitHub connector input rejected")
 var ErrProvider = errors.New("GitHub connector provider rejected")
 var ErrOutcomeNotFound = errors.New("GitHub connector outcome not found")
-var clientIDPattern = regexp.MustCompile(`^Iv1\.[A-Za-z0-9]{16}$`)
+var clientIDPattern = regexp.MustCompile(`^(Iv1\.|Iv23)[A-Za-z0-9]{16}$`)
 var referencePattern = regexp.MustCompile(`^ref:github/[a-z0-9][a-z0-9_./:-]{3,507}$`)
 var oauthValuePattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{8,512}$`)
 var pkcePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43,128}$`)
@@ -124,9 +124,14 @@ func (adapter *Adapter) Revoke(ctx context.Context, reference string) error {
 	return nil
 }
 
+// ValidClientID checks the legacy and current GitHub App OAuth client ID formats.
+func ValidClientID(value string) bool {
+	return clientIDPattern.MatchString(value)
+}
+
 func validConfig(config Config) bool {
 	parsed, err := url.Parse(config.CallbackURL)
-	if err != nil || !clientIDPattern.MatchString(config.ClientID) || !referencePattern.MatchString(config.ClientSecretReference) || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Path != "/api/v1/integrations/oauth/callback" || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if err != nil || !ValidClientID(config.ClientID) || !referencePattern.MatchString(config.ClientSecretReference) || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Path != "/api/v1/integrations/oauth/callback" || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return false
 	}
 	host := strings.ToLower(parsed.Hostname())

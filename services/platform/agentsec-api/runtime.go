@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/githubdiscovery"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 	"github.com/zasp-ai/zasp-sec/services/platform/healthserver"
 	"github.com/zasp-ai/zasp-sec/services/platform/infraprovider"
@@ -107,8 +108,10 @@ type RuntimeConfig struct {
 	FindingTicketEgressCIDRs       []string
 	GitHubClientID                 string
 	GitHubSecretReference          string
+	GitHubClientSecretFile         string
 	GitHubAppID                    string
 	GitHubPrivateKeyReference      string
+	GitHubPrivateKeyFile           string
 	GitHubFixAppID                 string
 	GitHubFixPrivateKeyReference   string
 	GitHubFixMarkerKeyReference    string
@@ -258,6 +261,7 @@ func loadRuntimeConfig(getenv func(string) string) (RuntimeConfig, error) {
 		RuntimeSessionIndex:     getenv("ZASP_RUNTIME_SESSION_INDEX"),
 		AWSCustomerRolePrefixes: parseAWSCustomerRolePrefixes(getenv("ZASP_AWS_CUSTOMER_ROLE_PREFIXES")), AWSCustomerRoleARNs: parseAWSCustomerRoleARNs(getenv("ZASP_AWS_CUSTOMER_ROLE_ARNS")), KubernetesEgressCIDRs: parseTrustedProxyCIDRs(getenv("ZASP_KUBERNETES_EGRESS_CIDRS")), FindingTicketEgressCIDRs: parseTrustedProxyCIDRs(getenv("ZASP_FINDING_TICKET_EGRESS_CIDRS")),
 		GitHubClientID: getenv("ZASP_GITHUB_CLIENT_ID"), GitHubSecretReference: getenv("ZASP_GITHUB_CLIENT_SECRET_REFERENCE"), GitHubAppID: getenv("ZASP_GITHUB_APP_ID"), GitHubPrivateKeyReference: getenv("ZASP_GITHUB_PRIVATE_KEY_REFERENCE"), OktaClientID: getenv("ZASP_OKTA_CLIENT_ID"), OktaSecretReference: getenv("ZASP_OKTA_CLIENT_SECRET_REFERENCE"),
+		GitHubClientSecretFile: getenv("ZASP_GITHUB_CLIENT_SECRET_FILE"), GitHubPrivateKeyFile: getenv("ZASP_GITHUB_PRIVATE_KEY_FILE"),
 		GitHubNangoAppSlug:            getenv("ZASP_GITHUB_NANGO_APP_SLUG"),
 		GitHubWebhookSecretFile:       getenv("ZASP_GITHUB_WEBHOOK_SECRET_FILE"),
 		GitHubChecksReadAppID:         getenv("ZASP_GITHUB_CHECKS_READ_APP_ID"),
@@ -292,6 +296,10 @@ func loadRuntimeConfig(getenv func(string) string) (RuntimeConfig, error) {
 }
 
 func validRuntimeConfig(config RuntimeConfig) bool {
+	if !githubdiscovery.ValidCredentialFileSetting(config.GitHubClientSecretFile, config.GitHubSecretReference, githubdiscovery.ClientSecretReference) ||
+		!githubdiscovery.ValidCredentialFileSetting(config.GitHubPrivateKeyFile, config.GitHubPrivateKeyReference, githubdiscovery.PrivateKeyReference) {
+		return false
+	}
 	if config.ReleaseScope != "" && config.ReleaseScope != "core" || config.RuntimeServices.Validate() != nil {
 		return false
 	}
@@ -346,7 +354,7 @@ func validRuntimeConfig(config RuntimeConfig) bool {
 	if len(config.TrustedProxyCIDRs) == 0 || config.RequestRatePerSecond < 1 || config.RequestRatePerSecond > 10000 || config.RequestBurst < 1 || config.RequestBurst > 10000 {
 		return false
 	}
-	if !connectorRegionPattern.MatchString(config.ConnectorAWSRegion) || !connectorRolePattern.MatchString(config.ConnectorRoleARN) || config.ConnectorTokenFile != runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") || !validConnectorSecretAuthority(config) || !connectorPrefixPattern.MatchString(config.ConnectorSecretPrefix) || !strings.HasSuffix(config.ConnectorSecretPrefix, "/oauth") || !validPolicyHistoryAuthority(config.PolicyHistoryEndpoint, config.PolicyHistoryIndex, config.ConnectorAWSRegion, config.Environment, config.OpenSearchAuthMode) || !validAWSCustomerRoleAuthority(config.AWSCustomerRolePrefixes, config.AWSCustomerRoleARNs) || !githubClientPattern.MatchString(config.GitHubClientID) || !connectorReferencePattern.MatchString(config.GitHubSecretReference) || !githubAppIDPattern.MatchString(config.GitHubAppID) || !connectorReferencePattern.MatchString(config.GitHubPrivateKeyReference) || !oktaClientPattern.MatchString(config.OktaClientID) || !connectorReferencePattern.MatchString(config.OktaSecretReference) {
+	if !connectorRegionPattern.MatchString(config.ConnectorAWSRegion) || !connectorRolePattern.MatchString(config.ConnectorRoleARN) || config.ConnectorTokenFile != runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") || !validConnectorSecretAuthority(config) || !connectorPrefixPattern.MatchString(config.ConnectorSecretPrefix) || !strings.HasSuffix(config.ConnectorSecretPrefix, "/oauth") || !validPolicyHistoryAuthority(config.PolicyHistoryEndpoint, config.PolicyHistoryIndex, config.ConnectorAWSRegion, config.Environment, config.OpenSearchAuthMode) || !validAWSCustomerRoleAuthority(config.AWSCustomerRolePrefixes, config.AWSCustomerRoleARNs) || !githubdiscovery.ValidClientID(config.GitHubClientID) || !connectorReferencePattern.MatchString(config.GitHubSecretReference) || !githubAppIDPattern.MatchString(config.GitHubAppID) || !connectorReferencePattern.MatchString(config.GitHubPrivateKeyReference) || !oktaClientPattern.MatchString(config.OktaClientID) || !connectorReferencePattern.MatchString(config.OktaSecretReference) {
 		return false
 	}
 	if !validGitHubFixConfig(config) {
@@ -483,7 +491,6 @@ var connectorKMSPattern = regexp.MustCompile(`^arn:aws:kms:[a-z]{2}(?:-gov)?-[a-
 var connectorPrefixPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9/_-]{2,127}$`)
 var policyHistoryHostPattern = regexp.MustCompile(`^(?:search|vpc)-[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 var connectorReferencePattern = regexp.MustCompile(`^ref:(?:github|okta)/[a-z0-9][a-z0-9_./:-]{3,507}$`)
-var githubClientPattern = regexp.MustCompile(`^Iv1\.[A-Za-z0-9]{16}$`)
 var githubAppIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
 var oktaClientPattern = regexp.MustCompile(`^0oa[A-Za-z0-9]{16}$`)
 var nangoReferencePattern = regexp.MustCompile(`^ref:nango/[a-z0-9][a-z0-9_./:-]{7,507}$`)

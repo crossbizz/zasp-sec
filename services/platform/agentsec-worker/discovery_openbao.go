@@ -4,8 +4,25 @@ import (
 	"context"
 	"strings"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/githubdiscovery"
 	"github.com/zasp-ai/zasp-sec/services/platform/openbaokv"
 )
+
+type discoveryGitHubKeyFileReader struct {
+	fallback discoverySecretReader
+	path     string
+}
+
+func (r *discoveryGitHubKeyFileReader) ResolveDiscoverySecret(ctx context.Context, reference string) ([]byte, error) {
+	if reference != githubdiscovery.PrivateKeyReference {
+		return r.fallback.ResolveDiscoverySecret(ctx, reference)
+	}
+	value, err := githubdiscovery.ReadCredentialFile(ctx, reference, r.path)
+	if err != nil {
+		return nil, errDiscoveryCredentialUnavailable
+	}
+	return value, nil
+}
 
 type discoveryKVReader struct {
 	store *openbaokv.Store

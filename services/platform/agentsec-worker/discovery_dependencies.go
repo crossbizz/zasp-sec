@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/gcpdiscovery"
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/githubdiscovery"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/nango"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/saasdiscovery"
 )
@@ -26,6 +27,7 @@ type productionDiscoveryDependencyConfig struct {
 	Artifacts                  productionDiscoveryArtifactConfig
 	GitHubAppID                string
 	GitHubPrivateKeyReference  string
+	GitHubPrivateKeyFile       string
 	OktaClientID               string
 	OktaClientSecretReference  string
 	AWSCollectorVersion        string
@@ -187,6 +189,9 @@ func newProductionDiscoveryDependenciesWithIO(config productionDiscoveryDependen
 	secrets, closeSecrets, err = newDiscoveryConnectorSecrets(cloud.Secrets, config)
 	if err != nil {
 		return fail()
+	}
+	if config.GitHubPrivateKeyFile != "" {
+		secrets = &discoveryGitHubKeyFileReader{fallback: secrets, path: config.GitHubPrivateKeyFile}
 	}
 	enterStartupStage("discovery-provider-http")
 	providerHTTP, providerTransport, err := newDiscoveryProviderHTTPClient(config.ProviderTimeout)
@@ -410,6 +415,7 @@ func validProductionDiscoveryDependencyAuthority(config productionDiscoveryDepen
 	}
 	return validProductionDiscoveryCloudConfig(config.Cloud) &&
 		validDiscoveryCredentialReference(config.GitHubPrivateKeyReference, "ref:github/") &&
+		githubdiscovery.ValidCredentialFileSetting(config.GitHubPrivateKeyFile, config.GitHubPrivateKeyReference, githubdiscovery.PrivateKeyReference) &&
 		validDiscoveryCredentialReference(config.OktaClientSecretReference, "ref:okta/") &&
 		validDiscoveryCIDRs(config.KubernetesAllowedCIDRs) && config.ProviderTimeout >= 100*time.Millisecond && config.ProviderTimeout <= 30*time.Second &&
 		config.ReadinessTimeout >= time.Second && config.ReadinessTimeout <= 10*time.Second

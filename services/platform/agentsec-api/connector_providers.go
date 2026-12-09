@@ -29,12 +29,22 @@ import (
 )
 
 type connectorProviderSecrets struct {
-	driver runtimeConnectorSecrets
-	root   string
-	kmsKey string
+	driver                runtimeConnectorSecrets
+	root                  string
+	kmsKey                string
+	githubCredentialFiles map[string]string
 }
 
 func (store *connectorProviderSecrets) resolve(ctx context.Context, reference string) ([]byte, error) {
+	if store != nil {
+		if path := store.githubCredentialFiles[reference]; path != "" {
+			value, err := githubdiscovery.ReadCredentialFile(ctx, reference, path)
+			if err != nil {
+				return nil, errRuntimeUnavailable
+			}
+			return value, nil
+		}
+	}
 	name, ok := store.name(reference)
 	if !ok {
 		return nil, errRuntimeUnavailable

@@ -29,6 +29,94 @@ test("Kubernetes adds allowed AWS read roles and projects external IDs into Loca
   assert.match(missingSecret.stderr, /nango\.aws\.externalIDsSecret is required/);
 });
 
+const githubDiscovery = {
+  appSlug: "team-discovery",
+  appID: "1234567",
+  clientID: "Iv1.Abcdef0123456789",
+  existingSecret: "github-discovery-inputs",
+  installationWebhookSecret: "github-installation-webhook-inputs",
+};
+const githubNango = { enabled: true, existingSecret: "provider-service-credentials" };
+
+test("Kubernetes opts in to GitHub discovery with scoped credentials and an API-only webhook", () => {
+  const docs = rendered(githubNango, { githubDiscovery });
+  const pod = podOf(docs);
+  const api = byName(pod.containers, "api");
+  const worker = byName(pod.containers, "worker-discovery");
+  assert.equal(byName(api.env, "ZASP_GITHUB_APP_ID")?.value, githubDiscovery.appID);
+  assert.equal(byName(worker.env, "ZASP_GITHUB_APP_ID")?.value, githubDiscovery.appID);
+  assert.equal(byName(api.env, "ZASP_GITHUB_NANGO_APP_SLUG")?.value, githubDiscovery.appSlug);
+  assert.equal(byName(api.env, "ZASP_GITHUB_CLIENT_ID")?.value, githubDiscovery.clientID);
+  assert.equal(byName(worker.env, "ZASP_GITHUB_CLIENT_ID"), undefined);
+  assert.equal(byName(worker.env, "ZASP_GITHUB_NANGO_APP_SLUG"), undefined);
+  assert.equal(byName(api.env, "ZASP_GITHUB_CLIENT_SECRET_FILE")?.value, "/var/run/secrets/zasp-github-discovery/client-secret");
+  assert.equal(byName(worker.env, "ZASP_GITHUB_CLIENT_SECRET_FILE"), undefined);
+  for (const container of [api, worker]) {
+    assert.equal(byName(container.env, "ZASP_GITHUB_PRIVATE_KEY_FILE")?.value, "/var/run/secrets/zasp-github-discovery/app-private-key");
+  }
+  assert.equal(byName(api.env, "ZASP_GITHUB_WEBHOOK_SECRET_FILE")?.value, "/var/run/secrets/zasp-github-webhook/webhook-secret");
+  assert.equal(byName(worker.env, "ZASP_GITHUB_WEBHOOK_SECRET_FILE"), undefined);
+
+  const secret = byName(pod.volumes, "github-discovery-api-credentials")?.secret;
+  assert.equal(secret?.secretName, githubDiscovery.existingSecret);
+  assert.deepEqual(secret.items, [
+    { key: "client-secret", path: "client-secret" },
+    { key: "app-private-key", path: "app-private-key" },
+  ]);
+  const workerSecret = byName(pod.volumes, "github-discovery-worker-credentials")?.secret;
+  assert.equal(workerSecret?.secretName, githubDiscovery.existingSecret);
+  assert.deepEqual(workerSecret.items, [{ key: "app-private-key", path: "app-private-key" }]);
+  const webhook = byName(pod.volumes, "github-installation-webhook")?.secret;
+  assert.equal(webhook?.secretName, githubDiscovery.installationWebhookSecret);
+  assert.deepEqual(webhook.items, [{ key: "webhook-secret", path: "webhook-secret" }]);
+  const containers = [...pod.initContainers, ...pod.containers];
+  const mounts = name => containers.filter(container => byName(container.volumeMounts ?? [], name)).map(container => container.name);
+  assert.deepEqual(mounts("github-discovery-api-credentials"), ["api"]);
+  assert.deepEqual(mounts("github-discovery-worker-credentials"), ["worker-discovery"]);
+  assert.deepEqual(mounts("github-installation-webhook"), ["api"]);
+  assert.equal(docs.some(doc => doc.kind === "Secret" && [secret.secretName, webhook.secretName].includes(doc.metadata.name)), false);
+  assert.equal(containers.some(container => container.env?.some(variable => variable.name.startsWith("ZASP_GITHUB_FIX_"))), false);
+  const script = docs.find(doc => doc.kind === "ConfigMap" && doc.metadata.name === release + "-files").data["entrypoint.sh"];
+  const githubExports = script.split("\n").filter(line => /^ +export ZASP_GITHUB_(APP_ID|CLIENT_ID)=/.test(line));
+  const command = [...githubExports, `printf '%s\\n' "$ZASP_GITHUB_APP_ID" "$ZASP_GITHUB_CLIENT_ID"`].join("\n");
+  const check = spawnSync("sh", ["-ec", command], {
+    env: { ZASP_GITHUB_APP_ID: githubDiscovery.appID, ZASP_GITHUB_CLIENT_ID: githubDiscovery.clientID },
+    encoding: "utf8",
+  });
+  assert.ifError(check.error);
+  assert.equal(check.status, 0, check.stderr);
+  assert.deepEqual(check.stdout.trim().split("\n"), [githubDiscovery.appID, githubDiscovery.clientID]);
+});
+
+test("Kubernetes validates GitHub discovery opt-in and leaves default and maintenance profiles unconfigured", () => {
+  const bad = [
+    { ...githubDiscovery, appID: "" },
+    { ...githubDiscovery, appID: "9007199254740993" },
+    { ...githubDiscovery, appSlug: "Team Discovery" },
+    { ...githubDiscovery, clientID: "arbitrary" },
+    { ...githubDiscovery, existingSecret: "" },
+    { ...githubDiscovery, installationWebhookSecret: githubDiscovery.existingSecret },
+  ];
+  for (const config of bad) {
+    const result = helm("template", githubNango, { githubDiscovery: config });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /githubDiscovery/);
+  }
+  const disabledNango = helm("template", { enabled: false }, { githubDiscovery });
+  assert.notEqual(disabledNango.status, 0);
+  assert.match(disabledNango.stderr, /githubDiscovery.*nango\.enabled/);
+  for (const options of [{}, { githubDiscovery, product: false }]) {
+    const pod = podOf(rendered(githubNango, options));
+    assert.equal(byName(pod.volumes, "github-discovery-api-credentials"), undefined);
+    assert.equal(byName(pod.volumes, "github-discovery-worker-credentials"), undefined);
+    assert.equal(byName(pod.volumes, "github-installation-webhook"), undefined);
+    assert.equal(pod.containers.some(container => container.env?.some(variable => variable.name.startsWith("ZASP_GITHUB_"))), false);
+  }
+  const noWebhook = podOf(rendered(githubNango, { githubDiscovery: { ...githubDiscovery, installationWebhookSecret: "" } }));
+  assert.equal(byName(noWebhook.volumes, "github-installation-webhook"), undefined);
+  assert.equal(byName(byName(noWebhook.containers, "api").env, "ZASP_GITHUB_WEBHOOK_SECRET_FILE"), undefined);
+});
+
 test("the kind smoke uses the verified PostgreSQL digest for both database containers", () => {
   const pod = podOf(rendered({ enabled: true, existingSecret: "provider-service-credentials" }));
   const original = byName(pod.initContainers, "postgres").image;

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/connectors/githubdiscovery"
 	"github.com/zasp-ai/zasp-sec/services/platform/localcloud"
 	runtimeopensearch "github.com/zasp-ai/zasp-sec/services/platform/runtimeindex/opensearchdriver"
 )
@@ -145,6 +146,7 @@ type workerRuntimeConfig struct {
 	KubernetesEgressCIDRs          []string
 	GitHubAppID                    string
 	GitHubPrivateKeyReference      string
+	GitHubPrivateKeyFile           string
 	GitHubFixAppID                 string
 	GitHubChecksReadAppID          string
 	GitHubChecksReadKeyReference   string
@@ -307,7 +309,8 @@ func loadWorkerRuntimeConfig(getenv func(string) string) (workerRuntimeConfig, e
 		GCPCollectorVersion:  getenv("ZASP_DISCOVERY_GCP_COLLECTOR_VERSION"),
 		SaaSCollectorVersion: getenv("ZASP_DISCOVERY_SAAS_COLLECTOR_VERSION"), NangoBaseURL: getenv("ZASP_NANGO_BASE_URL"), NangoServiceSecretReference: getenv("ZASP_NANGO_SERVICE_SECRET_REFERENCE"), NangoEnvironment: getenv("ZASP_NANGO_ENVIRONMENT"),
 		KubernetesEgressCIDRs: parseWorkerCIDRs(getenv("ZASP_KUBERNETES_EGRESS_CIDRS")), GitHubAppID: getenv("ZASP_GITHUB_APP_ID"), GitHubPrivateKeyReference: getenv("ZASP_GITHUB_PRIVATE_KEY_REFERENCE"),
-		GitHubFixAppID: getenv("ZASP_GITHUB_FIX_APP_ID"), GitHubChecksReadAppID: getenv("ZASP_GITHUB_CHECKS_READ_APP_ID"), GitHubChecksReadKeyReference: getenv("ZASP_GITHUB_CHECKS_READ_KEY_REFERENCE"),
+		GitHubPrivateKeyFile: getenv("ZASP_GITHUB_PRIVATE_KEY_FILE"),
+		GitHubFixAppID:       getenv("ZASP_GITHUB_FIX_APP_ID"), GitHubChecksReadAppID: getenv("ZASP_GITHUB_CHECKS_READ_APP_ID"), GitHubChecksReadKeyReference: getenv("ZASP_GITHUB_CHECKS_READ_KEY_REFERENCE"),
 		GitHubChecksWriteAppID: getenv("ZASP_GITHUB_CHECKS_WRITE_APP_ID"), GitHubChecksWriteKeyReference: getenv("ZASP_GITHUB_CHECKS_WRITE_KEY_REFERENCE"),
 		GitHubAdvisorySnapshotFile: getenv("ZASP_GITHUB_ADVISORY_SNAPSHOT_FILE"), GitHubAdvisorySnapshotSHA256: getenv("ZASP_GITHUB_ADVISORY_SNAPSHOT_SHA256"),
 		GitHubSecretScannerFile: getenv("ZASP_GITHUB_SECRET_SCANNER_FILE"), GitHubSecretFingerprintKeyFile: getenv("ZASP_GITHUB_SECRET_FINGERPRINT_KEY_FILE"),
@@ -598,6 +601,9 @@ func validDiscoveryRuntimeAuthority(config workerRuntimeConfig) bool {
 		return false
 	}
 	if !validDiscoveryNangoConfig(config.NangoBaseURL, config.NangoServiceSecretReference, config.NangoEnvironment, config.SaaSCollectorVersion != "") {
+		return false
+	}
+	if !githubdiscovery.ValidCredentialFileSetting(config.GitHubPrivateKeyFile, config.GitHubPrivateKeyReference, githubdiscovery.PrivateKeyReference) {
 		return false
 	}
 	return workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) &&

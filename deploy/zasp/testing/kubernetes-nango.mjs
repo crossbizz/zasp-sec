@@ -18,6 +18,7 @@ export function helm(command, nango, options = {}) {
     product: { enabled: options.product ?? true },
     persistence: { enabled: options.persistence ?? true },
     nango,
+    githubDiscovery: options.githubDiscovery,
   };
   const args = command === "lint" ? ["lint", chart] : ["template", release, chart, "--namespace", namespace];
   return spawnSync(process.env.ZASP_TEST_HELM || "helm", [...args, "--kube-version", "1.29.0", "--values", "-"], {

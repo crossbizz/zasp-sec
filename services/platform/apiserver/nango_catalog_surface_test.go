@@ -84,6 +84,58 @@ func TestNangoCatalogSurfaceUsesCurrentProviderBindings(t *testing.T) {
 	expectKeys("saas-gitlab")
 }
 
+func TestNangoCatalogSurfaceOffersGitHubOnlyWhenManagedAndReady(t *testing.T) {
+	ready := fixedConnectorCapabilities{"github": {}}
+	matching := map[string]string{"github-app-oauth": "github-app-oauth"}
+	for _, test := range []struct {
+		name      string
+		enabled   bool
+		oauth     ConnectorCapabilities
+		inventory map[string]string
+		want      bool
+	}{
+		{"ready managed GitHub", true, ready, matching, true},
+		{"legacy native GitHub", false, ready, matching, false},
+		{"missing integration", true, ready, map[string]string{}, false},
+		{"wrong integration key", true, ready, map[string]string{"github-fix": "github-app-oauth"}, false},
+		{"wrong provider", true, ready, map[string]string{"github-app-oauth": "github-app"}, false},
+		{"runtime unavailable", true, fixedConnectorCapabilities{}, matching, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reads := 0
+			capabilities := NangoCatalogCapabilities{
+				GitHubNangoEnabled: test.enabled,
+				CombinedConnectorCapabilities: CombinedConnectorCapabilities{
+					OAuth: test.oauth,
+					ListNangoIntegrations: func(context.Context) (map[string]string, error) {
+						reads++
+						return test.inventory, nil
+					},
+				},
+			}
+			workflow, err := newWorkflowHTTPHandler(&workflowRepositoryStub{}, bytes.Repeat([]byte{'x'}, 32), time.Now, capabilities)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := workflowRequest(t, fixtureRequestIdentity(t), testCorrelationID, "listIntegrationCatalog", nil, http.MethodGet, "/api/v1/integration-catalog", "")
+			response := httptest.NewRecorder()
+			capabilities.CatalogSurface(workflow).ServeHTTP(response, request)
+			var page struct {
+				Items []platformintegration.PublicManifest `json:"items"`
+			}
+			if reads != 1 || response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil || page.Items == nil {
+				t.Fatalf("invalid catalog response after %d inventory reads: %d %s", reads, response.Code, response.Body.String())
+			}
+			if !test.want && len(page.Items) != 0 {
+				t.Fatalf("expected no GitHub source, got %+v", page.Items)
+			}
+			if test.want && (len(page.Items) != 1 || page.Items[0].Key != "github" || page.Items[0].AuthMode != "github_app_oauth") {
+				t.Fatalf("expected one GitHub App source, got %+v", page.Items)
+			}
+		})
+	}
+}
+
 func TestNewCloudIntegrationRequiresManagedConfiguration(t *testing.T) {
 	inventory := map[string]string{"aws": "aws-multi-service", "google-service-account": "google-service-account"}
 	capabilities := NangoCatalogCapabilities{CombinedConnectorCapabilities: CombinedConnectorCapabilities{

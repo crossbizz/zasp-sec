@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { APIClient } from "../../../apps/web/api/client";
-import type { Integration } from "../../../apps/web/api/generated";
+import type { ConnectorManifest, Integration } from "../../../apps/web/api/generated";
 import { APIProvider } from "../../api/APIProvider";
 import { SessionProvider } from "../../auth/SessionProvider";
 import { ProductionIntegrationsView } from "./ProductionWorkflowViews";
@@ -25,6 +25,14 @@ const manifest = {
 };
 const { platform: _platform, ...withoutPlatform } = manifest;
 const awsManifest = { ...withoutPlatform, key: "aws", provider: "Amazon Web Services", category: "cloud", auth_mode: "aws_assume_role" };
+const githubManifest = {
+	...withoutPlatform, key: "github", provider: "GitHub", category: "developer",
+	description: "Discover selected repositories through a GitHub App.",
+	data_types: ["repository"], auth_mode: "github_app_oauth",
+	setup_schema: [{ key: "authorization_mode", label: "Authorization mode", type: "string", required: true, description: "Fixed GitHub App authorization mode." }],
+	access_guidance: "Authorize only the repositories you want Zasp to read.",
+	test_semantics: "Verify the read-only GitHub App installation.",
+};
 const connection = "ref:nango/connection/11111111-1111-4111-8111-111111111111";
 const configuration = { tenant_id: "acct-42", connection_reference: connection, platform: "acme_ai" };
 const created: Integration = {
@@ -46,8 +54,8 @@ function sessionBootstrap() {
 	};
 }
 
-function renderIntegrations(client: APIClient, location = "/connectors", canWrite = true) {
-	return render(<APIProvider client={client}><SessionProvider><WorkflowMutationProvider scopeKey="organization/workspace-a/environment-a"><ProductionIntegrationsView canWrite={canWrite} location={location} /></WorkflowMutationProvider></SessionProvider></APIProvider>);
+function renderIntegrations(client: APIClient, location = "/connectors", canWrite = true, navigateAuthorization?: (target: string) => void) {
+	return render(<APIProvider client={client}><SessionProvider><WorkflowMutationProvider scopeKey="organization/workspace-a/environment-a"><ProductionIntegrationsView canWrite={canWrite} location={location} navigateAuthorization={navigateAuthorization} /></WorkflowMutationProvider></SessionProvider></APIProvider>);
 }
 
 describe("Nango integration workflow", () => {
@@ -157,6 +165,49 @@ describe("Nango integration workflow", () => {
 		expect(await screen.findByRole("button", { name: "Authorize Slack" })).toBeVisible();
 	});
 
+	it("saves and authorizes a GitHub source from the production catalog", async () => {
+		const user = userEvent.setup();
+		const navigateAuthorization = vi.fn();
+		const configuration = { authorization_mode: "github_app" };
+		const github: Integration = { ...created, connector_key: "github", name: "GitHub", configuration };
+		const target = "https://github.com/apps/zasp-discovery/installations/new?state=opaque-state";
+		let saved = false;
+		const GET = vi.fn(async (path: string) => {
+			if (path === "/api/v1/session/bootstrap") return jsonResult(sessionBootstrap());
+			if (path === "/api/v1/integration-catalog") return jsonResult({ items: [githubManifest] });
+			if (path === "/api/v1/integrations") return jsonResult({ items: saved ? [github] : [], page_info: { next_cursor: null, has_more: false } });
+			if (path === "/api/v1/integrations/{id}") return jsonResult(github, 200, { ETag: '"1"' });
+			return jsonResult(null, 404);
+		});
+		const POST = vi.fn(async (path: string) => {
+			if (path === "/api/v1/integrations") {
+				saved = true;
+				return jsonResult(github, 201, receiptHeaders);
+			}
+			if (path !== "/api/v1/integrations/{id}/authorize") throw new Error(`unexpected POST ${path}`);
+			return jsonResult({
+				authorization_attempt_id: "pid_70000002-0000-4000-8000-000000000002",
+				authorization_url: target,
+				expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+			}, 200, { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+		});
+		renderIntegrations({ GET, POST } as unknown as APIClient, "/connectors#add-source", true, navigateAuthorization);
+
+		await user.click(await screen.findByRole("button", { name: "Configure GitHub" }));
+		const setup = screen.getByRole("dialog", { name: "Configure GitHub" });
+		expect(within(setup).getByLabelText(/^Authorization mode/)).toHaveValue("github_app");
+		await user.click(within(setup).getByRole("button", { name: "Save integration" }));
+		const detail = await screen.findByRole("dialog", { name: "GitHub" });
+		await user.click(within(detail).getByText("Close"));
+		await user.click(await screen.findByRole("button", { name: "Open GitHub" }));
+		await user.click(await screen.findByRole("button", { name: "Authorize GitHub" }));
+
+		expect(POST).toHaveBeenNthCalledWith(1, "/api/v1/integrations", expect.objectContaining({
+			body: { connector_key: "github", name: "GitHub", configuration },
+		}));
+		expect(navigateAuthorization).toHaveBeenCalledWith(target);
+	});
+
 	it("tells a read-only member who can connect the first source", async () => {
 		const GET = vi.fn(async (path: string) => path === "/api/v1/session/bootstrap" ? jsonResult(sessionBootstrap()) :
 			path === "/api/v1/integration-catalog" ? jsonResult({ items: [manifest] }) :
@@ -191,14 +242,17 @@ describe("Nango integration workflow", () => {
 
 	it("requires a current catalog match even when a saved detail is requested directly", async () => {
 		let saved: Integration = created;
+		let catalog: readonly ConnectorManifest[] = [manifest];
 		const GET = vi.fn(async (path: string) => path === "/api/v1/integrations/{id}"
-			? jsonResult(saved, 200, { ETag: '"1"' }) : jsonResult({ items: [manifest] }));
+			? jsonResult(saved, 200, { ETag: '"1"' }) : jsonResult({ items: catalog }));
 		const api = createNangoIntegrationsAPI({ GET } as unknown as APIClient);
 		await expect(api.getIntegration(saved.id)).resolves.toMatchObject({ value: saved });
 		saved = { ...created, configuration: { ...configuration, platform: "retired" } };
 		await expect(api.getIntegration(saved.id)).rejects.toThrow("unavailable in the current integration catalog");
 		saved = { ...created, connector_key: "github", configuration: { authorization_mode: "github_app" } };
 		await expect(api.getIntegration(saved.id)).rejects.toThrow("unavailable in the current integration catalog");
+		catalog = [githubManifest];
+		await expect(api.getIntegration(saved.id)).resolves.toMatchObject({ value: saved });
 	});
 
 	it("checks all saved pages and hides a revoking record while its catalog is reloading", async () => {

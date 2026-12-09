@@ -8,10 +8,8 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"io"
 	"mime"
 	"net"
@@ -75,13 +73,8 @@ func discoveryGitHubAppJWT(appID string, privateKey []byte, now time.Time) (stri
 	if !discoveryGitHubAppIDPattern.MatchString(appID) || len(privateKey) < 256 || len(privateKey) > 16384 || now.IsZero() || now.Location() != time.UTC {
 		return "", errDiscoveryCredentialUnavailable
 	}
-	block, rest := pem.Decode(privateKey)
-	if block == nil || block.Type != "RSA PRIVATE KEY" || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 {
-		return "", errDiscoveryCredentialUnavailable
-	}
-	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
-	clear(block.Bytes)
-	if err != nil || key.N.BitLen() < 2048 || key.N.BitLen() > 4096 || key.E != 65537 {
+	key, err := githubdiscovery.ParseAppPrivateKey(privateKey)
+	if err != nil {
 		return "", errDiscoveryCredentialUnavailable
 	}
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))

@@ -70,7 +70,7 @@ func TestGitHubDiscoveryTR01ScopeAndPrivateSession(t *testing.T) {
 			if request.URL.Path != "/oauth/connect/"+GitHubDiscoveryConnectorKey || request.Header.Get("Authorization") != "" || request.URL.Query().Get("connect_session_token") != token || request.URL.Query().Get("params[appPublicLink]") != "https://github.com/apps/zasp-discovery" {
 				t.Fatalf("wrong private Connect request: %s", request.URL.Path)
 			}
-			query := url.Values{"state": {"nango_state_12345678"}, "redirect_uri": {discoveryOAuthCallback}}
+			query := url.Values{"state": {"aaaaaaaa-aaaa-1aaa-8aaa-aaaaaaaaaaaa"}}
 			return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {"https://github.com/apps/zasp-discovery/installations/new?" + query.Encode()}}, Body: io.NopCloser(strings.NewReader(""))}, nil
 		default:
 			t.Fatal("unexpected external request")

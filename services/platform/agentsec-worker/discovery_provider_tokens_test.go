@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,6 +36,43 @@ func (transport *discoveryTokenRoundTripper) RoundTrip(request *http.Request) (*
 		return nil, transport.err
 	}
 	return &http.Response{StatusCode: transport.status, Header: transport.header.Clone(), Body: io.NopCloser(bytes.NewReader(transport.body)), Request: request}, nil
+}
+
+func TestGitHubDiscoveryWorkerKeyFileOverridesOnlyItsStoreReference(t *testing.T) {
+	ctx := context.Background()
+	const keyRef, oktaRef = "ref:github/app-private-key", "ref:okta/client-secret"
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	path := filepath.Join(t.TempDir(), "private-key")
+	fallback := &discoverySecretReaderStub{values: map[string][]byte{
+		keyRef:  []byte("store-github-key"),
+		oktaRef: []byte("store-okta-secret"),
+	}}
+	reader := &discoveryGitHubKeyFileReader{fallback: fallback, path: path}
+	if err := os.WriteFile(path, []byte("malformed-key"), 0440); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := reader.ResolveDiscoverySecret(ctx, keyRef); err == nil || value != nil || len(fallback.calls) != 0 {
+		t.Fatal("malformed projection accepted or fell back to the store")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := reader.ResolveDiscoverySecret(ctx, keyRef); err == nil || value != nil || len(fallback.calls) != 0 {
+		t.Fatal("missing projection fell back to the store")
+	}
+	if err := os.WriteFile(path, privateKey, 0440); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := reader.ResolveDiscoverySecret(ctx, keyRef); err != nil || !bytes.Equal(value, privateKey) {
+		t.Fatalf("mounted GitHub key did not resolve: %v", err)
+	}
+	if value, err := reader.ResolveDiscoverySecret(ctx, oktaRef); err != nil || string(value) != "store-okta-secret" {
+		t.Fatalf("other reference did not use its existing resolver: %v", err)
+	}
 }
 
 func TestProductionDiscoveryGitHubTokenClientMintsExactInstallationToken(t *testing.T) {

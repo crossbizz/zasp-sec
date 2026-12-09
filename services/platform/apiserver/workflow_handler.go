@@ -1088,15 +1088,17 @@ func usesNangoCloudReference(key string, configuration map[string]string) bool {
 // Only Nango paths participate in the public catalog.
 func nangoWorkflowManifests(ctx context.Context, capabilities ConnectorCapabilities) []platformintegration.ConnectorManifest {
 	result := make([]platformintegration.ConnectorManifest, 0)
-	if capabilities.ConnectorAvailable(ctx, "slack") {
+	managed, hasNango := capabilities.(NangoCatalogCapabilities)
+	slackAvailable := capabilities.ConnectorAvailable(ctx, "slack")
+	githubAvailable := hasNango && managed.nangoGitHubAvailable(ctx)
+	if slackAvailable || githubAvailable {
 		for _, manifest := range platformintegration.BuiltinManifests() {
-			if manifest.Key == "slack" {
+			if manifest.Key == "slack" && slackAvailable || manifest.Key == "github" && githubAvailable {
 				result = append(result, manifest)
-				break
 			}
 		}
 	}
-	if managed, ok := capabilities.(NangoCatalogCapabilities); ok {
+	if hasNango {
 		for _, key := range []string{"aws", "gcp"} {
 			if manifest, available := managed.nangoCloudManifest(ctx, key); available {
 				result = append(result, manifest)
