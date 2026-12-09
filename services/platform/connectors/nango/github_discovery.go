@@ -36,7 +36,8 @@ func (client *ProductionConnectionClient) StartGitHubDiscovery(ctx context.Conte
 		NangoBaseURL: attempt.NangoBaseURL, ServiceSecretReference: attempt.ServiceSecretReference, Environment: attempt.Environment,
 		ConnectorKey: GitHubDiscoveryConnectorKey, Provider: GitHubDiscoveryConnectorKey, Binding: attempt.Binding,
 		AuthorizationHost: "github.com", AuthorizationPath: app + "/installations/new", CallbackURL: callbackURL,
-		ConnectionParams: map[string]string{"appPublicLink": "https://github.com" + app},
+		ConnectionParams:       map[string]string{"appPublicLink": "https://github.com" + app},
+		usesRegisteredCallback: true,
 	}, attempt.tags())
 }
 

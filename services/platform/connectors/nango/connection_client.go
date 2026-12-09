@@ -46,6 +46,8 @@ type OAuthStartRequest struct {
 	// provider's addresses (a subdomain). They are sent to Nango as
 	// params[<name>] of the connect request.
 	ConnectionParams map[string]string
+	// GitHub App installation can use the callback registered on the App.
+	usesRegisteredCallback bool
 }
 
 type OAuthAuthorization struct {
@@ -158,14 +160,24 @@ func (client *ProductionConnectionClient) startOAuth(ctx context.Context, reques
 	defer httpResponse.Body.Close()
 	redirectBody, readErr := io.ReadAll(io.LimitReader(httpResponse.Body, 1))
 	target, targetErr := url.Parse(httpResponse.Header.Get("Location"))
-	if readErr != nil || len(redirectBody) != 0 || httpResponse.StatusCode != http.StatusFound || targetErr != nil || target.Scheme != "https" || strings.ToLower(target.Hostname()) != request.AuthorizationHost || target.Port() != "" || target.User != nil || target.Fragment != "" || target.Path != request.AuthorizationPath || len(target.Query()["state"]) != 1 || !oauthValuePattern.MatchString(target.Query().Get("state")) || len(target.Query()["redirect_uri"]) != 1 || target.Query().Get("redirect_uri") != request.CallbackURL {
+	if readErr != nil || len(redirectBody) != 0 || httpResponse.StatusCode != http.StatusFound || targetErr != nil || target.Scheme != "https" || strings.ToLower(target.Hostname()) != request.AuthorizationHost || target.Port() != "" || target.User != nil || target.Fragment != "" || target.Path != request.AuthorizationPath {
+		return OAuthAuthorization{}, ErrConnection
+	}
+	query, queryErr := url.ParseQuery(target.RawQuery)
+	state := query.Get("state")
+	if queryErr != nil || len(query["state"]) != 1 || !oauthValuePattern.MatchString(state) {
+		return OAuthAuthorization{}, ErrConnection
+	}
+	redirect := query["redirect_uri"]
+	usesRegisteredCallback := request.usesRegisteredCallback && len(query) == 1
+	if !usesRegisteredCallback && (len(redirect) != 1 || redirect[0] != request.CallbackURL) {
 		return OAuthAuthorization{}, ErrConnection
 	}
 	expiresAt := providerExpiry.UTC()
 	if expiresAt.After(now.Add(10 * time.Minute)) {
 		expiresAt = now.Add(10 * time.Minute)
 	}
-	return OAuthAuthorization{URL: target.String(), State: target.Query().Get("state"), ExpiresAt: expiresAt}, nil
+	return OAuthAuthorization{URL: target.String(), State: state, ExpiresAt: expiresAt}, nil
 }
 
 func (client *ProductionConnectionClient) CompleteOAuth(ctx context.Context, request OAuthCompleteRequest) (Connection, error) {
