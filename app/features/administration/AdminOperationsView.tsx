@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { requireAPIData, type APIClient } from "../../../apps/web/api/client";
+import { APIProductError, APITransportError, requireAPIData, type APIClient } from "../../../apps/web/api/client";
 import { createAuditLogAPI, type AuditLogAPI } from "../../../apps/web/api/audit-log";
 import type { ExternalFlowPage, SystemComponentPage, SystemStatus, SystemVersion } from "../../../apps/web/api/generated";
 import { decodeExternalFlowPage, decodeSystemComponentPage, decodeSystemStatus, decodeSystemVersion } from "../../../apps/web/api/administration-decoders";
@@ -13,13 +13,27 @@ import { Time } from "../../components/time";
 
 type Surface = "health" | "external" | "audit";
 export interface AdminOperationsAPI {
-  getHealth(): Promise<{ status: SystemStatus; components: SystemComponentPage["items"]; version: string }>;
+  getHealth(): Promise<{ status: SystemStatus; components: SystemComponentPage["items"]; version: string | null }>;
   getExternalFlows(): Promise<ExternalFlowPage["items"]>;
 }
 
 export function createAdminOperationsAPI(client: APIClient): AdminOperationsAPI {
   return {
-    async getHealth() { const [status, components, version] = await Promise.all([client.GET("/api/v1/system/status").then(result => requireAPIData<SystemStatus>(result, decodeSystemStatus)), client.GET("/api/v1/system/components").then(result => requireAPIData<SystemComponentPage>(result, decodeSystemComponentPage)), client.GET("/api/v1/system/version").then(result => requireAPIData<SystemVersion>(result, decodeSystemVersion))]); return { status, components: components.items, version: version.version }; },
+    async getHealth() {
+      const [status, components, version] = await Promise.all([
+        client.GET("/api/v1/system/status").then(result => requireAPIData<SystemStatus>(result, decodeSystemStatus)),
+        client.GET("/api/v1/system/components").then(result => requireAPIData<SystemComponentPage>(result, decodeSystemComponentPage)),
+        client.GET("/api/v1/system/version")
+          .then(result => requireAPIData<SystemVersion>(result, decodeSystemVersion).version)
+          .catch(error => {
+            if (error instanceof APIProductError && (error.status === 401 || error.status === 403 ||
+              error.product.code === "scope_stale" || error.product.code.startsWith("authorization_"))) throw error;
+            if (error instanceof APITransportError && error.kind === "invalid_error") throw error;
+            return null;
+          }),
+      ]);
+      return { status, components: components.items, version };
+    },
     async getExternalFlows() { return requireAPIData<ExternalFlowPage>(await client.GET("/api/v1/settings/external-data-flows"), decodeExternalFlowPage).items; },
   };
 }
@@ -61,12 +75,12 @@ function AdminStatusView({ surface, api: suppliedAPI, client }: { surface: "heal
       <Card title={health.status.security_plane_healthy ? "Security plane healthy" : "Security plane degraded"}>
         <Badge tone={health.status.security_plane_healthy ? "success" : "warning"}>{health.status.security_plane_healthy ? "Required components healthy" : "Required component unavailable"}</Badge>
         {health.status.optional_degraded && <p role="status">Optional components need attention.</p>}
-        <p>Version {health.version} · Checked <Time value={health.status.fresh_at} /></p>
+        <p>{health.version ? `Version ${health.version}` : "Build version unavailable"} · Checked <Time value={health.status.fresh_at} /></p>
       </Card>
       <Card title="Components"><table className="data-table admin-status-table"><thead><tr><th scope="col">Component</th><th scope="col">Availability</th><th scope="col">Health</th><th scope="col">Checked</th></tr></thead><tbody>
         {health.components.map(component => <tr key={component.id}><th scope="row">{component.id}</th><td data-label="Availability">{component.required ? "Required" : "Optional"}</td><td data-label="Health"><Badge tone={component.state === "healthy" ? "success" : "warning"}>{component.state}</Badge></td><td data-label="Checked"><Time value={component.fresh_at} /></td></tr>)}
       </tbody></table></Card>
-      <ReleaseCoverage version={health.version} />
+      {health.version && <ReleaseCoverage version={health.version} />}
     </> : surface === "external" && (flows.length === 0 ? <EmptyState title="No external adapters registered" description="Registered adapters for this environment appear here." /> :
       <Card title="Registered adapters"><table className="data-table admin-status-table"><thead><tr><th scope="col">Adapter</th><th scope="col">Availability</th><th scope="col">Enabled</th><th scope="col">Health</th><th scope="col">Data categories</th></tr></thead><tbody>
         {flows.map(flow => <tr key={flow.id}><th scope="row">{flow.id}</th><td data-label="Availability">{flow.required ? "Required" : "Optional"}</td><td data-label="Enabled">{flow.enabled ? "Yes" : "No"}</td><td data-label="Health"><Badge tone={flow.health === "healthy" ? "success" : "neutral"}>{flow.health}</Badge></td><td data-label="Data categories">{flow.categories.join(" · ") || "None"}</td></tr>)}

@@ -1,4 +1,5 @@
 import { recoveryLink } from "../../domain/recovery-links";
+import { APIProductError } from "../../../apps/web/api/client";
 import type { RecoveryIntent } from "../../../apps/web/api/generated";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -93,6 +94,44 @@ describe("tenant recovery operations", () => {
     expect(await screen.findByText("Backup succeeded")).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent("could not be verified");
     expect(screen.getByRole("button", { name: "Retry retained restore" })).toBeVisible();
+  });
+
+  it.each([[403, "request_forbidden"], [503, "authorization_unavailable"]] as const)("clears the backup and restore action when a status refresh returns %s", async (status, code) => {
+    openDetails(false);
+    let rejectRead = (_reason: unknown) => {};
+    const held = new Promise<RecoveryBackup>((_resolve, reject) => { rejectRead = reject; });
+    const getBackup = vi.fn<RecoveryAPI["getBackup"]>()
+      .mockResolvedValueOnce(succeededBackup).mockReturnValueOnce(held).mockResolvedValue(succeededBackup);
+    const user = userEvent.setup();
+    render(<RecoveryOperationsView api={api({ getBackup })} expectedScope={scope} canWrite fresh onReauthenticate={() => undefined} />);
+    expect(await screen.findByText("Backup succeeded")).toBeVisible();
+    const refresh = () => screen.getByRole("button", { name: "Refresh authoritative status" });
+    await user.click(refresh());
+    expect(screen.getByRole("button", { name: "Start restore rehearsal" })).toBeDisabled();
+    rejectRead(new APIProductError(status, { code, message: "Current access could not be confirmed", correlation_id: backupID, retryable: status === 503 }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Recovery state could not be verified");
+    expect(screen.queryByText("Backup succeeded")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start restore rehearsal" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry retained backup" })).not.toBeInTheDocument();
+    await user.click(refresh());
+    expect(await screen.findByText("Backup succeeded")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start restore rehearsal" })).toBeEnabled();
+  });
+
+  it("resumes bounded polling after refreshing an interrupted backup with the same ID", async () => {
+    openDetails(false);
+    const getBackup = vi.fn<RecoveryAPI["getBackup"]>()
+      .mockResolvedValueOnce(queuedBackup)
+      .mockRejectedValueOnce(new TypeError("Backup status temporarily unavailable"))
+      .mockResolvedValueOnce(queuedBackup)
+      .mockResolvedValue(succeededBackup);
+    render(<RecoveryOperationsView api={api({ getBackup })} expectedScope={scope} canWrite fresh onReauthenticate={() => undefined} pollIntervalMs={20} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Recovery state could not be verified");
+    expect(screen.queryByText("Backup queued")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh authoritative status" }));
+    expect(await screen.findByText("Backup succeeded")).toBeVisible();
+    expect(getBackup).toHaveBeenCalledTimes(4);
   });
 
   it("starts an isolated restore from the authoritative backup and renders only public status evidence", async () => {

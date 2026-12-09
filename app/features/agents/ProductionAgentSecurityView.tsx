@@ -195,20 +195,21 @@ export function ProductionAgentSecurityView({ path, onNavigate, api: suppliedAPI
   </>;
   if (path === "/inventory/tools") {
     return <ToolSections key={search} search={search} inventory={content} count={query.data?.kind === "inventory" ? query.data.values.length : undefined}
-      mcpAPI={mcpAPI} gatewayAPI={gatewayAPI} initialDetailID={initialDetailID} canWrite={canWrite} onNavigate={onNavigate} />;
+      mcpAPI={mcpAPI} gatewayAPI={gatewayAPI} initialDetailID={initialDetailID} onNavigate={onNavigate} />;
   }
   return content;
 }
 
 const connectedPaths = new Set(["/", "/discovery/assets", "/inventory/tools", repositoryInventoryPath, "/identities", "/inventory/runtimes"]);
 
-function ToolSections({ search, inventory, count, mcpAPI, gatewayAPI, initialDetailID, canWrite, onNavigate }: {
-  search: string; inventory: ReactNode; count?: number; mcpAPI: MCPInventoryAPI | null; gatewayAPI: GatewayAPI | null; initialDetailID: string; canWrite: boolean; onNavigate(path: string): void;
+function ToolSections({ search, inventory, count, mcpAPI, gatewayAPI, initialDetailID, onNavigate }: {
+  search: string; inventory: ReactNode; count?: number; mcpAPI: MCPInventoryAPI | null; gatewayAPI: GatewayAPI | null; initialDetailID: string; onNavigate(path: string): void;
 }) {
   const { client, queryScopeKey, queryGeneration } = useAPI();
   const purposeSession = useOptionalSession();
   const endpointMCP = useMemo(() => createEndpointMCPAPI(client), [client]);
   const endpointAccess = purposeSession?.status === "authenticated" && purposeSession.permissions.includes("view") ? purposeSession : null;
+  const canManageWorkflows = purposeSession?.status === "authenticated" && purposeSession.permissions.includes("manage_workflows");
   const environment = purposeSession?.status === "authenticated" ? purposeSession.environmentID : "";
   const target = scopedAddonFromSearch(search, environment);
   const scanTarget = target?.state === "version" ? undefined : target;
@@ -222,14 +223,14 @@ function ToolSections({ search, inventory, count, mcpAPI, gatewayAPI, initialDet
       if (id !== toolSection) captureConsoleInteraction("tools_section_viewed", id);
       setToolSection(id);
     }} sections={[
-      mcpAPI && { id: "mcp", label: "MCP servers", content: <MCPServersPanel api={mcpAPI} canWrite={canWrite} onNavigate={onNavigate} /> },
+      mcpAPI && { id: "mcp", label: "MCP servers", content: <MCPServersPanel api={mcpAPI} canWrite={canManageWorkflows} onNavigate={onNavigate} /> },
       endpointAccess && { id: "endpoint-mcp", label: "Endpoint usage", content: toolSection === "endpoint-mcp" &&
         <EndpointMCPUsage key={`${endpointAccess.principal.id}/${queryScopeKey}/${queryGeneration}`} api={endpointMCP}
-          canManage={endpointAccess.permissions.includes("manage_workflows")} fresh={endpointAccess.isFreshAuthenticated}
+          canManage={canManageWorkflows} fresh={endpointAccess.isFreshAuthenticated}
           canViewDevices={endpointAccess.hasCapability("sensors.read")} onReauthenticate={endpointAccess.reauthenticate} /> },
-      gatewayAPI && { id: "gateway", label: "Gateway servers", content: <GatewayServersPanel api={gatewayAPI} canWrite={canWrite} /> },
+      gatewayAPI && { id: "gateway", label: "Gateway servers", content: <GatewayServersPanel api={gatewayAPI} canWrite={canManageWorkflows} /> },
       { id: "tools", label: "Tools", count, content: inventory },
-      { id: "addons", label: "Add-ons", content: toolSection === "addons" && <AddonReviews initialID={addonID} initialScan={scanTarget} environment={environment} canReview={canWrite} /> },
+      { id: "addons", label: "Add-ons", content: toolSection === "addons" && <AddonReviews initialID={addonID} initialScan={scanTarget} environment={environment} canReview={canManageWorkflows} /> },
       { id: "scanner", label: "Skill scanner", content: toolSection === "scanner" && <SkillScannerPanel /> },
     ]} />
   </div>;

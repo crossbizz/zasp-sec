@@ -20,6 +20,69 @@ const setupStatus: IntegrationSetupStatus = { integration_id: integrationID, con
 const receiptHeaders = { ETag: '"1"', "Cache-Control": "no-store", "X-Audit-ID": "pid_30000001-0000-4000-8000-000000000001", "X-Mutation-Receipt-ID": "pid_30000002-0000-4000-8000-000000000002" };
 
 describe("integration discovery for existing records", () => {
+  it.each([503, 403])("handles a failed integration detail read (%s) separately from write recovery", async (status) => {
+    const user = userEvent.setup();
+    const client = discoveryClient();
+    const originalGET = client.GET;
+    let fail = true;
+    const detailRequests = vi.fn();
+    client.GET = vi.fn((path, options) => {
+      if (path === "/api/v1/integrations/{id}") {
+        detailRequests(options?.params?.path?.id);
+        if (fail) return Promise.resolve(productError(status, status === 403 ? "authorization_rejected" : "unavailable"));
+      }
+      return originalGET(path, options);
+    }) as APIClient["GET"];
+    renderSurface(client);
+    await user.click(await screen.findByRole("button", { name: "Open GitHub" }));
+    const alert = await screen.findByRole("alert");
+    expect(screen.queryByText(/retained operation/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "GitHub" })).not.toBeInTheDocument();
+    if (status === 403) {
+      expect(alert).toHaveTextContent("You don’t have access to these integration details.");
+      expect(within(alert).queryByRole("button")).not.toBeInTheDocument();
+    } else {
+      expect(alert).toHaveTextContent("Couldn’t load integration details.");
+      fail = false;
+      await user.click(within(alert).getByRole("button", { name: "Retry integration details" }));
+      expect(await screen.findByRole("dialog", { name: "GitHub" })).toBeVisible();
+      expect(detailRequests.mock.calls).toEqual([[integrationID], [integrationID]]);
+    }
+    expect(client.POST).not.toHaveBeenCalled();
+  });
+
+  it("recovers failed provider access and schedule reads without reopening the integration", async () => {
+    const user = userEvent.setup();
+    const client = discoveryClient();
+    const originalGET = client.GET;
+    const setupPath = "/api/v1/integrations/{id}/setup-status";
+    const schedulePath = "/api/v1/integrations/{id}/schedule";
+    const secondaryReads = vi.fn();
+    let fail = true;
+    client.GET = vi.fn((path, options) => {
+      if (path === setupPath || path === schedulePath) {
+        secondaryReads(path);
+        if (fail) return Promise.resolve(productError(503, "unavailable"));
+      }
+      return originalGET(path, options);
+    }) as APIClient["GET"];
+    renderSurface(client);
+    await user.click(await screen.findByRole("button", { name: "Open GitHub" }));
+    const dialog = screen.getByRole("dialog", { name: "GitHub" });
+    expect(await within(dialog).findByText("Provider access and coverage are unavailable. Setup remains incomplete.")).toBeVisible();
+    expect(await within(dialog).findByText("Automatic sync schedule is unavailable.")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Open succeeded sync" }));
+    await within(dialog).findByText(/Sync detail: succeeded/);
+
+    fail = false;
+    await user.click(within(dialog).getByRole("button", { name: "Refresh discovery status" }));
+    expect(await within(dialog).findByText("Selected repositories")).toBeVisible();
+    expect(await within(dialog).findByText("Every 3600 seconds · UTC")).toBeVisible();
+    expect(await within(dialog).findByText(/Sync detail: succeeded/)).toBeVisible();
+    expect(secondaryReads.mock.calls).toEqual([[setupPath], [schedulePath], [setupPath], [schedulePath]]);
+    expect(client.POST).not.toHaveBeenCalled();
+  });
+
   it("renders independent freshness, bounded history, and UTC schedule without internal identifiers or errors", async () => {
     const user = userEvent.setup();
     renderSurface(discoveryClient());
@@ -208,7 +271,7 @@ describe("integration discovery for existing records", () => {
     await user.type(within(dialog).getByRole("textbox", { name: /^Installation reference/ }), "ref:github/installation/test");
     await user.click(within(dialog).getByRole("button", { name: "Save integration" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("This organization uses 5 of 5 connections");
-    expect(screen.getByRole("alert")).toHaveTextContent("Disable a connection or cancel a pending setup");
+    expect(screen.getByRole("alert")).toHaveTextContent("Cancel an unused setup or delete an integration you no longer need to free a slot.");
     expect(POST).toHaveBeenCalledTimes(1);
   });
 

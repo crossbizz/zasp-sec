@@ -16,13 +16,25 @@ function json(body: unknown, status = 200) { return new Response(JSON.stringify(
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 
 describe("bounded audit browsing", () => {
-  it("clears a retained page immediately when current authorization refuses Next", async () => {
+  it.each([
+    [401, "authentication_required"],
+    [403, "request_forbidden"],
+    [403, "permission_denied"],
+    [409, "authorization_changed"],
+    [409, "scope_stale"],
+    [409, "authorization_pending"],
+    [503, "authorization_unavailable"],
+    [503, "authorization_pending"],
+  ] as const)("clears the previous audit page when Next returns %s %s", async (status, code) => {
     let requests = 0;
-    const client = createAPIClient({ fetch: async () => ++requests === 1 ? json(page("audit.sensitive", "next-denied")) : json({ code: "request_forbidden", message: "Request forbidden", correlation_id: id, retryable: false }, 403) });
+    const client = createAPIClient({ fetch: async () => ++requests === 1
+      ? json(page("audit.sensitive", "next-denied"))
+      : json({ code, message: "Audit access could not be confirmed", correlation_id: id, retryable: status === 503 || status === 409 }, status) });
     render(<AdminOperationsView surface="audit" client={client} />);
     await screen.findByText("Audit sensitive");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Audit events could not be loaded.");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("The previous page is still displayed.");
     expect(screen.queryByText("Audit sensitive")).not.toBeInTheDocument();
     expect(document.getElementById(`audit-event-${id}`)).toBeNull();
     expect(screen.queryByText("No matching audit events")).not.toBeInTheDocument();
@@ -157,6 +169,7 @@ describe("bounded audit browsing", () => {
     await screen.findByText("Audit first");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("could not be loaded");
+    expect(screen.getByRole("alert")).toHaveTextContent("The previous page is still displayed.");
     expect(screen.getByText("Audit first")).toBeVisible();
     expect(screen.queryByText("No matching audit events")).not.toBeInTheDocument();
     expect(screen.getByText("Audit exports unavailable")).toBeVisible();

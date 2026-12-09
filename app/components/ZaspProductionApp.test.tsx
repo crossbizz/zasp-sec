@@ -304,6 +304,38 @@ describe("production scoped activity navigation", () => {
     if (tab === "Add-ons") expect(screen.getByRole("region", { name: "Find a scan receipt" })).toHaveAttribute("id", "addon-scan-receipt");
   });
 
+  it.each([false, true])("gates Tools management on the environment grant (%s)", async (canManageEnvironment) => {
+    window.history.replaceState({}, "", "/inventory/tools?tab=gateway");
+    const seen = "2026-12-01T12:00:00Z";
+    const server = {
+      id: otherPrincipal, name: "Support MCP", provider: "github", source_kind: "github_mcp_server", source: "repository_config", transport: "http",
+      endpoint_host: "mcp.example.test", command: null, package: null, package_pinned: null, plain_http: false, auth: "none", identity: "host:mcp.example.test",
+      approval: "unapproved", tools: [], tool_count: 0, agents: [], agent_count: 0, first_seen_at: seen, last_seen_at: seen,
+    };
+    const version = { id: otherPrincipal, manifest_digest: `sha256:${"a".repeat(64)}`, origin: "local", provenance: "reported", ruleset: "zasp-static.v2", findings: [], review_state: "pending", revision: 1 };
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/session/bootstrap") return json({ ...bootstrap(principal), fresh_auth_expires_at: new Date(Date.now() + 60_000).toISOString(), capabilities: ["inventory.read", "inventory.write"], permissions: canManageEnvironment ? ["view", "manage_workflows"] : ["view"] });
+      if (path === "/api/v1/gateway/mcp-servers") return json({ items: [], gateway_enabled: true });
+      if (path === "/api/v1/mcp-servers") return json({ items: [server], page_info: { has_more: false, next_cursor: null } });
+      if (path === "/api/v1/mcp-registry" || path === "/api/v1/workflow-mutation-receipts") return json({ items: [] });
+      if (path === "/api/v1/addon-versions") return json({ items: [version], next_cursor: null });
+      if (path === `/api/v1/addon-versions/${version.id}`) return json(version);
+      return json({ items: [], page_info: { has_more: false, next_cursor: null } });
+    });
+    const user = userEvent.setup();
+    render(<ZaspProductionApp />);
+    expect(await screen.findByRole("heading", { name: "Connect your first gateway server" })).toBeVisible();
+    expect(Boolean(screen.queryByRole("button", { name: "Register a server" }))).toBe(canManageEnvironment);
+    await user.click(screen.getByRole("tab", { name: "MCP servers" }));
+    expect(await screen.findByRole("rowheader", { name: /^Support MCP/ })).toBeVisible();
+    expect(Boolean(screen.queryByRole("button", { name: "Approve Support MCP" }))).toBe(canManageEnvironment);
+    await user.click(screen.getByRole("tab", { name: "Add-ons" }));
+    await user.click(await screen.findByRole("button", { name: `${version.manifest_digest.slice(0, 24)}…` }));
+    expect(await screen.findByText("No findings from this scan.")).toBeVisible();
+    expect(Boolean(screen.queryByRole("button", { name: "Approve version" }))).toBe(canManageEnvironment);
+  }, 15_000);
+
   it("reads Endpoint usage only from the authenticated Tools & MCP tab and retains the active Environment", async () => {
     window.history.replaceState({}, "", "/inventory/tools");
     const requests: Request[] = [];
