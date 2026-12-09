@@ -561,6 +561,7 @@ func capabilitiesForPermissions(permissions []string) []string {
 		switch permission {
 		case "view":
 			capabilities = append(capabilities, "inventory.read", "scope.switch", "policies.read", "integrations.read", "sensors.read", "security-agents.read", "findings.read", "attack-paths.read", "red-team.read", "recovery.read", "administration.read", "system.read")
+			capabilities = append(capabilities, "gateway.read")
 		case "manage_workflows":
 			capabilities = append(capabilities, "inventory.write", "policies.write", "integrations.write", "sensors.write", "security-agents.write")
 		case "manage_findings":

@@ -124,7 +124,7 @@ function ProductionRouteSurface({ path, location, navigate, plan, salesURL }: {
   if (path === "/policies") return <ProductionPoliciesView key={`${queryScopeKey}/${queryGeneration}/${selected?.id ?? "all"}`} initialPolicy={selected?.kind === "policy_draft" ? selected.id : undefined} initialAgent={selected?.kind === "purpose" ? selected.id : undefined} canWrite={session.hasCapability("policies.write")} />;
   if (path === "/protect/guardrails") {
     const initialSection = new URL(location, "https://zasp.invalid").searchParams.get("tab") === "calibration" ? "calibration" : "rules";
-    return <ProductionGuardrailsView key={`${session.principal.id}/${session.organizationID}/${session.workspaceID}/${session.environmentID}/${queryGeneration}/${initialSection}`} initialSection={initialSection} canWrite={session.hasCapability("policies.write")} onNavigate={navigate} />;
+    return <ProductionGuardrailsView key={`${session.principal.id}/${session.organizationID}/${session.workspaceID}/${session.environmentID}/${queryGeneration}/${initialSection}`} initialSection={initialSection} canWrite={session.hasCapability("policies.write")} canReadGateway={session.hasCapability("gateway.read")} onNavigate={navigate} />;
   }
   if (path === "/connectors") return <ProductionIntegrationsView location={location} canWrite={session.hasCapability("integrations.write")} navigate={navigate} plan={plan.data} />;
   if (path === "/integrations/sensors") return <ProductionSensorSurface startDeviceFleet={location === deviceFleetLocation} startEnrollment={location === enrollSensorLocation} canManagePolicy={session.permissions.includes("manage_workflows")} canWrite={session.hasCapability("sensors.write")} fresh={session.isFreshAuthenticated} onReauthenticate={session.reauthenticate} />;
@@ -159,7 +159,7 @@ function ProductionRouteSurface({ path, location, navigate, plan, salesURL }: {
     getScopeStaleGeneration,
   }} />;
   }
-  return <ProductionAgentSecurityView path={path} onNavigate={navigate} canWrite={session.hasCapability("inventory.write")} plan={plan.data} />;
+  return <ProductionAgentSecurityView path={path} onNavigate={navigate} canWrite={session.hasCapability("inventory.write")} canReadGateway={session.hasCapability("gateway.read")} plan={plan.data} />;
 }
 
 function IdentityAdministration({ client, session, plan }: { client: APIClient; session: SessionContextValue; plan: ReturnType<typeof useOrganizationPlan>["data"] }) {

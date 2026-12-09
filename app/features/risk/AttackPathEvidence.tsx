@@ -37,9 +37,9 @@ export function AttackPathEvidence({ path, nodes, read, showDetails = true, ...n
     {read ? <RelationshipExplorer read={read} rootID={path.entry_id} rootLabel={steps[0].label} focus={{ nodes: steps, edges }} {...navigation} /> :
       <><EvidenceGraph label="Attack path" nodes={steps} edges={edges} selectedID={selected} onSelect={setSelected} />
         <p aria-live="polite"><span className="label">Selected object</span> <code>{selected}</code></p></>}
-    {showDetails && path.evidence_ids.length > 0 && <details className="risk-detail-disclosure">
+    {showDetails && path.evidence_ids.length > 0 && <details className="evidence-disclosure">
       <summary>Path evidence ({path.evidence_ids.length})</summary>
-      <ul>{path.evidence_ids.map(id => <li key={id}><code>{id}</code></li>)}</ul>
+      <ul className="evidence-disclosure__items">{path.evidence_ids.map(id => <li key={id}><code>{id}</code></li>)}</ul>
     </details>}
   </>;
 }

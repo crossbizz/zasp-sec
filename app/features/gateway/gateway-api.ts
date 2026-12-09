@@ -3,6 +3,7 @@ import {
   decodeGatewayDecisionPage, decodeGatewayPolicy, decodeMCPGatewayServer, decodeMCPGatewayServerList,
   type GatewayDecisionPage, type GatewayPolicy, type GatewayPolicyInput, type MCPGatewayServer, type MCPGatewayServerInput, type MCPGatewayServerList,
 } from "../../../apps/web/api/gateway-decoders";
+import { readVersionedPolicy } from "../../../apps/web/api/versioned-policy";
 import { createWorkflowMutationAttempt } from "../workflows/api";
 
 // The hosted gateway of the current Environment:
@@ -51,18 +52,15 @@ export function newGatewayServerID(): string {
   return `pid_${crypto.randomUUID()}`;
 }
 
-function versionedPolicy(result: { data?: unknown; error?: unknown; response: Response }): GatewayPolicy {
-  const policy = requireAPIData(result, decodeGatewayPolicy);
-  if (result.response.headers.get("ETag") !== `"${policy.version}"` || result.response.headers.get("Cache-Control") !== "no-store") throw new APITransportError("invalid_response", "Gateway policy returned invalid version metadata");
-  return policy;
-}
-
-export function createGatewayAPI(client: APIClient): GatewayAPI {
+export function createGatewayAPI(client: APIClient, environmentID?: string): GatewayAPI {
   return {
-    async getPolicy(signal) { return versionedPolicy(await client.GET("/api/v1/gateway/policy", { signal })); },
+    async getPolicy(signal) { return readVersionedPolicy(await client.GET("/api/v1/gateway/policy", { signal }), decodeGatewayPolicy, environmentID); },
     async savePolicy(input, version) {
       try {
-        const saved = versionedPolicy(await client.PUT("/api/v1/gateway/policy", { params: { header: mutationHeaders(version) }, body: { unapproved_servers: input.unapproved_servers, denied_tool_risks: [...input.denied_tool_risks], requests_per_minute: input.requests_per_minute } }));
+        const saved = readVersionedPolicy(await client.PUT("/api/v1/gateway/policy", {
+          params: { header: mutationHeaders(version) },
+          body: { unapproved_servers: input.unapproved_servers, denied_tool_risks: [...input.denied_tool_risks], requests_per_minute: input.requests_per_minute },
+        }), decodeGatewayPolicy, environmentID);
         // A save makes exactly the next version, with what was sent.
         if (saved.version !== version + 1 || saved.unapproved_servers !== input.unapproved_servers || saved.requests_per_minute !== input.requests_per_minute ||
           [...saved.denied_tool_risks].sort().join() !== [...input.denied_tool_risks].sort().join()) throw new APITransportError("invalid_response", "Gateway policy save returned a different policy");

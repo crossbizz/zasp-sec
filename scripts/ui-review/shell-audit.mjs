@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fixture, fixtureStatus } from './fixtures.mjs';
+import { fixture, fixtureStatus, id } from './fixtures.mjs';
 
 export async function assertBluePrimaryAction(action, description) {
   await action.waitFor();
@@ -9,6 +9,44 @@ export async function assertBluePrimaryAction(action, description) {
   });
   assert.deepEqual(colors, { backgroundColor: 'rgb(0, 100, 237)', color: 'rgb(255, 255, 255)' },
     `${description} should have a blue fill and white label`);
+}
+
+export async function reviewEvidenceDisclosures(page) {
+  await page.getByRole('button', { name: 'Open Public tool access', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Public tool access', exact: true });
+  await drawer.getByRole('tab', { name: 'Relationships', exact: true }).click();
+  const panel = drawer.getByRole('tabpanel', { name: 'Relationships', exact: true });
+  const coverage = panel.locator('summary').filter({ hasText: /^Connector coverage \(2\)$/ });
+  const evidence = panel.locator('summary').filter({ hasText: /^Path evidence \(1\)$/ });
+  const measure = summary => summary.evaluate(node => {
+    const { fontFamily, fontSize, fontWeight, lineHeight, paddingBlockStart, paddingInlineStart, color } = getComputedStyle(node);
+    const { height, width } = node.getBoundingClientRect();
+    return { fontFamily, fontSize, fontWeight, lineHeight, paddingBlockStart, paddingInlineStart, color, height, width };
+  });
+  const styles = await Promise.all([measure(coverage), measure(evidence)]);
+  assert.deepEqual(styles[0], styles[1], 'Peer evidence disclosures must have the same typography and dimensions');
+  assert(parseFloat(styles[0].fontSize) >= 14 && styles[0].height >= 38, 'Evidence disclosure titles must remain readable');
+  for (const [summary, content] of [[coverage, 'Review workspace'], [evidence, id(200)]]) {
+    const detail = summary.locator('..');
+    const item = detail.getByText(content, { exact: true }).first();
+    const isOpen = () => detail.evaluate(node => node.open);
+    const itemIsRendered = () => item.evaluate(node => node.checkVisibility({ contentVisibilityAuto: true }));
+    assert.equal(await isOpen(), false, 'Evidence starts collapsed');
+    assert.equal(await itemIsRendered(), false, 'Collapsed evidence is hidden');
+    await summary.focus();
+    assert(await summary.evaluate(node => node === document.activeElement), 'Evidence summary must accept keyboard focus');
+    await page.keyboard.press('Enter');
+    assert.equal(await isOpen(), true, 'Enter expands the focused evidence');
+    assert.equal(await itemIsRendered(), true, 'Expanded evidence is visible');
+    assert(await detail.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'Expanded evidence must fit the drawer');
+    assert(await summary.evaluate(node => node === document.activeElement), 'Evidence summary must keep keyboard focus');
+    await page.keyboard.press('Enter');
+    assert.equal(await isOpen(), false, 'Enter collapses the focused evidence');
+    assert.equal(await itemIsRendered(), false, 'Collapsed evidence is hidden');
+  }
+  await page.keyboard.press('Escape');
+  await drawer.waitFor({ state: 'detached' });
+  return styles[0];
 }
 
 export async function inspectLayout(page, routes) {

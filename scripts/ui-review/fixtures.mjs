@@ -8,7 +8,7 @@ const reviewCatalogs = readdirSync(catalogDirectory).filter(file => file.endsWit
 export const id = n => `pid_${String(n).padStart(8, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const pageOf = items => ({ items, page_info: { has_more: false, next_cursor: null } });
 const at = '2026-11-15T12:00:00Z';
-const capabilities = ['inventory.read','inventory.write','findings.read','attack-paths.read','compliance.read','compliance.exports','red-team.read','policies.read','policies.write','security-agents.read','sessions.read','audit.read','integrations.read','integrations.write','sensors.read','sensors.write','security-agents.catalog.read','security-agents.write','security-agents.controls.manage','data-controls.manage','identity.manage','api-access.manage','organization.plan.read','recovery.read','system.read'];
+const capabilities = ['inventory.read','inventory.write','findings.read','attack-paths.read','compliance.read','compliance.exports','red-team.read','policies.read','policies.write','gateway.read','security-agents.read','sessions.read','audit.read','integrations.read','integrations.write','sensors.read','sensors.write','security-agents.catalog.read','security-agents.write','security-agents.controls.manage','data-controls.manage','identity.manage','api-access.manage','organization.plan.read','recovery.read','system.read'];
 export const bootstrap = { principal: { id: id(4), organization_id: id(1), organization_reference: 'organization-ui-review', member_reference: 'member-ui-review', role: 'security_admin', active: true }, organization_id: id(1), workspace_id: id(2), environment_id: id(3), permissions: ['view','view_audit','view_compliance','manage_workflows','revoke_sessions'], capabilities, csrf_token: 'c'.repeat(32), fresh_auth_expires_at: '2099-01-01T00:00:00Z', correlation_id: id(4) };
 const organizationPlan = {
   organization_id: bootstrap.organization_id, tier: 'enterprise', status: 'active',
@@ -63,6 +63,19 @@ const riskExceptionFinding = {
   }],
 };
 const attackPath = { id: id(310), entry_id: id(100), sink_id: id(101), node_ids: [id(100), id(101)], state: 'verified', evidence_ids: [id(200)], blocked_edge: -1, version: 1, created_at: at, updated_at: at };
+function reviewRelationshipGraph(query) {
+  const root = query.get('root_id'), direction = query.get('direction'), state = query.get('state');
+  const source = inventory('agent')[0], destination = inventory('identity')[1];
+  const outgoing = root === source.id && direction !== 'incoming';
+  const incoming = root === destination.id && direction !== 'outgoing';
+  const receipt = { provider: 'aws', capability: 'discovery', integration_id: id(400), authority_scope: 'Review workspace', coverage: 'complete', checked_at: at, record_id: id(210) };
+  const items = (outgoing || incoming) && (!state || state === 'present') ? [{
+    ...receipt, id: id(211), from_id: source.id, from: source, to_id: destination.id, to: destination,
+    type: 'uses_identity', evidence_kind: 'configured', state: 'present', observed_at: at, history: [],
+  }] : [];
+  const coverage = [source.id, destination.id].includes(root) ? [{ ...receipt, entity_id: root }] : [];
+  return { ...pageOf(items), total_count: items.length, coverage };
+}
 const reviewDevice = {
   id: id(701), cohort: 'Support-pilot', state: 'active', version: 1, credential_generation: 1,
   last_seen: at, connection: 'stale', policy_revision: 3, reported_policy_revision: 3,
@@ -200,6 +213,7 @@ export function fixture(url, fallback) {
   if (/^agents\/[^/]+\/access$/.test(path)) return { agent_id: path.split('/')[1], ai_actions: null, mcp_servers: [], data_stores: [], skills: [], tools: [], tool_kinds: [] };
   if (path === `agents/${id(100)}/capabilities`) return pageOf([{agent_id:id(100),target_id:id(101),target_kind:'identity',
     category:'identity_assume',outcome:'assume',state:'blocked',reachable:true,evidence_ids:[id(200)]}]);
+  if (path === 'relationship-graph') return reviewRelationshipGraph(url.searchParams);
   if (path === `agents/${id(100)}/relationships`) return pageOf([{id:id(210),from_id:id(100),to_id:id(101),type:'uses_identity',evidence_id:id(200)}]);
   if (path === `agents/${id(100)}/sessions`) return pageOf([{id:id(211),agent_id:id(100),started_at:at}]);
   if (path === `agents/${id(100)}/purpose`) return { agent_id: id(100), revision: 2, allowed_tool_ids: [inventory('tool')[0].id], updated_at: at };

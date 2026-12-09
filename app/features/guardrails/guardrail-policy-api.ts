@@ -1,5 +1,6 @@
-import { APIProductError, APITransportError, requireAPIData, type APIClient } from "../../../apps/web/api/client";
+import { APIProductError, APITransportError, type APIClient } from "../../../apps/web/api/client";
 import { decodeGuardrailPolicy, type GuardrailMode, type GuardrailPolicy } from "../../../apps/web/api/decoders";
+import { readVersionedPolicy } from "../../../apps/web/api/versioned-policy";
 import { createWorkflowMutationAttempt } from "../workflows/api";
 
 // The guardrail policy of the current Environment:
@@ -16,28 +17,25 @@ export type GuardrailPolicyAPI = Readonly<{
   savePolicy(rules: Readonly<Record<string, GuardrailMode>>, version: number): Promise<GuardrailPolicy>;
 }>;
 
-function versioned(result: { data?: unknown; error?: unknown; response: Response }): GuardrailPolicy {
-  const policy = requireAPIData(result, decodeGuardrailPolicy);
-  if (result.response.headers.get("ETag") !== `"${policy.version}"` || result.response.headers.get("Cache-Control") !== "no-store") throw new APITransportError("invalid_response", "Guardrail policy returned invalid version metadata");
-  return policy;
-}
-
-export function createGuardrailPolicyAPI(client: APIClient): GuardrailPolicyAPI {
+export function createGuardrailPolicyAPI(client: APIClient, environmentID?: string): GuardrailPolicyAPI {
   return {
     async getPolicy(signal) {
-      return versioned(await client.GET("/api/v1/guardrails/policy", { signal }));
+      return readVersionedPolicy(await client.GET("/api/v1/guardrails/policy", { signal }), decodeGuardrailPolicy, environmentID);
     },
     async savePolicy(rules, version) {
       try {
-        const saved = versioned(await client.PUT("/api/v1/guardrails/policy", {
+        const saved = readVersionedPolicy(await client.PUT("/api/v1/guardrails/policy", {
           params: { header: { "Idempotency-Key": createWorkflowMutationAttempt().idempotencyKey, "If-Match": `"${version}"` } as { "Idempotency-Key": string; "If-Match": string } },
           body: { rules: { ...rules } },
-        }));
+        }), decodeGuardrailPolicy, environmentID);
         // A save makes exactly the next version, with the modes that were sent.
         if (saved.version !== version + 1 || saved.rules.some((rule) => rules[rule.id] !== undefined && rules[rule.id] !== rule.mode)) throw new APITransportError("invalid_response", "Guardrail policy save returned a different policy");
         return saved;
       } catch (error) {
-        if (error instanceof APIProductError && (error.status === 409 || error.status === 412)) throw new GuardrailPolicyConflict();
+        if (error instanceof APIProductError && (error.status === 412 ||
+            error.status === 409 && (error.product.code === "operation_conflict" || error.product.code === "version_conflict"))) {
+          throw new GuardrailPolicyConflict();
+        }
         throw error;
       }
     },
