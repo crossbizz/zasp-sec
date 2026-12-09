@@ -397,6 +397,7 @@ source worker services/platform/connectors/githubdiscovery/agent_project.go
 source worker services/platform/connectors/githubdiscovery/betterleaks_assessment.go
 source worker services/platform/connectors/githubdiscovery/collection.go
 source worker services/platform/connectors/githubdiscovery/collection_api.go
+source worker services/platform/connectors/githubdiscovery/credential_files.go
 source worker services/platform/connectors/githubdiscovery/installation_delivery.go
 source worker services/platform/connectors/githubdiscovery/native_assessment_siteworker.go
 source worker services/platform/connectors/githubdiscovery/native_assessment_types.go
