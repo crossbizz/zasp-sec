@@ -124,7 +124,7 @@ describe("Guardrails page", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   });
 
-  it("lets the user copy the support reference for a provider failure", async () => {
+  it("reveals the support reference for a provider failure", async () => {
     const issue = new APIProductError(503, { code: "provider_unavailable", message: "Provider unavailable", correlation_id: environmentID, retryable: true });
     show({ getPolicy: async () => { throw issue; }, savePolicy: vi.fn() });
     const alert = await screen.findByRole("alert");
@@ -255,6 +255,8 @@ describe("guardrail policy API", () => {
     await expect(api.savePolicy({ "pii.email": "off" }, 0)).rejects.toThrow();
     PUT.mockResolvedValueOnce(response(409, { code: "operation_conflict", message: "Conflict", retryable: false, correlation_id: "pid_90000001-0000-4000-8000-000000000001" }));
     await expect(api.savePolicy({ "pii.email": "off" }, 0)).rejects.toBeInstanceOf(GuardrailPolicyConflict);
+    PUT.mockResolvedValueOnce(response(409, { code: "scope_stale", message: "Session scope changed; rebootstrap required", retryable: true, correlation_id: environmentID }));
+    await expect(api.savePolicy({ "pii.email": "off" }, 0)).rejects.toMatchObject({ product: { code: "scope_stale" } });
   });
 
   it("reads and saves compressed policies using a strong write precondition", async () => {
