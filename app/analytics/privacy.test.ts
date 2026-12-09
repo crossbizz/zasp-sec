@@ -46,6 +46,27 @@ describe("PostHog data boundary", () => {
     }
   });
 
+  it("allows country lookup only for Zasp Cloud feature views and preserves the event allowlist", () => {
+    const event = {
+      uuid,
+      event: "feature_viewed",
+      properties: { feature: "/inventory/tools", $ip: "192.0.2.1", $host: "customer.example", $geoip_country_code: "ZZ" },
+    };
+    expect(filterCapture(event, config, "https://app.zasp.dev")?.properties).toEqual({
+      token: config.token, distinct_id: distinctId, feature: "/inventory/tools", $host: "app.zasp.dev",
+      $geoip_disable: false, $process_person_profile: true,
+    });
+    const privateView = filterCapture(event, config, "https://self-hosted.example");
+    expect(privateView?.properties.$geoip_disable).toBe(true);
+    expect(privateView?.properties).not.toHaveProperty("$host");
+
+    const interaction = filterCapture({
+      ...event, event: "console_interaction",
+      properties: { feature: "/inventory/tools", interaction: "tools_section_viewed", detail: "addons" },
+    }, config, "https://app.zasp.dev");
+    expect(interaction?.properties).toMatchObject({ $host: "app.zasp.dev", $geoip_disable: true });
+  });
+
   it("removes error messages and redacts replay URLs while discarding captured requests", () => {
     const error = new TypeError("customer API key secret");
     error.stack = "TypeError: secret\n at app (https://app.zasp.test/assets/index-DeAdBeEf.js:205:5)\n at user (https://app.zasp.test/api/v1/resource?key=secret:9:5)";

@@ -14,6 +14,17 @@ type operationTelemetry interface {
 	TryTrackOperation(domain.Scope, domain.ProductID, producttelemetry.Operation)
 }
 
+const analyticsConsentCookie = "zasp_analytics_consent"
+
+func browserAnalyticsAllowed(request *http.Request, tracker any) bool {
+	policy, ok := tracker.(interface{ RequiresBrowserAnalyticsConsent() bool })
+	if !ok || !policy.RequiresBrowserAnalyticsConsent() {
+		return true
+	}
+	preferences := request.CookiesNamed(analyticsConsentCookie)
+	return len(preferences) == 1 && preferences[0].Value == "accepted"
+}
+
 type operationCapture struct {
 	http.ResponseWriter
 	tracker   operationTelemetry
@@ -44,6 +55,9 @@ func newOperationCapture(writer http.ResponseWriter, request *http.Request, oper
 	var surface string
 	switch identity.CredentialKind {
 	case CredentialBrowserSession:
+		if !browserAnalyticsAllowed(request, tracker) {
+			return nil
+		}
 		surface = "web"
 	case CredentialBearerToken:
 		surface = "api"

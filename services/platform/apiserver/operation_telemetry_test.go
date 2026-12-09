@@ -13,10 +13,16 @@ import (
 )
 
 type operationTelemetryRecorder struct {
-	operations []producttelemetry.Operation
+	operations     []producttelemetry.Operation
+	workflows      []producttelemetry.Event
+	requireConsent bool
 }
 
-func (*operationTelemetryRecorder) TryTrack(domain.Scope, producttelemetry.Event) {}
+func (r *operationTelemetryRecorder) TryTrack(_ domain.Scope, event producttelemetry.Event) {
+	r.workflows = append(r.workflows, event)
+}
+
+func (r *operationTelemetryRecorder) RequiresBrowserAnalyticsConsent() bool { return r.requireConsent }
 
 func (r *operationTelemetryRecorder) TryTrackOperation(_ domain.Scope, _ domain.ProductID, operation producttelemetry.Operation) {
 	r.operations = append(r.operations, operation)
@@ -82,6 +88,52 @@ func TestProductRouterTracksAuthenticatedOperationOutcomes(t *testing.T) {
 		if got.Name != "listFindings" || got.Method != http.MethodGet || got.Surface != want.surface || got.Status != want.status || got.Duration < 0 {
 			t.Fatalf("operation = %#v, wanted %v", got, want)
 		}
+	}
+}
+
+func TestBrowserAnalyticsConsentControlsWebOperationAndWorkflowEvents(t *testing.T) {
+	recorder := &operationTelemetryRecorder{requireConsent: true}
+	deps := auditExportCompositionDependencies()
+	deps.WorkflowTelemetry = recorder
+	deps.Risk = newRiskTestHandler(t, &riskRepositoryStub{finding: fixtureRiskFinding()})
+	router, err := NewComposition(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := fixtureRequestIdentity(t)
+	server := newTestMiddleware(t, router, func(context.Context, Credential) (RequestIdentity, error) { return identity, nil })
+	for _, tc := range []struct {
+		name       string
+		cookies    []string
+		api        bool
+		operations int
+		workflows  int
+	}{
+		{name: "undecided"},
+		{name: "declined", cookies: []string{"declined"}},
+		{name: "unrecognized", cookies: []string{"true"}},
+		{name: "ambiguous", cookies: []string{"accepted", "declined"}},
+		{name: "accepted", cookies: []string{"accepted"}, operations: 1, workflows: 1},
+		{name: "API token", api: true, operations: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder.operations, recorder.workflows = nil, nil
+			r := httptest.NewRequest(http.MethodGet, "https://app.zasp.test/api/v1/findings/"+riskFindingID, nil)
+			if tc.api {
+				r.Header.Set("Authorization", "Bearer fixture-operator-token")
+			} else {
+				r.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: "fixture-session"})
+				r.Header.Set(expectedScopeHeader, expectedScopeValue(identity.Scope))
+			}
+			for _, value := range tc.cookies {
+				r.AddCookie(&http.Cookie{Name: "zasp_analytics_consent", Value: value})
+			}
+			w := httptest.NewRecorder()
+			server.ServeHTTP(w, r)
+			if w.Code != http.StatusOK || len(recorder.operations) != tc.operations || len(recorder.workflows) != tc.workflows {
+				t.Fatalf("HTTP %d, tracked %d operations and %d workflows, want 200, %d and %d", w.Code, len(recorder.operations), len(recorder.workflows), tc.operations, tc.workflows)
+			}
+		})
 	}
 }
 

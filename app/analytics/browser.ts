@@ -9,16 +9,22 @@ import {
 
 export type { ConsoleInteraction } from "./privacy";
 
+type ConsentChoice = "accepted" | "declined";
+const consentCookie = "zasp_analytics_consent";
+const consentMaxAge = 60 * 60 * 24 * 180;
+
 let config: AnalyticsConfig | null = null;
 let sdk: PostHog | undefined;
 let initializedProject: Pick<AnalyticsConfig, "token" | "host"> | undefined;
 let active: AnalyticsConfig | undefined;
-let pending: AnalyticsConfig | undefined;
+let pending: object | undefined;
 let feature: ConsoleFeature | null = null;
 let lastFeature: ConsoleFeature | null = null;
 let unsubscribeFlags: (() => void) | undefined;
 let flagValue: boolean | undefined;
+let declinedInMemory = false;
 const flagListeners = new Set<() => void>();
+const consentListeners = new Set<() => void>();
 
 // Only the static header and navigation can enter a replay. Portals, search,
 // scope selectors, account controls, and all product content are blocked.
@@ -34,6 +40,72 @@ function onAuthenticationPage() {
   if (typeof window === "undefined") return false;
   const pathname = window.location.pathname.replace(/\/$/, "");
   return pathname === "/sign-in" || pathname === "/sign-up" || pathname === "/auth" || pathname.startsWith("/auth/");
+}
+
+function savedConsent() {
+  if (typeof document === "undefined") return;
+  try {
+    const cookies = document.cookie.split(";").map(cookie => cookie.trim())
+      .filter(cookie => cookie.startsWith(consentCookie + "="));
+    if (cookies.length !== 1) return;
+    const choice = cookies[0].slice(consentCookie.length + 1);
+    if (choice === "accepted" || choice === "declined") return choice;
+  } catch {
+    return;
+  }
+}
+
+function hasAnalyticsConsent() {
+  return !declinedInMemory && savedConsent() === "accepted";
+}
+
+export function getConsoleAnalyticsConsent() {
+  if (!config) return "unavailable";
+  return declinedInMemory ? "declined" : savedConsent() ?? "undecided";
+}
+
+function notifyConsentListeners() {
+  for (const listener of consentListeners) listener();
+}
+
+function refreshConsent() {
+  if (hasAnalyticsConsent()) {
+    startIfReady();
+  } else if (active || pending) {
+    const wasActive = active !== undefined;
+    deactivate();
+    if (wasActive) sdk?.reset({ resetDeviceID: true });
+  }
+  notifyConsentListeners();
+}
+
+export function subscribeToConsoleAnalyticsConsent(listener: () => void) {
+  if (consentListeners.size === 0) {
+    window.addEventListener("focus", refreshConsent);
+    document.addEventListener("visibilitychange", refreshConsent);
+  }
+  consentListeners.add(listener);
+  return () => {
+    consentListeners.delete(listener);
+    if (consentListeners.size === 0) {
+      window.removeEventListener("focus", refreshConsent);
+      document.removeEventListener("visibilitychange", refreshConsent);
+    }
+  };
+}
+
+export function setConsoleAnalyticsConsent(choice: ConsentChoice) {
+  if (!config || onAuthenticationPage()) return false;
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  try {
+    document.cookie = consentCookie + "=" + choice + "; Path=/; SameSite=Lax; Max-Age=" + consentMaxAge + secure;
+  } catch {
+    // The browser can deny cookie writes. A refusal still applies in this tab.
+  }
+  const saved = savedConsent() === choice;
+  declinedInMemory = !saved && (choice === "declined" || declinedInMemory);
+  refreshConsent();
+  return saved;
 }
 
 function setFlagValue(value: boolean | undefined) {
@@ -52,7 +124,7 @@ export function getConsoleFlag(key: ConsoleFeatureFlag): boolean | undefined {
 }
 
 export function recordConsoleFlagExposure(key: ConsoleFeatureFlag) {
-  if (active?.featureFlags && !onAuthenticationPage() && getConsoleFlag(key) !== undefined) sdk?.getFeatureFlag(key);
+  if (active?.featureFlags && hasAnalyticsConsent() && !onAuthenticationPage() && getConsoleFlag(key) !== undefined) sdk?.getFeatureFlag(key);
 }
 
 function sdkConfig(settings: AnalyticsConfig): Partial<PostHogConfig> {
@@ -85,7 +157,9 @@ function sdkConfig(settings: AnalyticsConfig): Partial<PostHogConfig> {
     disable_session_recording: settings.replaySampleRate === 0,
     request_batching: false,
     get_current_url: () => feature ? "https://zasp.invalid" + feature : "https://zasp.invalid",
-    before_send: (event) => active && feature && !onAuthenticationPage() ? filterCapture(event, active) : null,
+    before_send: (event) => active && feature && hasAnalyticsConsent() && !onAuthenticationPage()
+      ? filterCapture(event, active, window.location.origin)
+      : null,
     session_recording: {
       sampleRate: settings.replaySampleRate,
       blockSelector: replayBlockSelector,
@@ -104,7 +178,7 @@ function sdkConfig(settings: AnalyticsConfig): Partial<PostHogConfig> {
       recordBody: false,
       compress_events: false,
       maskCapturedNetworkRequestFn: (request) => {
-        if (onAuthenticationPage()) return null;
+        if (!hasAnalyticsConsent() || onAuthenticationPage()) return null;
         const result = maskReplayRequest(request, window.location.origin);
         return result ? { duration: 0, entryType: "", startTime: 0, ...result } : null;
       },
@@ -113,7 +187,7 @@ function sdkConfig(settings: AnalyticsConfig): Partial<PostHogConfig> {
 }
 
 function recordException(source: ExceptionSource, reason: unknown) {
-  if (!active?.errorTracking || !feature || !sdk || onAuthenticationPage()) return;
+  if (!active?.errorTracking || !feature || !sdk || !hasAnalyticsConsent() || onAuthenticationPage()) return;
   const error = safeException(source, reason, window.location.origin);
   const sanitized = new Error("Console error");
   sanitized.name = error.type;
@@ -130,7 +204,7 @@ function onUnhandledRejection(event: PromiseRejectionEvent) {
 }
 
 function captureFeature() {
-  if (!active || !sdk || !feature || lastFeature === feature) return;
+  if (!active || !sdk || !feature || lastFeature === feature || !hasAnalyticsConsent()) return;
   lastFeature = feature;
   sdk.capture("feature_viewed", { feature });
 }
@@ -149,11 +223,12 @@ function deactivate() {
 }
 
 async function activate(settings: AnalyticsConfig) {
-  pending = settings;
+  const attempt = {};
+  pending = attempt;
   try {
     if (settings.replaySampleRate > 0) await import("posthog-js/dist/posthog-recorder");
     const { default: posthog } = await import("posthog-js/dist/module.no-external");
-    if (pending !== settings || config !== settings || !feature || onAuthenticationPage()) return;
+    if (pending !== attempt || config !== settings || !feature || !hasAnalyticsConsent() || onAuthenticationPage()) return;
     // The server cannot retarget the existing SDK instance to another project
     // while this document is open. A new document starts with fresh settings.
     if (initializedProject && (initializedProject.host !== settings.host || initializedProject.token !== settings.token)) return;
@@ -170,7 +245,7 @@ async function activate(settings: AnalyticsConfig) {
     active = settings;
     if (settings.featureFlags) {
       unsubscribeFlags = sdk.onFeatureFlags((_flags, _variants, context) => {
-        if (active !== settings || context?.errorsLoading) return;
+        if (active !== settings || !hasAnalyticsConsent() || context?.errorsLoading) return;
         const value = sdk?.getFeatureFlag(OVERVIEW_SETUP_GUIDE, { send_event: false });
         setFlagValue(typeof value === "boolean" ? value : undefined);
       });
@@ -181,14 +256,14 @@ async function activate(settings: AnalyticsConfig) {
     }
     captureFeature();
   } catch {
-    if (pending === settings) deactivate();
+    if (pending === attempt) deactivate();
   } finally {
-    if (pending === settings) pending = undefined;
+    if (pending === attempt) pending = undefined;
   }
 }
 
 function startIfReady() {
-  if (config && feature && !active && !pending && !onAuthenticationPage()) void activate(config);
+  if (config && feature && !active && !pending && hasAnalyticsConsent() && !onAuthenticationPage()) void activate(config);
 }
 
 export function setConsoleAnalyticsSession(header: string | null) {
@@ -200,6 +275,7 @@ export function setConsoleAnalyticsSession(header: string | null) {
   if (!next || (config && config.distinctId !== next.distinctId)) feature = null;
   config = next;
   startIfReady();
+  notifyConsentListeners();
 }
 
 export function setConsoleFeature(next: ConsoleFeature | null) {
@@ -215,5 +291,7 @@ export function setConsoleFeature(next: ConsoleFeature | null) {
 }
 
 export function captureConsoleInteraction(interaction: ConsoleInteraction, detail: string) {
-  if (active && feature && !onAuthenticationPage()) sdk?.capture("console_interaction", { feature, interaction, detail });
+  if (active && feature && hasAnalyticsConsent() && !onAuthenticationPage()) {
+    sdk?.capture("console_interaction", { feature, interaction, detail });
+  }
 }

@@ -86,8 +86,12 @@ func NewPostHogWithOptions(endpoint, projectKey string, options PostHogOptions) 
 	return p, nil
 }
 
+func (p *PostHog) RequiresBrowserAnalyticsConsent() bool {
+	return p != nil && p.options.BrowserEnabled
+}
+
 func (p *PostHog) BrowserConfig(scope domain.Scope, principal domain.ProductID) (BrowserConfig, bool) {
-	if p == nil || !p.options.BrowserEnabled {
+	if !p.RequiresBrowserAnalyticsConsent() {
 		return BrowserConfig{}, false
 	}
 	id := p.distinctPrincipal(scope, principal)
