@@ -39,7 +39,10 @@ function mutationHeaders(version: number): MutationHeaders {
 }
 
 function conflict(error: unknown): never {
-  if (error instanceof APIProductError && (error.status === 409 || error.status === 412)) throw new GatewayConflict();
+  if (error instanceof APIProductError && (error.status === 412 ||
+      error.status === 409 && (error.product.code === "operation_conflict" || error.product.code === "version_conflict"))) {
+    throw new GatewayConflict();
+  }
   throw error;
 }
 

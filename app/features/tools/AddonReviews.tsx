@@ -3,7 +3,7 @@ import { Time } from "../../components/time";
 
 import { CLIReleaseDownloads } from "./CLIReleaseDownloads";
 import { AddonScanReceipt } from "./AddonScanReceipt";
-import type { ScanTarget } from "../../domain/addon-links";
+import { addonReceiptLookupPath, type ScanTarget } from "../../domain/addon-links";
 import { InventoryReview } from "../agents/InventoryReview";
 import { DeploymentReviews } from "./DeploymentReviews";
 import { AddonInstallations } from "./AddonInstallations";
@@ -21,6 +21,7 @@ import { frameworkNames, type CatalogFramework } from "../../../apps/web/api/fra
 import { useOptionalSession } from "../../auth/SessionProvider";
 import { useAPI } from "../../api/APIProvider";
 import { useAPIQuery } from "../../api/query";
+import { CopyableCode } from "../../components/CopyableCode";
 import { Button, Card } from "../../components/ui";
 import "./local-scan-help.css";
 
@@ -39,33 +40,69 @@ export function addonFromSearch(search: string) {
   return ids.length === 1 && addonID.test(ids[0]) ? ids[0] : "";
 }
 
-export function LocalScanHelp() {
+export function LocalScanHelp({ onNavigate }: { onNavigate?(path: string): void } = {}) {
   const session = useOptionalSession();
-  const environment = session?.status === "authenticated" ? session.environmentID : "ENV_ID";
-  const cli = "cmd/zaspctl/zaspctl";
+  const environmentID = session?.status === "authenticated" ? session.environmentID : "";
+  const environment = addonID.exec(environmentID)?.[0] === environmentID ? environmentID : null;
+  const canShare = environment && session?.hasCapability("addon-scans.share");
+  const canFindReceipt = session?.status === "authenticated" && session.hasCapability("inventory.read");
+  const scan = 'zaspctl addons scan "./path/to/skill" --local';
+  const submit = `zaspctl addons submit scan.json --mode findings-only --environment ${environment}`;
   return (
     <details className="local-scan-help">
       <summary>Scan this device</summary>
-      <CLIReleaseDownloads />
-      <p>
-        From a Zasp source checkout, build the local scanner with Go 1.26. Scan
-        a selected project or skill directory without signing in.
-      </p>
-      <pre>
-        <code>
-          {
-            "go build -C cmd/zaspctl -o ./zaspctl .\ncmd/zaspctl/zaspctl addons inventory --local --project .\ncmd/zaspctl/zaspctl addons scan .claude/skills/ticket-helper --local --json > scan.json"
-          }
-        </code>
-      </pre>
-      <p>
-        Local scans keep source and findings on this device. Preview the fields
-        before sharing a report with an Environment.
-      </p>
-      <pre><code>{`${cli} addons submit scan.json --mode findings-only --environment ${environment} --dry-run`}</code></pre>
-      <p>To share the previewed findings, set <code>ZASP_API_URL</code> to your deployment’s HTTPS origin. Sign in, confirm the Environment and terminal code in the browser, then submit.</p>
-      <pre><code>{`${cli} auth login --environment ${environment}\n${cli} addons submit scan.json --mode findings-only --environment ${environment}`}</code></pre>
-      <p>Open the link printed by the CLI, or enter its scan ID under Tools &amp; MCP → Add-ons → Find a scan receipt.</p>
+      <div className="local-scan-help__body">
+        <p>Check a skill folder or supported MCP declaration. The scan runs on this device without signing in.</p>
+        <div className="local-scan-help__steps">
+          <details className="local-scan-help__step">
+            <summary>Get zaspctl</summary>
+            <div className="local-scan-help__content">
+              <p>Skip this step if you already have zaspctl on your PATH.</p>
+              <CLIReleaseDownloads />
+            </div>
+          </details>
+          <section className="local-scan-help__step" aria-label="Scan an add-on">
+            <h3>Scan an add-on</h3>
+            <p>In your project’s terminal, replace the example path with the skill folder or MCP declaration you want to check.</p>
+            <CopyableCode label="Local scan" code={scan} copyLabel="Copy scan command" />
+            <details className="local-scan-help__optional">
+              <summary>Find add-ons to scan</summary>
+              <div className="local-scan-help__content">
+                <p>List supported Claude Code and Codex add-ons in your personal, managed, and project folders.</p>
+                <CopyableCode label="Local inventory" code="zaspctl addons inventory --local --harness all --project ." copyLabel="Copy inventory command" />
+              </div>
+            </details>
+          </section>
+          <details className="local-scan-help__step">
+            <summary>Save a report</summary>
+            <div className="local-scan-help__content">
+              <p>Choose your shell and replace the example skill path. These commands save a new <code>scan.json</code> on your device. If that file exists, choose a different name and use it in the preview and sharing steps.</p>
+              <CopyableCode label="macOS or Linux (sh, Bash, or Zsh)" code={`(set -C; ${scan} --json > scan.json)`} copyLabel="Copy macOS or Linux report command" />
+              <CopyableCode label="PowerShell 7" code={`${scan} --json | Out-File -Encoding utf8NoBOM -NoClobber -FilePath scan.json`} copyLabel="Copy PowerShell report command" />
+            </div>
+          </details>
+          <details className="local-scan-help__step">
+            <summary>Share findings (optional)</summary>
+            <div className="local-scan-help__content">
+              {environment && <>
+                <p>Preview what your team would receive. The preview works offline, and source files stay on this device.</p>
+                <CopyableCode label="Preview what would be shared" code={`${submit} --dry-run`} copyLabel="Copy preview command" />
+              </>}
+              {canShare ? <>
+                <p>Set <code>ZASP_API_URL</code> to your deployment’s HTTPS API address. Open the Zasp link from your terminal, confirm the environment, and enter the terminal code to approve access.</p>
+                <CopyableCode label="Sign in from your terminal" code={`zaspctl auth login --environment ${environment}`} copyLabel="Copy sign-in command" />
+                <p>After previewing the report and approving access, share the findings. Open the receipt or version link printed in the terminal.</p>
+                <CopyableCode label="Share the previewed findings" code={submit} copyLabel="Copy submission command" />
+              </> : <p>Ask your administrator for permission to share findings in this environment.</p>}
+              {canFindReceipt && <a href={addonReceiptLookupPath} onClick={event => {
+                if (!onNavigate || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onNavigate(addonReceiptLookupPath);
+              }}>Find a scan receipt</a>}
+            </div>
+          </details>
+        </div>
+      </div>
     </details>
   );
 }
@@ -190,7 +227,7 @@ function Registry({
       )}
       {firstVersion && <>
         <h3>Scan your first add-on</h3>
-        <p>Scan a project or skill directory on your device, preview the report, and submit it to this environment. Open the submitted version here to review its findings.</p>
+        <p>Scan a skill on this device. If you have sharing access, you can send the findings to this environment for review.</p>
       </>}
       <LocalScanHelp />
     </Card>

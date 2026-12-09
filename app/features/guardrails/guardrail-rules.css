@@ -1,16 +1,48 @@
 .guardrail-rules { container: guardrail-rules / inline-size; }
-.guardrail-rules__editor {
+.guardrail-rules__toolbar, .guardrail-rules__unavailable {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  max-block-size: clamp(17rem, calc(100dvh - 23rem), 44rem);
+  gap: 12px;
+  min-width: 0;
 }
-.guardrail-rules__scroll { min-block-size: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.guardrail-rules__toolbar { margin-block-end: 12px; }
+.guardrail-rules__unavailable { justify-items: start; }
+.guardrail-rules__toolbar p, .guardrail-rules__unavailable p { margin: 0; }
+.guardrail-rules__intro details { margin-block-start: 6px; }
+.guardrail-rules__intro summary { cursor: pointer; font-weight: 500; }
+.guardrail-rules__intro dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 10px 16px;
+  margin: 8px 0 0;
+  padding: 12px;
+  background: var(--surface2);
+  border-radius: var(--radius-control);
+}
+.guardrail-rules__intro dt { font-weight: 600; }
+.guardrail-rules__intro dd { margin: 3px 0 0; color: var(--muted); }
+.guardrail-rules__filters {
+  display: grid;
+  grid-template-columns: minmax(0, 22rem) minmax(0, 13rem);
+  align-items: end;
+  gap: 8px 12px;
+}
+.guardrail-rules__filters > * { min-width: 0; }
+.guardrail-rules__scroll {
+  max-block-size: clamp(17rem, calc(100dvh - 23rem), 44rem);
+  overflow-y: auto;
+  scroll-padding-block: 8px;
+}
 .guardrail-rules__scroll:focus-visible { outline-offset: -2px; }
 .guardrail-rules__table.data-table { table-layout: fixed; white-space: normal; }
 .guardrail-rules__table th:first-child { width: 26%; }
 .guardrail-rules__table th:nth-child(2) { width: 17%; }
 .guardrail-rules__table th:last-child { width: clamp(11rem, 24%, 14rem); }
-.guardrail-rules__table td { padding-block: 9px; overflow-wrap: anywhere; }
+.guardrail-rules__table tbody :is(th, td) { padding-block: 9px; overflow-wrap: anywhere; }
+.guardrail-rules__table tbody th { color: var(--text); background: var(--surface); }
+.guardrail-rules__table tbody tr:last-child > th { border-bottom: 0; }
+.guardrail-rules__table tbody tr[data-changed] > :is(th, td) { background: var(--brand-50); }
+.guardrail-rules__name strong { display: block; font-weight: 600; }
+.guardrail-rules__name small, .guardrail-rules__unsaved { display: block; color: var(--muted); }
 .guardrail-rules__table .field > span:first-child:not(.select-wrap) {
   position: absolute;
   width: 1px;
@@ -24,17 +56,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 8px 16px;
   padding: 9px 12px;
   border-block-start: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
-.guardrail-rules__footer :is(.error-banner, .success-banner) { flex: 1 1 18rem; margin: 0; }
+.guardrail-rules__footer p { margin: 0; color: var(--muted); }
+.guardrail-rules__footer :is(.error-banner, .success-banner) { flex: 1 1 100%; margin: 0; }
 .guardrail-rules__footer .row-actions { flex-wrap: wrap; justify-content: flex-end; }
 
 @container guardrail-rules (max-width: 41rem) {
-  .guardrail-rules__editor { max-block-size: clamp(16rem, calc(100dvh - 32rem), 36rem); }
+  .guardrail-rules__scroll { max-block-size: clamp(15rem, calc(100dvh - 37rem), 31rem); }
   .guardrail-rules__table, .guardrail-rules__table tbody { display: block; }
   .guardrail-rules__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .guardrail-rules__table tbody tr {
@@ -46,8 +79,13 @@
     border-bottom: 1px solid var(--border);
   }
   .guardrail-rules__table tbody tr:last-child { border-bottom: 0; }
-  .guardrail-rules__table tbody td { display: block; height: auto; border: 0; padding: 0; }
+  .guardrail-rules__table tbody :is(th, td) { display: block; height: auto; border: 0; padding: 0; background: transparent; }
+  .guardrail-rules__table tbody tr[data-changed] { background: var(--brand-50); }
   .guardrail-rules__table .guardrail-rules__name { grid-area: 1 / 1 / 2 / -1; }
   .guardrail-rules__table .guardrail-rules__description { grid-area: 2 / 1 / 3 / -1; }
   .guardrail-rules__mobile-label { display: block; margin-bottom: 4px; color: var(--muted); font-size: var(--text-meta); }
+}
+
+@container guardrail-rules (max-width: 26rem) {
+  .guardrail-rules__filters { grid-template-columns: minmax(0, 1fr); }
 }

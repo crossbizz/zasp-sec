@@ -50,7 +50,7 @@ export function ProductionOverview({ summary, status, onRetry, onNavigate }: {
     <OverviewTotals summary={summary} pending={pending} canReadPaths={canReadPaths} onNavigate={onNavigate} />
     {showSetup && <GettingStarted pending={pending} environmentVisible={summary?.healthy != null} integrations={integrations} sensors={sensors} onNavigate={onNavigate} />}
     {session?.status === "authenticated" && session.hasCapability("findings.read") && <OverviewFindings scope={session} onNavigate={onNavigate} />}
-    <LocalScanHelp />
+    <LocalScanHelp onNavigate={onNavigate} />
     {healthUnavailable && <p role="status">Environment health unavailable</p>}
     {summary?.healthy === false && <div role="alert" className="form-error">Coverage is degraded</div>}
     {summary && <OverviewAttention summary={summary} canReadPaths={canReadPaths} canReadWorkflows={canReadWorkflows} canReadSensors={canReadSensors} onNavigate={onNavigate} />}

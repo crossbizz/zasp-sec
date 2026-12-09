@@ -42,6 +42,15 @@ describe("exact scoped activity links", () => {
       expect(parseActivityLink(calibration + extra, scope)).toEqual({state: "invalid"});
     }
   });
+  it("delegates only the canonical Tools tab links", () => {
+    const path = "/inventory/tools";
+    for (const suffix of ["?tab=addons", "?tab=addons#addon-scan-receipt", "?tab=gateway"]) {
+      expect(parseActivityLink(path + suffix, scope)).toEqual({ state: "none" });
+    }
+    for (const suffix of ["?tab=unknown", "?tab=gateway&" + query, "?tab=addons&tab=gateway", "?tab=addons#other", "?tab=%61ddons"]) {
+      expect(parseActivityLink(path + suffix, scope)).toEqual({ state: "invalid" });
+    }
+  });
   it("binds policy draft review to its exact record and environment", () => {
     const draft = "policy-mcp-" + id.slice(4);
     const link = activityLink({kind:"policy_draft", id:draft},scope);

@@ -19,27 +19,74 @@ function expectAutomaticSignIn() {
 }
 
 it.each([
-  ["/protect/approvals", "Security Agent approvals"],
-  ["/protect/security-agents", "Security agents"],
-])("keeps the %s page identifiable during a failed read and retry", async (route, title) => {
+  ["/protect/approvals", "Security Agent approvals", "/api/v1/security-agent-approvals"],
+  ["/protect/security-agents", "Security agents", "/api/v1/security-agents"],
+])("keeps the %s page identifiable during a failed read and retry", async (route, title, failingPath) => {
   window.history.replaceState({}, "", route);
   let available = false;
+  const reads: string[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
     const path = new URL(request.url).pathname;
     if (path === "/api/v1/session/bootstrap") return json(bootstrap(["security-agents.read"]));
-    if (path === "/api/v1/security-agents") return emptyPage();
-    if (path === "/api/v1/security-agent-approvals" && !available) {
+    if (path.startsWith("/api/v1/security-agent")) reads.push(path);
+    if (path === failingPath && !available) {
       return json({ code: "unavailable", message: "Try again", correlation_id: principal, retryable: true }, 503);
     }
+    if (path === "/api/v1/security-agents") return emptyPage();
     return json({ items: [] });
   });
   render(<ZaspProductionApp />);
   expect(await screen.findByRole("alert")).toHaveTextContent(`${title} could not be loaded`);
   expect(screen.getByRole("heading", { level: 1, name: title })).toBeVisible();
   available = true;
+  const retry = screen.getByRole("button", { name: "Retry" });
+  expect(retry).toHaveClass("button--primary");
+  await userEvent.click(retry);
+  const empty = route === "/protect/approvals" ? "No pending approvals" : "No Security Agent definitions";
+  expect(await screen.findByText(empty)).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  if (route === "/protect/approvals") expect(reads).toEqual([failingPath, failingPath]);
+}, 10_000);
+
+const executionControls = {
+  global: { target: "global", action_key: "*", enabled: true, version: 1 },
+  environment: { target: "environment", action_key: "*", enabled: false, version: 0 },
+  actions: ["attach_bedrock_guardrail", "create_evidence_export", "create_temporary_policy", "detach_role_administrator_policy",
+    "isolate_session", "rerun_test", "revoke_integration_connection", "run_test", "start_attack_lab", "update_finding_response"].map(action_key => ({
+    target: "action", action_key, enabled: false, version: 0,
+  })),
+};
+
+it("keeps available Security Agent tabs usable when execution controls fail", async () => {
+  window.history.replaceState({}, "", "/protect/security-agents");
+  let controlsAvailable = false;
+  let definitionReads = 0;
+  let controlReads = 0;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/v1/session/bootstrap") return json(bootstrap(["security-agents.read", "security-agents.write", "security-agents.catalog.read", "security-agents.controls.manage"]));
+    if (path === "/api/v1/security-agents") { definitionReads++; return emptyPage(); }
+    if (path === "/api/v1/security-agent-execution-controls") {
+      controlReads++;
+      return controlsAvailable ? json(executionControls) : json({ code: "unavailable", message: "Try again", correlation_id: principal, retryable: true }, 503);
+    }
+    return json({ items: [] });
+  });
+  render(<ZaspProductionApp />);
+  expect(await screen.findByText("No Security Agent definitions")).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Create Security Agent" })).toHaveClass("button--primary");
+  await userEvent.click(screen.getByRole("tab", { name: /Runs/ }));
+  expect(await screen.findByText("No Security Agent runs")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Create Security Agent" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("tab", { name: "Execution controls" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Execution controls could not be loaded.");
+  controlsAvailable = true;
   await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
+  const control = await screen.findByRole("button", { name: "Enable attach Bedrock guardrail" });
+  expect(within(control.closest("li")!).getByText("Disabled")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(controlReads).toBe(2);
+  expect(definitionReads).toBe(1);
 });
 
 it.each([false,true])("keeps a permitted Security Agent visible with catalog authority %s",async(catalogAllowed)=>{

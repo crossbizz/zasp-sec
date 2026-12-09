@@ -20,7 +20,7 @@ export function AddonScanReceipt({api, initial, environment}: { api: AddonReview
     return <p role="alert">{initial.state === "foreign" ? "This add-on link belongs to another Environment. Select that Environment to open it." : "This add-on link is invalid."}</p>;
   }
   const receipt = result.status === "success" ? result.data : undefined;
-  return <section aria-label="Find a scan receipt">
+  return <section id="addon-scan-receipt" aria-label="Find a scan receipt">
     <h3>Find a scan receipt</h3>
     <p>Enter the scan ID printed after a findings-only submission or private scan.{environment && <> Environment <code>{environment}</code>.</>}</p>
     <form onSubmit={e => { e.preventDefault(); if (addonID.test(draft.trim())) setID(draft.trim()); }}>

@@ -1,13 +1,14 @@
 import {parseRedTeamStatusLink} from "./red-team-status-link";
 import { parseRecoveryLink } from "./recovery-links";
 import { parseAuditExportLink } from "../features/administration/audit-export-resume";
-import { scopedAddonFromSearch } from "./addon-links";
+import { addonReceiptLookupPath, addonRegistryPath, scopedAddonFromSearch } from "./addon-links";
 
 export const calibrationLocation = "/protect/guardrails?tab=calibration";
 export const addSourceLocation = "/connectors#add-source";
 export const deviceFleetLocation = "/integrations/sensors?tab=devices";
 export const enrollSensorLocation = "/integrations/sensors?enroll=1";
 export const calibrationExportLocation = `${calibrationLocation}#calibration-exports`;
+export const gatewayServersLocation = "/inventory/tools?tab=gateway";
 export const repositoryInventoryPath = "/inventory/repositories";
 export const applicationInventoryPath = "/inventory/applications";
 
@@ -81,6 +82,7 @@ export function parseActivityLink(location: string, scope: ActivityScope & { pri
   if (auditExport.state !== "none") return auditExport;
   if (location === calibrationLocation || location === calibrationExportLocation) return { state: "none" };
   if (location === addSourceLocation || location === enrollSensorLocation || location === deviceFleetLocation || location === "/administration/ai-controls#model-qualifications") return { state: "none" };
+  if (location === addonRegistryPath || location === addonReceiptLookupPath || location === gatewayServersLocation) return { state: "none" };
   if (identitySectionLocations.has(location)) return { state: "none" };
   if (!/^\/(?:[a-z0-9/-]*)(?:\?[^?#]*)?$(?![\s\S])/.test(location) || location.startsWith("//") || location.includes("//")) return invalid;
   const separator = location.indexOf("?");

@@ -411,7 +411,7 @@ it("rejects stale readback and recovers the newer current draft after a supervis
   expect(screen.getByText("Definition enabled").nextElementSibling).toHaveTextContent("No");
   expect(screen.queryByRole("button", { name: "Start supervised run" })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(screen.getByRole("button", { name: "Open Revised definition" })).toHaveTextContent("disabled");
+  expect(screen.getByRole("button", { name: "Open Revised definition" })).toHaveTextContent("Disabled");
   expect(activate).toHaveBeenCalledTimes(1);
 });
 
@@ -439,7 +439,7 @@ it("discards the activation refresh when the UI changes scope during its read", 
 
 it("retains export control intent across fresh-auth withdrawal and safe disabling", async () => {
   const keys = ["create_evidence_export", "create_temporary_policy", "isolate_session", "rerun_test", "revoke_integration_connection", "run_test", "start_attack_lab", "update_finding_response"] as const;
-  const value = decodeSecurityAgentExecutionControls({ global: { target: "global", action_key: "*", enabled: false, version: 1 }, environment: { target: "environment", action_key: "*", enabled: false, version: 1 }, actions: keys.map(action_key => ({ target: "action", action_key, enabled: action_key === "create_evidence_export", version: 1 })) });
+  const value = decodeSecurityAgentExecutionControls({ global: { target: "global", action_key: "*", enabled: false, version: 1 }, environment: { target: "environment", action_key: "*", enabled: false, version: 1 }, actions: keys.map(action_key => ({ target: "action", action_key, enabled: action_key === "create_evidence_export" || action_key === "create_temporary_policy", version: 1 })) });
   const requests: { body: unknown; key: string | null; version: string | null }[] = [];
   const actual = createSecurityAgentsAPI(createAPIClient({ fetch: async request => {
     requests.push({ body: await request.json(), key: request.headers.get("Idempotency-Key"), version: request.headers.get("If-Match") });
@@ -451,14 +451,20 @@ it("retains export control intent across fresh-auth withdrawal and safe disablin
   const api = fixtureAPI({ setSecurityAgentExecutionControl: actual.setSecurityAgentExecutionControl });
   const initialSnapshot = { agents: [], templates: [], controls: value };
   const view = render(<SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={initialSnapshot} autoLoad={false} fresh canManageControls />);
-  await userEvent.click(screen.getByRole("button", { name: "Disable create_evidence_export" }));
-  await screen.findByRole("button", { name: "Retry retained create_evidence_export control" });
+  const competingControl = screen.getByRole("button", { name: "Disable create temporary policy" });
+  expect(competingControl).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Disable create evidence export" }));
+  expect(await screen.findByRole("button", { name: "Retry create evidence export" })).toBeEnabled();
+  expect(competingControl).toBeDisabled();
+  await userEvent.click(competingControl);
+  expect(requests).toHaveLength(2);
   view.rerender(<SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={initialSnapshot} autoLoad={false} fresh={false} canManageControls />);
-  expect(screen.queryByRole("button", { name: "Retry retained create_evidence_export control" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Retry create evidence export" })).not.toBeInTheDocument();
   expect(requests).toHaveLength(2);
   view.rerender(<SecurityAgentsView api={api} environmentID={environmentID} initialSnapshot={initialSnapshot} autoLoad={false} fresh canManageControls />);
-  await userEvent.click(screen.getByRole("button", { name: "Retry retained create_evidence_export control" }));
-  await screen.findByText("create_evidence_export disabled");
+  await userEvent.click(screen.getByRole("button", { name: "Retry create evidence export" }));
+  const exportControl = await screen.findByRole("button", { name: "Enable create evidence export" });
+  expect(within(exportControl.closest("li")!).getByText("Disabled")).toBeVisible();
   expect(requests).toHaveLength(3);
   expect(requests[0]).toEqual({ body: { target: "action", action_key: "create_evidence_export", enabled: false }, key: expect.stringMatching(/^wf_/), version: '"1"' });
   expect(requests[1]).toEqual(requests[0]); expect(requests[2]).toEqual(requests[0]);
@@ -499,6 +505,41 @@ it.each([false, true])("starts an export without a source and retains manual int
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
   await userEvent.click(await screen.findByRole("button", { name: `Open run ${runID}` }));
   expect(await screen.findByText(`Manual intent: ${manual_trigger.intent_digest} · version 1`)).toBeInTheDocument();
+});
+
+it("keeps an accepted manual run when the earlier Runs request finishes", async () => {
+  const user = userEvent.setup();
+  const definition = { ...created, enabled: true };
+  const historicalRun = { ...run, id: "pid_40000104-0000-4000-8000-000000000104" };
+  const runSecurityAgent = vi.fn(fixtureAPI().runSecurityAgent);
+  const api = fixtureAPI({
+    ...activationReadback(definition, { ...draftActivation, activation: "supervised", enabled: true }),
+    runSecurityAgent,
+  });
+  const retry = async () => {};
+  const sectionReads = {
+    definitions: { status: "success", data: [definition], retry },
+    catalog: { status: "success", data: { templates: [template], actions: [action] }, retry },
+    runs: { status: "loading", retry },
+    approvals: { status: "empty", data: [], retry },
+    controls: { status: "idle", retry },
+  } as const;
+  const props = { api, environmentID, tabbed: true, autoLoad: false };
+  const view = render(<SecurityAgentsView {...props} sectionReads={sectionReads} />);
+  await user.click(screen.getByRole("button", { name: `Open ${definition.name}` }));
+  await user.click(await screen.findByRole("tab", { name: "Simulate and run" }));
+  const start = screen.getByRole("button", { name: "Start supervised run" });
+  await user.click(start);
+  expect(runSecurityAgent).toHaveBeenCalledOnce();
+  await waitFor(() => expect(start).toBeEnabled());
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await user.click(screen.getByRole("tab", { name: "Runs" }));
+  expect(screen.getByText("Loading runs…")).toBeVisible();
+
+  view.rerender(<SecurityAgentsView {...props} sectionReads={{ ...sectionReads, runs: { status: "success", data: [historicalRun], retry } }} />);
+
+  expect(screen.getByRole("button", { name: `Open run ${historicalRun.id}` })).toBeVisible();
+  expect(screen.getByRole("button", { name: `Open run ${runID}` })).toBeVisible();
 });
 
 it.each(["manual", "missing provenance", "wrong manual version", "explicit mismatch"])("binds manual-start client response: %s", async variant => {
@@ -554,7 +595,7 @@ it("allows a fresh workflow operator to approve an exact Attack Lab snapshot wit
   expect(screen.queryByText("Identity administrator approval required")).not.toBeInTheDocument();
 });
 
-it.each(["run_test", "rerun_test", "start_attack_lab", "create_evidence_export"] as const)("lifecycle batch enables %s through the real client and renders returned control", async actionKey => {
+it.each([["run_test", "run test"], ["rerun_test", "rerun test"], ["start_attack_lab", "start Attack Lab"], ["create_evidence_export", "create evidence export"]] as const)("lifecycle batch enables %s through the real client and renders returned control", async (actionKey, label) => {
   const client = createAPIClient({ fetch: async request => {
     const body = await request.json();
     expect(body).toEqual({ target: "action", action_key: actionKey, enabled: true });
@@ -566,8 +607,9 @@ it.each(["run_test", "rerun_test", "start_attack_lab", "create_evidence_export"]
   const newActions = [{ target: "action", action_key: "create_evidence_export", enabled: false, version: 0 }, { target: "action", action_key: "run_test", enabled: false, version: 0 }, { target: "action", action_key: "rerun_test", enabled: false, version: 0 }, { target: "action", action_key: "start_attack_lab", enabled: false, version: 0 }] as const;
   const value: SecurityAgentExecutionControls = { ...controls, environment: { ...controls.environment, enabled: true, version: 1 }, actions: [...controls.actions, ...newActions].sort((a, b) => a.action_key.localeCompare(b.action_key)) };
   render(<SecurityAgentsView api={fixtureAPI({ setSecurityAgentExecutionControl: actual.setSecurityAgentExecutionControl })} environmentID={environmentID} autoLoad={false} initialSnapshot={{ agents: [], templates: [], actions: [], runs: [], approvals: [], controls: value }} canManageControls fresh />);
-  await userEvent.click(screen.getByRole("button", { name: `Enable ${actionKey}` }));
-  expect(await screen.findByText(`${actionKey} enabled`)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: `Enable ${label}` }));
+  const updatedControl = await screen.findByRole("button", { name: `Disable ${label}` });
+  expect(within(updatedControl.closest("li")!).getByText("Enabled")).toBeVisible();
 });
 
 it("strictly decodes the seven registered57 controls without accepting arbitrary or duplicate actions", () => {
@@ -1190,8 +1232,9 @@ describe("Security Agent definition surface", () => {
     rerender(<SecurityAgentsView api={fixtureAPI({ setSecurityAgentExecutionControl })} environmentID={environmentID} autoLoad={false} initialSnapshot={initialSnapshot} canManageControls fresh onReauthenticate={reauthenticate} />);
     await user.click(screen.getByRole("button", { name: "Enable environment automation" }));
     await waitFor(() => expect(setSecurityAgentExecutionControl).toHaveBeenCalledWith("environment", "*", 0, true, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^wf_/) })));
-    expect(await screen.findByText("Environment automation enabled")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Enable create_temporary_policy" }));
+    const environmentControl = await screen.findByRole("button", { name: "Disable environment automation" });
+    expect(within(environmentControl.closest("li")!).getByText("Enabled")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Enable create temporary policy" }));
     await waitFor(() => expect(setSecurityAgentExecutionControl).toHaveBeenLastCalledWith("action", "create_temporary_policy", 0, true, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^wf_/) })));
     expect(screen.queryByRole("button", { name: /platform execution/i })).not.toBeInTheDocument();
   });
@@ -1483,7 +1526,8 @@ describe("Security Agent definition surface", () => {
     expect(screen.getByLabelText("Temporary-policy seconds")).toBeDisabled();
     expect(screen.getByLabelText("AI token budget")).toBeDisabled();
     expect(screen.getByLabelText("Concurrency")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Create Security Agent" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Create Security Agent" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Retry retained Security Agent definition" }));
     await waitFor(() => expect(createSecurityAgent).toHaveBeenCalledTimes(2));
     expect(new Set(calls.map(({ key }) => key)).size).toBe(1);

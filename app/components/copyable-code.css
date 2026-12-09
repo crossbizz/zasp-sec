@@ -1,0 +1,33 @@
+.copyable-code {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface2);
+}
+.copyable-code__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+.copyable-code pre {
+  margin: 0;
+  max-width: 100%;
+  max-height: 19rem;
+  overflow: auto;
+  border: 0;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font: var(--text-meta)/1.6 var(--font-geist-mono);
+}
+.copyable-code pre code { font: inherit; background: transparent; color: inherit; padding: 0; }
+.copyable-code__status { margin: 0; padding: 0 12px 10px; font-size: var(--text-meta); color: var(--muted); }

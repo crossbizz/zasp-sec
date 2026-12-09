@@ -37,6 +37,51 @@ export async function reviewModelWorkflows(page, open, capture) {
   await capture('Saved workflow investigation', '/protect/security-agents', 'Model review', answer);
 }
 
+export async function reviewGuardrailSetup(page, open, capture) {
+  const guardrails = '/protect/guardrails';
+  await open('/');
+  await page.getByText('Scan this device', { exact: true }).click();
+  const scan = page.getByRole('button', { name: 'Copy scan command', exact: true });
+  await scan.waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Copy preview command', exact: true }).isVisible(), false);
+  await capture('Scan an add-on from Overview', '/', 'Device scanner', scan);
+
+  await open(guardrails);
+  await page.getByRole('tab', { name: 'Hosted gateway', exact: true }).click();
+  await page.getByText('Gateway available', { exact: true }).waitFor();
+  const unapproved = page.getByRole('combobox', { name: 'Unapproved MCP servers', exact: true });
+  await unapproved.selectOption('allow');
+  const save = page.getByRole('button', { name: 'Save gateway policy', exact: true });
+  assert(await save.isEnabled());
+  await capture('Edit hosted gateway policy', guardrails, 'Gateway policy', unapproved);
+  await page.getByRole('tab', { name: 'Activity', exact: true }).click();
+  const setup = page.getByRole('button', { name: 'View gateway setup', exact: true });
+  await setup.waitFor();
+  await capture('Gateway activity before the first decision', guardrails, 'Empty activity', setup);
+  await page.getByRole('combobox', { name: 'Decision', exact: true }).selectOption('block');
+  await page.getByText('No matching decisions', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await setup.click();
+  const hosted = page.getByRole('button', { name: 'Hosted gateway', exact: true });
+  assert.equal(await hosted.getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.getByLabel('MCP configuration example', { exact: true }).isVisible(), false);
+  await page.getByText('Show MCP configuration', { exact: true }).click();
+  const copy = page.getByRole('button', { name: 'Copy configuration', exact: true });
+  await copy.waitFor();
+  const example = await page.getByLabel('MCP configuration example', { exact: true }).textContent();
+  assert.match(example, /X-Zasp-Upstream-Authorization/);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+  await copy.click();
+  await page.getByText('Copied to clipboard.', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), example);
+  await capture('Copy a hosted gateway configuration', guardrails, 'Gateway setup', copy);
+  await page.getByRole('tab', { name: 'Hosted gateway', exact: true }).click();
+  assert.equal(await unapproved.inputValue(), 'allow');
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  assert.equal(await unapproved.inputValue(), 'refuse');
+  assert(await save.isDisabled());
+}
+
 export async function reviewQualification(page, open, capture, fixture) {
   const group = '**/api/v1/organization/ai-controls', controls = '**/api/v1/settings/ai-controls', jobs = '**/api/v1/ai/qualifications**';
   const model = 'review-model', provider = 'zasp_vpc_slm', purpose = 'indirect_injection_screen';

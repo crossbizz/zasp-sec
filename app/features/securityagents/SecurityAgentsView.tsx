@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApprovalContext, ApprovalContextFields } from "./ApprovalContext";
 import { activityLink, type ActivityScope } from "../../domain/activity-links";
 
@@ -8,7 +8,7 @@ import { APIProductError, APITransportError, createAPIClient, requireAPIData, ty
 import { decodeSecurityActionPage, decodeSecurityAgentActivationState, decodeSecurityAgentApproval, decodeSecurityAgentApprovalPage, decodeSecurityAgentDefinition, decodeSecurityAgentExecutionControlResult, decodeSecurityAgentExecutionControls, decodeSecurityAgentPage, decodeSecurityAgentRun, decodeSecurityAgentRunClosed, decodeSecurityAgentRunDetail, decodeSecurityAgentRunPage, decodeSecurityAgentSimulation, decodeSecurityAgentTemplatePage } from "../../../apps/web/api/decoders";
 import type { SecurityAction, SecurityAgentActivationState, SecurityAgentApproval, SecurityAgentApprovalPage, SecurityAgentDefinition, SecurityAgentExecutionControlResult, SecurityAgentExecutionControls, SecurityAgentInput, SecurityAgentPage, SecurityAgentRun, SecurityAgentRunClosed, SecurityAgentRunDetail, SecurityAgentRunPage, SecurityAgentRunState, SecurityAgentSimulation, SecurityAgentTemplate } from "../../../apps/web/api/generated";
 import { useAPI } from "../../api/APIProvider";
-import { useAPIQuery } from "../../api/query";
+import { useAPIQuery, type QueryState } from "../../api/query";
 import { useSession } from "../../auth/SessionProvider";
 import { Badge, Button, Card, Drawer, EmptyState, Field, LoadingState, PageHeader, Select } from "../../components/ui";
 import {
@@ -289,6 +289,14 @@ const maximums = { steps: 100, runtime: 86400, temporaryPolicy: 86400, aiTokens:
 const triggerSources = { finding: "credential", attack_path: "verified", runtime_decision: "block" } as const;
 const bounded = (value: string, maximum: number) => Math.max(1, Math.min(maximum, Number(value) || 1));
 type SecurityAgentSnapshot = { agents: readonly SecurityAgentDefinition[]; templates: readonly SecurityAgentTemplate[]; actions?: readonly SecurityAction[]; runs?: readonly SecurityAgentRun[]; approvals?: readonly SecurityAgentApproval[]; controls?: SecurityAgentExecutionControls };
+type SecurityAgentCatalog = { templates: readonly SecurityAgentTemplate[]; actions: readonly SecurityAction[] };
+type SecurityAgentSectionReads = {
+  definitions: QueryState<readonly SecurityAgentDefinition[]>;
+  catalog: QueryState<SecurityAgentCatalog>;
+  runs: QueryState<readonly SecurityAgentRun[]>;
+  approvals: QueryState<readonly SecurityAgentApproval[]>;
+  controls: QueryState<SecurityAgentExecutionControls>;
+};
 type SecurityAgentCreateIntent = { value: SecurityAgentInput };
 type SecurityAgentDetailIntent =
   | { kind: "update"; id: string; version: string; value: SecurityAgentDefinition }
@@ -304,28 +312,79 @@ type SecurityAgentSimulationIntent = { id: string; version: number; goal: string
 type SecurityAgentManualRunIntent = { id: string; version: number; value: Parameters<SecurityAgentsAPI["runSecurityAgent"]>[2] };
 type SecurityAgentControlIntent = { target: "environment" | "action"; actionKey: "*" | "attach_bedrock_guardrail" | "create_evidence_export" | "create_temporary_policy" | "detach_role_administrator_policy" | "isolate_session" | "rerun_test" | "revoke_integration_connection" | "run_test" | "start_attack_lab" | "update_finding_response"; version: number; enabled: boolean };
 
-async function loadSecurityAgentSnapshot(api: SecurityAgentsAPI, includeControls = false, signal?: AbortSignal, catalogAvailable = true): Promise<SecurityAgentSnapshot> {
-  const [firstPage, templates, actions, firstRuns, firstApprovals, controls] = await Promise.all([
-    api.listSecurityAgents({ limit: 100 }, signal),
-    catalogAvailable ? api.listSecurityAgentTemplates(signal) : Promise.resolve([]),
-    catalogAvailable ? api.listSecurityActions(signal) : Promise.resolve([]),
-    api.listSecurityAgentRuns({ limit: 100 }, signal),
-    api.listSecurityAgentApprovals({ limit: 100 }, signal),
-    includeControls ? api.getSecurityAgentExecutionControls(signal) : Promise.resolve(undefined),
-  ]);
+async function loadDefinitions(api: SecurityAgentsAPI, signal?: AbortSignal) {
   const agents: SecurityAgentDefinition[] = [];
-  let page = firstPage;
+  let page = await api.listSecurityAgents({ limit: 100 }, signal);
   for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
     agents.push(...page.items);
-    if (!page.page_info.has_more) break;
+    if (!page.page_info.has_more) return agents;
     if (pageNumber === 99) throw new Error("Security Agent definition pagination exceeded its bounded page count");
     page = await api.listSecurityAgents({ cursor: page.page_info.next_cursor, limit: 100 }, signal);
   }
-  const runs: SecurityAgentRun[] = [...firstRuns.items]; let runPage = firstRuns;
-  for (let pageNumber = 1; runPage.next_cursor !== undefined; pageNumber++) { if (pageNumber === 100) throw new Error("Security Agent run pagination exceeded its bounded page count"); runPage = await api.listSecurityAgentRuns({ cursor: runPage.next_cursor, limit: 100 }, signal); runs.push(...runPage.items); }
-  const approvals: SecurityAgentApproval[] = [...firstApprovals.items]; let approvalPage = firstApprovals;
-  for (let pageNumber = 1; approvalPage.next_cursor !== undefined; pageNumber++) { if (pageNumber === 100) throw new Error("Security Agent approval pagination exceeded its bounded page count"); approvalPage = await api.listSecurityAgentApprovals({ cursor: approvalPage.next_cursor, limit: 100 }, signal); approvals.push(...approvalPage.items); }
-  return { agents, templates, actions, runs, approvals, controls };
+  return agents;
+}
+
+async function loadCatalog(api: SecurityAgentsAPI, signal?: AbortSignal): Promise<SecurityAgentCatalog> {
+  const [templates, actions] = await Promise.all([api.listSecurityAgentTemplates(signal), api.listSecurityActions(signal)]);
+  return { templates, actions };
+}
+
+async function loadActivityPages<T>(list: (options: { limit: number; cursor?: string }, signal?: AbortSignal) => Promise<{ items: readonly T[]; next_cursor?: string }>, signal?: AbortSignal) {
+  const items: T[] = [];
+  let page = await list({ limit: 100 }, signal);
+  for (let pageNumber = 1; page.next_cursor !== undefined; pageNumber++) {
+    items.push(...page.items);
+    if (pageNumber === 100) throw new Error("Security Agent activity pagination exceeded its bounded page count");
+    page = await list({ cursor: page.next_cursor, limit: 100 }, signal);
+  }
+  return [...items, ...page.items];
+}
+
+async function loadSecurityAgentSnapshot(api: SecurityAgentsAPI, includeControls = false, signal?: AbortSignal, catalogAvailable = true): Promise<SecurityAgentSnapshot> {
+  const [agents, catalog, runs, approvals, controls] = await Promise.all([
+    loadDefinitions(api, signal),
+    catalogAvailable ? loadCatalog(api, signal) : Promise.resolve({ templates: [], actions: [] }),
+    loadActivityPages(api.listSecurityAgentRuns.bind(api), signal),
+    loadActivityPages(api.listSecurityAgentApprovals.bind(api), signal),
+    includeControls ? api.getSecurityAgentExecutionControls(signal) : Promise.resolve(undefined),
+  ]);
+  return { agents, ...catalog, runs, approvals, controls };
+}
+
+function sectionReady(query?: QueryState<unknown>) {
+  return !query || query.status === "success" || query.status === "empty";
+}
+
+function useLoadedState<T>(loaded: T | undefined, initial: T) {
+  const [previousLoad, setPreviousLoad] = useState(loaded);
+  const [value, setValue] = useState(loaded ?? initial);
+  if (loaded !== previousLoad) {
+    setPreviousLoad(loaded);
+    if (loaded !== undefined) setValue(loaded);
+  }
+  return [value, setValue] as const;
+}
+
+function includeAcceptedRuns(listed: readonly SecurityAgentRun[], current: readonly SecurityAgentRun[], acceptedDuringLoad: ReadonlySet<string>) {
+  if (acceptedDuringLoad.size === 0) return listed;
+  const listedVersions = new Map(listed.map(run => [run.id, run.version]));
+  const newer = current.filter(run => acceptedDuringLoad.has(run.id) && (listedVersions.get(run.id) ?? 0) < run.version);
+  const newerIDs = new Set(newer.map(run => run.id));
+  return [...newer, ...listed.filter(run => !newerIDs.has(run.id))];
+}
+
+function readableState(value: string) {
+  return value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
+}
+
+function SectionRead({ query, label, children }: { query?: QueryState<unknown>; label: string; children?: ReactNode }) {
+  if (sectionReady(query)) return children;
+  if (!query || query.status === "idle" || query.status === "loading") return <p className="security-agent-read" role="status">Loading {label.toLowerCase()}…</p>;
+  if (query.status === "forbidden") return <p className="security-agent-read" role="alert">You do not have access to {label.toLowerCase()} in this environment.</p>;
+  return <div className="security-agent-read">
+    <p role="alert">{label} could not be loaded.</p>
+    <Button variant="primary" type="button" onClick={() => void query.retry()}>Retry</Button>
+  </div>;
 }
 
 type SecurityAgentCreateMutation = ReturnType<typeof useRetainedWorkflowMutation<SecurityAgentCreateIntent>>;
@@ -338,36 +397,85 @@ type SecurityAgentSimulationMutation = ReturnType<typeof useRetainedWorkflowMuta
 type SecurityAgentManualRunMutation = ReturnType<typeof useRetainedWorkflowMutation<SecurityAgentManualRunIntent>>;
 type SecurityAgentControlMutation = ReturnType<typeof useRetainedWorkflowMutation<SecurityAgentControlIntent>>;
 
+const executionControlLabels: Record<SecurityAgentControlIntent["actionKey"], string> = {
+  "*": "environment automation",
+  attach_bedrock_guardrail: "attach Bedrock guardrail",
+  create_evidence_export: "create evidence export",
+  create_temporary_policy: "create temporary policy",
+  detach_role_administrator_policy: "detach administrator policy from role",
+  isolate_session: "isolate session",
+  rerun_test: "rerun test",
+  revoke_integration_connection: "revoke integration connection",
+  run_test: "run test",
+  start_attack_lab: "start Attack Lab",
+  update_finding_response: "update finding response",
+};
+
 function ExecutionControls({ value, api, fresh, mutation, onReauthenticate, onChange }: { value: SecurityAgentExecutionControls; api: SecurityAgentsAPI; fresh: boolean; mutation: SecurityAgentControlMutation; onReauthenticate(): void; onChange(value: SecurityAgentExecutionControls): void }) {
-  const [busy, setBusy] = useState(false); const [error, setError] = useState(false);
-  const change = async (target: "environment" | "action", actionKey: SecurityAgentControlIntent["actionKey"]) => {
-    const current = target === "environment" ? value.environment : value.actions.find((action) => action.action_key === actionKey);
-    if (!current) return;
-    setBusy(true); setError(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const rows = [value.environment, ...value.actions];
+
+  function canRetry(target: string, actionKey: string) {
+    return mutation.canRetry && mutation.retainedIntent?.target === target && mutation.retainedIntent.actionKey === actionKey;
+  }
+
+  function canChange(control: (typeof rows)[number]) {
+    if (!fresh || busy || control.target === "global") return false;
+    if (mutation.isUnresolved) return canRetry(control.target, control.action_key);
+    return control.enabled || (value.global.enabled && (control.target === "environment" || value.environment.enabled));
+  }
+
+  async function change(control: (typeof rows)[number]) {
+    const { target, action_key: actionKey, enabled, version } = control;
+    if (target === "global" || !canChange(control)) return;
+    setBusy(true);
+    setError(false);
     try {
-      const intent = { target, actionKey, version: current.version, enabled: !current.enabled };
-      const receipt = mutation.canRetry ? await mutation.retry<WorkflowReceipt<SecurityAgentExecutionControlResult>>() : await mutation.execute(intent, (frozen, attempt) => api.setSecurityAgentExecutionControl(frozen.target, frozen.actionKey, frozen.version, frozen.enabled, attempt));
+      const intent = { target, actionKey, version, enabled: !enabled };
+      const receipt = canRetry(target, actionKey) ?
+        await mutation.retry<WorkflowReceipt<SecurityAgentExecutionControlResult>>() :
+        await mutation.execute(intent, (frozen, attempt) => api.setSecurityAgentExecutionControl(frozen.target, frozen.actionKey, frozen.version, frozen.enabled, attempt));
       const next = { target: receipt.value.target, action_key: receipt.value.action_key, enabled: receipt.value.enabled, version: receipt.value.version } as const;
-      onChange(target === "environment" ? { ...value, environment: next } : { ...value, actions: value.actions.map((action) => action.action_key === next.action_key ? next : action) });
+      onChange(next.target === "environment"
+        ? { ...value, environment: next }
+        : { ...value, actions: value.actions.map(action => action.action_key === next.action_key ? next : action) });
     } catch (reason) {
       if (reason instanceof APIProductError && reason.status === 409) {
         try { onChange(await api.getSecurityAgentExecutionControls()); } catch { setError(true); }
       } else setError(true);
     } finally { setBusy(false); }
-  };
-  return <Card title="Execution controls"><div className="form-stack">
-    <p><Badge tone={value.global.enabled ? "success" : "critical"}>{value.global.enabled ? "Platform execution enabled" : "Platform execution disabled"}</Badge> Platform authority is read-only to tenant administrators.</p>
-    <p><strong>{value.environment.enabled ? "Environment automation enabled" : "Environment automation disabled"}</strong> · version {value.environment.version}</p>
-    {value.actions.map((action) => <p key={action.action_key}><strong>{action.enabled ? `${action.action_key} enabled` : `${action.action_key} disabled`}</strong> · version {action.version}</p>)}
-    {!fresh ? <Button onClick={onReauthenticate}>Reauthenticate to change execution controls</Button> : <div className="button-row">
-      <Button disabled={busy || mutation.isUnresolved && !mutation.canRetry || !value.global.enabled && !value.environment.enabled} onClick={() => void change("environment", "*")}>{mutation.canRetry && mutation.retainedIntent?.target === "environment" ? "Retry retained environment control" : value.environment.enabled ? "Disable environment automation" : "Enable environment automation"}</Button>
-      {value.actions.map((action) => <Button key={action.action_key} disabled={busy || mutation.isUnresolved && !mutation.canRetry || !action.enabled && (!value.global.enabled || !value.environment.enabled)} onClick={() => void change("action", action.action_key)}>{mutation.canRetry && mutation.retainedIntent?.target === "action" && mutation.retainedIntent.actionKey === action.action_key ? `Retry retained ${action.action_key} control` : action.enabled ? `Disable ${action.action_key}` : `Enable ${action.action_key}`}</Button>)}
-    </div>}
-    {error && <p role="alert">Execution controls changed or the response was lost. Retry the retained change or reload current authority.</p>}
-  </div></Card>;
+  }
+
+  return <Card title="Execution controls">
+    <div className="security-agent-controls">
+      <p><Badge tone={value.global.enabled ? "success" : "critical"}>{value.global.enabled ? "Platform execution enabled" : "Platform execution disabled"}</Badge>
+        <span>Platform execution is managed by Zasp.</span>
+      </p>
+      {!fresh && <Button type="button" variant="primary" onClick={onReauthenticate}>Reauthenticate to change execution controls</Button>}
+      {error && <p role="alert">{mutation.canRetry ? "The change could not be confirmed. Retry the same control to check its result." : "The control change could not be confirmed."}</p>}
+      <ul className="security-agent-controls__list">
+        {rows.map(control => {
+          const label = executionControlLabels[control.action_key];
+          const retry = canRetry(control.target, control.action_key);
+          const action = retry ? "Retry" : control.enabled ? "Disable" : "Enable";
+          return <li key={control.action_key}>
+            <div>
+              <strong>{readableState(label)}</strong>
+              <div className="security-agent-controls__meta">
+                <Badge tone={control.enabled ? "success" : "neutral"}>{control.enabled ? "Enabled" : "Disabled"}</Badge>
+                <small>Version {control.version}</small>
+              </div>
+            </div>
+            {fresh && <Button type="button" variant={retry ? "primary" : "secondary"} aria-label={`${action} ${label}`} disabled={!canChange(control)} onClick={() => void change(control)}>{action}</Button>}
+          </li>;
+        })}
+      </ul>
+    </div>
+  </Card>;
 }
 
-function Builder({ templates, actions, canReadTests, api, environmentID, mutation, onCreated }: { templates: readonly SecurityAgentTemplate[]; actions: readonly SecurityAction[]; canReadTests: boolean; api: SecurityAgentsAPI; environmentID: string; mutation: SecurityAgentCreateMutation; onCreated(value: SecurityAgentDefinition): void }) {
+function Builder({ templates, actions, canReadTests, api, environmentID, mutation, onCreated, onCancel }: { templates: readonly SecurityAgentTemplate[]; actions: readonly SecurityAction[]; canReadTests: boolean; api: SecurityAgentsAPI; environmentID: string; mutation: SecurityAgentCreateMutation; onCreated(value: SecurityAgentDefinition): void; onCancel(): void }) {
   const exportAvailable = actions.some(action => action.key === "create_evidence_export" && action.verification_kind === "export" && action.risk_class === "low" && action.approval_floor === "none" && action.reversible && action.target_types.length === 1 && action.target_types[0] === "evidence");
   const choices = templates.filter(template => !template.default_actions.includes("create_evidence_export"));
   if (exportAvailable) choices.push({ id: "export-only", name: "Run-scoped evidence export", version: 1, trigger_kind: "finding", default_actions: ["create_evidence_export"], verification_condition: "export" });
@@ -418,7 +526,11 @@ function Builder({ templates, actions, canReadTests, api, environmentID, mutatio
     {selected && <TriggerRuleFields value={ruleDraft} kind={selected.trigger_kind} disabled={busy || mutation.isUnresolved} onChange={setRuleDraft} />}
     <div className="form-grid"><Field label="Step limit" type="number" min={1} max={exportOnly || monitor ? 1 : maximums.steps} value={exportOnly || monitor ? 1 : steps} disabled={exportOnly || monitor || mutation.isUnresolved} onChange={(event) => setSteps(bounded(event.target.value, maximums.steps))} /><Field label="Runtime seconds" type="number" min={1} max={maximums.runtime} value={runtime} disabled={mutation.isUnresolved} onChange={(event) => setRuntime(bounded(event.target.value, maximums.runtime))} /><Field label="Temporary-policy seconds" type="number" min={monitor ? 60 : 1} max={monitor ? 3600 : maximums.temporaryPolicy} value={temporaryPolicy} disabled={mutation.isUnresolved} onChange={(event) => setTemporaryPolicy(bounded(event.target.value, maximums.temporaryPolicy))} /><Field label="AI token budget" type="number" min={1} max={maximums.aiTokens} value={aiTokens} disabled={mutation.isUnresolved} onChange={(event) => setAITokens(bounded(event.target.value, maximums.aiTokens))} /><Field label="Concurrency" type="number" min={1} max={maximums.concurrency} value={concurrency} disabled={mutation.isUnresolved} onChange={(event) => setConcurrency(bounded(event.target.value, maximums.concurrency))} /></div>
     <p>New definitions start in supervised mode. Run plans, approvals, execution outcomes, and verification remain tenant-scoped and versioned.</p>
-    {error && <p role="alert">{mutation.canRetry ? "The response was lost. Retry will reuse the exact definition and idempotency key." : "The definition was not saved."}</p>}<Button variant="primary" disabled={busy || !selected || !name || !validCostBudget || triggerRules === null || !testReady && !mutation.canRetry || mutation.isUnresolved && !mutation.canRetry} onClick={() => void save()}>{mutation.canRetry ? "Retry retained Security Agent definition" : "Save Security Agent definition"}</Button>
+    {error && <p role="alert">{mutation.canRetry ? "The response was lost. Retry will reuse the exact definition and idempotency key." : "The definition was not saved."}</p>}
+    <div className="row-actions">
+      <Button type="button" variant="primary" disabled={busy || !selected || !name || !validCostBudget || triggerRules === null || !testReady && !mutation.canRetry || mutation.isUnresolved && !mutation.canRetry} onClick={() => void save()}>{mutation.canRetry ? "Retry retained Security Agent definition" : "Save Security Agent definition"}</Button>
+      <Button type="button" disabled={busy || mutation.isUnresolved} onClick={onCancel}>Cancel</Button>
+    </div>
   </div></Card>;
 }
 
@@ -819,14 +931,22 @@ export function SecurityAgentsView(props: Parameters<typeof SecurityAgentsScoped
 
 type DefinitionRow = Pick<SecurityAgentDefinition, "id" | "name" | "trigger_kind" | "enabled"> & { pendingReceiptVersion?: number };
 
-function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsAPI, environmentID = "production", canWrite = true, canReadTests = false, canReadRuns = false, catalogAvailable = true, canManageControls = false, canApproveIrreversible = false, fresh = false, onReauthenticate = () => undefined, surface = "all", initialSnapshot, autoLoad = true, initialRunID, initialApprovalID, activityScope, onNavigate, activityPermissions = {} }: { tabbed?: boolean; api?: SecurityAgentsAPI; activityPermissions?: ActivityPermissions; environmentID?: string; canWrite?: boolean; canReadTests?: boolean; canReadRuns?: boolean; catalogAvailable?: boolean; canManageControls?: boolean; canApproveIrreversible?: boolean; fresh?: boolean; onReauthenticate?: () => void; surface?: "all" | "approvals"; initialSnapshot?: SecurityAgentSnapshot; autoLoad?: boolean; initialRunID?: string; initialApprovalID?: string; activityScope?: ActivityScope; onNavigate?: (path: string) => void }) {
-  const [agents, setAgents] = useState<readonly DefinitionRow[]>(initialSnapshot?.agents ?? []);
+function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsAPI, environmentID = "production", canWrite = true, canReadTests = false, canReadRuns = false, catalogAvailable = true, canManageControls = false, canApproveIrreversible = false, fresh = false, onReauthenticate = () => undefined, surface = "all", initialSnapshot, sectionReads, autoLoad = true, initialRunID, initialApprovalID, activityScope, onNavigate, activityPermissions = {} }: { tabbed?: boolean; api?: SecurityAgentsAPI; activityPermissions?: ActivityPermissions; environmentID?: string; canWrite?: boolean; canReadTests?: boolean; canReadRuns?: boolean; catalogAvailable?: boolean; canManageControls?: boolean; canApproveIrreversible?: boolean; fresh?: boolean; onReauthenticate?: () => void; surface?: "all" | "approvals"; initialSnapshot?: SecurityAgentSnapshot; sectionReads?: SecurityAgentSectionReads; autoLoad?: boolean; initialRunID?: string; initialApprovalID?: string; activityScope?: ActivityScope; onNavigate?: (path: string) => void }) {
+  const [agents, setAgents] = useLoadedState<readonly DefinitionRow[]>(sectionReads?.definitions.data, initialSnapshot?.agents ?? []);
   const definitionListGeneration = useRef(0);
-  const [templates, setTemplates] = useState<readonly SecurityAgentTemplate[]>(initialSnapshot?.templates ?? []);
-  const [actions, setActions] = useState<readonly SecurityAction[]>(initialSnapshot?.actions ?? []);
-  const [runs, setRuns] = useState<readonly SecurityAgentRun[]>(initialSnapshot?.runs ?? []);
-  const [approvals, setApprovals] = useState<readonly SecurityAgentApproval[]>(initialSnapshot?.approvals ?? []);
-  const [controls, setControls] = useState<SecurityAgentExecutionControls | undefined>(initialSnapshot?.controls);
+  const [{ templates, actions }, setCatalog] = useLoadedState<SecurityAgentCatalog>(sectionReads?.catalog.data, { templates: initialSnapshot?.templates ?? [], actions: initialSnapshot?.actions ?? [] });
+  const runList = sectionReads?.runs.data;
+  const [previousRunList, setPreviousRunList] = useState(runList);
+  const [runs, setRuns] = useState<readonly SecurityAgentRun[]>(runList ?? initialSnapshot?.runs ?? []);
+  const [runIDsAcceptedDuringLoad, setRunIDsAcceptedDuringLoad] = useState<ReadonlySet<string>>(() => new Set());
+  if (runList !== previousRunList) {
+    setPreviousRunList(runList);
+    // A list request already in flight can omit a newly accepted run.
+    if (runList) setRuns(includeAcceptedRuns(runList, runs, runIDsAcceptedDuringLoad));
+  }
+  if (runIDsAcceptedDuringLoad.size > 0 && sectionReads?.runs.status !== "loading") setRunIDsAcceptedDuringLoad(new Set());
+  const [approvals, setApprovals] = useLoadedState<readonly SecurityAgentApproval[]>(sectionReads?.approvals.data, initialSnapshot?.approvals ?? []);
+  const [controls, setControls] = useLoadedState<SecurityAgentExecutionControls | undefined>(sectionReads?.controls.data, initialSnapshot?.controls);
   const [builder, setBuilder] = useState(false);
   const [activeSection, setActiveSection] = useState("agents");
   const [selected, setSelected] = useState<Versioned<SecurityAgentDefinition> | null>(null);
@@ -840,6 +960,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
   useEffect(() => () => { reads.abort(); readGeneration.current++; }, [reads]);
   const [error, setError] = useState<boolean | "activation-readback">(false);
   const [openingDetail, setOpeningDetail] = useState<"definition" | "run" | "approval" | null>(null);
+  const [requestedDetail, setRequestedDetail] = useState<{ kind: "definition" | "run" | "approval"; id: string; minimumVersion?: number }>();
   const createMutation = useRetainedWorkflowMutation<SecurityAgentCreateIntent>("security-agent:create");
   const detailMutation = useRetainedWorkflowMutation<SecurityAgentDetailIntent>(`security-agent:${selected?.value.id ?? "none"}`);
   const runMutation = useRetainedWorkflowMutation<SecurityAgentRunCancelIntent>(`security-agent-run:${selectedRun?.run.id ?? "none"}`, canWrite);
@@ -857,6 +978,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     detailRead.current?.abort();
     const controller = new AbortController(); detailRead.current = controller;
     setOpeningDetail("run");
+    setRequestedDetail({ kind: "run", id });
     setError(false); setSelected(null); setSelectedApproval(null); setSelectedRun(null);
     try {
       const value = await api.getSecurityAgentRun(id, controller.signal);
@@ -866,7 +988,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     } catch { if (!controller.signal.aborted && detailRead.current === controller) setError(true); }
     finally { if (!controller.signal.aborted && detailRead.current === controller) setOpeningDetail(null); }
   }, [api]);
-  useEffect(() => { if (!autoLoad || initialRunID) return; let active = true; const controller = new AbortController(); const listGeneration = definitionListGeneration.current; void loadSecurityAgentSnapshot(api, canManageControls, controller.signal, catalogAvailable).then((value) => { if (active) { if (definitionListGeneration.current === listGeneration) setAgents(value.agents); setTemplates(value.templates); setActions(value.actions ?? []); setRuns(value.runs ?? []); setApprovals(value.approvals ?? []); setControls(value.controls); } }, () => { if (active) setError(true); }); return () => { active = false; controller.abort(); }; }, [api, autoLoad, canManageControls, catalogAvailable, initialRunID]);
+  useEffect(() => { if (!autoLoad || initialRunID) return; let active = true; const controller = new AbortController(); const listGeneration = definitionListGeneration.current; void loadSecurityAgentSnapshot(api, canManageControls, controller.signal, catalogAvailable).then((value) => { if (active) { if (definitionListGeneration.current === listGeneration) setAgents(value.agents); setCatalog({ templates: value.templates, actions: value.actions ?? [] }); setRuns(value.runs ?? []); setApprovals(value.approvals ?? []); setControls(value.controls); } }, () => { if (active) setError(true); }); return () => { active = false; controller.abort(); }; }, [api, autoLoad, canManageControls, catalogAvailable, initialRunID, setAgents, setCatalog, setRuns, setApprovals, setControls]);
   useEffect(() => {
     let active = true;
     queueMicrotask(() => { if (active && initialRunID) void openRun(initialRunID); });
@@ -877,6 +999,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     readGeneration.current++;
     detailRead.current?.abort(); const controller = new AbortController(); detailRead.current = controller;
     setOpeningDetail("definition");
+    setRequestedDetail({ kind: "definition", id, minimumVersion });
     setError(false); setSelectedRun(null); setSelectedApproval(null); setSelected(null); setSelectedActivation(null);
     if (receiptVersion !== undefined) {
       definitionListGeneration.current++;
@@ -898,6 +1021,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
       if (controller.signal.aborted || detailRead.current !== controller) return;
       if (reason instanceof APIProductError && (reason.status === 403 || reason.status === 404)) {
         setAgents((items) => items.filter((item) => item.id !== id));
+        setRequestedDetail(undefined);
       }
       setError(minimumVersion !== undefined ? "activation-readback" : true);
     } finally { if (!controller.signal.aborted && detailRead.current === controller) setOpeningDetail(null); }
@@ -906,6 +1030,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     readGeneration.current++;
     detailRead.current?.abort(); const controller = new AbortController(); detailRead.current = controller;
     setOpeningDetail("approval");
+    setRequestedDetail({ kind: "approval", id });
     setError(false); setSelected(null); setSelectedRun(null); setSelectedApproval(null);
     try {
       const value = await api.getSecurityAgentApproval(id, controller.signal);
@@ -928,7 +1053,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
       setSelectedRun(value); setRuns((items) => items.map((item) => item.id === id ? value.run : item));
       setApprovals((items) => [...items.filter((item) => item.run_id !== id), ...value.approvals]);
     } catch { if (!reads.signal.aborted && generation === readGeneration.current) { setSelectedRun(null); setError(true); } }
-  }, [api, reads]);
+  }, [api, reads, setRuns, setApprovals]);
   const selectedRunID = selectedRun?.run.id;
   const selectedApprovalID = selectedApproval?.id;
   const selectedApprovalRunID = selectedApproval?.run_id;
@@ -946,7 +1071,7 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     const timer = window.setInterval(reconnect, 5000);
     window.addEventListener("online", reconnect); window.addEventListener("focus", reconnect);
     return () => { window.clearInterval(timer); window.removeEventListener("online", reconnect); window.removeEventListener("focus", reconnect); };
-  }, [api, reads, selectedApprovalID, selectedApprovalRunID, mutationLocked]);
+  }, [api, reads, selectedApprovalID, selectedApprovalRunID, mutationLocked, setApprovals]);
   useEffect(() => {
     if (!selectedRunID || mutationLocked) return;
     const refresh = () => { void refreshRun(selectedRunID); };
@@ -954,13 +1079,56 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
     window.addEventListener("online", refresh); window.addEventListener("focus", refresh);
     return () => { window.clearInterval(timer); window.removeEventListener("online", refresh); window.removeEventListener("focus", refresh); };
   }, [selectedRunID, mutationLocked, refreshRun]);
-  const pendingApprovals = approvals.filter((approval) => approval.state === "pending"); const approvalHistory = approvals.filter((approval) => approval.state !== "pending");
+  const pendingApprovals = approvals.filter((approval) => approval.state === "pending");
+  const approvalHistory = approvals.filter((approval) => approval.state !== "pending");
   const linkedRecord = initialRunID ?? initialApprovalID;
   const detailError = error === "activation-readback" ? "Activation receipt confirmed. The current definition could not be verified."
-    : initialRunID ? "This run could not be loaded."
-      : initialApprovalID ? "This approval could not be loaded."
-        : "Security Agent data is unavailable. Try opening the record again or refresh the page.";
-  return <div className="page"><PageHeader title={surface === "approvals" ? "Security Agent approvals" : "Security agents"} description="Tenant-scoped response definitions, redacted plans, supervised approvals, autonomous actions, outcomes, and verification." actions={!initialRunID && surface === "all" && canWrite && catalogAvailable ? <Button variant="primary" disabled={mutationLocked} onClick={() => setBuilder(true)}>Create Security Agent</Button> : undefined} />
+    : initialRunID || requestedDetail?.kind === "run" ? "This run could not be loaded."
+      : initialApprovalID || requestedDetail?.kind === "approval" ? "This approval could not be loaded."
+        : requestedDetail?.kind === "definition" ? "This definition could not be loaded."
+          : "Security Agent data is unavailable. Refresh to check your current access.";
+  function retryDetail() {
+    if (!requestedDetail) return;
+    if (requestedDetail.kind === "definition") void open(requestedDetail.id, requestedDetail.minimumVersion);
+    else if (requestedDetail.kind === "run") void openRun(requestedDetail.id);
+    else void openApproval(requestedDetail.id);
+  }
+  function recordAcceptedRun(run: SecurityAgentRun) {
+    setRuns(items => [run, ...items.filter(item => item.id !== run.id)]);
+    if (sectionReads) {
+      setRunIDsAcceptedDuringLoad(ids => new Set([...ids, run.id]));
+    }
+  }
+  const definitionCatalogReady = catalogAvailable && sectionReady(sectionReads?.catalog);
+  const definitionsReady = sectionReady(sectionReads?.definitions);
+  const canCreate = canWrite && definitionCatalogReady && definitionsReady;
+  const agentNames = new Map(definitionsReady ? agents.map(agent => [agent.id, agent.name]) : []);
+  const approvalsContent = <SectionRead query={sectionReads?.approvals} label={surface === "approvals" ? "Security Agent approvals" : "Approvals"}>
+    <Card title="Pending approvals">
+      {pendingApprovals.length ? <div className="connection-list">{pendingApprovals.map(approval =>
+        <button type="button" className="security-agent-approval-row" key={approval.id} disabled={mutationLocked}
+          aria-label={`Open approval ${approval.id}`} aria-describedby={`approval-context-${approval.id}`} onClick={() => void openApproval(approval.id)}>
+          <strong>{approval.expected_effect}</strong>
+          <ApprovalContextFields id={`approval-context-${approval.id}`} value={approval} />
+        </button>
+      )}</div> : <EmptyState title="No pending approvals" description="Requests that need a decision appear here." />}
+    </Card>
+    {approvalHistory.length > 0 && <Card title="Approval history">
+      <div className="connection-list">{approvalHistory.map(approval =>
+        <button type="button" className="security-agent-approval-row" key={approval.id} disabled={mutationLocked}
+          aria-label={`Open approval ${approval.id}`} aria-describedby={`approval-context-${approval.id}`} onClick={() => void openApproval(approval.id)}>
+          <strong>{readableState(approval.state)} · {approval.expected_effect}</strong>
+          <ApprovalContextFields id={`approval-context-${approval.id}`} value={approval} />
+        </button>
+      )}</div>
+    </Card>}
+  </SectionRead>;
+
+  return <div className="page security-agent-surface">
+    <PageHeader title={surface === "approvals" ? "Security Agent approvals" : "Security agents"}
+      description={surface === "approvals" ? "Review requests from Security Agent runs." : "Manage Security Agent definitions, track runs, and review approvals."}
+      actions={!linkedRecord && surface === "all" && activeSection === "agents" && canCreate && !builder ?
+        <Button type="button" variant="primary" disabled={mutationLocked} onClick={() => setBuilder(true)}>Create Security Agent</Button> : undefined} />
     {linkedRecord ? <Card title={initialRunID ? "Linked Security Agent run" : "Linked Security Agent approval"}>
       <div className="security-agent-linked">
         <p><code>{linkedRecord}</code></p>
@@ -976,16 +1144,48 @@ function SecurityAgentsScopedView({ tabbed = false, api = defaultSecurityAgentsA
       </div>
     </Card> : <>
       {openingDetail && <p role="status">Loading Security Agent {openingDetail}…</p>}
-      {error && <p className="security-detail__alert" role="alert">{detailError}</p>}
+      {error && <div className="security-agent-read security-agent-read--detail">
+        <p role="alert">{detailError}</p>
+        {requestedDetail && <Button type="button" variant="primary" disabled={mutationLocked} onClick={retryDetail}>Retry {requestedDetail.kind}</Button>}
+      </div>}
     </>}
-    {!initialApprovalID && !initialRunID && (surface === "all" ? <SectionTabs stacked={!tabbed} active={activeSection} onChange={setActiveSection} sections={[
-      { id: "agents", label: "Agents", count: agents.length, content: <>{!catalogAvailable && <p role="status">Environment catalog access is unavailable. Creating definitions requires catalog access; permitted resources remain available.</p>}{builder && canWrite && catalogAvailable && <Builder templates={templates} actions={actions} canReadTests={canReadTests} api={api} environmentID={environmentID} mutation={createMutation} onCreated={(value) => { setAgents((items) => [value, ...items]); setBuilder(false); }} />}<Card title="Security Agent definitions">{agents.length ? <div className="connection-list">{agents.map((agent) => <button type="button" key={agent.id} disabled={mutationLocked} aria-label={`Open ${agent.name}`} onClick={() => void open(agent.id)}><strong>{agent.name}</strong><span>{agent.trigger_kind}</span><span>{agent.pendingReceiptVersion !== undefined ? "Status unavailable" : agent.enabled ? "enabled" : "disabled"}</span></button>)}</div> : <EmptyState title="No Security Agent definitions" description="Create one from a locally supported template." />}</Card></> },
+    {!linkedRecord && (surface === "all" ? <SectionTabs stacked={!tabbed} active={activeSection} onChange={setActiveSection} sections={[
+      { id: "agents", label: "Agents", count: definitionsReady ? agents.length : undefined, content: <>
+        {!catalogAvailable && <p role="status">Environment catalog access is unavailable. You can review definitions you have access to.</p>}
+        {catalogAvailable && !definitionCatalogReady && <SectionRead query={sectionReads?.catalog} label="Definition catalog" />}
+        {builder && canCreate && <Builder templates={templates} actions={actions} canReadTests={canReadTests} api={api} environmentID={environmentID} mutation={createMutation}
+          onCancel={() => setBuilder(false)} onCreated={value => { setAgents(items => [value, ...items]); setBuilder(false); }} />}
+        <Card title="Security Agent definitions">
+          <SectionRead query={sectionReads?.definitions} label="Security agents">
+            {agents.length ? <div className="connection-list">{agents.map(agent =>
+              <button type="button" key={agent.id} disabled={mutationLocked} aria-label={`Open ${agent.name}`} onClick={() => void open(agent.id)}>
+                <strong>{agent.name}</strong>
+                <span>{readableState(agent.trigger_kind)}</span>
+                <span>{agent.pendingReceiptVersion !== undefined ? "Status unavailable" : agent.enabled ? "Enabled" : "Disabled"}</span>
+              </button>
+            )}</div> : <EmptyState title="No Security Agent definitions" description={canCreate ? "Create a definition from an available template." : "Definitions you can access appear here."} />}
+          </SectionRead>
+        </Card>
+      </> },
       tabbed && catalogAvailable && { id: "studio", label: "Workflow Studio", content: activeSection === "studio" && <SecurityAgentStudio canWrite={canWrite} fresh={fresh} reauthenticate={onReauthenticate} /> },
-      { id: "runs", label: "Runs", count: runs.length, content: <Card title="Security Agent runs">{runs.length ? <div className="connection-list">{runs.map((run) => <button type="button" key={run.id} disabled={mutationLocked} aria-label={`Open run ${run.id}`} onClick={() => void openRun(run.id)}><strong>{run.state}</strong><span>{run.id}</span><span>{run.evidence_ids.length} evidence item{run.evidence_ids.length === 1 ? "" : "s"}</span></button>)}</div> : <EmptyState title="No Security Agent runs" description="Automatic and manual runs appear here after durable acceptance." />}</Card> },
-      { id: "approvals", label: "Approvals", count: pendingApprovals.length, content: <><Card title="Pending approvals">{pendingApprovals.length ? <div className="connection-list">{pendingApprovals.map((approval) => <button type="button" className="security-agent-approval-row" key={approval.id} disabled={mutationLocked} aria-label={`Open approval ${approval.id}`} aria-describedby={`approval-context-${approval.id}`} onClick={() => void openApproval(approval.id)}><strong>{approval.expected_effect}</strong><ApprovalContextFields id={`approval-context-${approval.id}`} value={approval} /></button>)}</div> : <EmptyState title="No pending approvals" description="Supervised action requests appear here before any provider effect." />}</Card>{approvalHistory.length > 0 && <Card title="Approval history"><div className="connection-list">{approvalHistory.map((approval) => <button type="button" className="security-agent-approval-row" key={approval.id} disabled={mutationLocked} aria-label={`Open approval ${approval.id}`} aria-describedby={`approval-context-${approval.id}`} onClick={() => void openApproval(approval.id)}><strong>{approval.state} · {approval.expected_effect}</strong><ApprovalContextFields id={`approval-context-${approval.id}`} value={approval} /></button>)}</div></Card>}</> },
-      canManageControls && controls && { id: "controls", label: "Execution controls", content: <ExecutionControls value={controls} api={api} fresh={fresh} mutation={controlMutation} onReauthenticate={onReauthenticate} onChange={setControls} /> },
-    ]} /> : <><Card title="Pending approvals">{pendingApprovals.length ? <div className="connection-list">{pendingApprovals.map((approval) => <button type="button" className="security-agent-approval-row" key={approval.id} disabled={mutationLocked} aria-label={`Open approval ${approval.id}`} aria-describedby={`approval-context-${approval.id}`} onClick={() => void openApproval(approval.id)}><strong>{approval.expected_effect}</strong><ApprovalContextFields id={`approval-context-${approval.id}`} value={approval} /></button>)}</div> : <EmptyState title="No pending approvals" description="Supervised action requests appear here before any provider effect." />}</Card>{approvalHistory.length > 0 && <Card title="Approval history"><div className="connection-list">{approvalHistory.map((approval) => <button type="button" className="security-agent-approval-row" key={approval.id} disabled={mutationLocked} aria-label={`Open approval ${approval.id}`} aria-describedby={`approval-context-${approval.id}`} onClick={() => void openApproval(approval.id)}><strong>{approval.state} · {approval.expected_effect}</strong><ApprovalContextFields id={`approval-context-${approval.id}`} value={approval} /></button>)}</div></Card>}</>)}
-    {selected && selectedActivation && <AgentDetail selected={selected} activation={selectedActivation} actions={actions} key={`${selected.value.id}/${selected.version}`} catalogAvailable={catalogAvailable} api={api} canWrite={canWrite} fresh={fresh} onReauthenticate={onReauthenticate} mutation={detailMutation} activationMutation={activationMutation} simulationMutation={simulationMutation} manualRunMutation={manualRunMutation} onChange={(value) => { setSelected(value); setSelectedActivation((current) => current ? { ...current, activation: "draft", enabled: false, version: Number(value.version.replaceAll('"', '')) } : null); setAgents((items) => items.map((item) => item.id === value.value.id ? value.value : item)); }} onActivation={(receiptVersion) => void open(selected.value.id, receiptVersion)} onRun={(value) => setRuns((items) => [value, ...items.filter((item) => item.id !== value.id)])} onDelete={() => { const id = selected.value.id; setSelected(null); setSelectedActivation(null); setAgents((items) => items.filter((item) => item.id !== id)); }} onClose={() => { setSelected(null); setSelectedActivation(null); }} />}
+      { id: "runs", label: "Runs", count: sectionReady(sectionReads?.runs) ? runs.length : undefined, content: <Card title="Security Agent runs">
+        <SectionRead query={sectionReads?.runs} label="Runs">
+          {runs.length ? <div className="connection-list">{runs.map(run =>
+            <button type="button" key={run.id} disabled={mutationLocked} aria-label={`Open run ${run.id}`} onClick={() => void openRun(run.id)}>
+              <span className="security-agent-run-row"><strong>{agentNames.get(run.agent_id) ?? "Security Agent run"}</strong><code>{run.id}</code></span>
+              <span>{readableState(run.state)}</span>
+              <span>{run.evidence_ids.length} evidence item{run.evidence_ids.length === 1 ? "" : "s"}</span>
+            </button>
+          )}</div> : <EmptyState title="No Security Agent runs" description="Automatic and manual runs appear here once accepted." />}
+        </SectionRead>
+      </Card> },
+      { id: "approvals", label: "Approvals", count: sectionReady(sectionReads?.approvals) ? pendingApprovals.length : undefined, content: approvalsContent },
+      canManageControls && (controls || sectionReads) && { id: "controls", label: "Execution controls", content:
+        sectionReady(sectionReads?.controls) && controls ?
+          <ExecutionControls value={controls} api={api} fresh={fresh} mutation={controlMutation} onReauthenticate={onReauthenticate} onChange={setControls} /> :
+          <Card title="Execution controls"><SectionRead query={sectionReads?.controls} label="Execution controls" /></Card> },
+    ]} /> : approvalsContent)}
+    {selected && selectedActivation && <AgentDetail selected={selected} activation={selectedActivation} actions={actions} key={`${selected.value.id}/${selected.version}`} catalogAvailable={definitionCatalogReady} api={api} canWrite={canWrite} fresh={fresh} onReauthenticate={onReauthenticate} mutation={detailMutation} activationMutation={activationMutation} simulationMutation={simulationMutation} manualRunMutation={manualRunMutation} onChange={(value) => { setSelected(value); setSelectedActivation((current) => current ? { ...current, activation: "draft", enabled: false, version: Number(value.version.replaceAll('"', '')) } : null); setAgents((items) => items.map((item) => item.id === value.value.id ? value.value : item)); }} onActivation={(receiptVersion) => void open(selected.value.id, receiptVersion)} onRun={recordAcceptedRun} onDelete={() => { const id = selected.value.id; setSelected(null); setSelectedActivation(null); setAgents((items) => items.filter((item) => item.id !== id)); }} onClose={() => { setSelected(null); setSelectedActivation(null); }} />}
     {selectedRun && <RunDetail fresh={fresh} reauthenticate={onReauthenticate} canReadTests={canReadTests} activityPermissions={activityPermissions} activityScope={activityScope} onNavigate={onNavigate} value={selectedRun} cancellation={cancellation} api={api} canWrite={canWrite} mutation={runMutation} closeMutation={runCloseMutation} onRunClosed={async (run) => { if (reads.signal.aborted) return; await refreshRun(run.id); }} recoveryMutation={recoveryMutation} onRecoverySettled={() => refreshRun(selectedRun.run.id)} onCancelled={async (run) => { if (reads.signal.aborted) return; setCancellation(run); await refreshRun(run.id); }} onClose={() => { readGeneration.current++; setSelectedRun(null); setCancellation(null); }} />}
     {selectedApproval && <ApprovalDetail value={selectedApproval} api={api} activityScope={activityScope} canReadRuns={canReadRuns} onNavigate={onNavigate} canWrite={canWrite} canApproveIrreversible={canApproveIrreversible} fresh={fresh} onReauthenticate={onReauthenticate} mutation={approvalMutation} onDecisionBoundary={() => { readGeneration.current++; }} onDecided={(approval) => { setSelectedApproval(approval); setApprovals((items) => items.map((item) => item.id === approval.id ? approval : item)); }} onClose={() => { readGeneration.current++; setSelectedApproval(null); }} />}
   </div>;
@@ -1003,18 +1203,20 @@ export function ProductionSecurityAgentsView({ environmentID, surface = "all", s
   const catalogAvailable = session.status === "authenticated" && session.hasCapability("security-agents.catalog.read");
   const canManageControls = session.status === "authenticated" && session.hasCapability("security-agents.controls.manage");
   const activityPermissions: ActivityPermissions = session.status === "authenticated" ? { finding: session.hasCapability("findings.read"), attack_path: session.hasCapability("attack-paths.read"), session: session.hasCapability("sessions.read"), audit: session.hasCapability("audit.read") } : {};
-  const load = useCallback((signal?: AbortSignal) => loadSecurityAgentSnapshot(api, canManageControls, signal, catalogAvailable), [api, canManageControls, catalogAvailable]);
-  const query = useAPIQuery(`workflow:security-agents:${environmentID}`, load, !selectedID);
-  if (selectedID && queryScopeKey !== null && session.status === "authenticated") return <SecurityAgentsView key={`${queryScopeKey}/${queryGeneration}/${selectedID}`} api={api} initialRunID={surface === "all" ? selectedID : undefined} initialApprovalID={surface === "approvals" ? selectedID : undefined} surface={surface} onReauthenticate={session.reauthenticate} canReadTests={session.hasCapability("red-team.read")} canReadRuns={queryScopeKey !== null && session.hasCapability("security-agents.read")} catalogAvailable={catalogAvailable} autoLoad={false} environmentID={environmentID} canWrite={session.hasCapability("security-agents.write")} fresh={session.isFreshAuthenticated} activityScope={session} activityPermissions={activityPermissions} onNavigate={onNavigate} />;
-  if (query.status === "loading" || query.status === "idle") return <LoadingState label="Loading Security Agents…" />;
-  if (query.status === "forbidden" || query.status === "error") {
-    const title = surface === "approvals" ? "Security Agent approvals" : "Security agents";
-    return <div className="page">
-      <PageHeader title={title} />
-      {query.status === "forbidden" ? <p role="alert">You do not have access to this page in the selected Environment.</p> :
-        <p role="alert">{title} could not be loaded. <Button onClick={() => void query.retry()}>Retry</Button></p>}
-    </div>;
-  }
-  if (!query.data) return null;
-  return <SecurityAgentsView tabbed key={`${queryScopeKey}/${queryGeneration}/${surface}`} api={api} initialSnapshot={query.data} catalogAvailable={catalogAvailable} autoLoad={false} environmentID={environmentID} canWrite={session.hasCapability("security-agents.write")} canReadTests={session.hasCapability("red-team.read")} canReadRuns={queryScopeKey !== null && session.hasCapability("security-agents.read")} canManageControls={canManageControls} canApproveIrreversible={canManageControls} fresh={session.isFreshAuthenticated} onReauthenticate={session.reauthenticate} surface={surface} activityScope={session.status === "authenticated" ? session : undefined} activityPermissions={activityPermissions} onNavigate={onNavigate} />;
+  const loadLists = !selectedID && session.status === "authenticated" && session.hasCapability("security-agents.read");
+  const loadFullPage = loadLists && surface === "all";
+  const key = `workflow:security-agents:${environmentID}`;
+  const definitions = useAPIQuery(`${key}:definitions`, useCallback(signal => loadDefinitions(api, signal), [api]), loadFullPage, { clearOnReload: true });
+  const catalog = useAPIQuery(`${key}:catalog`, useCallback(signal => loadCatalog(api, signal), [api]), loadFullPage && catalogAvailable, { clearOnReload: true });
+  const runs = useAPIQuery(`${key}:runs`, useCallback(signal => loadActivityPages(api.listSecurityAgentRuns, signal), [api]), loadFullPage, { clearOnReload: true });
+  const approvals = useAPIQuery(`${key}:approvals`, useCallback(signal => loadActivityPages(api.listSecurityAgentApprovals, signal), [api]), loadLists, { clearOnReload: true });
+  const controls = useAPIQuery(`${key}:controls`, useCallback(signal => api.getSecurityAgentExecutionControls(signal), [api]), loadFullPage && canManageControls, { clearOnReload: true });
+  if (queryScopeKey === null || session.status !== "authenticated") return <LoadingState label="Loading Security Agents…" />;
+  return <SecurityAgentsView tabbed={!selectedID} key={`${queryScopeKey}/${queryGeneration}/${surface}/${selectedID ?? "list"}`} api={api}
+    initialRunID={surface === "all" ? selectedID : undefined} initialApprovalID={surface === "approvals" ? selectedID : undefined}
+    sectionReads={selectedID ? undefined : { definitions, catalog, runs, approvals, controls }} catalogAvailable={catalogAvailable} autoLoad={false}
+    environmentID={environmentID} canWrite={session.hasCapability("security-agents.write")} canReadTests={session.hasCapability("red-team.read")}
+    canReadRuns={session.hasCapability("security-agents.read")} canManageControls={!selectedID && canManageControls} canApproveIrreversible={!selectedID && canManageControls}
+    fresh={session.isFreshAuthenticated} onReauthenticate={session.reauthenticate} surface={surface} activityScope={session}
+    activityPermissions={activityPermissions} onNavigate={onNavigate} />;
 }

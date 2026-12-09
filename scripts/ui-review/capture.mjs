@@ -7,7 +7,7 @@ import { bootstrap, fixture, fixtureStatus, id } from './fixtures.mjs';
 import { captureViewport } from './viewport-capture.mjs';
 import { assertBluePrimaryAction, inspectLayout, inspectDrawer, inspectSignOutFailure, visitTabs } from './shell-audit.mjs';
 import { captureWorkflows } from './workflows.mjs';
-import { investigationStream, reviewModelWorkflows, reviewQualification } from './model-workflows.mjs';
+import { investigationStream, reviewGuardrailSetup, reviewModelWorkflows, reviewQualification } from './model-workflows.mjs';
 import { buildWalkthrough } from './walkthrough.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -189,6 +189,10 @@ for (viewport of viewports) {
       }
     }
     await captureWorkflows({page, open, capture});
+    if ([1440, 390].includes(viewport.width)) {
+      await reviewGuardrailSetup(page, open, capture);
+      assertions.push(`${theme} ${viewport.width}px: Overview scanner, gateway policy draft, activity filters and configuration disclosure`);
+    }
     console.log(`Captured ${workflowsOnly ? 'workflows' : 'pages and workflows'} at ${viewport.width}px in ${theme} theme`);
   }
 }

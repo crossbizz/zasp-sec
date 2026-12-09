@@ -1067,15 +1067,18 @@ func (repository *PostgresRepository) readySecurityAgentAuthority(ctx context.Co
 }
 
 // currentSecurityAgentExecutionControls reads the controls through the
-// authorized function of the current catalog. That catalog carries every
-// action release, so the page always holds the eight action switches.
+// authorized function of the current catalog. It accepts the full set of
+// action switches and the eight-switch response from before provider remediation.
 func (repository *PostgresRepository) currentSecurityAgentExecutionControls(ctx context.Context, identity RequestIdentity) (SecurityAgentExecutionControls, error) {
 	payload, err := repository.database.QueryJSON(ctx, currentSecurityAgentExecutionControlsSQL, identity.Scope.OrganizationID().String(), identity.Scope.WorkspaceID().String(), identity.Scope.EnvironmentID().String(), identity.PrincipalID.String())
 	if err != nil {
 		return SecurityAgentExecutionControls{}, discoveryProviderError(err)
 	}
 	var result SecurityAgentExecutionControls
-	if !exactJSONFields(payload, "actions", "environment", "global") || decodeStrictDiscovery(payload, &result) != nil || !validSecurityAgentExecutionControls(result) || len(result.Actions) != 8 {
+	if !exactJSONFields(payload, "actions", "environment", "global") || decodeStrictDiscovery(payload, &result) != nil || !validSecurityAgentExecutionControls(result) {
+		return SecurityAgentExecutionControls{}, ErrRepositoryUnavailable
+	}
+	if count := len(result.Actions); count != len(securityAgentExecutionControlActions) && count != 8 {
 		return SecurityAgentExecutionControls{}, ErrRepositoryUnavailable
 	}
 	return result, nil

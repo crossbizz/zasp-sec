@@ -213,7 +213,10 @@ function ToolSections({ search, inventory, count, mcpAPI, gatewayAPI, initialDet
   const target = scopedAddonFromSearch(search, environment);
   const scanTarget = target?.state === "version" ? undefined : target;
   const addonID = target?.state === "version" ? target.id : scanTarget ? "" : addonFromSearch(search);
-  const [toolSection, setToolSection] = useState(addonID || scanTarget ? "addons" : initialDetailID ? "tools" : mcpAPI ? "mcp" : gatewayAPI ? "gateway" : "tools");
+  const tab = new URLSearchParams(search).get("tab");
+  const linkedTab = tab === "addons" || (tab === "gateway" && gatewayAPI) ? tab : undefined;
+  const defaultTab = mcpAPI ? "mcp" : gatewayAPI ? "gateway" : "tools";
+  const [toolSection, setToolSection] = useState(addonID || scanTarget ? "addons" : initialDetailID ? "tools" : linkedTab ?? defaultTab);
   return <div className="page"><PageHeader title="Tools &amp; MCP" description="Review tools, servers and add-ons in this Environment." />
     <SectionTabs active={toolSection} onChange={id => {
       if (id !== toolSection) captureConsoleInteraction("tools_section_viewed", id);

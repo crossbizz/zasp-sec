@@ -75,11 +75,17 @@ function ConfusionMatrix({ row }: { row: CalibrationMetrics["thresholds"][number
 }
 export default function CalibrationChart({ metrics }: { metrics: CalibrationMetrics }) {
   const group=useId(), [index,setIndex]=useState(0);
+  const [expanded, setExpanded] = useState(false);
   const row=metrics.thresholds[Math.min(index,metrics.thresholds.length-1)];
   useEffect(()=>{connect(group);return ()=>disconnect(group);},[group]);
   return <><Reliability data={metrics} group={group}/>
-    {row && <><h3>Threshold trade-offs</h3>
-      <label>Confidence cutoff {row.threshold.toFixed(2)} <input type="range" min={0} max={metrics.thresholds.length-1} step={1} value={index} onChange={e=>setIndex(e.target.valueAsNumber)} /></label>
-      <ThresholdCurve data={metrics} cutoff={row.threshold} group={group}/><ConfusionMatrix row={row}/></>}
+    {row && <details className="calibration__disclosure" onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary>Explore threshold trade-offs</summary>
+      {expanded && <div className="calibration__threshold">
+        <label>Confidence cutoff {row.threshold.toFixed(2)} <input type="range" min={0} max={metrics.thresholds.length-1} step={1} value={index} onChange={e=>setIndex(e.target.valueAsNumber)} /></label>
+        <ThresholdCurve data={metrics} cutoff={row.threshold} group={group}/>
+        <ConfusionMatrix row={row}/>
+      </div>}
+    </details>}
   </>;
 }

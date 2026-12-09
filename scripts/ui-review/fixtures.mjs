@@ -8,7 +8,7 @@ const reviewCatalogs = readdirSync(catalogDirectory).filter(file => file.endsWit
 export const id = n => `pid_${String(n).padStart(8, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const pageOf = items => ({ items, page_info: { has_more: false, next_cursor: null } });
 const at = '2026-11-15T12:00:00Z';
-const capabilities = ['inventory.read','inventory.write','findings.read','attack-paths.read','compliance.read','compliance.exports','red-team.read','policies.read','policies.write','security-agents.read','sessions.read','audit.read','integrations.read','integrations.write','sensors.read','sensors.write','security-agents.catalog.read','security-agents.write','data-controls.manage','identity.manage','api-access.manage','organization.plan.read','recovery.read','system.read'];
+const capabilities = ['inventory.read','inventory.write','findings.read','attack-paths.read','compliance.read','compliance.exports','red-team.read','policies.read','policies.write','security-agents.read','sessions.read','audit.read','integrations.read','integrations.write','sensors.read','sensors.write','security-agents.catalog.read','security-agents.write','security-agents.controls.manage','data-controls.manage','identity.manage','api-access.manage','organization.plan.read','recovery.read','system.read'];
 export const bootstrap = { principal: { id: id(4), organization_id: id(1), organization_reference: 'organization-ui-review', member_reference: 'member-ui-review', role: 'security_admin', active: true }, organization_id: id(1), workspace_id: id(2), environment_id: id(3), permissions: ['view','view_audit','view_compliance','manage_workflows','revoke_sessions'], capabilities, csrf_token: 'c'.repeat(32), fresh_auth_expires_at: '2099-01-01T00:00:00Z', correlation_id: id(4) };
 const organizationPlan = {
   organization_id: bootstrap.organization_id, tier: 'enterprise', status: 'active',
@@ -237,6 +237,13 @@ export function fixture(url, fallback) {
   const workflow = {id:id(800),revision:1,definition:{name:'Session review',mission:'Review recorded session outcomes.',trigger:'manual',read_tools:['inspect_session'],proposal:'none',require_approval:true,max_steps:3,budget_nano_credits:0,model_pin:''}};
   if (path === 'security-agents/custom') return {items:[workflow], next_cursor:null};
   if (path === 'security-agents/custom/' + workflow.id) return workflow;
+  if (path === 'security-agent-execution-controls') return {
+    global: { target: 'global', action_key: '*', enabled: true, version: 1 },
+    environment: { target: 'environment', action_key: '*', enabled: false, version: 0 },
+    actions: ['attach_bedrock_guardrail', 'create_evidence_export', 'create_temporary_policy', 'detach_role_administrator_policy',
+      'isolate_session', 'rerun_test', 'revoke_integration_connection', 'run_test', 'start_attack_lab', 'update_finding_response']
+      .map(action_key => ({ target: 'action', action_key, enabled: false, version: 0 })),
+  };
   const thread = {id:id(801),session_id:id(802),created_at:at};
   if (path === 'security-agents/chat/threads') return {items:[thread]};
   if (path === 'security-agents/chat/threads/' + thread.id) return {...thread,messages:[{id:id(803),role:'assistant',text:'The reviewed session has one blocked action.',evidence_ids:[id(200)]}]};

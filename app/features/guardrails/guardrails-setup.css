@@ -1,0 +1,41 @@
+.production-app .guardrails-setup.card > .guardrails-setup__body { display: grid; gap: 16px; margin: 0; padding: 16px; }
+.guardrails-setup .guardrails-setup__body > p { margin: 0; max-width: 65ch; }
+.guardrails-setup__options { display: grid; gap: 10px; max-width: 56rem; }
+.guardrails-setup__option { min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
+.guardrails-setup__option h3 { margin: 0; }
+.guardrails-setup__trigger {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+.guardrails-setup__trigger:hover, .guardrails-setup__trigger[aria-expanded="true"] { background: var(--surface2); }
+.guardrails-setup__trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.guardrails-setup__trigger strong { display: block; font-size: var(--text-body); }
+.guardrails-setup__trigger span[id$="-description"] { display: block; color: var(--muted); font-size: var(--text-meta); font-weight: 400; }
+.guardrails-setup__icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; color: var(--info); background: var(--info-bg); }
+.guardrails-setup__guide { display: grid; gap: 14px; padding: 16px; border-top: 1px solid var(--line); }
+.guardrails-setup__guide > a { justify-self: start; font-size: var(--text-ui); }
+.guardrails-setup__steps { display: grid; gap: 12px; padding-inline-start: 1.3rem; margin: 0; list-style: decimal; }
+.guardrails-setup__steps > li { min-width: 0; padding-inline-start: 4px; }
+.guardrails-setup__steps > li::marker { color: var(--muted); font-weight: 600; }
+.guardrails-setup__guide :where(h4, p) { margin: 0; }
+.guardrails-setup__guide h4 { font-size: var(--text-body); font-weight: 600; }
+.guardrails-setup__guide p { max-width: 70ch; }
+.guardrails-setup__guide li > * + * { margin-block-start: 8px; }
+.guardrails-setup__guide .field { max-width: 25rem; }
+.guardrails-setup__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.guardrails-setup__guide summary { width: fit-content; min-height: 28px; cursor: pointer; color: var(--info); font-weight: 600; }
+.guardrails-setup__guide details > :not(summary) { margin-block-start: 6px; }
+@media (max-width: 640px) {
+  .guardrails-setup__fields { grid-template-columns: 1fr; }
+}
