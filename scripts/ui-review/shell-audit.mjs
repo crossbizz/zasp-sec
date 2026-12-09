@@ -29,12 +29,20 @@ export async function reviewEvidenceDisclosures(page) {
   for (const [summary, content] of [[coverage, 'Review workspace'], [evidence, id(200)]]) {
     const detail = summary.locator('..');
     const item = detail.getByText(content, { exact: true }).first();
-    await item.waitFor({ state: 'hidden' });
-    await summary.press('Enter');
-    await item.waitFor();
+    const isOpen = () => detail.evaluate(node => node.open);
+    const itemIsRendered = () => item.evaluate(node => node.checkVisibility({ contentVisibilityAuto: true }));
+    assert.equal(await isOpen(), false, 'Evidence starts collapsed');
+    assert.equal(await itemIsRendered(), false, 'Collapsed evidence is hidden');
+    await summary.focus();
+    assert(await summary.evaluate(node => node === document.activeElement), 'Evidence summary must accept keyboard focus');
+    await page.keyboard.press('Enter');
+    assert.equal(await isOpen(), true, 'Enter expands the focused evidence');
+    assert.equal(await itemIsRendered(), true, 'Expanded evidence is visible');
     assert(await detail.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'Expanded evidence must fit the drawer');
-    await summary.press('Space');
-    await item.waitFor({ state: 'hidden' });
+    assert(await summary.evaluate(node => node === document.activeElement), 'Evidence summary must keep keyboard focus');
+    await page.keyboard.press('Enter');
+    assert.equal(await isOpen(), false, 'Enter collapses the focused evidence');
+    assert.equal(await itemIsRendered(), false, 'Collapsed evidence is hidden');
   }
   await page.keyboard.press('Escape');
   await drawer.waitFor({ state: 'detached' });
