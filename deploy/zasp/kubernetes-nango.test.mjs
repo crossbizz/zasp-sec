@@ -74,6 +74,14 @@ test("Kubernetes opts in to GitHub discovery with scoped credentials and an API-
   assert.deepEqual(mounts("github-discovery-api-credentials"), ["api"]);
   assert.deepEqual(mounts("github-discovery-worker-credentials"), ["worker-discovery"]);
   assert.deepEqual(mounts("github-installation-webhook"), ["api"]);
+  const discoveryFiles = container => container.volumeMounts.filter(mount => mount.name.startsWith("github-discovery-"));
+  assert.deepEqual(discoveryFiles(api), [
+    { name: "github-discovery-api-credentials", mountPath: "/var/run/secrets/zasp-github-discovery/app-private-key", subPath: "app-private-key", readOnly: true },
+    { name: "github-discovery-api-credentials", mountPath: "/var/run/secrets/zasp-github-discovery/client-secret", subPath: "client-secret", readOnly: true },
+  ]);
+  assert.deepEqual(discoveryFiles(worker), [
+    { name: "github-discovery-worker-credentials", mountPath: "/var/run/secrets/zasp-github-discovery/app-private-key", subPath: "app-private-key", readOnly: true },
+  ]);
   assert.equal(docs.some(doc => doc.kind === "Secret" && [secret.secretName, webhook.secretName].includes(doc.metadata.name)), false);
   assert.equal(containers.some(container => container.env?.some(variable => variable.name.startsWith("ZASP_GITHUB_FIX_"))), false);
   const script = docs.find(doc => doc.kind === "ConfigMap" && doc.metadata.name === release + "-files").data["entrypoint.sh"];

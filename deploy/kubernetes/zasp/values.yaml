@@ -78,6 +78,8 @@ nango:
 # Optional read-only GitHub App for repository discovery through Nango.
 # The API reads client-secret and app-private-key from the existing Secret.
 # The discovery worker reads app-private-key only.
+# The credential files use subPath mounts. Restart the StatefulSet after
+# updating the credential Secret so the API and discovery worker see the change.
 githubDiscovery:
   appSlug: ""
   appID: ""

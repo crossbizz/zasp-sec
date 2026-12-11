@@ -187,7 +187,10 @@ Arguments: root, name, image, args (list).
   {{- end }}
   volumeMounts:
     {{- if $githubClient }}
-    - { name: {{ ternary "github-discovery-api-credentials" "github-discovery-worker-credentials" (eq .name "api") }}, mountPath: /var/run/secrets/zasp-github-discovery, readOnly: true }
+    - { name: {{ ternary "github-discovery-api-credentials" "github-discovery-worker-credentials" (eq .name "api") }}, mountPath: /var/run/secrets/zasp-github-discovery/app-private-key, subPath: app-private-key, readOnly: true }
+    {{- if eq .name "api" }}
+    - { name: github-discovery-api-credentials, mountPath: /var/run/secrets/zasp-github-discovery/client-secret, subPath: client-secret, readOnly: true }
+    {{- end }}
     {{- end }}
     {{- if $githubWebhook }}
     - { name: github-installation-webhook, mountPath: /var/run/secrets/zasp-github-webhook, readOnly: true }
