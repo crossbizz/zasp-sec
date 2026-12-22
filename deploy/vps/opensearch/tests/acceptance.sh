@@ -328,6 +328,12 @@ health 2 green
 [[ $(uid "$secondary") != "$secondary_uid" && $(node_id "$secondary") == "$secondary_id" ]]
 [[ $(claim data-zasp-opensearch-data-0) == "$secondary_claim" && $(claim data-zasp-0) == "$old_claim" ]]
 retained "$secondary"
+# The sentinel index can be green while system-index replicas are still recovering.
+search "$primary" '_cluster/health?wait_for_nodes=2&wait_for_status=green&wait_for_no_initializing_shards=true&wait_for_no_relocating_shards=true&timeout=55s' |
+  jq -e '
+    .timed_out == false and .status == "green" and
+    .number_of_nodes == 2 and .number_of_data_nodes == 2 and
+    .initializing_shards == 0 and .relocating_shards == 0 and .unassigned_shards == 0' >/dev/null
 "${operator[@]}" status "${site[@]}"
 
 phase='evaluation-seed-seven-shards'
