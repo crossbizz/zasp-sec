@@ -613,7 +613,7 @@ func decodeDeliveryClaim(payload json.RawMessage, request DeliveryClaimRequest, 
 }
 
 func validPipelineArtifact(artifact RawArtifact) bool {
-	return artifact.Scope.Validate() == nil && validProductionText(artifact.Reference, 2048) && strings.HasPrefix(artifact.Reference, "s3://") && validProductionText(artifact.Key, 1024) && strings.HasSuffix(artifact.Reference, "/"+artifact.Key) && validProductionText(artifact.VersionID, 1024) && artifact.ContentDigest != [sha256.Size]byte{} && artifact.Size >= 1 && artifact.Size <= 64<<20 && artifact.encryptionIdentity() != ""
+	return artifact.Scope.Validate() == nil && validProductionText(artifact.Reference, 2048) && strings.HasPrefix(artifact.Reference, "s3://") && validProductionText(artifact.Key, 1024) && strings.HasSuffix(artifact.Reference, "/"+artifact.Key) && artifact.VersionID != "null" && validProductionText(artifact.VersionID, 1024) && artifact.ContentDigest != [sha256.Size]byte{} && artifact.Size >= 1 && artifact.Size <= 64<<20 && artifact.encryptionIdentity() != ""
 }
 
 type deliveryLeaseWire struct {

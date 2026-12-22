@@ -167,6 +167,11 @@ func TestRuntimeArchiveCacheBindsPolicyVersionDigestAndFallsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.WithValue(context.Background(), runtimeArchiveLeaseKey{}, runtimeArchiveCredentials{worker: "worker", token: "runtime-test-token"})
+	unversioned := raw
+	unversioned.InputVersionID = "null"
+	if _, err := reader.Read(ctx, unversioned); err != errRuntimeStageMalformed || shared.reads != 0 || api.headCalls != 0 || api.getCalls != 0 {
+		t.Fatal("unversioned input must be rejected before cache and S3 reads")
+	}
 	for i := 0; i < 4; i++ {
 		switch i {
 		case 2:

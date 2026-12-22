@@ -158,6 +158,11 @@ func TestRuntimeDeliveryRequiresExplicitEncryptionIdentity(t *testing.T) {
 			if err != nil || claim.Artifact.Encryption != "provider-managed" || claim.Artifact.KMSKeyARN != "" || claim.Artifact.encryptionIdentity() != identity {
 				t.Fatalf("identity=%q err=%v", identity, err)
 			}
+			a := claim.Artifact
+			a.VersionID = "null"
+			if validRawArtifact(a, a.Scope, a.Key, a.ContentDigest, a.Size) || validPipelineArtifact(a) {
+				t.Fatal("accepted an unversioned runtime artifact")
+			}
 		} else if err == nil {
 			t.Fatalf("accepted identity %q", identity)
 		}

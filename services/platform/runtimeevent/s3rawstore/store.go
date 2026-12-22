@@ -183,7 +183,7 @@ func validHeadInspect(output *s3.HeadObjectOutput, request runtimeevent.RawArtif
 }
 
 func validVersion(value string) bool {
-	return len(value) >= 1 && len(value) <= 1024 && versionPattern.MatchString(value)
+	return value != "null" && len(value) >= 1 && len(value) <= 1024 && versionPattern.MatchString(value)
 }
 
 func rawMetadata(request runtimeevent.RawArtifactPut) map[string]string {

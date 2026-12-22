@@ -184,6 +184,14 @@ func TestRuntimeSSES3WriteInspectAndHistoricalKey(t *testing.T) {
 		if err != nil || found != artifact {
 			t.Fatalf("inspect=%#v err=%v", found, err)
 		}
+		head.VersionId = aws.String("null")
+		if _, err = store.Put(context.Background(), request); !errors.Is(err, runtimeevent.ErrProductionIngestUnknown) {
+			t.Fatal("accepted an unversioned upload")
+		}
+		if _, err = store.Inspect(context.Background(), check); !errors.Is(err, runtimeevent.ErrProductionIngestArtifactDrift) {
+			t.Fatal("accepted an unversioned object during reconciliation")
+		}
+		head.VersionId = aws.String("managed-version")
 		head.SSEKMSKeyId = aws.String(rawKMSKey)
 		if _, err = store.Inspect(context.Background(), check); !errors.Is(err, runtimeevent.ErrProductionIngestArtifactDrift) {
 			t.Fatal("accepted unexpected KMS header on AES256")

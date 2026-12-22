@@ -442,7 +442,7 @@ func (a RawArtifact) encryptionIdentity() string {
 }
 
 func validRawArtifact(value RawArtifact, scope domain.Scope, key string, digest [sha256.Size]byte, size int64) bool {
-	return value.Scope == scope && value.Key == key && value.ContentDigest == digest && value.Size == size && value.MediaType == "application/json" && len(value.Reference) >= len(key)+6 && strings.HasPrefix(value.Reference, "s3://") && strings.HasSuffix(value.Reference, "/"+key) && len(value.VersionID) >= 1 && len(value.VersionID) <= 1024 && value.encryptionIdentity() != ""
+	return value.Scope == scope && value.Key == key && value.ContentDigest == digest && value.Size == size && value.MediaType == "application/json" && len(value.Reference) >= len(key)+6 && strings.HasPrefix(value.Reference, "s3://") && strings.HasSuffix(value.Reference, "/"+key) && value.VersionID != "null" && len(value.VersionID) >= 1 && len(value.VersionID) <= 1024 && value.encryptionIdentity() != ""
 }
 
 func safeProductionReady(ctx context.Context, repository ProductionIngestRepository) (err error) {
