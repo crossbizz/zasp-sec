@@ -15,12 +15,13 @@ type setting struct {
 // These selectors name an infrastructure capability. A workload that uses
 // the capability also validates its credential, encryption and ownership rules.
 var settings = []setting{
-	{"ZASP_SECRETS_PROVIDER", []string{"aws-secrets-manager"}},
+	{"ZASP_SECRETS_PROVIDER", []string{"aws-secrets-manager", "openbao"}},
 	{"ZASP_CONNECTOR_SECRETS_PROVIDER", []string{"aws-secrets-manager", "openbao"}},
 	{"ZASP_RECOVERY_SIGNING_PROVIDER", []string{"aws-kms", "openbao"}},
 	{"ZASP_EVIDENCE_PROVIDER", []string{"s3"}},
 	{"ZASP_EVIDENCE_ENCRYPTION", []string{"aws-kms", "provider-managed"}},
 	{"ZASP_QUEUE_PROVIDER", []string{"sqs"}},
+	{"ZASP_QUEUE_ENCRYPTION", []string{"aws-kms", "provider-managed"}},
 }
 
 // SelectionError identifies the misconfigured setting without retaining its

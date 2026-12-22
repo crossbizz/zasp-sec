@@ -36,7 +36,12 @@ func TestAuditExportConfigurationRejectsInvalidPinsAndNoncanonicalLimits(t *test
 		for _, value := range []string{"", " private invalid configuration "} {
 			environment := auditExportConfigurationEnvironment()
 			environment[key] = value
-			if _, err := loadAuditExportConfiguration(func(key string) string { return environment[key] }); !errors.Is(err, errInvalidMigrationCommand) {
+			got, err := loadAuditExportConfiguration(func(key string) string { return environment[key] })
+			if key == "ZASP_AUDIT_EXPORT_KMS_KEY_ARN" && value == "" {
+				if err != nil || got.KMSKeyARN != "" {
+					t.Fatalf("SSE-S3 config: %v", err)
+				}
+			} else if !errors.Is(err, errInvalidMigrationCommand) {
 				t.Fatalf("accepted invalid required pin %s", key)
 			}
 		}

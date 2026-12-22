@@ -82,3 +82,18 @@ func TestSecretsCredentialResolverRejectsReferenceProviderAndSecretShapeWithoutL
 		})
 	}
 }
+
+func TestApplicationKVDoesNotFallbackToAWS(t *testing.T) {
+	stub := &secretsAPIStub{}
+	resolver, err := NewSecretsCredentialResolver(stub, "zasp/red-team/targets", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZASP_OPENBAO_ADDR", "")
+	for _, provider := range []string{"openbao", "invalid"} {
+		t.Setenv("ZASP_SECRETS_PROVIDER", provider)
+		if cred, err := resolver.ResolveTargetCredential(t.Context(), "ref:red-team/target-0001"); err == nil || cred != nil || stub.input != nil {
+			t.Fatal("invalid application provider allowed fallback")
+		}
+	}
+}

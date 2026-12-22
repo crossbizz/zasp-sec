@@ -394,13 +394,13 @@ func composeWorkerRuntimeWithIO(ctx context.Context, config workerRuntimeConfig,
 		var stage *productionRuntimeStageDependencies
 		var err error
 		if config.Mode == workerModeRuntimeArchive {
-			stage, err = newProductionRuntimeArchive(ctx, config)
+			stage, err = newProductionRuntimeArchive(ctx, config, database)
 		} else if config.Mode == workerModeRuntimeIndex {
-			stage, err = newProductionRuntimeIndex(ctx, config)
+			stage, err = newProductionRuntimeIndex(ctx, config, database)
 		} else if config.Mode == workerModeRuntimeCorrelation {
 			stage, err = newProductionRuntimeCorrelation(ctx, config, database)
 		} else if config.Mode == workerModeRuntimeProjection {
-			stage, err = newProductionRuntimeProjection(ctx, config)
+			stage, err = newProductionRuntimeProjection(ctx, config, database)
 		} else {
 			stage, err = newProductionRuntimeComplete(ctx, config)
 		}
@@ -594,7 +594,7 @@ func productionDiscoveryDependenciesConfig(config workerRuntimeConfig) productio
 		GCPCollectorVersion:  config.GCPCollectorVersion,
 		SaaSCollectorVersion: config.SaaSCollectorVersion, Nango: discoveryNangoConfig{BaseURL: config.NangoBaseURL, ServiceSecretReference: config.NangoServiceSecretReference, Environment: config.NangoEnvironment},
 		ParserVersion: config.ParserVersion, ToolVersion: config.ToolVersion, KubernetesAllowedCIDRs: config.KubernetesEgressCIDRs, ProviderTimeout: config.ProviderTimeout, ReadinessTimeout: config.DiscoveryReadinessTimeout,
-		QueueURL: config.DiscoveryQueueURL, QueueOperationTimeout: minDuration(config.LeaseDuration/3, 30*time.Second), LeaseDuration: config.LeaseDuration, ShutdownTimeout: config.ShutdownTimeout,
+		QueueEncryption: config.QueueEncryption, QueueURL: config.DiscoveryQueueURL, QueueOperationTimeout: minDuration(config.LeaseDuration/3, 30*time.Second), LeaseDuration: config.LeaseDuration, ShutdownTimeout: config.ShutdownTimeout,
 	}
 }
 

@@ -53,7 +53,7 @@ func newProductionRemediationClientFactory(config workerRuntimeConfig) (*product
 	if err != nil {
 		return nil, errRuntimeUnavailable
 	}
-	secrets, err := newDiscoverySecretsManagerReader(cloud.secrets, config.RemediationSecretPrefix, timeout)
+	secrets, err := newApplicationSecretReader(cloud.secrets, config.RemediationSecretPrefix, timeout)
 	if err != nil {
 		_ = cloud.Close()
 		return nil, errRuntimeUnavailable

@@ -34,12 +34,17 @@ function selects(value) {
   return Object.entries(matchLabels).every(([key, value]) => labels[key] === value) && results.every(Boolean);
 }
 
+export function validTestReconcilerCIDRs(value) {
+  return ["databaseCIDRs", "stsCIDRs", "s3CIDRs"].every(field => validAuditExportCIDRs(value[field])) &&
+    ((value.evidenceKMSKeyArn === "" && Array.isArray(value.kmsCIDRs) && value.kmsCIDRs.length === 0) || validAuditExportCIDRs(value.kmsCIDRs));
+}
+
 // NetworkPolicy permissions are additive. Validate the actual selected policy
 // set, not just the policy named after this worker. Configuration is normalized
 // separately against the platform account before this rendered-artifact check.
 export function validateTestReconcilerNetwork(resources, expected) {
   requireValue(Array.isArray(resources) && object(expected));
-  for (const field of ["databaseCIDRs", "stsCIDRs", "s3CIDRs", "kmsCIDRs"]) requireValue(validAuditExportCIDRs(expected[field]));
+  requireValue(validTestReconcilerCIDRs(expected));
   const one = (kind, resourceName) => {
     const matches = resources.filter(r => r?.kind === kind && r.metadata?.name === resourceName);
     requireValue(matches.length === 1 && [undefined, "agentsec"].includes(matches[0].metadata.namespace));

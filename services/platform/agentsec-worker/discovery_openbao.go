@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/githubdiscovery"
 	"github.com/zasp-ai/zasp-sec/services/platform/openbaokv"
@@ -53,6 +55,36 @@ func (r *discoveryKVReader) ResolveDiscoverySecret(ctx context.Context, ref stri
 		return nil, errDiscoveryCredentialUnavailable
 	}
 	value, err := r.store.Read(ctx, r.root+"/"+strings.TrimPrefix(ref, "ref:"))
+	if err != nil {
+		return nil, errDiscoveryCredentialUnavailable
+	}
+	return value, nil
+}
+
+// Recovery and remediation credentials use the application mount, separately
+// from the one-version connector mount used for single-use OAuth grants.
+type applicationKVReader struct {
+	root    string
+	timeout time.Duration
+}
+
+func newApplicationSecretReader(client discoverySecretsManagerAPI, root string, timeout time.Duration) (discoverySecretReader, error) {
+	switch os.Getenv("ZASP_SECRETS_PROVIDER") {
+	case "", "aws-secrets-manager":
+		return newDiscoverySecretsManagerReader(client, root, timeout)
+	case openbaokv.Provider:
+		if validDiscoverySecretRoot(root) && timeout >= 100*time.Millisecond && timeout <= 30*time.Second {
+			return applicationKVReader{root, timeout}, nil
+		}
+	}
+	return nil, errRuntimeUnavailable
+}
+
+func (r applicationKVReader) ResolveDiscoverySecret(ctx context.Context, ref string) ([]byte, error) {
+	if ctx == nil || ctx.Err() != nil || !validWorkloadSecretReference(r.root, ref) {
+		return nil, errDiscoveryCredentialUnavailable
+	}
+	value, _, err := openbaokv.ReadApplication(ctx, os.Getenv, r.root, r.root+"/"+strings.TrimPrefix(ref, "ref:"), r.timeout)
 	if err != nil {
 		return nil, errDiscoveryCredentialUnavailable
 	}

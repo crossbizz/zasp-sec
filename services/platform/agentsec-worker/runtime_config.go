@@ -63,6 +63,7 @@ var (
 )
 
 type workerRuntimeConfig struct {
+	QueueEncryption                  string
 	RecoverySigning                  recoverySigningSettings
 	RuntimeServices                  runtimeservices.Config
 	RuntimeDatabaseProfile           string
@@ -286,6 +287,7 @@ func loadWorkerRuntimeConfig(getenv func(string) string) (workerRuntimeConfig, e
 	batch, batchErr := strconv.Atoi(getenv("ZASP_BATCH_SIZE"))
 	config := workerRuntimeConfig{
 		RuntimeServices:            services,
+		QueueEncryption:            getenv("ZASP_QUEUE_ENCRYPTION"),
 		RuntimeDatabaseProfile:     getenv("ZASP_RUNTIME_DATABASE_PROFILE"),
 		WorkerAuthorizationKeyFile: getenv("ZASP_AUTHORIZATION_WORKER_KEY_FILE"), CompensationAuthorizationKeyFile: getenv("ZASP_AUTHORIZATION_COMPENSATION_KEY_FILE"),
 		Mode: mode, PostgresDSN: getenv("ZASP_POSTGRES_DSN"),
@@ -372,11 +374,25 @@ func parseWorkerCIDRs(value string) []string {
 }
 
 func validWorkerRuntimeConfig(config workerRuntimeConfig) bool {
+	if !validQueueEncryption(config.QueueEncryption) {
+		return false
+	}
 	if !config.ConnectorSecrets.Valid() || config.ConnectorSecrets.Provider == openbaokv.Provider && config.Mode != workerModeDiscovery {
 		return false
 	}
-	if config.EvidenceEncryption != "" && config.EvidenceEncryption != "aws-kms" && (config.EvidenceEncryption != "provider-managed" || config.Mode != workerModeDiscovery && config.Mode != workerModeRecovery) {
-		return false
+	switch config.Mode {
+	case workerModeDiscovery, workerModeRecovery, workerModeRedTeam, workerModeAttackLabController,
+		workerModeTestReconciler, workerModeAttackLabReconciler, workerModeComplianceExport, workerModeComplianceCleanup,
+		workerModeRuntimeArchive, workerModeRuntimeIndex, workerModeRuntimeCorrelation, workerModeRuntimeProjection, workerModeRuntimeComplete:
+		// Each worker validates its own bucket, owner and encryption pins below.
+	case workerModeSecurityAgent:
+		if !validEvidenceEncryptionAuthority(config.EvidenceEncryption, config.EvidenceKMSKeyARN, config.AWSRegion, config.EvidenceOwner) {
+			return false
+		}
+	default:
+		if config.EvidenceEncryption != "" {
+			return false
+		}
 	}
 	if !validWorkerRuntimeDatabaseProfile(config) {
 		return false
@@ -524,31 +540,37 @@ func validAdditionalModeDependencies(config workerRuntimeConfig) bool {
 	}
 }
 
+func validRuntimeStageStorage(config workerRuntimeConfig) bool {
+	role := discoveryAWSRolePattern.FindStringSubmatch(config.RuntimeStageRoleARN)
+	return len(role) == 2 && role[1] == config.EvidenceOwner && workerRegionPattern.MatchString(config.AWSRegion) &&
+		workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) &&
+		validEvidenceEncryptionAuthority(config.EvidenceEncryption, config.EvidenceKMSKeyARN, config.AWSRegion, config.EvidenceOwner) &&
+		config.RuntimeStageTokenFile == runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") &&
+		config.RuntimeQueueURL == "" && config.DiscoveryQueueURL == "" && config.RuntimeRoleARN == "" &&
+		config.OutboxRoleARN == "" && config.DiscoveryRoleARN == "" && config.ProjectionRoleARN == ""
+}
+
 func validRuntimeArchiveAWSAuthority(config workerRuntimeConfig) bool {
-	role := regexp.MustCompile(`^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9+=,.@_/-]{1,128}$`).FindStringSubmatch(config.RuntimeStageRoleARN)
-	kms := regexp.MustCompile(`^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key/[0-9a-f-]{36}$`).FindStringSubmatch(config.EvidenceKMSKeyARN)
-	return len(role) == 2 && len(kms) == 3 && workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) && role[1] == config.EvidenceOwner && kms[1] == config.AWSRegion && kms[2] == config.EvidenceOwner && config.RuntimeStageTokenFile == runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") && (config.RuntimeStageVersion == "runtime-archive-v1" || config.RuntimeStageVersion == "runtime-archive-v2") && config.RuntimeQueueURL == "" && config.DiscoveryQueueURL == "" && config.RuntimeRoleARN == "" && config.OutboxRoleARN == "" && config.DiscoveryRoleARN == "" && config.ProjectionRoleARN == ""
+	return validRuntimeStageStorage(config) &&
+		(config.RuntimeStageVersion == "runtime-archive-v1" || config.RuntimeStageVersion == "runtime-archive-v2")
 }
 
 func validRuntimeIndexAWSAuthority(config workerRuntimeConfig) bool {
 	if !validRuntimeSessionIndexSelection(config) {
 		return false
 	}
-	role := regexp.MustCompile(`^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9+=,.@_/-]{1,128}$`).FindStringSubmatch(config.RuntimeStageRoleARN)
-	kms := regexp.MustCompile(`^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key/[0-9a-f-]{36}$`).FindStringSubmatch(config.EvidenceKMSKeyARN)
-	return len(role) == 2 && len(kms) == 3 && workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) && role[1] == config.EvidenceOwner && kms[1] == config.AWSRegion && kms[2] == config.EvidenceOwner && config.RuntimeStageTokenFile == runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") && (config.RuntimeStageVersion == "runtime-index-v1" || config.RuntimeStageVersion == "runtime-index-v2" && config.RuntimeSessionIndex == "zasp-runtime-sessions-v2") && validOpenSearchEndpoint(config.OpenSearchURL, config.AWSRegion, config.OpenSearchAuthMode) && config.OpenSearchIndex == "zasp-runtime-events-v1" && config.RuntimeQueueURL == "" && config.DiscoveryQueueURL == "" && config.RuntimeRoleARN == "" && config.OutboxRoleARN == "" && config.DiscoveryRoleARN == "" && config.ProjectionRoleARN == ""
+	return validRuntimeStageStorage(config) &&
+		(config.RuntimeStageVersion == "runtime-index-v1" || config.RuntimeStageVersion == "runtime-index-v2" && config.RuntimeSessionIndex == "zasp-runtime-sessions-v2") && validOpenSearchEndpoint(config.OpenSearchURL, config.AWSRegion, config.OpenSearchAuthMode) && config.OpenSearchIndex == "zasp-runtime-events-v1"
 }
 
 func validRuntimeCorrelationAWSAuthority(config workerRuntimeConfig) bool {
-	role := regexp.MustCompile(`^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9+=,.@_/-]{1,128}$`).FindStringSubmatch(config.RuntimeStageRoleARN)
-	kms := regexp.MustCompile(`^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key/[0-9a-f-]{36}$`).FindStringSubmatch(config.EvidenceKMSKeyARN)
-	return len(role) == 2 && len(kms) == 3 && workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) && role[1] == config.EvidenceOwner && kms[1] == config.AWSRegion && kms[2] == config.EvidenceOwner && config.RuntimeStageTokenFile == runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") && (config.RuntimeStageVersion == "runtime-correlation-v1" || config.RuntimeStageVersion == "runtime-correlation-v2" || config.RuntimeStageVersion == "runtime-correlation-v3" || config.RuntimeStageVersion == "runtime-correlation-v4") && validRuntimeGraphAuthority(config) && config.OpenSearchURL == "" && config.OpenSearchIndex == "" && config.RuntimeQueueURL == "" && config.DiscoveryQueueURL == "" && config.RuntimeRoleARN == "" && config.OutboxRoleARN == "" && config.DiscoveryRoleARN == "" && config.ProjectionRoleARN == ""
+	return validRuntimeStageStorage(config) &&
+		(config.RuntimeStageVersion == "runtime-correlation-v1" || config.RuntimeStageVersion == "runtime-correlation-v2" || config.RuntimeStageVersion == "runtime-correlation-v3" || config.RuntimeStageVersion == "runtime-correlation-v4") && validRuntimeGraphAuthority(config) && config.OpenSearchURL == "" && config.OpenSearchIndex == ""
 }
 
 func validRuntimeProjectionAWSAuthority(config workerRuntimeConfig) bool {
-	role := regexp.MustCompile(`^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9+=,.@_/-]{1,128}$`).FindStringSubmatch(config.RuntimeStageRoleARN)
-	kms := regexp.MustCompile(`^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key/[0-9a-f-]{36}$`).FindStringSubmatch(config.EvidenceKMSKeyARN)
-	return len(role) == 2 && len(kms) == 3 && workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) && role[1] == config.EvidenceOwner && kms[1] == config.AWSRegion && kms[2] == config.EvidenceOwner && config.RuntimeStageTokenFile == runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") && (config.RuntimeStageVersion == "runtime-projection-v1" || config.RuntimeStageVersion == "runtime-projection-v2" || config.RuntimeStageVersion == "runtime-projection-v3") && validRuntimeGraphAuthority(config) && config.OpenSearchURL == "" && config.OpenSearchIndex == "" && config.RuntimeQueueURL == "" && config.DiscoveryQueueURL == "" && config.RuntimeRoleARN == "" && config.OutboxRoleARN == "" && config.DiscoveryRoleARN == "" && config.ProjectionRoleARN == ""
+	return validRuntimeStageStorage(config) &&
+		(config.RuntimeStageVersion == "runtime-projection-v1" || config.RuntimeStageVersion == "runtime-projection-v2" || config.RuntimeStageVersion == "runtime-projection-v3") && validRuntimeGraphAuthority(config) && config.OpenSearchURL == "" && config.OpenSearchIndex == ""
 }
 
 func validRuntimeGraphAuthority(config workerRuntimeConfig) bool {
@@ -557,9 +579,8 @@ func validRuntimeGraphAuthority(config workerRuntimeConfig) bool {
 }
 
 func validRuntimeCompleteAWSAuthority(config workerRuntimeConfig) bool {
-	role := regexp.MustCompile(`^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9+=,.@_/-]{1,128}$`).FindStringSubmatch(config.RuntimeStageRoleARN)
-	kms := regexp.MustCompile(`^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key/[0-9a-f-]{36}$`).FindStringSubmatch(config.EvidenceKMSKeyARN)
-	return len(role) == 2 && len(kms) == 3 && workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) && role[1] == config.EvidenceOwner && kms[1] == config.AWSRegion && kms[2] == config.EvidenceOwner && config.RuntimeStageTokenFile == runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") && (config.RuntimeStageVersion == "runtime-complete-v1" || config.RuntimeStageVersion == "runtime-complete-v2" || config.RuntimeStageVersion == "runtime-complete-v3") && config.OpenSearchURL == "" && config.OpenSearchIndex == "" && config.RuntimeQueueURL == "" && config.DiscoveryQueueURL == "" && config.RuntimeRoleARN == "" && config.OutboxRoleARN == "" && config.DiscoveryRoleARN == "" && config.ProjectionRoleARN == ""
+	return validRuntimeStageStorage(config) &&
+		(config.RuntimeStageVersion == "runtime-complete-v1" || config.RuntimeStageVersion == "runtime-complete-v2" || config.RuntimeStageVersion == "runtime-complete-v3") && config.OpenSearchURL == "" && config.OpenSearchIndex == ""
 }
 
 func validRuntimeCoordinatorAWSAuthority(config workerRuntimeConfig) bool {
@@ -699,27 +720,25 @@ func validRecoveryNeonCIDRs(values []string) bool {
 func validRedTeamRuntimeAuthority(config workerRuntimeConfig) bool {
 	queue, queueErr := url.Parse(config.RedTeamQueueURL)
 	role := regexp.MustCompile(`^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9+=,.@_/-]{1,128}$`).FindStringSubmatch(config.RedTeamRoleARN)
-	kms := regexp.MustCompile(`^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key/[0-9a-f-]{36}$`).FindStringSubmatch(config.EvidenceKMSKeyARN)
-	if queueErr != nil || queue == nil || !validSQSURL(config.RedTeamQueueURL) || len(role) != 2 || len(kms) != 3 {
+	if queueErr != nil || queue == nil || !validSQSURL(config.RedTeamQueueURL) || len(role) != 2 {
 		return false
 	}
 	parts := strings.Split(strings.TrimPrefix(queue.Path, "/"), "/")
 	return len(parts) == 2 && parts[0] == role[1] && parts[1] == "agentsec-red-team-tests" && queue.Hostname() == "sqs."+config.AWSRegion+".amazonaws.com" &&
-		workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) && role[1] == config.EvidenceOwner && kms[1] == config.AWSRegion && kms[2] == config.EvidenceOwner &&
+		workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) && role[1] == config.EvidenceOwner && validEvidenceEncryptionAuthority(config.EvidenceEncryption, config.EvidenceKMSKeyARN, config.AWSRegion, config.EvidenceOwner) &&
 		config.RedTeamTokenFile == runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") && redTeamTargetEndpointPattern.MatchString(config.RedTeamTargetEndpoint) && config.RedTeamTargetTokenFile == "/var/run/secrets/zasp-red-team/adapter-token" && config.RedTeamTargetCAFile == "/var/run/secrets/zasp-red-team/adapter-ca.crt" && config.RedTeamRunnerTimeout >= 30*time.Second && config.RedTeamRunnerTimeout <= 15*time.Minute && redTeamRunnerImageDigest(config.RedTeamRunnerImage) != ""
 }
 
 func validAttackLabRuntimeAuthority(config workerRuntimeConfig) bool {
 	queue, queueErr := url.Parse(config.AttackLabQueueURL)
 	role := regexp.MustCompile(`^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9+=,.@_/-]{1,128}$`).FindStringSubmatch(config.AttackLabRoleARN)
-	kms := regexp.MustCompile(`^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key/[0-9a-f-]{36}$`).FindStringSubmatch(config.EvidenceKMSKeyARN)
 	image := regexp.MustCompile(`^([0-9]{12})\.dkr\.ecr\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com/zasp/attack-lab-runner@sha256:[a-f0-9]{64}$`).FindStringSubmatch(config.AttackLabRunnerImage)
-	if queueErr != nil || queue == nil || !validSQSURL(config.AttackLabQueueURL) || len(role) != 2 || len(kms) != 3 || len(image) != 3 {
+	if queueErr != nil || queue == nil || !validSQSURL(config.AttackLabQueueURL) || len(role) != 2 || len(image) != 3 {
 		return false
 	}
 	parts := strings.Split(strings.TrimPrefix(queue.Path, "/"), "/")
 	return len(parts) == 2 && parts[0] == role[1] && parts[1] == "agentsec-attack-lab-jobs" && queue.Hostname() == "sqs."+config.AWSRegion+".amazonaws.com" &&
-		workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) && role[1] == config.EvidenceOwner && kms[1] == config.AWSRegion && kms[2] == config.EvidenceOwner && image[1] == config.EvidenceOwner && image[2] == config.AWSRegion &&
+		workerRegionPattern.MatchString(config.AWSRegion) && workerBucketPattern.MatchString(config.EvidenceBucket) && workerAccountPattern.MatchString(config.EvidenceOwner) && role[1] == config.EvidenceOwner && validEvidenceEncryptionAuthority(config.EvidenceEncryption, config.EvidenceKMSKeyARN, config.AWSRegion, config.EvidenceOwner) && image[1] == config.EvidenceOwner && image[2] == config.AWSRegion &&
 		config.AttackLabTokenFile == runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") && config.AttackLabNamespace == "zasp-attack-lab" && config.AttackLabRunnerService == "agentsec-attack-lab-runner" &&
 		validAttackLabTestRole(config.AttackLabRunnerTestRoleARN, config.EvidenceOwner) && config.AttackLabRunnerTestRoleARN != config.AttackLabRoleARN &&
 		attackLabKubernetesSecurityGroupPattern.MatchString(config.AttackLabSecurityGroup) &&

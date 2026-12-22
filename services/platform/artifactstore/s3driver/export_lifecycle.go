@@ -3,12 +3,26 @@ package s3driver
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore"
+	platformconfig "github.com/zasp-ai/zasp-sec/services/platform/config"
 )
+
+// ExportRegion uses the explicitly configured deployment region for SSE-S3.
+// Persisted KMS policies can address older, independently pinned regions.
+func ExportRegion(key, deploymentRegion string) (platformconfig.AWSRegion, error) {
+	if key == "" {
+		return platformconfig.ParseAWSRegion(deploymentRegion)
+	}
+	if !kmsKeyPattern.MatchString(key) {
+		return platformconfig.AWSRegion{}, ErrConfiguration
+	}
+	return platformconfig.ParseAWSRegion(strings.Split(key, ":")[3])
+}
 
 // ExportReadAPI deliberately cannot write. Reconciliation is never a Put retry.
 type ExportReadAPI interface {
@@ -55,7 +69,7 @@ type ExportCleanup struct {
 }
 
 func NewExportCleanup(client ExportCleanupAPI, config Config) (*ExportCleanup, error) {
-	if nilInterface(client) || !bucketPattern.MatchString(config.Bucket) || !ownerPattern.MatchString(config.ExpectedBucketOwner) || !kmsKeyPattern.MatchString(config.KMSKeyARN) || config.MaximumBytes <= 0 || config.MaximumBytes > maximumArtifactBytes {
+	if nilInterface(client) || !config.valid() {
 		return nil, ErrConfiguration
 	}
 	return &ExportCleanup{client, config}, nil

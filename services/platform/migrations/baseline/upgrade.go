@@ -33,9 +33,11 @@ const precedingV8PatchArtifact = "4f53c4f4bdddead836d985d17aac8e24ce9717ebb11c1f
 
 const precedingV9Artifact = "240c6eb1af04169ec286b96453cb46aead871df322da0f941b066b6d6b823201"
 
+const precedingV10Artifact = "addad32b3b8ba860800118aa86faa98f5fb9eff4b0e203ef905386933a1fcff5"
+
 func supportedPredecessor(artifact string) bool {
 	switch artifact {
-	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact, precedingRelationshipGraphArtifact, precedingV7Artifact, precedingV8Artifact, precedingV8PatchArtifact, precedingV9Artifact:
+	case precedingV2Artifact, precedingFrameworkArtifact, precedingV3Artifact, precedingV5Artifact, precedingV6Artifact, precedingSkillScannerArtifact, precedingCloudConnectionsArtifact, precedingRelationshipGraphArtifact, precedingV7Artifact, precedingV8Artifact, precedingV8PatchArtifact, precedingV9Artifact, precedingV10Artifact:
 		return true
 	}
 	return false
@@ -102,6 +104,9 @@ var v9Order string
 
 //go:embed feature_v10.order
 var v10Order string
+
+//go:embed feature_v10_patch.order
+var v10PatchOrder string
 
 //go:embed feature_v3_*.sql feature_v8_*.sql feature_v9_*.sql feature_v10_*.sql
 var orderedSources embed.FS
@@ -267,6 +272,11 @@ func UpgradeToV10(ctx context.Context, conn *pgx.Conn, checks ...Check) error {
 			fallthrough
 		case precedingV9Artifact:
 			if updates, err = appendOrderedDDL(updates, v10Order); err != nil {
+				return err
+			}
+			fallthrough
+		case precedingV10Artifact:
+			if updates, err = appendOrderedDDL(updates, v10PatchOrder); err != nil {
 				return err
 			}
 		}

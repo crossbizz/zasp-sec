@@ -118,7 +118,12 @@ func newProductionIngestCloud(config productionIngestConfig, clock func() time.T
 	provider := &productionWebIdentityProvider{client: sts.NewFromConfig(base), roleARN: config.RoleARN, tokenFile: config.TokenFile, timeout: config.OperationTimeout, clock: clock}
 	credentials := aws.NewCredentialsCache(provider)
 	base.Credentials = credentials
-	return &productionIngestCloud{credentials: credentials, role: sts.NewFromConfig(base), bucket: s3.NewFromConfig(base), kms: kms.NewFromConfig(base), s3: s3.NewFromConfig(base), transport: transport}, nil
+	s3API := s3.NewFromConfig(base)
+	cloud := &productionIngestCloud{credentials: credentials, role: sts.NewFromConfig(base), bucket: s3API, s3: s3API, transport: transport}
+	if config.KMSKeyARN != "" {
+		cloud.kms = kms.NewFromConfig(base)
+	}
+	return cloud, nil
 }
 
 func (cloud *productionIngestCloud) Close() error {
@@ -139,7 +144,7 @@ func readyProductionIngestCloud(ctx context.Context, cloud *productionIngestClou
 			resultErr = errRuntimeUnavailable
 		}
 	}()
-	if ctx == nil || ctx.Err() != nil || cloud == nil || nilProductionDependency(cloud.credentials) || nilProductionDependency(cloud.role) || nilProductionDependency(cloud.bucket) || nilProductionDependency(cloud.kms) {
+	if ctx == nil || ctx.Err() != nil || cloud == nil || nilProductionDependency(cloud.credentials) || nilProductionDependency(cloud.role) || nilProductionDependency(cloud.bucket) || config.KMSKeyARN != "" && nilProductionDependency(cloud.kms) {
 		return errRuntimeUnavailable
 	}
 	if _, err := cloud.credentials.Retrieve(ctx); err != nil {
@@ -163,7 +168,15 @@ func readyProductionIngestCloud(ctx context.Context, cloud *productionIngestClou
 		return errRuntimeUnavailable
 	}
 	rule := encryption.ServerSideEncryptionConfiguration.Rules[0]
-	if rule.ApplyServerSideEncryptionByDefault == nil || rule.ApplyServerSideEncryptionByDefault.SSEAlgorithm != s3types.ServerSideEncryptionAwsKms || aws.ToString(rule.ApplyServerSideEncryptionByDefault.KMSMasterKeyID) != config.KMSKeyARN || !aws.ToBool(rule.BucketKeyEnabled) {
+	if config.providerManaged() {
+		defaults := rule.ApplyServerSideEncryptionByDefault
+		if defaults == nil || defaults.SSEAlgorithm != s3types.ServerSideEncryptionAes256 || defaults.KMSMasterKeyID != nil || aws.ToBool(rule.BucketKeyEnabled) {
+			return errRuntimeUnavailable
+		}
+		if config.KMSKeyARN == "" {
+			return nil
+		}
+	} else if rule.ApplyServerSideEncryptionByDefault == nil || rule.ApplyServerSideEncryptionByDefault.SSEAlgorithm != s3types.ServerSideEncryptionAwsKms || aws.ToString(rule.ApplyServerSideEncryptionByDefault.KMSMasterKeyID) != config.KMSKeyARN || !aws.ToBool(rule.BucketKeyEnabled) {
 		return errRuntimeUnavailable
 	}
 	key, err := cloud.kms.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(config.KMSKeyARN)}, func(options *kms.Options) { options.Retryer = aws.NopRetryer{} })
@@ -291,7 +304,7 @@ func buildProductionIngestDependencies(ctx context.Context, config productionIng
 		database.Close()
 		return productionIngestDependencies{}, errRuntimeUnavailable
 	}
-	artifacts, err := s3rawstore.New(cloud.s3, s3rawstore.Config{Bucket: config.Bucket, ExpectedBucketOwner: config.ExpectedBucketOwner, KMSKeyARN: config.KMSKeyARN, MaximumBytes: config.MaximumBytes, OperationTimeout: config.OperationTimeout})
+	artifacts, err := s3rawstore.New(cloud.s3, s3rawstore.Config{Bucket: config.Bucket, ExpectedBucketOwner: config.ExpectedBucketOwner, Encryption: config.Encryption, KMSKeyARN: config.KMSKeyARN, MaximumBytes: config.MaximumBytes, OperationTimeout: config.OperationTimeout})
 	if err != nil {
 		return failCloud()
 	}

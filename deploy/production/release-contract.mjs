@@ -1,3 +1,4 @@
+import { normalizeOpenBaoClients, startupObjects } from "./openbao-resources.mjs";
 import { validEvidenceReleaseKeys } from "./evidence-encryption.mjs";
 import { execFile } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
@@ -81,9 +82,9 @@ export async function inspectContainerBuilds() {
 export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
   const databaseProvider = value?.database?.provider ?? "supabase";
   if (value?.recovery?.canaryEnabled === true && databaseProvider !== "neon") throw new Error("release rejected: recovery.canaryEnabled requires database.provider=neon");
-  if (!validRelease(value, options?.openbaoClients) || !options || Object.keys(options).some(key => !["schemaVersion", "sessionSearchPhase", "auditExports", "testReconciler", "complianceExports", "attackLabReconciler", "evidenceExportWorkflow", "discoveryScheduleReplayPhase", "runtimeServices", "authorizationTemporal", "openbaoClients"].includes(key))) throw new Error("release rejected");
-  if (options.openbaoClients !== undefined && (!options.openbaoClients || typeof options.openbaoClients !== "object" || Array.isArray(options.openbaoClients) ||
-    Object.entries(options.openbaoClients).some(([key, val]) => !["namespace", "connectorSecretsProvider", "recoverySigningProvider", "kvMount", "transitKey"].includes(key) || typeof val !== "string" || !/^[a-zA-Z0-9._-]{0,127}$/.test(val)))) throw new Error("release rejected");
+  const openbaoClients = normalizeOpenBaoClients(options?.openbaoClients);
+  if (!validRelease(value, openbaoClients) || !options || Object.keys(options).some(key => !["schemaVersion", "sessionSearchPhase", "auditExports", "testReconciler", "complianceExports", "attackLabReconciler", "evidenceExportWorkflow", "discoveryScheduleReplayPhase", "runtimeServices", "authorizationTemporal", "openbaoClients", "queueEncryption"].includes(key))) throw new Error("release rejected");
+  if (Object.hasOwn(options, "queueEncryption") && !["aws-kms", "provider-managed"].includes(options.queueEncryption)) throw new Error("release rejected");
   const platformAccountID = value.discovery.roleArn.match(/^arn:aws:iam::([0-9]{12}):role\//)[1];
   const authorizationTemporal = normalizeAuthorizationTemporalProfile(options.authorizationTemporal, options, platformAccountID);
   if (databaseProvider === "supabase" && !authorizationTemporal) throw new Error("release rejected: database.provider=supabase requires the baseline authorizationTemporal profile");
@@ -97,6 +98,7 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
   const sessionSearchPhase = authorizationTemporal ? "precision-intake" : options.sessionSearchPhase ?? "compatibility";
   const discoveryScheduleReplayPhase = authorizationTemporal ? "active" : options.discoveryScheduleReplayPhase;
   const auditExports = normalizeAuditExports(options.auditExports, platformAccountID, schemaVersion, sessionSearchPhase);
+  if (auditExports && !auditExports.queueEncryption && options.queueEncryption) auditExports.queueEncryption = options.queueEncryption;
   const testReconciler = normalizeTestReconciler(options.testReconciler, platformAccountID, schemaVersion, sessionSearchPhase);
   const complianceExports = normalizeComplianceExports(options.complianceExports, platformAccountID, schemaVersion, sessionSearchPhase);
   const evidenceExportWorkflow = normalizeEvidenceExportWorkflow(options.evidenceExportWorkflow, schemaVersion, complianceExports);
@@ -106,9 +108,10 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
   const recovery = value.recovery?.canaryEnabled ? value.recovery : undefined;
   const set = [
     ["database.provider", databaseProvider],
+    ["global.queueEncryption", options.queueEncryption ?? "provider-managed"],
     ...(value.database?.caSecretName ? [["database.caSecretName", value.database.caSecretName]] : []),
     ["schema.expectedVersion", String(schemaVersion)],
-    ...Object.entries(options.openbaoClients ?? {}).map(([name, setting]) => [`openbaoClients.${name}`, setting]),
+    ...Object.entries(openbaoClients ?? {}).map(([name, setting]) => [`openbaoClients.${name}`, setting]),
     // The named current profile is installed from the baseline schema. Every
     // earlier release is a historical migration-chain rollout.
     ["schema.install", authorizationTemporal ? "baseline" : "chain"],
@@ -266,6 +269,7 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
     ["redTeam.queueURL", value.redTeam.queueURL],
     ["redTeam.evidenceBucket", value.redTeam.evidenceBucket],
     ["redTeam.evidenceBucketOwner", value.redTeam.evidenceBucketOwner],
+    ["redTeam.evidenceEncryption", value.redTeam.evidenceEncryption ?? "aws-kms"],
     ["redTeam.evidenceKMSKeyArn", value.redTeam.evidenceKMSKeyArn],
     ["redTeam.outboxRoleArn", value.redTeam.outboxRoleArn],
     ["redTeam.workerRoleArn", value.redTeam.workerRoleArn],
@@ -280,6 +284,7 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
     ["attackLab.queueURL", value.attackLab.queueURL],
     ["attackLab.evidenceBucket", value.attackLab.evidenceBucket],
     ["attackLab.evidenceBucketOwner", value.attackLab.evidenceBucketOwner],
+    ["attackLab.evidenceEncryption", value.attackLab.evidenceEncryption ?? "aws-kms"],
     ["attackLab.evidenceKMSKeyArn", value.attackLab.evidenceKMSKeyArn],
     ["attackLab.controllerRoleArn", value.attackLab.controllerRoleArn],
     ["attackLab.runnerTestRoleArn", value.attackLab.runnerTestRoleArn],
@@ -300,6 +305,8 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
     ["runtime.queueURL", value.runtime.queueURL],
     ["runtime.rawBucket", value.runtime.rawBucket],
     ["runtime.rawBucketOwner", value.runtime.rawBucketOwner],
+    ["runtime.cacheKMSKeyArn", value.runtime.cacheKMSKeyArn ?? ""],
+    ["runtime.rawEncryption", value.runtime.rawEncryption ?? "aws-kms"],
     ["runtime.rawKMSKeyArn", value.runtime.rawKMSKeyArn],
     ["runtime.openSearchEndpoint", value.runtime.openSearchEndpoint],
     ["runtime.openSearchIndex", value.runtime.openSearchIndex],
@@ -374,11 +381,11 @@ export function hostedReleaseInputs(value, options = { schemaVersion: 49 }) {
     if (entry[0].startsWith("secrets.") && entry[0].endsWith("ObjectName") && entry[1].startsWith("zasp/production/")) entry[1] = "zasp-production/" + entry[1].slice("zasp/production/".length).replaceAll("/", "-");
   }
   const database = { provider: databaseProvider, caSecretName: value.database?.caSecretName };
-  return {set, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices, recoveryEnabled: Boolean(recovery), database};
+  return {set, platformAccountID, schemaVersion, sessionSearchPhase, openbaoClients, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices, recoveryEnabled: Boolean(recovery), database};
 }
 
 export async function renderRelease(value, options = { schemaVersion: 49 }) {
-  const {set, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices, recoveryEnabled, database} = hostedReleaseInputs(value, options);
+  const {set, platformAccountID, schemaVersion, sessionSearchPhase, openbaoClients, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, runtimeServices, recoveryEnabled, database} = hostedReleaseInputs(value, options);
   const chart = path.join(root, "deploy/staging/product");
   const valueArgs = [];
   for (const [key, entry] of set) valueArgs.push("--set-string", `${key}=${entry.replaceAll("\\", "\\\\").replaceAll(",", "\\,")}`);
@@ -406,7 +413,7 @@ export async function renderRelease(value, options = { schemaVersion: 49 }) {
     throw new Error("release rejected");
   }
   if (resources.length < 20 || resources.some((resource) => !resource?.apiVersion || !resource?.kind || !resource?.metadata?.name)) throw new Error("release rejected");
-  validateRenderedRelease(resources, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, recoveryEnabled, database);
+  validateRenderedRelease(resources, platformAccountID, schemaVersion, sessionSearchPhase, auditExports, testReconciler, complianceExports, attackLabReconciler, evidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, recoveryEnabled, database, openbaoClients);
   return Object.freeze(resources);
 }
 
@@ -544,31 +551,28 @@ function validRelease(value, openbaoClients) {
   const outboxQueue = /^https:\/\/sqs\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/([0-9]{12})\/agentsec-discovery-jobs$/.exec(value.outbox.queueURL);
   if (!outboxRole || !outboxQueue || value.outbox.awsRegion !== outboxQueue[1] || outboxRole[1] !== outboxQueue[2] || outboxRole[1] !== discoveryRole[1] || value.outbox.webIdentityTokenFile !== "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" || !validCIDRList(value.outbox.egressCIDRs)) return false;
   if (!validRecoveryRelease(value.recovery, value.discovery, discoveryRole[1], openbaoClients)) return false;
-  if (!value.redTeam || typeof value.redTeam !== "object" || Array.isArray(value.redTeam) || Object.keys(value.redTeam).sort().join("\0") !== [...redTeamKeys].sort().join("\0")) return false;
+  if (!validEvidenceReleaseKeys(value.redTeam, redTeamKeys)) return false;
   const redTeamQueue = /^https:\/\/sqs\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/([0-9]{12})\/agentsec-red-team-tests$/.exec(value.redTeam.queueURL);
-  const redTeamKMS = /^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.exec(value.redTeam.evidenceKMSKeyArn);
   const redTeamRoles = ["outbox", "worker", "adapter"].map((name) => new RegExp(`^arn:aws:iam::([0-9]{12}):role/zasp-production-red-team-${name}$`).exec(value.redTeam[`${name}RoleArn`]));
-  if (!redTeamQueue || !redTeamKMS || redTeamRoles.some((role) => !role) || redTeamRoles.some((role) => role[1] !== discoveryRole[1]) || redTeamQueue[2] !== discoveryRole[1] || redTeamKMS[2] !== discoveryRole[1]) return false;
-  if (value.redTeam.awsRegion !== redTeamQueue[1] || value.redTeam.awsRegion !== redTeamKMS[1] || value.redTeam.evidenceBucketOwner !== discoveryRole[1] || !namePattern.test(value.redTeam.evidenceBucket) || value.redTeam.webIdentityTokenFile !== "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" || value.redTeam.runnerTimeout !== "10m") return false;
+  if (!redTeamQueue || redTeamRoles.some((role) => !role) || redTeamRoles.some((role) => role[1] !== discoveryRole[1]) || redTeamQueue[2] !== discoveryRole[1]) return false;
+  if (value.redTeam.awsRegion !== redTeamQueue[1] || value.redTeam.evidenceBucketOwner !== discoveryRole[1] || !namePattern.test(value.redTeam.evidenceBucket) || value.redTeam.webIdentityTokenFile !== "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" || value.redTeam.runnerTimeout !== "10m") return false;
   if (value.redTeam.targetEndpoint !== "https://agentsec-red-team-adapter.agentsec.svc.cluster.local/v1/evaluate" || value.redTeam.readinessCredentialReference !== "ref:red-team/readiness-0001" || !validProviderCIDRList(value.redTeam.targetAllowedCIDRs) || !validPrivateCIDRList(value.redTeam.egressCIDRs)) return false;
-  if (!value.attackLab || typeof value.attackLab !== "object" || Array.isArray(value.attackLab) || Object.keys(value.attackLab).sort().join("\0") !== [...attackLabKeys].sort().join("\0")) return false;
+  if (!validEvidenceReleaseKeys(value.attackLab, attackLabKeys)) return false;
   const attackLabQueue = /^https:\/\/sqs\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/([0-9]{12})\/agentsec-attack-lab-jobs$/.exec(value.attackLab.queueURL);
-  const attackLabKMS = /^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.exec(value.attackLab.evidenceKMSKeyArn);
   const attackLabRoles = ["controller", "outbox", "proxy", "runner-test"].map((name) => new RegExp(`^arn:aws:iam::([0-9]{12}):role/zasp-production-attack-lab-${name}$`).exec(value.attackLab[name === "runner-test" ? "runnerTestRoleArn" : `${name}RoleArn`]));
   const attackLabRunnerImage = /^([0-9]{12})\.dkr\.ecr\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/zasp\/attack-lab-runner@sha256:[0-9a-f]{64}$/.exec(value.images.attackLabRunner);
-  if (!attackLabQueue || !attackLabKMS || !attackLabRunnerImage || attackLabRoles.some((role) => !role) || attackLabRoles.some((role) => role[1] !== discoveryRole[1]) || attackLabQueue[2] !== discoveryRole[1] || attackLabKMS[2] !== discoveryRole[1] || attackLabRunnerImage[1] !== discoveryRole[1]) return false;
-  if (value.attackLab.awsRegion !== attackLabQueue[1] || value.attackLab.awsRegion !== attackLabKMS[1] || value.attackLab.awsRegion !== attackLabRunnerImage[2] || value.attackLab.evidenceBucketOwner !== discoveryRole[1] || !namePattern.test(value.attackLab.evidenceBucket) || value.attackLab.webIdentityTokenFile !== "/var/run/secrets/eks.amazonaws.com/serviceaccount/token") return false;
+  if (!attackLabQueue || !attackLabRunnerImage || attackLabRoles.some((role) => !role) || attackLabRoles.some((role) => role[1] !== discoveryRole[1]) || attackLabQueue[2] !== discoveryRole[1] || attackLabRunnerImage[1] !== discoveryRole[1]) return false;
+  if (value.attackLab.awsRegion !== attackLabQueue[1] || value.attackLab.awsRegion !== attackLabRunnerImage[2] || value.attackLab.evidenceBucketOwner !== discoveryRole[1] || !namePattern.test(value.attackLab.evidenceBucket) || value.attackLab.webIdentityTokenFile !== "/var/run/secrets/eks.amazonaws.com/serviceaccount/token") return false;
   if (!/^sg-[a-f0-9]{8}(?:[a-f0-9]{9})?$/.test(value.attackLab.securityGroupID) || !/^sg-[a-f0-9]{8}(?:[a-f0-9]{9})?$/.test(value.attackLab.proxySecurityGroupID) || value.attackLab.securityGroupID === value.attackLab.proxySecurityGroupID) return false;
   if (!validProviderCIDRList(value.attackLab.targetAllowedCIDRs) || !validPrivateCIDRList(value.attackLab.egressCIDRs) || !validPrivateCIDRList(value.attackLab.kubernetesAPICIDRs) || hasCIDROverlap([...value.attackLab.egressCIDRs, ...value.attackLab.kubernetesAPICIDRs]) || value.attackLab.readinessCredentialReference !== "ref:red-team/readiness-0001" || value.attackLab.operationTimeout !== "10s" || value.attackLab.proxyRequestTimeout !== "10s" || value.attackLab.proxyShutdownTimeout !== "15s" || !validCABundle(value.attackLab.proxyCABundleBase64)) return false;
-  if (!value.runtime || typeof value.runtime !== "object" || Array.isArray(value.runtime) || Object.keys(value.runtime).sort().join("\0") !== [...runtimeKeys].sort().join("\0")) return false;
+  if (!validEvidenceReleaseKeys(value.runtime, runtimeKeys, true)) return false;
   const runtimeQueue = /^https:\/\/sqs\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.amazonaws\.com\/([0-9]{12})\/agentsec-runtime-events$/.exec(value.runtime.queueURL);
-  const runtimeKMS = /^arn:aws:kms:([a-z]{2}(?:-gov)?-[a-z]+-[0-9]):([0-9]{12}):key\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.exec(value.runtime.rawKMSKeyArn);
   const runtimeEndpoint = /^https:\/\/(?:search|vpc)-[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.([a-z]{2}(?:-gov)?-[a-z]+-[0-9])\.es\.amazonaws\.com$/.exec(value.runtime.openSearchEndpoint);
   const runtimeRoleNames = Object.freeze({ eventIngest: "runtime-ingest", gatewayControl: "gateway-control", outbox: "runtime-outbox", coordinator: "runtime-coordinator", archive: "runtime-archive", index: "runtime-index", correlation: "runtime-correlation", projection: "runtime-projection", complete: "runtime-complete" });
   const runtimeRoleARNs = Object.keys(runtimeRoleNames).map((key) => value.runtime[`${key}RoleArn`]);
   const runtimeRoles = Object.entries(runtimeRoleNames).map(([key, roleName]) => new RegExp(`^arn:aws:iam::([0-9]{12}):role/zasp-production-${roleName}$`).exec(value.runtime[`${key}RoleArn`]));
-  if (!runtimeQueue || !runtimeKMS || !runtimeEndpoint || runtimeRoles.some((role) => !role) || new Set(runtimeRoleARNs).size !== runtimeRoles.length || runtimeRoles.some((role) => role[1] !== discoveryRole[1])) return false;
-  if (value.runtime.awsRegion !== runtimeQueue[1] || value.runtime.awsRegion !== runtimeKMS[1] || value.runtime.awsRegion !== runtimeEndpoint[1] || runtimeQueue[2] !== discoveryRole[1] || runtimeKMS[2] !== discoveryRole[1] || value.runtime.rawBucketOwner !== discoveryRole[1]) return false;
+  if (!runtimeQueue || !runtimeEndpoint || runtimeRoles.some((role) => !role) || new Set(runtimeRoleARNs).size !== runtimeRoles.length || runtimeRoles.some((role) => role[1] !== discoveryRole[1])) return false;
+  if (value.runtime.awsRegion !== runtimeQueue[1] || value.runtime.awsRegion !== runtimeEndpoint[1] || runtimeQueue[2] !== discoveryRole[1] || value.runtime.rawBucketOwner !== discoveryRole[1]) return false;
   if (!namePattern.test(value.runtime.rawBucket) || value.runtime.openSearchIndex !== "zasp-runtime-events-v1" || value.runtime.webIdentityTokenFile !== "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" || !validCIDRList(value.runtime.egressCIDRs)) return false;
   if (!value.connectors || typeof value.connectors !== "object" || Array.isArray(value.connectors) || Object.keys(value.connectors).sort().join("\0") !== [...connectorKeys].sort().join("\0")) return false;
   const role = /^arn:aws:iam::([0-9]{12}):role\/zasp-production-api-connectors$/.exec(value.connectors.roleArn);
@@ -597,7 +601,10 @@ function validRelease(value, openbaoClients) {
   return value.telemetry.backend === "newrelic" && value.telemetry.endpoint === "https://otlp.nr-data.net";
 }
 
-export function validateRenderedRelease(resources, platformAccountID, schemaVersion = 49, sessionSearchPhase = "compatibility", expectedAuditExports, expectedTestReconciler, expectedComplianceExports, expectedAttackLabReconciler, expectedEvidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, recoveryEnabled = true, database) {
+export function validateRenderedRelease(resources, platformAccountID, schemaVersion = 49, sessionSearchPhase = "compatibility", expectedAuditExports, expectedTestReconciler, expectedComplianceExports, expectedAttackLabReconciler, expectedEvidenceExportWorkflow, discoveryScheduleReplayPhase, authorizationTemporal, recoveryEnabled = true, database, openbaoClients) {
+  if (openbaoClients?.secretsProvider === "openbao") {
+    for (const r of resources) if (r.kind === "SecretProviderClass") startupObjects(r, openbaoClients);
+  }
   const accountPattern = /^[0-9]{12}$/;
   if (!Array.isArray(resources) || !accountPattern.test(platformAccountID) || platformAccountID === "000000000000" || (authorizationTemporal ? schemaVersion !== 61 || sessionSearchPhase !== "precision-intake" || discoveryScheduleReplayPhase !== "active" : !validSessionSearchPhase(schemaVersion, sessionSearchPhase) || !validDiscoveryScheduleReplayPhase(schemaVersion, discoveryScheduleReplayPhase))) throw new Error("release rejected");
   const auditExports = normalizeAuditExports(expectedAuditExports, platformAccountID, schemaVersion, sessionSearchPhase);
@@ -606,11 +613,11 @@ export function validateRenderedRelease(resources, platformAccountID, schemaVers
   const attackLabReconciler = normalizeAttackLabReconciler(expectedAttackLabReconciler, platformAccountID, schemaVersion, sessionSearchPhase);
   validateAttackLabWorkflowReadiness(resources, Boolean(attackLabReconciler));
   validateExportWorkflowReadiness(resources, Boolean(evidenceExportWorkflow));
-  validateAttackLabReconcilerResources(resources, attackLabReconciler, schemaVersion, database);
-  validateComplianceExportResources(resources, complianceExports, schemaVersion, attackLabReconciler, Boolean(evidenceExportWorkflow), database);
-  validateAuditExportResources(resources, auditExports, schemaVersion, complianceExports, attackLabReconciler, database);
+  validateAttackLabReconcilerResources(resources, attackLabReconciler, schemaVersion, database, openbaoClients);
+  validateComplianceExportResources(resources, complianceExports, schemaVersion, attackLabReconciler, Boolean(evidenceExportWorkflow), database, openbaoClients);
+  validateAuditExportResources(resources, auditExports, schemaVersion, complianceExports, attackLabReconciler, database, openbaoClients);
   const testReconciler = normalizeTestReconciler(expectedTestReconciler, platformAccountID, schemaVersion, sessionSearchPhase);
-  validateTestReconcilerResources(resources, testReconciler, schemaVersion, database);
+  validateTestReconcilerResources(resources, testReconciler, schemaVersion, database, openbaoClients);
   const deployments = new Map(resources.filter(({ kind }) => kind === "Deployment").map((resource) => [resource.metadata?.name, resource]));
   const deploymentIdentities = new Map([
     ["web", "agentsec-web"],
@@ -750,7 +757,7 @@ export function validateRenderedRelease(resources, platformAccountID, schemaVers
   if (authorizationTemporal) cronJobIdentities.set("zasp-authorization-projector", "zasp-authorization-projector");
   const cronJobs = resources.filter(({ kind }) => kind === "CronJob");
   if (cronJobs.length !== cronJobIdentities.size || cronJobs.some((resource) => cronJobIdentities.get(resource.metadata?.name) !== resource.spec?.jobTemplate?.spec?.template?.spec?.serviceAccountName)) throw new Error("release rejected");
-  validateAuthorizationTemporalResources(resources, authorizationTemporal, platformAccountID);
+  validateAuthorizationTemporalResources(resources, authorizationTemporal, platformAccountID, openbaoClients);
   return Object.freeze({ deployments: deployments.size, identities: accounts.size, platformAccountID });
 }
 

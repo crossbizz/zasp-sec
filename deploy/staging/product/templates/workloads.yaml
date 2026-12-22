@@ -11,7 +11,8 @@
 {{- end -}}
 {{- $bao := .Values.openbaoClients | default dict -}}
 {{- $managedMCP := .Values.managedEndpointMCP -}}
-{{- $connectorBao := eq $bao.connectorSecretsProvider "openbao" -}}
+{{- $appBao := eq $bao.secretsProvider "openbao" -}}
+{{- $connectorBao := or $appBao (eq $bao.connectorSecretsProvider "openbao") -}}
 {{- $githubNangoSlug := .Values.nango.githubAppSlug -}}
 {{- $githubWebhookSecret := .Values.connectors.githubInstallationWebhookSecret -}}
 {{- $githubAssessment := .Values.discovery.githubAssessment | default dict -}}
@@ -206,7 +207,8 @@ spec:
             - { name: ZASP_CONNECTOR_WEB_IDENTITY_TOKEN_FILE, value: {{ required "connectors.webIdentityTokenFile is required" $root.Values.connectors.webIdentityTokenFile | quote }} }
             {{- if $apiBao }}
             {{- include "zasp.openbao.env" (dict "root" $root "role" "api") | nindent 12 }}
-            {{- else }}
+            {{- end }}
+            {{- if ne $bao.connectorSecretsProvider "openbao" }}
             - { name: ZASP_CONNECTOR_KMS_KEY_ARN, value: {{ required "connectors.kmsKeyArn is required" $root.Values.connectors.kmsKeyArn | quote }} }
             {{- end }}
             {{- if $root.Values.complianceExports.enabled }}
@@ -538,7 +540,7 @@ spec:
             - { name: ZASP_RED_TEAM_WEB_IDENTITY_TOKEN_FILE, value: {{ .Values.redTeam.webIdentityTokenFile | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET, value: {{ .Values.redTeam.evidenceBucket | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET_OWNER, value: {{ .Values.redTeam.evidenceBucketOwner | quote }} }
-            - { name: ZASP_EVIDENCE_KMS_KEY_ARN, value: {{ .Values.redTeam.evidenceKMSKeyArn | quote }} }
+            {{- include "zasp.storageEncryption" (dict "mode" $.Values.redTeam.evidenceEncryption "key" $.Values.redTeam.evidenceKMSKeyArn) | nindent 12 }}
             - { name: ZASP_RED_TEAM_TARGET_ENDPOINT, value: {{ .Values.redTeam.targetEndpoint | quote }} }
             - { name: ZASP_RED_TEAM_TARGET_TOKEN_FILE, value: /var/run/zasp-temporal-provider/adapter-token }
             - { name: ZASP_RED_TEAM_TARGET_CA_FILE, value: /var/run/zasp-temporal-provider/adapter-ca.crt }
@@ -606,7 +608,7 @@ spec:
   selector: { matchLabels: { app.kubernetes.io/name: agentsec-security-agent-action } }
   template:
     metadata:
-      labels: { app.kubernetes.io/name: agentsec-security-agent-action, app.kubernetes.io/part-of: zasp }
+      labels: { app.kubernetes.io/name: agentsec-security-agent-action, app.kubernetes.io/part-of: zasp{{ if and $.Values.securityAgentRemediation.enabled (eq $.Values.openbaoClients.secretsProvider "openbao") }}, zasp.io/openbao-client: "true"{{ end }} }
       annotations: { zasp.io/schema-version: {{ .Values.schema.expectedVersion | quote }} }
     spec:
       serviceAccountName: {{ .Values.serviceAccounts.securityAgentAction.name }}
@@ -617,6 +619,10 @@ spec:
       topologySpreadConstraints:
         - { maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: DoNotSchedule, labelSelector: { matchLabels: { app.kubernetes.io/name: agentsec-security-agent-action } } }
         - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app.kubernetes.io/name: agentsec-security-agent-action } } }
+      {{- if and $.Values.securityAgentRemediation.enabled (eq $.Values.openbaoClients.secretsProvider "openbao") }}
+      initContainers:
+        {{- include "zasp.openbao.init" (dict "image" $.Values.global.productImages.agentsecWorker) | nindent 8 }}
+      {{- end }}
       containers:
         - name: security-agent-action
           image: {{ required "global.productImages.agentsecWorker must be an immutable digest" .Values.global.productImages.agentsecWorker | quote }}
@@ -631,6 +637,9 @@ spec:
           resources: { requests: { cpu: 100m, memory: 96Mi, ephemeral-storage: 32Mi }, limits: { cpu: "1", memory: 256Mi, ephemeral-storage: 128Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 }
           env:
+            {{- if and $.Values.securityAgentRemediation.enabled (eq $.Values.openbaoClients.secretsProvider "openbao") }}
+            {{- include "zasp.openbao.env" (dict "root" $ "role" "security-agent-action") | nindent 12 }}
+            {{- end }}
             - { name: ZASP_WORKER_MODE, value: "security-agent-action" }
             {{- include "zasp.postgres.transportEnv" $ | nindent 12 }}
             - { name: ZASP_DATABASE_AUTHORITY, value: "zasp_security_agent_action_worker" }
@@ -649,12 +658,18 @@ spec:
             - { name: ZASP_SECURITY_AGENT_REMEDIATION_SECRET_PREFIX, value: {{ required "securityAgentRemediation.secretPrefix is required" .Values.securityAgentRemediation.secretPrefix | quote }} }
             {{- end }}
           volumeMounts:
+            {{- if and $.Values.securityAgentRemediation.enabled (eq $.Values.openbaoClients.secretsProvider "openbao") }}
+            {{- include "zasp.openbao.mount" . | nindent 12 }}
+            {{- end }}
             {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: security-agent-action-secrets, mountPath: /var/run/secrets/zasp-security-agent-action, readOnly: true }
             {{- if .Values.securityAgentRemediation.enabled }}
             - { name: remediation-web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
             {{- end }}
       volumes:
+        {{- if and $.Values.securityAgentRemediation.enabled (eq $.Values.openbaoClients.secretsProvider "openbao") }}
+        {{- include "zasp.openbao.volumes" (dict "role" "security-agent-action") | nindent 8 }}
+        {{- end }}
         {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: security-agent-action-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.securityAgentActionProviderClassName | quote }} } }
@@ -781,18 +796,12 @@ spec:
             - { name: ZASP_LEASE_DURATION, value: "30s" }
             - { name: ZASP_BATCH_SIZE, value: "8" }
             - { name: ZASP_SHUTDOWN_TIMEOUT, value: "15s" }
+            {{- include "zasp.queueEncryption" $ | nindent 12 }}
             - { name: ZASP_DISCOVERY_QUEUE_URL, value: {{ required "discovery.queueURL is required" .Values.discovery.queueURL | quote }} }
             - { name: ZASP_AWS_REGION, value: {{ required "discovery.awsRegion is required" .Values.discovery.awsRegion | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET, value: {{ required "discovery.evidenceBucket is required" .Values.discovery.evidenceBucket | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET_OWNER, value: {{ required "discovery.evidenceBucketOwner is required" .Values.discovery.evidenceBucketOwner | quote }} }
-          {{- if eq (.Values.discovery.evidenceEncryption | default "aws-kms") "provider-managed" }}
-            - { name: ZASP_EVIDENCE_ENCRYPTION, value: "provider-managed" }
-            - { name: ZASP_EVIDENCE_KMS_KEY_ARN, value: {{ .Values.discovery.evidenceKMSKeyArn | quote }} }
-          {{- else if eq (.Values.discovery.evidenceEncryption | default "aws-kms") "aws-kms" }}
-            - { name: ZASP_EVIDENCE_KMS_KEY_ARN, value: {{ required "discovery.evidenceKMSKeyArn is required" .Values.discovery.evidenceKMSKeyArn | quote }} }
-          {{- else }}
-            {{- fail "discovery.evidenceEncryption must be aws-kms or provider-managed" }}
-          {{- end }}
+            {{- include "zasp.storageEncryption" (dict "mode" $.Values.discovery.evidenceEncryption "key" $.Values.discovery.evidenceKMSKeyArn) | nindent 12 }}
             - { name: ZASP_DISCOVERY_ROLE_ARN, value: {{ required "discovery.roleArn is required" .Values.discovery.roleArn | quote }} }
             - { name: ZASP_DISCOVERY_WEB_IDENTITY_TOKEN_FILE, value: {{ required "discovery.webIdentityTokenFile is required" .Values.discovery.webIdentityTokenFile | quote }} }
             - { name: ZASP_DISCOVERY_SECRET_PREFIX, value: {{ required "discovery.secretPrefix is required" .Values.discovery.secretPrefix | quote }} }
@@ -981,7 +990,7 @@ spec:
   selector: { matchLabels: { app.kubernetes.io/name: agentsec-projection-graph } }
   template:
     metadata:
-      labels: { app.kubernetes.io/name: agentsec-projection-graph, app.kubernetes.io/part-of: zasp }
+      labels: { app.kubernetes.io/name: agentsec-projection-graph, app.kubernetes.io/part-of: zasp{{ if eq $.Values.openbaoClients.secretsProvider "openbao" }}, zasp.io/openbao-client: "true"{{ end }} }
       annotations: { zasp.io/schema-version: {{ .Values.schema.expectedVersion | quote }} }
     spec:
       serviceAccountName: {{ .Values.serviceAccounts.projectionGraph.name }}
@@ -992,6 +1001,10 @@ spec:
       topologySpreadConstraints:
         - { maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: DoNotSchedule, labelSelector: { matchLabels: { app.kubernetes.io/name: agentsec-projection-graph } } }
         - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app.kubernetes.io/name: agentsec-projection-graph } } }
+      {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+      initContainers:
+        {{- include "zasp.openbao.init" (dict "image" $.Values.global.productImages.agentsecWorker) | nindent 8 }}
+      {{- end }}
       containers:
         - name: projection-graph
           image: {{ required "global.productImages.agentsecWorker must be an immutable digest" .Values.global.productImages.agentsecWorker | quote }}
@@ -1006,6 +1019,9 @@ spec:
           resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: "1", memory: 512Mi, ephemeral-storage: 256Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 }
           env:
+            {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+            {{- include "zasp.openbao.env" (dict "root" $ "role" "projection-graph") | nindent 12 }}
+            {{- end }}
             - { name: ZASP_WORKER_MODE, value: "projection-graph" }
             {{- include "zasp.postgres.transportEnv" $ | nindent 12 }}
             - { name: ZASP_DATABASE_AUTHORITY, value: "zasp_projection_graph_worker" }
@@ -1024,10 +1040,16 @@ spec:
             - { name: ZASP_NEO4J_EXPECTED_PRINCIPAL, value: {{ required "projectionGraph.expectedPrincipal is required" .Values.projectionGraph.expectedPrincipal | quote }} }
             - { name: ZASP_NEO4J_EXPECTED_ROLE, value: {{ required "projectionGraph.expectedRole is required" .Values.projectionGraph.expectedRole | quote }} }
           volumeMounts:
+            {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+            {{- include "zasp.openbao.mount" . | nindent 12 }}
+            {{- end }}
             {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: projection-graph-secrets, mountPath: /var/run/secrets/zasp-projection-graph, readOnly: true }
             - { name: projection-graph-web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+        {{- include "zasp.openbao.volumes" (dict "role" "projection-graph") | nindent 8 }}
+        {{- end }}
         {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: projection-graph-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.projectionGraphProviderClassName | quote }} } }
@@ -1159,6 +1181,7 @@ spec:
             - { name: ZASP_LEASE_DURATION, value: "30s" }
             - { name: ZASP_BATCH_SIZE, value: "10" }
             - { name: ZASP_SHUTDOWN_TIMEOUT, value: "15s" }
+            {{- include "zasp.queueEncryption" $ | nindent 12 }}
             - { name: ZASP_DISCOVERY_QUEUE_URL, value: {{ required "outbox.queueURL is required" .Values.outbox.queueURL | quote }} }
             - { name: ZASP_AWS_REGION, value: {{ required "outbox.awsRegion is required" .Values.outbox.awsRegion | quote }} }
             - { name: ZASP_OUTBOX_ROLE_ARN, value: {{ required "outbox.roleArn is required" .Values.outbox.roleArn | quote }} }
@@ -1185,7 +1208,7 @@ spec:
 }}
 {{- range $workload := $recoveryWorkloads }}
 {{- $signBao := eq $bao.recoverySigningProvider "openbao" }}
-{{- $recoveryBao := and (eq $workload.mode "recovery") $bao.transitKey (or $signBao (eq $workload.operation "restore")) }}
+{{- $recoveryBao := and (eq $workload.mode "recovery") (or (and $bao.transitKey $signBao) (and (eq $workload.operation "restore") (or $bao.transitKey $appBao))) }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -1241,6 +1264,7 @@ spec:
             - { name: ZASP_AWS_REGION, value: {{ required "recovery.awsRegion is required" $.Values.recovery.awsRegion | quote }} }
             - { name: ZASP_RECOVERY_ROLE_ARN, value: {{ $workload.role | quote }} }
             - { name: ZASP_RECOVERY_WEB_IDENTITY_TOKEN_FILE, value: {{ $.Values.recovery.webIdentityTokenFile | quote }} }
+            {{- include "zasp.queueEncryption" $ | nindent 12 }}
             - { name: ZASP_RECOVERY_QUEUE_URL, value: {{ $workload.queue | quote }} }
           {{- if eq $workload.mode "recovery-outbox" }}
             - { name: ZASP_RECOVERY_OUTBOX_TOPIC, value: {{ $workload.topic | quote }} }
@@ -1248,12 +1272,7 @@ spec:
             - { name: ZASP_RECOVERY_OPERATION_KIND, value: {{ $workload.operation | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET, value: {{ $.Values.recovery.evidenceBucket | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET_OWNER, value: {{ $.Values.recovery.evidenceBucketOwner | quote }} }
-          {{- if eq ($.Values.recovery.evidenceEncryption | default "aws-kms") "provider-managed" }}
-            - { name: ZASP_EVIDENCE_ENCRYPTION, value: "provider-managed" }
-          {{- else if ne ($.Values.recovery.evidenceEncryption | default "aws-kms") "aws-kms" }}
-            {{- fail "recovery.evidenceEncryption must be aws-kms or provider-managed" }}
-          {{- end }}
-            - { name: ZASP_EVIDENCE_KMS_KEY_ARN, value: {{ $.Values.recovery.evidenceKMSKeyArn | quote }} }
+            {{- include "zasp.storageEncryption" (dict "mode" $.Values.recovery.evidenceEncryption "key" $.Values.recovery.evidenceKMSKeyArn) | nindent 12 }}
           {{- if $recoveryBao }}
             {{- include "zasp.openbao.env" (dict "root" $ "role" $workload.operation) | nindent 12 }}
           {{- end }}

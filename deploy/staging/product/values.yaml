@@ -36,6 +36,7 @@ auditExports:
   sqsCIDRs: []
   s3CIDRs: []
 global:
+  queueEncryption: provider-managed
   environment: production
   deploymentMode: saas
   discoverySignInEnabled: false
@@ -325,7 +326,7 @@ discovery:
   secretPrefix: ""
   evidenceBucket: ""
   evidenceBucketOwner: ""
-  evidenceEncryption: aws-kms
+  evidenceEncryption: provider-managed
   evidenceKMSKeyArn: ""
   githubAppID: ""
   githubPrivateKeyReference: ""
@@ -369,7 +370,7 @@ recovery:
   restoreQueueURL: ""
   evidenceBucket: ""
   evidenceBucketOwner: ""
-  evidenceEncryption: aws-kms
+  evidenceEncryption: provider-managed
   evidenceKMSKeyArn: ""
   signingKMSKeyArn: ""
   backupOutboxRoleArn: ""
@@ -385,6 +386,7 @@ recovery:
   runnerServiceAccount: agentsec-recovery-runner
   neonEgressCIDRs: []
 redTeam:
+  evidenceEncryption: provider-managed
   awsRegion: ""
   queueURL: ""
   evidenceBucket: ""
@@ -401,6 +403,7 @@ redTeam:
   adapterRequestTimeout: 10s
   adapterShutdownTimeout: 15s
 attackLab:
+  evidenceEncryption: provider-managed
   enabled: true
   runnerTestRoleArn: ""
   awsRegion: ""
@@ -421,6 +424,8 @@ attackLab:
   proxyShutdownTimeout: 15s
   proxyCABundleBase64: ""
 runtime:
+  rawEncryption: provider-managed
+  cacheKMSKeyArn: ""
   sessionSearchPhase: compatibility
   awsRegion: ""
   queueURL: ""
@@ -692,6 +697,10 @@ authorizationTemporal:
 
 # Workload tokens are pre-existing Kubernetes Secrets; see openbao-workload-projection.md.
 openbaoClients:
+  secretsProvider: aws-secrets-manager
+  appKvMount: ""
+  encryptionKey: ""
+  transitMount: transit
   connectorSecretsProvider: aws-secrets-manager
   recoverySigningProvider: aws-kms
   namespace: ""

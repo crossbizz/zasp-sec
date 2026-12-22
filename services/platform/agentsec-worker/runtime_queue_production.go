@@ -138,14 +138,17 @@ func readyProductionRuntimeQueue(ctx context.Context, queue runtimeQueueAPI, ide
 		return errRuntimeUnavailable
 	}
 	var redrive struct {
-		DeadLetterTargetARN string `json:"deadLetterTargetArn"`
-		MaximumReceiveCount string `json:"maxReceiveCount"`
+		DeadLetterTargetARN string          `json:"deadLetterTargetArn"`
+		MaximumReceiveCount json.RawMessage `json:"maxReceiveCount"`
 	}
 	raw := []byte(output.Attributes[string(sqstypes.QueueAttributeNameRedrivePolicy)])
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&redrive) != nil || decoder.Decode(&struct{}{}) != io.EOF || redrive.DeadLetterTargetARN != queueARN+"-dlq" || redrive.MaximumReceiveCount != "5" {
+	if decoder.Decode(&redrive) != nil || decoder.Decode(&struct{}{}) != io.EOF || redrive.DeadLetterTargetARN != queueARN+"-dlq" || !matchesReceiveCount(redrive.MaximumReceiveCount, "5") {
 		return errRuntimeUnavailable
+	}
+	if err := verifyQueueEncryption(ctx, queue, config.RuntimeQueueURL, queueARN, config.QueueEncryption); err != nil {
+		return err
 	}
 	caller, err := identity.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{}, func(options *sts.Options) { options.Retryer = aws.NopRetryer{} })
 	roleName := config.RuntimeRoleARN[strings.LastIndex(config.RuntimeRoleARN, "/")+1:]

@@ -31,9 +31,24 @@ spec:
               kubernetes.io/metadata.name: {{ .Values.clientNamespace | quote }}
           podSelector:
             matchLabels: {{ .Values.clientPodLabels | toJson }}
+        {{- with .Values.csi }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+          podSelector:
+            matchLabels: {{ .podLabels | toJson }}
+        {{- end }}
       ports:
         - { protocol: TCP, port: 8200 }
+  {{- with .Values.csi }}
+  egress:
+    - to:
+        - ipBlock: { cidr: {{ .apiServerCIDR | quote }} }
+      ports:
+        - { protocol: TCP, port: {{ .apiServerPort }} }
+  {{- else }}
   egress: []
+  {{- end }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -50,6 +65,9 @@ spec:
       annotations:
         zasp.io/config-sha256: {{ .Files.Get "files/server.hcl" | sha256sum | quote }}
     spec:
+      {{- with .Values.csi }}
+      serviceAccountName: {{ .reviewerServiceAccount | quote }}
+      {{- end }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 45
@@ -85,6 +103,9 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 20
           volumeMounts:
+            {{- if .Values.csi }}
+            - { name: reviewer, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+            {{- end }}
             - { name: config, mountPath: /openbao/config, readOnly: true }
             - { name: tls, mountPath: /openbao/tls, readOnly: true }
             - { name: raft, mountPath: /openbao/data }
@@ -93,6 +114,16 @@ spec:
             requests: { cpu: 100m, memory: 256Mi }
             limits: { cpu: "1", memory: 1Gi }
       volumes:
+        {{- if .Values.csi }}
+        - name: reviewer
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: { path: token, expirationSeconds: 3600 }
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{ key: ca.crt, path: ca.crt }]
+        {{- end }}
         - name: config
           configMap: { name: openbao-server }
         - name: tls

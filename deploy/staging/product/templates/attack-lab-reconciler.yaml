@@ -3,7 +3,7 @@
 {{- if and (hasKey $c "enabled") (not (kindIs "bool" $c.enabled)) -}}{{ fail "attackLabReconciler.enabled must be boolean" }}{{- end -}}
 {{- if $c.enabled -}}
 {{- $fields := list "enabled" "awsRegion" "roleArn" "databaseSecretArn" "workerPrincipal" "evidenceBucket" "evidenceOwner" "evidenceKMSKeyArn" "databaseCIDRs" "stsCIDRs" "s3CIDRs" -}}
-{{- if ne (toJson (keys $c | sortAlpha)) (toJson ($fields | sortAlpha)) -}}{{ fail "attack lab reconciler fields are closed" }}{{- end -}}
+{{- if ne (toJson (keys (omit $c "evidenceEncryption") | sortAlpha)) (toJson ($fields | sortAlpha)) -}}{{ fail "attack lab reconciler fields are closed" }}{{- end -}}
 {{- if or (not (regexMatch "^[a-z][a-z0-9_]{2,62}$" $c.workerPrincipal)) (hasPrefix "zasp_" $c.workerPrincipal) -}}{{ fail "attack lab reconciler principal invalid" }}{{- end -}}
 {{- $other := omit .Values "attackLabReconciler" | toJson -}}
 {{- range $field := list "roleArn" "databaseSecretArn" "workerPrincipal" -}}
@@ -21,8 +21,8 @@
 {{- if not (regexMatch (printf "^arn:aws:secretsmanager:%s:%s:secret:[A-Za-z0-9/_+=.@-]{1,512}$" $region $owner) $secret) -}}{{ fail "attack lab reconciler database secret account/region mismatch" }}{{- end -}}
 {{- $bucket := required "attack lab reconciler evidence bucket required" $c.evidenceBucket -}}
 {{- if not (regexMatch "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$" $bucket) -}}{{ fail "attack lab reconciler evidence bucket invalid" }}{{- end -}}
-{{- $key := required "attack lab reconciler evidence KMS key required" $c.evidenceKMSKeyArn -}}
-{{- if not (regexMatch (printf "^arn:aws:kms:%s:%s:key/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" $region $owner) $key) -}}{{ fail "attack lab reconciler evidence KMS key mismatch" }}{{- end -}}
+{{- $key := $c.evidenceKMSKeyArn -}}
+{{- if and (ne $key "") (not (regexMatch (printf "^arn:aws:kms:%s:%s:key/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" $region $owner) $key)) -}}{{ fail "attack lab reconciler evidence KMS key mismatch" }}{{- end -}}
 {{- $image := required "attack lab reconciler worker image required" .Values.global.productImages.agentsecWorker -}}
 {{- if not (regexMatch "^[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$" $image) -}}{{ fail "attack lab reconciler image must be digest pinned" }}{{- end -}}
 {{- range $field := list "databaseCIDRs" "stsCIDRs" "s3CIDRs" -}}
@@ -61,13 +61,18 @@ apiVersion: secrets-store.csi.x-k8s.io/v1
 kind: SecretProviderClass
 metadata: { name: security-agent-attack-lab-reconciler-secrets }
 spec:
-  provider: aws
+  {{- $startupBao := eq ($.Values.openbaoClients | default dict).secretsProvider "openbao" }}
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   parameters:
+    {{- if $startupBao }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" "security-agent-attack-lab-reconciler-secrets" "aliases" (list "postgres-dsn")) | nindent 4 }}
+    {{- else }}
     region: {{ $region | quote }}
     objects: |
       - objectName: {{ $secret | quote }}
         objectType: secretsmanager
         objectAlias: postgres-dsn
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -113,7 +118,7 @@ spec:
             - { name: ZASP_AWS_REGION, value: {{ $region | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET, value: {{ $bucket | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET_OWNER, value: {{ $owner | quote }} }
-            - { name: ZASP_EVIDENCE_KMS_KEY_ARN, value: {{ $key | quote }} }
+            {{- include "zasp.storageEncryption" (dict "mode" (ternary $c.evidenceEncryption "provider-managed" (hasKey $c "evidenceEncryption")) "key" $key) | nindent 12 }}
             - { name: ZASP_ATTACK_LAB_RECONCILER_ROLE_ARN, value: {{ $role | quote }} }
             - { name: ZASP_ATTACK_LAB_RECONCILER_WEB_IDENTITY_TOKEN_FILE, value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token }
           volumeMounts:

@@ -37,7 +37,10 @@ class IdentityContract(unittest.TestCase):
                 self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
                 env = {item["name"]: item["value"] for item in container["env"]}
                 self.assertEqual(env["PROJECTED_TOKEN"], MOUNT + "/token")
-                self.assertEqual(env["ROLE_ARN"], f"arn:aws:iam::{ACCOUNT}:role/zasp-pilot-{workload}")
+                role = {"outbox-publisher": "outbox", "audit-export-worker": "audit-export-writer",
+                        "audit-export-outbox": "audit-export-publisher"}.get(workload, workload)
+                self.assertEqual(env["ROLE_ARN"], f"arn:aws:iam::{ACCOUNT}:role/zasp-pilot-{role}")
+                self.assertEqual(env["EXPECTED_ARN"], f"arn:aws:sts::{ACCOUNT}:assumed-role/zasp-pilot-{role}/{env['SESSION_NAME']}")
                 self.assertEqual(env["EXPECTED_SUBJECT"], sub)
                 self.assertEqual(env["AWS_EC2_METADATA_DISABLED"], "true")
                 self.assertFalse({"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_ENDPOINT_URL"} & set(env))
@@ -47,6 +50,14 @@ class IdentityContract(unittest.TestCase):
                     "Action": "sts:AssumeRoleWithWebIdentity",
                     "Condition": {"StringEquals": {authority + ":sub": sub, authority + ":aud": AUDIENCE}},
                 })
+
+    def test_runtime_sessions(self):
+        for workload, expected in {"runtime-ingest": "zasp-event-ingest", "runtime-outbox": "zasp-runtime-outbox-worker",
+                                   "runtime-coordinator": "zasp-runtime-coordinator", "runtime-index": "zasp-runtime-index-worker",
+                                   "runtime-projection": "zasp-runtime-projection-worker"}.items():
+            pod = build(workload=workload)["items"][1]["spec"]["template"]["spec"]
+            env = {entry["name"]: entry["value"] for entry in pod["containers"][0]["env"]}
+            self.assertEqual(env["SESSION_NAME"], expected)
 
     def test_explicit_legacy_namespace_matches_role_and_probe(self):
         sa, probe = build(namespace="agentsec")["items"]

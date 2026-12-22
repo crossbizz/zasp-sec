@@ -17,6 +17,7 @@ override_resource {
   values          = { arn = "arn:aws:iam::000000000000:oidc-provider/oidc.eks.us-west-2.amazonaws.com/id/temporal-test" }
 }
 variables {
+  evidence_encryption = "aws-kms"
   account_id         = "000000000000"
   offline_validation = true
 }

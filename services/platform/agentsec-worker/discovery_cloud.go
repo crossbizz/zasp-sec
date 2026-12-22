@@ -108,8 +108,17 @@ func newDiscoverySecretsManagerReader(client discoverySecretsManagerAPI, root st
 	return &discoverySecretsManagerReader{client: client, root: root, timeout: timeout}, nil
 }
 
+// The restore credential is a single fixed object, outside the connector
+// reference vocabulary. Never accept Neon references in a tenant root.
+func validWorkloadSecretReference(root, ref string) bool {
+	if root == "zasp-recovery" {
+		return ref == "ref:neon/project-api-key"
+	}
+	return validDiscoveryCredentialReference(ref, "ref:")
+}
+
 func (reader *discoverySecretsManagerReader) ResolveDiscoverySecret(ctx context.Context, reference string) ([]byte, error) {
-	if reader == nil || ctx == nil || ctx.Err() != nil || !validDiscoveryCredentialReference(reference, "ref:") {
+	if reader == nil || ctx == nil || ctx.Err() != nil || !validWorkloadSecretReference(reader.root, reference) {
 		return nil, errDiscoveryCredentialUnavailable
 	}
 	parts := strings.SplitN(strings.TrimPrefix(reference, "ref:"), "/", 2)

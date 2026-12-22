@@ -44,9 +44,12 @@ func newProductionRecoveryDependencies(ctx context.Context, config workerRuntime
 	credentials := aws.NewCredentialsCache(provider)
 	base.Credentials = credentials
 	s3Client := s3.NewFromConfig(base, localcloud.Current().S3)
-	kmsClient := kms.NewFromConfig(base)
+	var kmsClient *kms.Client
+	if config.RecoverySigningKMSKeyARN != "" || config.EvidenceKMSKeyARN != "" {
+		kmsClient = kms.NewFromConfig(base)
+	}
 	queueClient := sqs.NewFromConfig(base)
-	queue, err := newProductionDiscoveryQueue(queueClient, productionDiscoveryQueueConfig{Region: config.AWSRegion, QueueURL: config.RecoveryQueueURL, OperationTimeout: timeout, Visibility: config.LeaseDuration, ShutdownTimeout: config.ShutdownTimeout, ExpectedQueueName: "agentsec-recovery-" + config.RecoveryOperationKind + "-jobs", MaximumReceiveCount: 100})
+	queue, err := newProductionDiscoveryQueue(queueClient, productionDiscoveryQueueConfig{QueueEncryption: config.QueueEncryption, Region: config.AWSRegion, QueueURL: config.RecoveryQueueURL, OperationTimeout: timeout, Visibility: config.LeaseDuration, ShutdownTimeout: config.ShutdownTimeout, ExpectedQueueName: "agentsec-recovery-" + config.RecoveryOperationKind + "-jobs", MaximumReceiveCount: 100})
 	if err != nil {
 		transport.CloseIdleConnections()
 		return nil, errRuntimeUnavailable
@@ -81,7 +84,7 @@ func newProductionRecoveryDependencies(ctx context.Context, config workerRuntime
 		}
 		dependencies.Publisher = publisher
 	} else {
-		secretsReader, secretsErr := newDiscoverySecretsManagerReader(secretsmanager.NewFromConfig(base), "zasp-recovery", timeout)
+		secretsReader, secretsErr := newApplicationSecretReader(secretsmanager.NewFromConfig(base), "zasp-recovery", timeout)
 		neon, neonErr := newRotatingRecoveryNeonClient(secretsReader, config.RecoveryNeonSecretReference, config.RecoveryNeonProjectID, config.RecoveryNeonBranchID, timeout)
 		kubernetesTransport, err = newProductionRecoveryKubernetesHTTPTransport(config.RecoveryKubernetesURL, config.RecoveryKubernetesToken, config.RecoveryKubernetesCA, timeout)
 		if secretsErr != nil || neonErr != nil || err != nil {

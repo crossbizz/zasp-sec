@@ -1,6 +1,6 @@
 import { validAuditExportCIDRs } from "./audit-export-network.mjs";
 import { isDeepStrictEqual } from "node:util";
-import { load, JSON_SCHEMA } from "js-yaml";
+import { validateStartupDSN } from "./openbao-resources.mjs";
 import { validateAttackLabReconcilerNetwork } from "./attack-lab-reconciler-network.mjs";
 import { databaseWorkerSettings } from "./database-rollout.mjs";
 
@@ -9,7 +9,7 @@ function requireValue(condition) {
   if (!condition) throw new Error("release rejected: attack lab reconciler authority");
 }
 
-export function validateAttackLabReconcilerResources(resources, expected, schemaVersion, database) {
+export function validateAttackLabReconcilerResources(resources, expected, schemaVersion, database, clients) {
   requireValue(Array.isArray(resources));
   const name = "security-agent-attack-lab-reconciler", marker = /security-agent-attack-lab-reconciler|ZASP_ATTACK_LAB_RECONCILER_|security-agent-attack-lab-reconciler/;
   if (expected === undefined) {
@@ -39,11 +39,7 @@ export function validateAttackLabReconcilerResources(resources, expected, schema
   const provider = one("SecretProviderClass", `${name}-secrets`);
   requireValue(provider.apiVersion === "secrets-store.csi.x-k8s.io/v1");
   equal(Object.keys(provider.spec).sort(), ["parameters", "provider"]);
-  equal(Object.keys(provider.spec.parameters).sort(), ["objects", "region"]);
-  requireValue(provider.spec.provider === "aws" && provider.spec.parameters.region === expected.awsRegion);
-  let objects;
-  try { objects = load(provider.spec.parameters.objects, { schema: JSON_SCHEMA }); } catch { requireValue(false); }
-  equal(objects, [{ objectName: expected.databaseSecretArn, objectType: "secretsmanager", objectAlias: "postgres-dsn" }]);
+  validateStartupDSN(provider, expected.awsRegion, expected.databaseSecretArn, clients);
   const deployment = one("Deployment"), pod = deployment.spec?.template?.spec;
   requireValue(deployment.apiVersion === "apps/v1" && pod && Number.isInteger(pod.terminationGracePeriodSeconds) && pod.terminationGracePeriodSeconds > 20 && pod.terminationGracePeriodSeconds <= 300);
   equal(deployment.spec.template.metadata, { labels, annotations: { "zasp.io/schema-version": String(schemaVersion), "eks.amazonaws.com/skip-containers": "worker" } });
@@ -58,7 +54,7 @@ export function validateAttackLabReconcilerResources(resources, expected, schema
     env: [...databaseWorker.env, value("ZASP_WORKER_MODE", "security-agent-attack-lab-reconciler"), value("ZASP_DATABASE_AUTHORITY", "zasp_security_agent_attack_lab_reconciler"),
       { name: "ZASP_WORKER_ID", valueFrom: { fieldRef: { fieldPath: "metadata.name" } } },
       value("ZASP_POLL_INTERVAL", "1s"), value("ZASP_LEASE_DURATION", "60s"), value("ZASP_BATCH_SIZE", "1"), value("ZASP_SHUTDOWN_TIMEOUT", "20s"),
-      value("ZASP_AWS_REGION", expected.awsRegion), value("ZASP_EVIDENCE_BUCKET", expected.evidenceBucket), value("ZASP_EVIDENCE_BUCKET_OWNER", expected.evidenceOwner), value("ZASP_EVIDENCE_KMS_KEY_ARN", expected.evidenceKMSKeyArn),
+      value("ZASP_AWS_REGION", expected.awsRegion), value("ZASP_EVIDENCE_BUCKET", expected.evidenceBucket), value("ZASP_EVIDENCE_BUCKET_OWNER", expected.evidenceOwner), value("ZASP_EVIDENCE_ENCRYPTION", expected.evidenceEncryption ?? "provider-managed"), value("ZASP_EVIDENCE_KMS_KEY_ARN", expected.evidenceKMSKeyArn),
       value("ZASP_ATTACK_LAB_RECONCILER_ROLE_ARN", expected.roleArn), value("ZASP_ATTACK_LAB_RECONCILER_WEB_IDENTITY_TOKEN_FILE", "/var/run/secrets/eks.amazonaws.com/serviceaccount/token")],
     volumeMounts: [...databaseWorker.volumeMounts, { name: "database", mountPath: "/var/run/secrets/security-agent-attack-lab-reconciler", readOnly: true }, { name: "identity", mountPath: "/var/run/secrets/eks.amazonaws.com/serviceaccount", readOnly: true }],
     startupProbe: { httpGet: { path: "/healthz", port: "internal" }, failureThreshold: 30, periodSeconds: 2, timeoutSeconds: 1 },
@@ -118,7 +114,8 @@ export function normalizeAttackLabReconciler(value, account, schemaVersion, phas
   if (value === undefined) return undefined;
   requireValue(value !== null && typeof value === "object" && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype);
   const ownKeys = Reflect.ownKeys(value);
-  requireValue(ownKeys.length === keys.length && ownKeys.every(key => typeof key === "string" && keys.includes(key)));
+  const allowed = Object.hasOwn(value, "evidenceEncryption") ? [...keys, "evidenceEncryption"] : keys;
+  requireValue(ownKeys.length === allowed.length && ownKeys.every(key => typeof key === "string" && allowed.includes(key)));
   requireValue(Object.values(Object.getOwnPropertyDescriptors(value)).every(d => "value" in d && d.enumerable));
   requireValue(value.enabled === true && [57, 58].includes(schemaVersion) && ["precision-consumers", "precision-intake"].includes(phase));
   requireValue(matches(account, /^[0-9]{12}$/) && account !== "000000000000" && value.evidenceOwner === account);
@@ -126,7 +123,8 @@ export function normalizeAttackLabReconciler(value, account, schemaVersion, phas
   requireValue(matches(value.roleArn, new RegExp(`^arn:aws:iam::${account}:role/[A-Za-z0-9+=,.@_/-]{1,128}$`)));
   requireValue(matches(value.databaseSecretArn, new RegExp(`^arn:aws:secretsmanager:${value.awsRegion}:${account}:secret:[A-Za-z0-9/_+=.@-]{1,512}$`)));
   requireValue(matches(value.evidenceBucket, /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/));
-  requireValue(matches(value.evidenceKMSKeyArn, new RegExp(`^arn:aws:kms:${value.awsRegion}:${account}:key/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)));
+  requireValue(!Object.hasOwn(value, "evidenceEncryption") || ["provider-managed", "aws-kms"].includes(value.evidenceEncryption));
+  requireValue((value.evidenceKMSKeyArn === "" && value.evidenceEncryption !== "aws-kms") || matches(value.evidenceKMSKeyArn, new RegExp(`^arn:aws:kms:${value.awsRegion}:${account}:key/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)));
   for (const field of ["databaseCIDRs", "stsCIDRs", "s3CIDRs"]) requireValue(validAuditExportCIDRs(value[field]));
   requireValue(matches(value.workerPrincipal, /^[a-z][a-z0-9_]{2,62}$/) && !value.workerPrincipal.startsWith("zasp_"));
   return structuredClone(value);

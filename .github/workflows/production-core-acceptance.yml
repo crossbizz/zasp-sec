@@ -191,6 +191,15 @@ jobs:
           go test -C services/platform -race -count=1 -v ./authorization
           go test -C services/platform -race -count=1 -v ./apiserver ./agentsec-api ./agentsec-worker \
             -run 'Signup|DiscoveryIdentity|DiscoverySession|OrganizationPlan|PlanCapacity|PlanSync|PlanHistory|PlanCapability|PlanDowngrade|PlanExpiry|Authorization(Agent|Finding)Page|AuthorizerChecksLargeCollections|FindingDispositionOnInstalledBaseline|ManagedEnrollmentInstalledPostgres'
+      - name: Verify one sensor download with PostgreSQL, OpenBao and simulated AWS
+        env:
+          ZASP_TEST_RUNTIME_STORAGE: "1"
+          GOFLAGS: -race
+        run: |
+          fixture=$(mktemp -d "$RUNNER_TEMP/sensor-storage.XXXXXX")
+          python3 -m venv "$fixture"
+          "$fixture/bin/python" -m pip install --disable-pip-version-check 'moto[server]==5.2.5'
+          "$fixture/bin/python" deploy/vps/openbao/tests/restore_drill.py
       - name: Rehearse the sealed predecessor upgrade
         run: bash scripts/test-feature-v2-upgrade.sh --upgrade-only
       - name: Verify OpenAPI, application types, and sign-in screens

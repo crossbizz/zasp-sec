@@ -112,6 +112,7 @@ func TestAuditExportPolicyRetainsOldAndNewConfiguredRevisions(t *testing.T) {
 	next.PolicyID = "pid_74000003-0000-4000-8000-000000000003"
 	next.ExpectedCurrentPolicyID = old.PolicyID
 	next.Bucket = "new-owned-export-fixture"
+	next.KMSKeyARN = ""
 	next.MaximumRetainedBytes = 5 << 30
 	digest, err := migrations.AuditExportPolicyDigest(next)
 	if err != nil {
@@ -121,7 +122,19 @@ func TestAuditExportPolicyRetainsOldAndNewConfiguredRevisions(t *testing.T) {
 	nextPolicy.PolicyID = next.PolicyID
 	nextPolicy.PolicyDigest = digest
 	nextPolicy.Bucket = next.Bucket
+	nextPolicy.KMSKeyARN = next.KMSKeyARN
 	nextPolicy.MaximumRetainedBytes = next.MaximumRetainedBytes
+	body, err := json.Marshal(nextPolicy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := decodeAuditExportStoragePolicy(body); err != nil || got != nextPolicy {
+		t.Fatal("managed policy rejected", err)
+	}
+	nullKey := strings.Replace(string(body), `"kms_key_arn":""`, `"kms_key_arn":null`, 1)
+	if _, err := decodeAuditExportStoragePolicy([]byte(nullKey)); !errors.Is(err, ErrRepositoryUnavailable) {
+		t.Fatal("null key accepted as managed policy", err)
+	}
 	transport := &auditExportPolicyNoIO{}
 	client := s3.New(s3.Options{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, HTTPClient: &http.Client{Transport: transport}})
 	registry, err := newAuditExportStorageRegistry([]auditExportStorageEntry{{Configuration: next, Client: client}, {Configuration: old, Client: client}}, time.Second)

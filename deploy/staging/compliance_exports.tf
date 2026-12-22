@@ -44,8 +44,9 @@ resource "aws_kms_key" "compliance_exports" {
 }
 
 resource "aws_s3_bucket" "compliance_exports" {
-  count  = var.compliance_exports_enabled ? 1 : 0
-  bucket = "zasp-compliance-exports-${md5(var.account_id)}"
+  count         = var.compliance_exports_enabled ? 1 : 0
+  force_destroy = false
+  bucket        = "zasp-compliance-exports-${md5(var.account_id)}"
 }
 
 resource "aws_s3_bucket_versioning" "compliance_exports" {
@@ -73,10 +74,10 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "compliance_export
   count  = var.compliance_exports_enabled ? 1 : 0
   bucket = aws_s3_bucket.compliance_exports[0].id
   rule {
-    bucket_key_enabled = true
+    bucket_key_enabled = var.evidence_encryption == "aws-kms"
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.compliance_exports[0].arn
-      sse_algorithm     = "aws:kms"
+      kms_master_key_id = var.evidence_encryption == "aws-kms" ? aws_kms_key.compliance_exports[0].arn : null
+      sse_algorithm     = local.s3_encryption_algorithm
     }
   }
 }
@@ -142,14 +143,14 @@ resource "aws_iam_role_policy" "compliance_exports" {
     each.key == "writer" ? jsonencode({
       Sid      = "WriteEncryptedExports", Effect = "Allow", Action = ["s3:PutObject"]
       Resource = "${aws_s3_bucket.compliance_exports[0].arn}/organizations/*/workspaces/*/environments/*/exports/*"
-      Condition = { StringEquals = {
+      Condition = { StringEquals = var.evidence_encryption == "aws-kms" ? {
         "s3:x-amz-server-side-encryption"                = "aws:kms"
         "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.compliance_exports[0].arn
-      } }
+      } : { "s3:x-amz-server-side-encryption" = "AES256" } }
     }) : null,
     jsonencode({
       Sid      = "ExportKey", Effect = "Allow"
-      Action   = concat(["kms:Decrypt"], each.key == "writer" ? ["kms:GenerateDataKey"] : [])
+      Action   = concat(["kms:Decrypt"], each.key == "writer" && var.evidence_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : [])
       Resource = aws_kms_key.compliance_exports[0].arn
       # Bucket keys use the bucket context; non-bucket-key objects use the prefix.
       Condition = {
@@ -188,6 +189,7 @@ output "compliance_exports_deployment_metadata" {
     awsRegion           = var.region
     bucket              = aws_s3_bucket.compliance_exports[0].bucket
     bucketOwner         = var.account_id
+    evidenceEncryption  = var.evidence_encryption
     kmsKeyArn           = aws_kms_key.compliance_exports[0].arn
     readerRoleArn       = aws_iam_role.compliance_exports["reader"].arn
     writerRoleArn       = aws_iam_role.compliance_exports["writer"].arn

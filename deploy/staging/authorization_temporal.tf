@@ -82,7 +82,7 @@ resource "aws_iam_role_policy" "authorization_temporal_worker" {
     { Effect = "Allow", Action = ["s3:ListBucket", "s3:GetBucketVersioning", "s3:GetEncryptionConfiguration"], Resource = aws_s3_bucket.red_team_evidence.arn },
     { Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject", "s3:GetObjectVersion"], Resource = "${aws_s3_bucket.red_team_evidence.arn}/organizations/*/workspaces/*/environments/*/artifacts/*" },
     { Effect = "Allow", Action = ["kms:DescribeKey"], Resource = aws_kms_key.red_team.arn },
-    { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = aws_kms_key.red_team.arn, Condition = {
+    { Effect = "Allow", Action = concat(["kms:Decrypt"], var.evidence_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : []), Resource = aws_kms_key.red_team.arn, Condition = {
       StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" }
       StringLike   = { "kms:EncryptionContext:aws:s3:arn" = [aws_s3_bucket.red_team_evidence.arn, "${aws_s3_bucket.red_team_evidence.arn}/organizations/*/workspaces/*/environments/*/artifacts/*"] }
     } }

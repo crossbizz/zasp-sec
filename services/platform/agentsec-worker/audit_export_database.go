@@ -614,8 +614,8 @@ func (authority *postgresAuditExportAuthority) decodeLease(body []byte, scope do
 	if err != nil {
 		return nil, err
 	}
-	if _, err := auditExportWorkerObject(fields["storage_policy"], 4096, "schema", "policy_id", "policy_digest", "bucket", "expected_bucket_owner", "kms_key_arn", "maximum_export_bytes", "maximum_retained_bytes", "maximum_inflight", "capture_timeout_seconds"); err != nil {
-		return nil, err
+	if !auditExportPolicyObject(fields["storage_policy"]) {
+		return nil, errWorkerExecution
 	}
 	var wire struct {
 		Organization string                   `json:"organization_id"`

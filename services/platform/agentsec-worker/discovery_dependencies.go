@@ -48,6 +48,7 @@ type productionDiscoveryDependencyConfig struct {
 	ProviderTimeout            time.Duration
 	ReadinessTimeout           time.Duration
 	QueueURL                   string
+	QueueEncryption            string
 	QueueOperationTimeout      time.Duration
 	LeaseDuration              time.Duration
 	ShutdownTimeout            time.Duration
@@ -93,7 +94,7 @@ func readyProductionDiscoveryArtifactAuthority(ctx context.Context, s3API discov
 	if defaults == nil {
 		return errRuntimeUnavailable
 	}
-	if artifacts.Encryption == "provider-managed" {
+	if providerManagedEvidence(artifacts.Encryption, artifacts.KMSKeyARN) {
 		if defaults.SSEAlgorithm != s3types.ServerSideEncryptionAes256 || defaults.KMSMasterKeyID != nil || aws.ToBool(rule.BucketKeyEnabled) {
 			return errRuntimeUnavailable
 		}
@@ -305,7 +306,7 @@ func newProductionDiscoveryDependenciesWithIO(config productionDiscoveryDependen
 		return fail()
 	}
 	enterStartupStage("discovery-queue")
-	queue, err = newProductionDiscoveryQueue(cloud.Queue, productionDiscoveryQueueConfig{Region: config.Cloud.Region, QueueURL: config.QueueURL, OperationTimeout: config.QueueOperationTimeout, Visibility: config.LeaseDuration, ShutdownTimeout: config.ShutdownTimeout})
+	queue, err = newProductionDiscoveryQueue(cloud.Queue, productionDiscoveryQueueConfig{QueueEncryption: config.QueueEncryption, Region: config.Cloud.Region, QueueURL: config.QueueURL, OperationTimeout: config.QueueOperationTimeout, Visibility: config.LeaseDuration, ShutdownTimeout: config.ShutdownTimeout})
 	if err != nil {
 		providerTransport.CloseIdleConnections()
 		return fail()

@@ -150,7 +150,6 @@ func TestNewRejectsInvalidAccountRegionAndKMSIdentity(t *testing.T) {
 		{name: "region slash", mutate: func(value *Configuration) { value.Region = "us/west/2" }},
 		{name: "region colon", mutate: func(value *Configuration) { value.Region = "us:west:2" }},
 		{name: "region empty segment", mutate: func(value *Configuration) { value.Region = "us--west-2" }},
-		{name: "empty arn", mutate: func(value *Configuration) { value.KMSKeyARN = "" }},
 		{name: "unsupported partition", mutate: func(value *Configuration) {
 			value.KMSKeyARN = strings.Replace(wantKMSARN, "arn:aws:", "arn:aws-iso:", 1)
 		}},
@@ -359,5 +358,18 @@ func assertSafeKey(t *testing.T, value, workspacePrefix string, trailing bool) {
 		if part == "" || part == "." || part == ".." {
 			t.Fatalf("unsafe segment %q in %q", part, value)
 		}
+	}
+}
+
+func TestLayoutDefaultsToSSES3(t *testing.T) {
+	config := validConfiguration()
+	config.KMSKeyARN = ""
+	layout, err := New(config)
+	if err != nil || layout.Encryption() != (Encryption{Algorithm: "AES256"}) {
+		t.Fatalf("unkeyed bucket encryption: %+v, %v", layout.Encryption(), err)
+	}
+	config.Region = "us-iso-east-1"
+	if _, err := New(config); err == nil {
+		t.Fatal("unsupported region accepted without a key")
 	}
 }

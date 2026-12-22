@@ -1,4 +1,5 @@
 {{- if and (not (has .Values.profile (list "customer_edge" "sensor_only"))) .Values.authorizationTemporal.profile }}
+{{- $startupBao := eq ($.Values.openbaoClients | default dict).secretsProvider "openbao" }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -55,25 +56,32 @@ apiVersion: secrets-store.csi.x-k8s.io/v1
 kind: SecretProviderClass
 metadata: { name: zasp-authorization-projector }
 spec:
-  provider: aws
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   secretObjects:
     - secretName: {{ .Values.authorizationTemporal.projectorDSNSecret | quote }}
       type: Opaque
       data: [{ objectName: postgres-dsn, key: postgres-dsn }]
   parameters:
+    {{- if $startupBao }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" "zasp-authorization-projector" "aliases" (list "postgres-dsn")) | nindent 4 }}
+    {{- else }}
     region: {{ .Values.secrets.region | quote }}
     objects: |
       - objectName: {{ .Values.secrets.outboxPostgresDSNObjectName | quote }}
         objectType: secretsmanager
         objectAlias: postgres-dsn
         filePermission: "0440"
+    {{- end }}
 ---
 apiVersion: secrets-store.csi.x-k8s.io/v1
 kind: SecretProviderClass
 metadata: { name: zasp-temporal-provider-files }
 spec:
-  provider: aws
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   parameters:
+    {{- if $startupBao }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" "zasp-temporal-provider-files" "aliases" (list "gateway-signing-private-key" "adapter-token" "adapter-ca.crt")) | nindent 4 }}
+    {{- else }}
     region: {{ .Values.secrets.region | quote }}
     objects: |
       - objectName: {{ .Values.secrets.gatewaySigningPrivateKeyObjectName | quote }}
@@ -88,6 +96,7 @@ spec:
         objectType: secretsmanager
         objectAlias: adapter-ca.crt
         filePermission: "0440"
+    {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

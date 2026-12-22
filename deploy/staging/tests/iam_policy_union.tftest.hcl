@@ -8,6 +8,9 @@ mock_provider "tls" {
  mock_data "tls_certificate" { defaults = { certificates = [{ sha1_fingerprint = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }] } }
 }
 variables {
+ # Preserve the full customer-managed IAM contract in this capture.
+ evidence_encryption = "aws-kms"
+ queue_encryption = "aws-kms"
  account_id = "000000000000"
  offline_validation = true
  authorization_temporal_enabled = false

@@ -363,7 +363,7 @@ output "helm_values" {
   description = "Non-secret Helm values for deploy/staging/product derived from this root."
   value = {
     database = { provider = var.product_database_provider }
-    global   = { trustedProxyCIDRs = [var.vpc_cidr] }
+    global   = { trustedProxyCIDRs = [var.vpc_cidr], queueEncryption = var.queue_encryption }
     network = {
       s3CIDRs        = sort(aws_vpc_endpoint.s3.cidr_blocks)
       opensearchCIDR = var.vpc_cidr
@@ -564,6 +564,7 @@ output "helm_values" {
       queueURL                     = aws_sqs_queue.work["red-team-tests"].id
       evidenceBucket               = aws_s3_bucket.red_team_evidence.bucket
       evidenceBucketOwner          = var.account_id
+      evidenceEncryption           = var.evidence_encryption
       evidenceKMSKeyArn            = aws_kms_key.red_team.arn
       outboxRoleArn                = aws_iam_role.red_team["outbox"].arn
       workerRoleArn                = aws_iam_role.red_team["worker"].arn
@@ -577,6 +578,7 @@ output "helm_values" {
       queueURL                     = aws_sqs_queue.work["attack-lab-jobs"].id
       evidenceBucket               = aws_s3_bucket.attack_lab_evidence.bucket
       evidenceBucketOwner          = var.account_id
+      evidenceEncryption           = var.evidence_encryption
       evidenceKMSKeyArn            = aws_kms_key.attack_lab.arn
       controllerRoleArn            = aws_iam_role.attack_lab["controller"].arn
       outboxRoleArn                = aws_iam_role.attack_lab["outbox"].arn
@@ -591,6 +593,8 @@ output "helm_values" {
       queueURL              = aws_sqs_queue.work["runtime-events"].id
       rawBucket             = aws_s3_bucket.runtime_raw.bucket
       rawBucketOwner        = var.account_id
+      rawEncryption         = var.evidence_encryption
+      cacheKMSKeyArn        = var.runtime_cache_kms_key_arn
       rawKMSKeyArn          = aws_kms_key.runtime_raw.arn
       openSearchEndpoint    = "https://${aws_opensearch_domain.events.endpoint}"
       openSearchIndex       = "zasp-runtime-events-v1"

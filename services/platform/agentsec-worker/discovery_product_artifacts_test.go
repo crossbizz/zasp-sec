@@ -18,6 +18,19 @@ import (
 // bytes controlled. A product retry must not collide with its prior artifact;
 // a resume must bind the producing effect supplied by the SQL checkpoint.
 func TestProductDiscoveryArtifactsEffectAndResume(t *testing.T) {
+	for _, mode := range []string{"provider-managed", "aws-kms"} {
+		t.Run(mode, func(t *testing.T) {
+			config := validProductionDiscoveryDependencyConfig(time.Now()).Artifacts
+			config.Encryption = mode
+			if mode == "provider-managed" {
+				config.KMSKeyARN = ""
+			}
+			checkProductDiscoveryArtifactsEffectAndResume(t, config)
+		})
+	}
+}
+
+func checkProductDiscoveryArtifactsEffectAndResume(t *testing.T, config productionDiscoveryArtifactConfig) {
 	now := time.Now().UTC().Truncate(time.Second)
 	scope := discoveryCredentialScope(t)
 	legacy := discoveryCredentialInput(scope, collection.ProviderAWS, collection.CredentialAWSAssumeRole, "ref:aws/external-id/customer-0001", collection.SubjectBinding{Kind: "aws_account", ID: "123456789012"}, `{"external_id_reference":"ref:aws/external-id/customer-0001","region":"us-east-1","role_arn":"arn:aws:iam::123456789012:role/zasp/discovery"}`, now)
@@ -35,11 +48,11 @@ func TestProductDiscoveryArtifactsEffectAndResume(t *testing.T) {
 	request.Bounds.MaxPages = 10000
 	request.Bounds.FreshPageLimit = 1
 	storage := &productVersionedS3{items: map[string]*discoveryS3APIStub{}}
-	artifacts, err := newProductionDiscoveryArtifactAuthority(storage, productionDiscoveryArtifactConfig{Bucket: "zasp-production-evidence", ExpectedBucketOwner: "123456789012", KMSKeyARN: "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-4111-8111-111111111111", OperationTimeout: time.Second, MaximumBytes: 64 << 20})
+	artifacts, err := newProductionDiscoveryArtifactAuthority(storage, config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := newDiscoveryArtifactCache(artifacts, productionDiscoveryArtifactConfig{Bucket: "zasp-production-evidence", ExpectedBucketOwner: "123456789012", KMSKeyARN: "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-4111-8111-111111111111"}, 1024, 64<<20)
+	cache, err := newDiscoveryArtifactCache(artifacts, config, 1024, 64<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +127,15 @@ func TestProductDiscoveryArtifactsEffectAndResume(t *testing.T) {
 	complete, ok := out.(collection.CompleteResult)
 	if err != nil || !ok || complete.Snapshot().EntityCount() != 1 || len(complete.Manifest().Objects()) != 2 || api.lastCursor != seed.Cursor {
 		t.Fatalf("prior effect resume %T %v cursor=%v", out, err, api.lastCursor)
+	}
+	for _, item := range storage.items {
+		if config.Encryption == "provider-managed" {
+			if item.put.ServerSideEncryption != "AES256" || item.put.SSEKMSKeyId != nil {
+				t.Fatal("discovery did not write SSE-S3 evidence")
+			}
+		} else if item.put.ServerSideEncryption != "aws:kms" || item.put.SSEKMSKeyId == nil || *item.put.SSEKMSKeyId != config.KMSKeyARN {
+			t.Fatal("discovery did not pin the configured KMS key")
+		}
 	}
 	// The two new writes retain their own Head/Get verification (four reads).
 	if storage.reads != reads+4 {

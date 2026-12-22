@@ -474,7 +474,7 @@ type temporalExecutionIO struct {
 
 func newTemporalExecutionIO(cfg workerRuntimeConfig) (temporalExecutionIO, error) {
 	cloudCfg := temporalSecurityAgentCloudConfig(cfg)
-	artifactCfg := productionDiscoveryArtifactConfig{Bucket: cfg.EvidenceBucket, ExpectedBucketOwner: cfg.EvidenceOwner, KMSKeyARN: cfg.EvidenceKMSKeyARN, OperationTimeout: 10 * time.Second, MaximumBytes: 1 << 20}
+	artifactCfg := productionDiscoveryArtifactConfig{Bucket: cfg.EvidenceBucket, ExpectedBucketOwner: cfg.EvidenceOwner, KMSKeyARN: cfg.EvidenceKMSKeyARN, Encryption: cfg.EvidenceEncryption, OperationTimeout: 10 * time.Second, MaximumBytes: 1 << 20}
 	cloud, err := newProductionDiscoveryCloudAuthority(cloudCfg)
 	if err != nil {
 		return temporalExecutionIO{}, errRuntimeUnavailable

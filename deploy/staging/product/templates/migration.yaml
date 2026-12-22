@@ -24,22 +24,32 @@ metadata:
     helm.sh/hook-weight: "-20"
     helm.sh/hook-delete-policy: before-hook-creation
 spec:
-  provider: aws
+  {{- $startupBao := eq ($.Values.openbaoClients | default dict).secretsProvider "openbao" }}
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   secretObjects:
     - secretName: zasp-migration-secrets
       type: Opaque
       data: [{ objectName: postgres-dsn, key: ZASP_POSTGRES_DSN }]
   parameters:
+    {{- $migrationObjects := list (dict "object" .Values.secrets.workflowSigningKeyObjectName "alias" "workflow-signing-key") (dict "object" .Values.secrets.stytchProjectIDObjectName "alias" "stytch-project-id") (dict "object" .Values.secrets.stytchOrganizationIDObjectName "alias" "stytch-organization-id") }}
+    {{- if and (include "zasp.schema.baseline" .) (not .Values.schema.registerIdentityVerifiers) }}
+    {{- $migrationObjects = list (dict "object" .Values.secrets.workflowSigningKeyObjectName "alias" "workflow-signing-key") }}
+    {{- end }}
+    {{- if $startupBao }}
+    {{- $aliases := list "postgres-dsn" }}
+    {{- if .Values.authorizationTemporal.profile }}
+    {{- range $entry := $migrationObjects }}
+    {{- $aliases = append $aliases $entry.alias }}
+    {{- end }}
+    {{- end }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" .Values.secrets.migrationProviderClassName "aliases" $aliases) | nindent 4 }}
+    {{- else }}
     region: {{ .Values.secrets.region | quote }}
     objects: |
       - objectName: {{ required "secrets.migrationPostgresDSNObjectName is required" .Values.secrets.migrationPostgresDSNObjectName | quote }}
         objectType: secretsmanager
         objectAlias: postgres-dsn
       {{- if .Values.authorizationTemporal.profile }}
-      {{- $migrationObjects := list (dict "object" .Values.secrets.workflowSigningKeyObjectName "alias" "workflow-signing-key") (dict "object" .Values.secrets.stytchProjectIDObjectName "alias" "stytch-project-id") (dict "object" .Values.secrets.stytchOrganizationIDObjectName "alias" "stytch-organization-id") }}
-      {{- if and (include "zasp.schema.baseline" .) (not .Values.schema.registerIdentityVerifiers) }}
-      {{- $migrationObjects = list (dict "object" .Values.secrets.workflowSigningKeyObjectName "alias" "workflow-signing-key") }}
-      {{- end }}
       {{- range $entry := $migrationObjects }}
       - objectName: {{ $entry.object | quote }}
         objectType: secretsmanager
@@ -47,6 +57,7 @@ spec:
         filePermission: "0440"
       {{- end }}
       {{- end }}
+    {{- end }}
 ---
 apiVersion: batch/v1
 kind: Job

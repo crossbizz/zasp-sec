@@ -531,11 +531,34 @@ variable "attack_lab_namespace" {
 }
 
 variable "evidence_encryption" {
-  description = "Encryption for new writes to the discovery and recovery evidence bucket. Keep the historical KMS key for pinned reads."
+  description = "Encryption for new writes to evidence, telemetry, tests and exports. Keep the historical KMS key for pinned reads."
   type        = string
-  default     = "aws-kms"
+  default     = "provider-managed"
+  nullable    = false
   validation {
     condition     = contains(["aws-kms", "provider-managed"], var.evidence_encryption)
     error_message = "evidence_encryption must be aws-kms or provider-managed."
+  }
+}
+
+variable "queue_encryption" {
+  description = "Encryption for all new job messages, including their dead-letter queues."
+  type        = string
+  default     = "provider-managed"
+  nullable    = false
+  validation {
+    condition     = contains(["aws-kms", "provider-managed"], var.queue_encryption)
+    error_message = "queue_encryption must be aws-kms or provider-managed."
+  }
+}
+
+variable "runtime_cache_kms_key_arn" {
+  description = "Optional dedicated key for runtime cache envelope encryption instead of OpenBao Transit."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition     = var.runtime_cache_kms_key_arn == "" || can(regex("^arn:aws:kms:${var.region}:${var.account_id}:key/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", var.runtime_cache_kms_key_arn))
+    error_message = "Select a regional, same-account KMS key ARN for the runtime cache."
   }
 }

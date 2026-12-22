@@ -3,10 +3,22 @@
 # the name of the provisioned and snapshotted Transit key. See the runbook.
 openbaoClients:
   namespace: openbao-system
+  secretsProvider: openbao
+  appKvMount: zasp-app
+  transitMount: transit
+  encryptionKey: zasp-runtime-cache
   connectorSecretsProvider: openbao
   kvMount: zasp-kv
   recoverySigningProvider: openbao
   transitKey: 6e2f9871-5a1b-4fbc-b258-f5d2c935d0c2
+global:
+  queueEncryption: provider-managed
+runtime:
+  rawEncryption: provider-managed
+redTeam:
+  evidenceEncryption: provider-managed
+attackLab:
+  evidenceEncryption: provider-managed
 connectors:
   secretPrefix: zasp/pilot/oauth
 discovery:

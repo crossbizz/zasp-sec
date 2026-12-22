@@ -26,6 +26,7 @@ override_resource {
 }
 
 variables {
+  evidence_encryption = "aws-kms"
   account_id         = "000000000000"
   offline_validation = true
 }
@@ -131,8 +132,8 @@ run "isolated_versioned_exports" {
       length(aws_s3_bucket_lifecycle_configuration.compliance_exports[0].rule) == 2 &&
       aws_s3_bucket_lifecycle_configuration.compliance_exports[0].bucket == aws_s3_bucket.compliance_exports[0].id &&
       alltrue([for r in aws_s3_bucket_lifecycle_configuration.compliance_exports[0].rule : r.status == "Enabled" && one(r.filter).prefix == "organizations/"]) &&
-      length([for r in aws_s3_bucket_lifecycle_configuration.compliance_exports[0].rule : r if try(one(r.expiration).days == 1 && one(r.noncurrent_version_expiration).noncurrent_days == 1, false)]) == 1 &&
-      length([for r in aws_s3_bucket_lifecycle_configuration.compliance_exports[0].rule : r if try(one(r.expiration).expired_object_delete_marker == true && length(r.noncurrent_version_expiration) == 0, false)]) == 1
+      length([for r in aws_s3_bucket_lifecycle_configuration.compliance_exports[0].rule : r if try(r.id == "compliance-export-expiration-backstop" && one(r.expiration).days == 1 && one(r.noncurrent_version_expiration).noncurrent_days == 1, false)]) == 1 &&
+      length([for r in aws_s3_bucket_lifecycle_configuration.compliance_exports[0].rule : r if try(r.id == "compliance-export-delete-marker-cleanup" && one(r.expiration).expired_object_delete_marker == true && length(r.noncurrent_version_expiration) == 0, false)]) == 1
     )
     error_message = "Current/noncurrent one-day expiration and separate expired-marker cleanup are required as a storage backstop, not a physical 24-hour deletion guarantee."
   }
@@ -223,6 +224,7 @@ run "isolated_versioned_exports" {
       awsRegion           = "us-west-2"
       bucket              = "zasp-compliance-exports-${md5("000000000000")}"
       bucketOwner         = "000000000000"
+      evidenceEncryption  = "aws-kms"
       kmsKeyArn           = "arn:aws:kms:us-west-2:000000000000:key/22222222-2222-4222-8222-222222222222"
       readerRoleArn       = "arn:aws:iam::000000000000:role/compliance-reader"
       writerRoleArn       = "arn:aws:iam::000000000000:role/compliance-writer"

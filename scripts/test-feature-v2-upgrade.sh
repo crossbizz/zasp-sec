@@ -171,6 +171,10 @@ check_skill_predecessor() {
     ZASP_V8_UPGRADE_TEST_DSN="$dsn" go test -C "$repo_dir/services/platform" -count=1 -v \
       -run '^TestV8PatchUpgradeRollsBack$' ./migrations/baseline
   fi
+  if [[ "$release" == v10_production ]]; then
+    ZASP_V10_ENCRYPTION_UPGRADE_TEST_DSN="$dsn" go test -C "$repo_dir/services/platform" -count=1 -v \
+      -run '^TestV10EncryptionUpgradeRollsBack$' ./migrations/baseline
+  fi
   if [[ "$release" == v8_patched ]]; then
     ZASP_V9_UPGRADE_TEST_DSN="$dsn" go test -C "$repo_dir/services/platform" -count=1 -v \
       -run '^TestV9UpgradeRollsBack$' ./migrations/baseline
@@ -200,6 +204,7 @@ check_skill_predecessor v7_production 90b1c97daf0ac5cfc156108229e41ca6640cca7a e
 check_skill_predecessor supabase_main 56670add2db4ed9601ad0db9638622f90e235c39 endpoint zasp-static.v2 upgrade-feature-v8 supabase
 check_skill_predecessor v8_production eed559f2edf06219c07d2f4e267aac775828fa4a endpoint zasp-static.v2 upgrade-feature-v8 supabase
 check_skill_predecessor v8_patched 67fadc95cee95ff31b747f0ad5334f508946c492 endpoint zasp-static.v2 upgrade-feature-v9 supabase
+check_skill_predecessor v10_production f5e4b30292834d3ada385588872e2234dab642cd endpoint zasp-static.v2 upgrade-feature-v10
 
 "$pg_bin/createdb" -O zasp_operator -T template0 wakeup_fresh
 export ZASP_AUTHORIZATION_WAKEUP_TEST_DSN="postgres://zasp_operator@/wakeup_fresh?host=$socket_dir&sslmode=disable"
@@ -232,7 +237,7 @@ export ZASP_V10_PLAN_FRESH_DSN="postgres://zasp_operator@/v2_fresh?host=$socket_
 export ZASP_V10_PLAN_APP_DSN="postgres://zasp_svc_api@/v2_fresh?host=$socket_dir&sslmode=disable"
 export ZASP_V10_PLAN_SCHEDULER_DSN="postgres://zasp_svc_scheduler@/v2_fresh?host=$socket_dir&sslmode=disable"
 export ZASP_V10_PLAN_RED_TEAM_WORKER_DSN="postgres://zasp_svc_red_team_worker@/v2_fresh?host=$socket_dir&sslmode=disable"
-go test -C "$repo_dir/services/platform" -race -count=1 -v ./migrations/baseline ./cmd/zasp-plan -run '^(TestOrganizationPlan|TestPlanOperator)'
+go test -C "$repo_dir/services/platform" -race -count=1 -v ./migrations/baseline ./cmd/zasp-plan -run '^(TestOrganizationPlan|TestPlanOperator|TestAuditExportEncryptionOnInstalledBaseline)'
 ZASP_POSTGRES_DSN="$ZASP_V10_PLAN_PREDECESSOR_DSN" "$fixture_dir/current-migrate" upgrade-feature-v10
 [[ "$("$pg_bin/psql" -XAt "$ZASP_V10_PLAN_PREDECESSOR_DSN" -c 'SELECT zasp_baseline.content()')" == "$fresh_catalog" ]]
 [[ "$("$pg_bin/psql" -XAt "$restore_dsn" -c "SELECT status FROM zasp_org_plan.effective('pid_71000000-0000-4000-8000-000000000007')")" == legacy ]]

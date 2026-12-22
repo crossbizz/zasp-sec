@@ -4,12 +4,12 @@ import (
 	"crypto/tls"
 	"net"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/zasp-ai/zasp-sec/services/platform/apiserver"
+	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore/s3driver"
 	"github.com/zasp-ai/zasp-sec/services/platform/awsclient"
 	platformconfig "github.com/zasp-ai/zasp-sec/services/platform/config"
 	"github.com/zasp-ai/zasp-sec/services/platform/localcloud"
@@ -35,11 +35,7 @@ func newAuditExportStorageResources(config RuntimeConfig) (auditExportStorageRes
 	regions := make([]platformconfig.AWSRegion, len(config.AuditExports.Policies))
 	for index, policy := range config.AuditExports.Policies {
 		// Only the validated operator policy reaches here, never a SQL response.
-		parts := strings.Split(policy.KMSKeyARN, ":")
-		if len(parts) != 6 {
-			return auditExportStorageResources{}, errRuntimeUnavailable
-		}
-		region, err := platformconfig.ParseAWSRegion(parts[3])
+		region, err := s3driver.ExportRegion(policy.KMSKeyARN, config.ConnectorAWSRegion)
 		if err != nil {
 			return auditExportStorageResources{}, errRuntimeUnavailable
 		}

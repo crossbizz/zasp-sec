@@ -9,7 +9,35 @@ from pathlib import Path
 DEFAULT_NAMESPACE = "zasp"
 AUDIENCE = "sts.amazonaws.com"
 MOUNT = "/var/run/secrets/eks.amazonaws.com/serviceaccount"
-WORKLOADS = ("discovery-worker", "recovery-backup", "recovery-restore")
+# Subjects match the product chart. STS session names match the actual binaries.
+SESSIONS = {
+    "discovery-worker": "zasp-discovery-worker",
+    "outbox-publisher": "zasp-outbox-worker",
+    "recovery-backup": "zasp-recovery-worker",
+    "recovery-restore": "zasp-recovery-worker",
+    "recovery-backup-outbox": "zasp-recovery-outbox-worker",
+    "recovery-restore-outbox": "zasp-recovery-outbox-worker",
+    "red-team-outbox": "zasp-red-team-outbox-worker",
+    "red-team-worker": "zasp-red-team-worker",
+    "attack-lab-outbox": "zasp-attack-lab-outbox-worker",
+    "attack-lab-controller": "zasp-attack-lab-controller",
+    "runtime-ingest": "zasp-event-ingest",
+    "runtime-outbox": "zasp-runtime-outbox-worker",
+    "runtime-coordinator": "zasp-runtime-coordinator",
+    "runtime-archive": "zasp-runtime-archive-worker",
+    "runtime-index": "zasp-runtime-index-worker",
+    "runtime-correlation": "zasp-runtime-correlation-worker",
+    "runtime-projection": "zasp-runtime-projection-worker",
+    "runtime-complete": "zasp-runtime-complete-worker",
+    "audit-export-outbox": "zasp-audit-export-outbox",
+    "audit-export-worker": "zasp-audit-export-worker",
+}
+WORKLOADS = tuple(SESSIONS)
+ROLE_SUFFIXES = {
+    "outbox-publisher": "outbox",
+    "audit-export-worker": "audit-export-writer",
+    "audit-export-outbox": "audit-export-publisher",
+}
 
 
 def render(kind, workload, cluster, account, issuer, region=None, image=None, namespace=DEFAULT_NAMESPACE):
@@ -17,7 +45,8 @@ def render(kind, workload, cluster, account, issuer, region=None, image=None, na
         raise ValueError("namespace must be a Kubernetes DNS label")
     if kind not in ("trust", "preflight") or workload not in WORKLOADS:
         raise ValueError("choose a supported workload and output format")
-    if not re.fullmatch(r"[a-z][a-z0-9-]*[a-z0-9]", cluster) or len(cluster + "-" + workload) > 64:
+    role = cluster + "-" + ROLE_SUFFIXES.get(workload, workload)
+    if not re.fullmatch(r"[a-z][a-z0-9-]*[a-z0-9]", cluster) or len(role) > 64:
         raise ValueError("cluster must yield a valid AWS workload role name")
     if not re.fullmatch(r"[0-9]{12}", account) or account == "000000000000":
         raise ValueError("account must be a 12-digit AWS account ID")
@@ -40,8 +69,7 @@ def render(kind, workload, cluster, account, issuer, region=None, image=None, na
         raise ValueError("preflight requires a commercial AWS region")
     if not image or not re.fullmatch(r"public\.ecr\.aws/aws-cli/aws-cli@sha256:[0-9a-f]{64}", image):
         raise ValueError("preflight requires the official AWS CLI image pinned by SHA-256 digest")
-    role = cluster + "-" + workload
-    session = name if workload == "discovery-worker" else "zasp-recovery-worker"
+    session = SESSIONS[workload]
     env = {
         "AWS_REGION": region,
         "AWS_EC2_METADATA_DISABLED": "true", "AWS_CONFIG_FILE": "/dev/null",

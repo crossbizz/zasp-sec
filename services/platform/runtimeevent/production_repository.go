@@ -186,7 +186,7 @@ func (repository *PostgresProductionIngestRepository) Finalize(ctx context.Conte
 	}
 	defer clear(locator)
 	defer clear(secret)
-	payload, queryErr := safeProductionQuery(repository.database, ctx, productionIngestFinalizeSQL, locator, secret, request.BatchID.String(), request.JobID.String(), request.OutboxID.String(), request.Artifact.Reference, request.Artifact.Key, request.Artifact.VersionID, request.Artifact.ContentDigest[:], request.Artifact.Size, request.Artifact.KMSKeyARN)
+	payload, queryErr := safeProductionQuery(repository.database, ctx, productionIngestFinalizeSQL, locator, secret, request.BatchID.String(), request.JobID.String(), request.OutboxID.String(), request.Artifact.Reference, request.Artifact.Key, request.Artifact.VersionID, request.Artifact.ContentDigest[:], request.Artifact.Size, request.Artifact.encryptionIdentity())
 	var wire struct {
 		BatchID    string `json:"batch_id"`
 		Generation int64  `json:"generation"`
@@ -310,7 +310,7 @@ func (repository *PostgresProductionIngestRepository) FinishReconciliation(ctx c
 	if repository.precision && repository.ReadyPrecision(ctx) != nil {
 		return ErrProductionIngestUnavailable
 	}
-	payload, err := safeProductionQuery(repository.database, ctx, productionIngestFinishReconciliationSQL, lease.Scope.OrganizationID().String(), lease.Scope.WorkspaceID().String(), lease.Scope.EnvironmentID().String(), lease.BatchID.String(), lease.Generation, workerID, leaseToken, jobID.String(), outboxID.String(), artifact.Reference, artifact.Key, artifact.VersionID, artifact.ContentDigest[:], artifact.Size, artifact.KMSKeyARN)
+	payload, err := safeProductionQuery(repository.database, ctx, productionIngestFinishReconciliationSQL, lease.Scope.OrganizationID().String(), lease.Scope.WorkspaceID().String(), lease.Scope.EnvironmentID().String(), lease.BatchID.String(), lease.Generation, workerID, leaseToken, jobID.String(), outboxID.String(), artifact.Reference, artifact.Key, artifact.VersionID, artifact.ContentDigest[:], artifact.Size, artifact.encryptionIdentity())
 	if err != nil || !validReconciliationTransition(payload, lease, "queued") {
 		return ErrProductionIngestUnknown
 	}
@@ -356,7 +356,7 @@ func validReserveRequest(request IngestReserveRequest) bool {
 }
 
 func validFinalizeRequest(request IngestFinalizeRequest) bool {
-	return !request.BatchID.IsZero() && !request.JobID.IsZero() && !request.OutboxID.IsZero() && validRawArtifact(request.Artifact, request.Artifact.Scope, request.Artifact.Key, request.Artifact.ContentDigest, request.Artifact.Size) && productionKMSKeyPattern.MatchString(request.Artifact.KMSKeyARN)
+	return !request.BatchID.IsZero() && !request.JobID.IsZero() && !request.OutboxID.IsZero() && validRawArtifact(request.Artifact, request.Artifact.Scope, request.Artifact.Key, request.Artifact.ContentDigest, request.Artifact.Size)
 }
 
 func validRepositoryHeartbeat(report sensor.PrivateHeartbeat) bool {

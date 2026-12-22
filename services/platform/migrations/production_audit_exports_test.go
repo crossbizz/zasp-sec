@@ -57,6 +57,12 @@ func TestAuditExportPolicyDigestCanonicalBytes(t *testing.T) {
 	if actual, err := AuditExportPolicyDigest(configuration); err != nil || actual != want {
 		t.Fatal("CAS predecessor changed immutable policy digest", err)
 	}
+	managed := configuration
+	managed.KMSKeyARN = ""
+	managedDigest := sha256.Sum256([]byte(strings.Replace(wire, configuration.KMSKeyARN, "", 1)))
+	if actual, err := AuditExportPolicyDigest(managed); err != nil || actual != hex.EncodeToString(managedDigest[:]) || actual == want {
+		t.Fatal("managed encryption must bind an explicit empty key in the immutable digest", actual, err)
+	}
 	for _, change := range []func(*AuditExportConfiguration){
 		func(c *AuditExportConfiguration) { c.PolicyID = "bad" }, func(c *AuditExportConfiguration) { c.ExpectedCurrentPolicyID = "bad" },
 		func(c *AuditExportConfiguration) { c.Bucket = "wrong.bucket" }, func(c *AuditExportConfiguration) { c.ExpectedBucketOwner = "123" }, func(c *AuditExportConfiguration) { c.KMSKeyARN = "arn:aws:kms:us-east-1:123456789012:alias/export" },

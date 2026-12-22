@@ -32,9 +32,12 @@ func newProductionRuntimeComplete(ctx context.Context, config workerRuntimeConfi
 	}
 	base.Credentials = credentials
 	s3API := s3.NewFromConfig(base, localcloud.Current().S3)
-	kmsAPI := kms.NewFromConfig(base)
+	var kmsAPI discoveryKMSReadinessAPI
+	if config.EvidenceKMSKeyARN != "" {
+		kmsAPI = kms.NewFromConfig(base)
+	}
 	identityAPI := sts.NewFromConfig(base)
-	receipts, err := newProductionDiscoveryArtifactAuthority(s3API, productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, KMSKeyARN: config.EvidenceKMSKeyARN, OperationTimeout: requestTimeout, MaximumBytes: 64 << 20})
+	receipts, err := newProductionDiscoveryArtifactAuthority(s3API, productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, Encryption: config.EvidenceEncryption, KMSKeyARN: config.EvidenceKMSKeyARN, OperationTimeout: requestTimeout, MaximumBytes: 64 << 20})
 	if err != nil {
 		transport.CloseIdleConnections()
 		return nil, errRuntimeUnavailable
@@ -45,7 +48,7 @@ func newProductionRuntimeComplete(ctx context.Context, config workerRuntimeConfi
 		return nil, errRuntimeUnavailable
 	}
 	cloud := productionDiscoveryCloudConfig{Region: config.AWSRegion, RoleARN: config.RuntimeStageRoleARN, TokenFile: config.RuntimeStageTokenFile, SecretRoot: "runtime/complete", Timeout: requestTimeout, Clock: func() time.Time { return time.Now().UTC() }}
-	artifacts := productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, KMSKeyARN: config.EvidenceKMSKeyARN, OperationTimeout: requestTimeout, MaximumBytes: 64 << 20}
+	artifacts := productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, Encryption: config.EvidenceEncryption, KMSKeyARN: config.EvidenceKMSKeyARN, OperationTimeout: requestTimeout, MaximumBytes: 64 << 20}
 	ready := func(readyCtx context.Context) error {
 		if readyCtx == nil || readyCtx.Err() != nil {
 			return errRuntimeUnavailable

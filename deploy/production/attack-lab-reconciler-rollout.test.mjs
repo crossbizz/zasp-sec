@@ -40,3 +40,29 @@ test("57 keeps audit, existing-test and compliance registration commands in both
     for(const part of ["up-to-57","register-audit-export-api","register-audit-export-workers","configure-audit-exports","register-compliance-workers","register-security-agent-attack-lab-reconciler"]) assert.ok(command.includes(part),part);
   }
 });
+
+test("legacy rollout uses OpenBao and managed encryption for reconciler and compliance reads while preserving audit policy pins", async () => {
+  const options = {
+    schemaVersion: 58, sessionSearchPhase: "precision-intake", queueEncryption: "provider-managed",
+    openbaoClients: { namespace: "openbao-system", secretsProvider: "openbao", appKvMount: "zasp-app" },
+    auditExports: auditExportReleaseFixture(),
+    complianceExports: { ...complianceExportReleaseFixture(), evidenceEncryption: "provider-managed", kmsKeyArn: "" },
+    testReconciler: { ...testReconcilerReleaseFixture(), evidenceEncryption: "provider-managed", evidenceKMSKeyArn: "", kmsCIDRs: [] },
+    attackLabReconciler: { ...attackLabReconcilerReleaseFixture(), evidenceEncryption: "provider-managed", evidenceKMSKeyArn: "" },
+  };
+  const rows = await renderRelease(productionReleaseFixture, options);
+  const env = (name) => Object.fromEntries(rows.find(r => r.kind === "Deployment" && r.metadata.name === name)
+    .spec.template.spec.containers[0].env.map(e => [e.name, e.value]));
+  for (const name of ["zasp-test-reconciler", "security-agent-attack-lab-reconciler"]) {
+    assert.equal(env(name).ZASP_EVIDENCE_ENCRYPTION, "provider-managed");
+    assert.equal(env(name).ZASP_EVIDENCE_KMS_KEY_ARN, "");
+  }
+  for (const name of ["agentsec-api", "zasp-compliance-export-worker", "zasp-compliance-cleanup-worker"]) {
+    assert.equal(env(name).ZASP_EVIDENCE_ENCRYPTION, "provider-managed");
+    assert.equal(env(name).ZASP_COMPLIANCE_EXPORT_KMS_KEY_ARN, "");
+  }
+  assert.equal(env("zasp-audit-export-worker").ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION, "provider-managed");
+  await assert.rejects(renderRelease(productionReleaseFixture, {
+    ...options, complianceExports: { ...options.complianceExports, evidenceEncryption: "aws-kms" },
+  }), /release rejected/);
+});

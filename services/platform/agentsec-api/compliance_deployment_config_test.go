@@ -109,7 +109,17 @@ func TestComplianceDeploymentRenderedAPIConfig(t *testing.T) {
 					for key, value := range values {
 						if strings.HasPrefix(key, "ZASP_COMPLIANCE_EXPORT_") {
 							delete(values, key)
-							if _, err := load(); err == nil {
+							if key == "ZASP_COMPLIANCE_EXPORT_KMS_KEY_ARN" && values["ZASP_EVIDENCE_ENCRYPTION"] == "provider-managed" {
+								managed, err := load()
+								if err != nil || managed.ComplianceExports == nil || managed.ComplianceExports.KMSKey != "" || managed.ComplianceExports.Encryption != "provider-managed" {
+									t.Fatal("SSE-S3 without a historical KMS pin must keep compliance exports enabled")
+								}
+								values["ZASP_EVIDENCE_ENCRYPTION"] = "aws-kms"
+								if _, err := load(); err == nil {
+									t.Fatal("customer KMS accepted without a key ARN")
+								}
+								values["ZASP_EVIDENCE_ENCRYPTION"] = "provider-managed"
+							} else if _, err := load(); err == nil {
 								t.Fatal("partial compliance accepted", key)
 							}
 							values[key] = value

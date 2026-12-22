@@ -251,6 +251,7 @@ func callAuthorizedRuntimeStageExecutor(executor runtimeStageExecutor, ctx conte
 	if nilWorkerDependency(executor) || ctx == nil || ctx.Err() != nil || !validRuntimeStage(lease.Stage) || !exactRuntimeStageLease(lease, lease.Stage) || !workerIdentityPattern.MatchString(execution.workerID) || !runtimeLeaseToken(execution.leaseToken) {
 		return runtimeStageEffect{}, errWorkerExecution
 	}
+	ctx = context.WithValue(ctx, runtimeArchiveLeaseKey{}, runtimeArchiveCredentials{worker: execution.workerID, token: execution.leaseToken})
 	if authorized, ok := executor.(authorizedRuntimeStageExecutor); ok {
 		return authorized.ExecuteAuthorized(ctx, execution)
 	}

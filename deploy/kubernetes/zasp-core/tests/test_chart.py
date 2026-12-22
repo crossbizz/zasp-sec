@@ -69,6 +69,12 @@ class CoreChart(unittest.TestCase):
                     self.assertEqual(env["ZASP_RELEASE_SCOPE"]["value"], "core")
                     self.assertNotIn("envFrom", container)
                     if role == "event-ingest":
+                        for key in ("ZASP_EVIDENCE_ENCRYPTION", "ZASP_RUNTIME_RAW_KMS_KEY_ARN"):
+                            self.assertEqual(env[key]["valueFrom"]["secretKeyRef"],
+                                             {"name": "zasp-core-event-ingest-runtime", "key": key, "optional": True})
+                        for key in ("ZASP_AWS_REGION", "ZASP_RUNTIME_RAW_BUCKET", "ZASP_RUNTIME_RAW_BUCKET_OWNER"):
+                            self.assertEqual(env[key]["valueFrom"]["secretKeyRef"],
+                                             {"name": "zasp-core-event-ingest-runtime", "key": key})
                         peer_config = env.get("ZASP_EVENT_INGEST_PROXY_CIDRS")
                         if ingress:
                             self.assertEqual(peer_config["valueFrom"]["secretKeyRef"],

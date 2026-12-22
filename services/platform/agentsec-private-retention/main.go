@@ -71,9 +71,18 @@ func fileKey(path string) ([]byte, error) {
 	}
 	return key, nil
 }
+func privateS3Config() s3driver.Config {
+	return s3driver.Config{
+		Bucket: env("RETENTION_S3_BUCKET"), ExpectedBucketOwner: env("RETENTION_S3_OWNER"),
+		KMSKeyARN: env("RETENTION_KMS_KEY_ARN"), Encryption: os.Getenv("ZASP_EVIDENCE_ENCRYPTION"),
+		MaximumBytes: privatearchive.MaxBytes,
+	}
+}
+
 func awsBackend(ctx context.Context, scope string) (privatearchive.Backend, error) {
-	account, region, role, kms := env("RETENTION_S3_OWNER"), env("RETENTION_AWS_REGION"), env("RETENTION_AWS_ROLE_ARN"), env("RETENTION_KMS_KEY_ARN")
-	if !regexp.MustCompile("^[0-9]{12}$").MatchString(account) || !regexp.MustCompile("^[a-z]{2}-[a-z0-9-]+-[0-9]+$").MatchString(region) || !regexp.MustCompile("^arn:aws:iam::"+account+":role/[a-zA-Z0-9+=,.@_/-]{1,128}$").MatchString(role) || !strings.HasPrefix(kms, "arn:aws:kms:"+region+":"+account+":key/") || !filepath.IsAbs(env("RETENTION_IDENTITY_TOKEN_FILE")) {
+	storage := privateS3Config()
+	account, region, role, kms := storage.ExpectedBucketOwner, env("RETENTION_AWS_REGION"), env("RETENTION_AWS_ROLE_ARN"), storage.KMSKeyARN
+	if !regexp.MustCompile("^[0-9]{12}$").MatchString(account) || !regexp.MustCompile("^[a-z]{2}-[a-z0-9-]+-[0-9]+$").MatchString(region) || !regexp.MustCompile("^arn:aws:iam::"+account+":role/[a-zA-Z0-9+=,.@_/-]{1,128}$").MatchString(role) || kms != "" && !strings.HasPrefix(kms, "arn:aws:kms:"+region+":"+account+":key/") || !filepath.IsAbs(env("RETENTION_IDENTITY_TOKEN_FILE")) {
 		return nil, privatearchive.ErrRejected
 	}
 	hc := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -98,7 +107,7 @@ func awsBackend(ctx context.Context, scope string) (privatearchive.Backend, erro
 		c := o.Credentials
 		return aws.Credentials{AccessKeyID: aws.ToString(c.AccessKeyId), SecretAccessKey: aws.ToString(c.SecretAccessKey), SessionToken: aws.ToString(c.SessionToken), CanExpire: true, Expires: *c.Expiration}, nil
 	}))
-	return s3driver.NewPrivateArchives(ctx, s3.NewFromConfig(cfg), s3driver.Config{Bucket: env("RETENTION_S3_BUCKET"), ExpectedBucketOwner: account, KMSKeyARN: kms, MaximumBytes: privatearchive.MaxBytes}, scope)
+	return s3driver.NewPrivateArchives(ctx, s3.NewFromConfig(cfg), storage, scope)
 }
 
 type service struct {

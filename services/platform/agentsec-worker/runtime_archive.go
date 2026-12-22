@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore/s3driver"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimeevent"
 )
@@ -29,7 +30,9 @@ type runtimeArchiveExecutorConfig struct {
 	API           runtimeArchiveAPI
 	Bucket        string
 	ExpectedOwner string
+	Encryption    string
 	KMSKeyARN     string
+	Cache         *runtimeArchiveCache
 	MaximumBytes  int64
 }
 
@@ -40,7 +43,9 @@ type runtimeArchivedBatchReader interface {
 }
 
 func newRuntimeArchiveExecutor(config runtimeArchiveExecutorConfig) (*runtimeArchiveExecutor, error) {
-	if nilWorkerDependency(config.API) || !workerBucketPattern.MatchString(config.Bucket) || !workerAccountPattern.MatchString(config.ExpectedOwner) || !workerKMSPattern.MatchString(config.KMSKeyARN) || config.MaximumBytes < 1 || config.MaximumBytes > 64<<20 {
+	validKey := s3driver.ValidEncryption(config.Encryption, config.KMSKeyARN) &&
+		(config.KMSKeyARN == "" || strings.Split(config.KMSKeyARN, ":")[4] == config.ExpectedOwner)
+	if nilWorkerDependency(config.API) || !workerBucketPattern.MatchString(config.Bucket) || !workerAccountPattern.MatchString(config.ExpectedOwner) || !validKey || config.MaximumBytes < 1 || config.MaximumBytes > 64<<20 {
 		return nil, errRuntimeUnavailable
 	}
 	return &runtimeArchiveExecutor{config: config}, nil
@@ -100,6 +105,9 @@ func (executor *runtimeArchiveExecutor) Read(ctx context.Context, lease runtimee
 	if !ok {
 		return nil, errRuntimeStageMalformed
 	}
+	if body := executor.config.cached(ctx, lease); body != nil {
+		return body, nil
+	}
 	head, err := executor.config.API.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(executor.config.Bucket), Key: aws.String(key), VersionId: aws.String(lease.InputVersionID), ExpectedBucketOwner: aws.String(executor.config.ExpectedOwner), ChecksumMode: types.ChecksumModeEnabled}, runtimeArchiveOneAttempt)
 	if err != nil || ctx.Err() != nil {
 		return nil, runtimeArchiveReadError(ctx, err)
@@ -109,6 +117,9 @@ func (executor *runtimeArchiveExecutor) Read(ctx context.Context, lease runtimee
 	}
 	output, err := executor.config.API.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(executor.config.Bucket), Key: aws.String(key), VersionId: aws.String(lease.InputVersionID), ExpectedBucketOwner: aws.String(executor.config.ExpectedOwner), ChecksumMode: types.ChecksumModeEnabled}, runtimeArchiveOneAttempt)
 	if err != nil || output == nil || output.Body == nil || ctx.Err() != nil {
+		if output != nil && output.Body != nil {
+			_ = output.Body.Close()
+		}
 		return nil, runtimeArchiveReadError(ctx, err)
 	}
 	body, readErr := io.ReadAll(io.LimitReader(output.Body, executor.config.MaximumBytes+1))
@@ -118,10 +129,15 @@ func (executor *runtimeArchiveExecutor) Read(ctx context.Context, lease runtimee
 		return nil, runtimeArchiveReadError(ctx, readErr)
 	}
 	digest := sha256.Sum256(body)
-	valid := int64(len(body)) >= 1 && int64(len(body)) <= executor.config.MaximumBytes && validRuntimeArchiveGet(output, lease, executor.config, digest) && subtle.ConstantTimeCompare(digest[:], lease.InputDigest[:]) == 1
+	valid := head.ServerSideEncryption == output.ServerSideEncryption && aws.ToInt64(output.ContentLength) == int64(len(body)) && aws.ToInt64(head.ContentLength) == int64(len(body)) && int64(len(body)) >= 1 && int64(len(body)) <= executor.config.MaximumBytes && validRuntimeArchiveGet(output, lease, executor.config, digest) && subtle.ConstantTimeCompare(digest[:], lease.InputDigest[:]) == 1
 	if !valid {
 		clear(body)
 		return nil, errRuntimeStageMalformed
+	}
+	executor.config.remember(ctx, lease, body)
+	if ctx.Err() != nil {
+		clear(body)
+		return nil, ctx.Err()
 	}
 	return body, nil
 }
@@ -148,15 +164,23 @@ func runtimeGenerationKey(generation int64) string {
 	return value[len(value)-20:]
 }
 
+func (config runtimeArchiveExecutorConfig) matchesEncryption(algorithm types.ServerSideEncryption, key *string) bool {
+	if algorithm == types.ServerSideEncryptionAes256 {
+		return providerManagedEvidence(config.Encryption, config.KMSKeyARN) && key == nil
+	}
+	// A retained KMS ARN permits historical versions only under that exact key.
+	return algorithm == types.ServerSideEncryptionAwsKms && config.KMSKeyARN != "" && aws.ToString(key) == config.KMSKeyARN
+}
+
 func validRuntimeArchiveHead(output *s3.HeadObjectOutput, lease runtimeevent.StageLease, config runtimeArchiveExecutorConfig) bool {
-	if output == nil || aws.ToInt64(output.ContentLength) < 1 || aws.ToInt64(output.ContentLength) > config.MaximumBytes || aws.ToString(output.ContentType) != "application/json" || aws.ToString(output.VersionId) != lease.InputVersionID || output.ServerSideEncryption != types.ServerSideEncryptionAwsKms || aws.ToString(output.SSEKMSKeyId) != config.KMSKeyARN || aws.ToString(output.ChecksumSHA256) != base64.StdEncoding.EncodeToString(lease.InputDigest[:]) {
+	if output == nil || aws.ToInt64(output.ContentLength) < 1 || aws.ToInt64(output.ContentLength) > config.MaximumBytes || aws.ToString(output.ContentType) != "application/json" || aws.ToString(output.VersionId) != lease.InputVersionID || !config.matchesEncryption(output.ServerSideEncryption, output.SSEKMSKeyId) || aws.ToString(output.ChecksumSHA256) != base64.StdEncoding.EncodeToString(lease.InputDigest[:]) {
 		return false
 	}
 	return exactRuntimeArchiveMetadata(output.Metadata, runtimeArchiveMetadata(lease.Scope, lease.InputDigest))
 }
 
 func validRuntimeArchiveGet(output *s3.GetObjectOutput, lease runtimeevent.StageLease, config runtimeArchiveExecutorConfig, digest [sha256.Size]byte) bool {
-	if output == nil || aws.ToInt64(output.ContentLength) < 1 || aws.ToInt64(output.ContentLength) > config.MaximumBytes || aws.ToString(output.ContentType) != "application/json" || aws.ToString(output.VersionId) != lease.InputVersionID || output.ServerSideEncryption != types.ServerSideEncryptionAwsKms || aws.ToString(output.SSEKMSKeyId) != config.KMSKeyARN || aws.ToString(output.ChecksumSHA256) != base64.StdEncoding.EncodeToString(digest[:]) {
+	if output == nil || aws.ToInt64(output.ContentLength) < 1 || aws.ToInt64(output.ContentLength) > config.MaximumBytes || aws.ToString(output.ContentType) != "application/json" || aws.ToString(output.VersionId) != lease.InputVersionID || !config.matchesEncryption(output.ServerSideEncryption, output.SSEKMSKeyId) || aws.ToString(output.ChecksumSHA256) != base64.StdEncoding.EncodeToString(digest[:]) {
 		return false
 	}
 	return exactRuntimeArchiveMetadata(output.Metadata, runtimeArchiveMetadata(lease.Scope, digest))

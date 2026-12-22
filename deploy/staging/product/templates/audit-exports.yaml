@@ -39,13 +39,18 @@ kind: SecretProviderClass
 metadata:
   name: {{ $name }}-secrets
 spec:
-  provider: aws
+  {{- $startupBao := eq ($.Values.openbaoClients | default dict).secretsProvider "openbao" }}
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   parameters:
+    {{- if $startupBao }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" (printf "%s-secrets" $name) "aliases" (list "postgres-dsn")) | nindent 4 }}
+    {{- else }}
     region: {{ $region | quote }}
     objects: |
       - objectName: {{ $worker.secret | quote }}
         objectType: secretsmanager
         objectAlias: postgres-dsn
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -91,9 +96,7 @@ spec:
             - { name: ZASP_SHUTDOWN_TIMEOUT, value: "20s" }
             - { name: ZASP_PROVIDER_TIMEOUT, value: "5s" }
             - { name: ZASP_AUDIT_EXPORT_QUEUE_URL, value: {{ $exports.queueURL | quote }} }
-            {{- if hasKey $exports "queueEncryption" }}
-            - { name: ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION, value: {{ $exports.queueEncryption | quote }} }
-            {{- end }}
+            - { name: ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION, value: {{ $exports.queueEncryption | default $.Values.global.queueEncryption | default "provider-managed" | quote }} }
             - { name: ZASP_AUDIT_EXPORT_WEB_IDENTITY_TOKEN_FILE, value: "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" }
             {{- if eq $worker.suffix "worker" }}
             - { name: ZASP_AUDIT_EXPORT_WRITER_ROLE_ARN, value: {{ $writer | quote }} }

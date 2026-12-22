@@ -18,7 +18,7 @@ import (
 	runtimeopensearch "github.com/zasp-ai/zasp-sec/services/platform/runtimeindex/opensearchdriver"
 )
 
-func newProductionRuntimeIndex(ctx context.Context, config workerRuntimeConfig) (*productionRuntimeStageDependencies, error) {
+func newProductionRuntimeIndex(ctx context.Context, config workerRuntimeConfig, database runtimeevent.ProductionIngestDatabase) (*productionRuntimeStageDependencies, error) {
 	if ctx == nil || ctx.Err() != nil || !validRuntimeIndexAWSAuthority(config) {
 		return nil, errRuntimeUnavailable
 	}
@@ -35,14 +35,17 @@ func newProductionRuntimeIndex(ctx context.Context, config workerRuntimeConfig) 
 	}
 	base.Credentials = credentials
 	s3API := s3.NewFromConfig(base, localcloud.Current().S3)
-	kmsAPI := kms.NewFromConfig(base)
+	var kmsAPI discoveryKMSReadinessAPI
+	if config.EvidenceKMSKeyARN != "" {
+		kmsAPI = kms.NewFromConfig(base)
+	}
 	identityAPI := sts.NewFromConfig(base)
-	reader, err := newRuntimeArchiveExecutor(runtimeArchiveExecutorConfig{API: s3API, Bucket: config.EvidenceBucket, ExpectedOwner: config.EvidenceOwner, KMSKeyARN: config.EvidenceKMSKeyARN, MaximumBytes: 64 << 20})
+	reader, err := newProductionArchiveReader(config, base, s3API, database)
 	if err != nil {
 		transport.CloseIdleConnections()
 		return nil, errRuntimeUnavailable
 	}
-	receipts, err := newProductionDiscoveryArtifactAuthority(s3API, productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, KMSKeyARN: config.EvidenceKMSKeyARN, OperationTimeout: requestTimeout, MaximumBytes: 64 << 20})
+	receipts, err := newProductionDiscoveryArtifactAuthority(s3API, productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, Encryption: config.EvidenceEncryption, KMSKeyARN: config.EvidenceKMSKeyARN, OperationTimeout: requestTimeout, MaximumBytes: 64 << 20})
 	if err != nil {
 		transport.CloseIdleConnections()
 		return nil, errRuntimeUnavailable
@@ -81,7 +84,7 @@ func newProductionRuntimeIndex(ctx context.Context, config workerRuntimeConfig) 
 		transport.CloseIdleConnections()
 		return nil, errRuntimeUnavailable
 	}
-	artifacts := productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, KMSKeyARN: config.EvidenceKMSKeyARN, OperationTimeout: requestTimeout, MaximumBytes: 64 << 20}
+	artifacts := productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, Encryption: config.EvidenceEncryption, KMSKeyARN: config.EvidenceKMSKeyARN, OperationTimeout: requestTimeout, MaximumBytes: 64 << 20}
 	ready := func(readyCtx context.Context) error {
 		if readyCtx == nil || readyCtx.Err() != nil {
 			return errRuntimeUnavailable
@@ -97,5 +100,11 @@ func newProductionRuntimeIndex(ctx context.Context, config workerRuntimeConfig) 
 		transport.CloseIdleConnections()
 		return nil, errRuntimeUnavailable
 	}
-	return &productionRuntimeStageDependencies{Stage: runtimeevent.RuntimeStageIndex, Executor: executor, Sessions: sessions, SessionReady: sessionIndex.Ready, ready: ready, close: func() error { sessionIndex.Close(); driver.Close(); transport.CloseIdleConnections(); return nil }}, nil
+	return &productionRuntimeStageDependencies{Stage: runtimeevent.RuntimeStageIndex, Executor: executor, Sessions: sessions, SessionReady: sessionIndex.Ready, ready: ready, close: func() error {
+		reader.config.Cache.close()
+		sessionIndex.Close()
+		driver.Close()
+		transport.CloseIdleConnections()
+		return nil
+	}}, nil
 }

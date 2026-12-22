@@ -32,6 +32,11 @@ class Doctor(unittest.TestCase):
                                      "ZASP_EVIDENCE_KMS_KEY_ARN": KEY}, clear=True):
             responses = dict(good)
             d.s3(call, REGION, OWNER)
+            d.env["ZASP_RUNTIME_RAW_BUCKET"] = "acme-evidence"
+            d.s3(call, REGION, OWNER, "ZASP_RUNTIME_RAW")
+            d.env["ZASP_RUNTIME_RAW_BUCKET_OWNER"] = "999999999999"
+            with self.assertRaises(d.Refused):
+                d.s3(call, REGION, OWNER, "ZASP_RUNTIME_RAW")
             for op, bad in [("get-bucket-location", {"LocationConstraint": "us-west-1"}),
                             ("get-bucket-versioning", {"Status": "Suspended"}),
                             ("get-bucket-ownership-controls", {"OwnershipControls": {"Rules": []}}),
@@ -204,6 +209,10 @@ class Doctor(unittest.TestCase):
             ctx = {"ZASP_VPS_STORAGE_PATH":disk, "ZASP_VPS_STORAGE_CLASS":"local-path", "ZASP_AWS_REGION":REGION,
                    "ZASP_EVIDENCE_BUCKET_OWNER":OWNER, "ZASP_PROFILE":"vps", "ZASP_BACKUP_PROVIDER":"r2",
                    "ZASP_RECOVERY_OPERATION_KIND":"restore", "ZASP_RECOVERY_QUEUE_URL":"restore-url",
+                   "ZASP_RUNTIME_QUEUE_URL":"runtime-url", "ZASP_RED_TEAM_QUEUE_URL":"red-team-url",
+                   "ZASP_ATTACK_LAB_QUEUE_URL":"attack-lab-url", "ZASP_BACKGROUND_QUEUE_URL":"bg-url",
+                   "ZASP_TESTS_QUEUE_URL":"test-url", "ZASP_QUEUE_ENCRYPTION":"aws-kms",
+                   "ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION":"provider-managed",
                    "ZASP_IMAGE_API":"reg/app@sha256:"+"a"*64, "ZASP_IMAGE_WORKER":"reg/worker@sha256:"+"b"*64,
                    "ZASP_IMAGE_WEB":"reg/web@sha256:"+"c"*64}
             def read(*args):
@@ -227,7 +236,11 @@ class Doctor(unittest.TestCase):
                 self.assertEqual(d.main(False),0)
                 self.assertEqual(health.call_args_list,[mock.call("openbao"),mock.call("nango")])
                 self.assertEqual([c.args[3] for c in sqs.call_args_list],
-                                 ["agentsec-discovery-jobs","agentsec-audit-exports","agentsec-recovery-restore-jobs"])
+                                 ["agentsec-discovery-jobs","agentsec-audit-exports","agentsec-runtime-events",
+                                  "agentsec-red-team-tests","agentsec-attack-lab-jobs","agentsec-background",
+                                  "agentsec-tests","agentsec-recovery-restore-jobs"])
+                self.assertEqual([c.args[5] for c in sqs.call_args_list],
+                                 ["aws-kms", "provider-managed"] + ["aws-kms"]*6)
                 self.assertIn("OK configured persistent StorageClass",out.getvalue())
                 self.assertIn("OK nango authenticated readiness",out.getvalue())
                 self.assertNotIn("CHECK REQUIRED", out.getvalue())

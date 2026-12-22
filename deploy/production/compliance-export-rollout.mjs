@@ -1,6 +1,6 @@
 import { attackLabReconcilerMigrationCommand } from "./attack-lab-reconciler-rollout.mjs";
 import { isDeepStrictEqual } from "node:util";
-import { load } from "js-yaml";
+import { credentialInitCount, startupObjects, validateStartupDSN } from "./openbao-resources.mjs";
 import { validAuditExportCIDRs } from "./audit-export-network.mjs";
 import { validateComplianceExportNetwork } from "./compliance-export-network.mjs";
 import { validateAPIStartup } from "./api-startup.mjs";
@@ -25,11 +25,12 @@ function closed(value, fields) {
 }
 export function normalizeComplianceExports(value, account, schemaVersion, phase) {
   if (value === undefined) return undefined;
-  closed(value, keys);
+  closed(value, value && Object.hasOwn(value, "evidenceEncryption") ? [...keys, "evidenceEncryption"] : keys);
   requireValue(value.enabled === true && [56, 57, 58].includes(schemaVersion) && ["precision-consumers", "precision-intake"].includes(phase));
   requireValue(matches(account, /^[0-9]{12}$/) && account !== "000000000000" && value.bucketOwner === account);
   requireValue(matches(value.awsRegion, /^[a-z]{2}(-[a-z0-9]+)+-[0-9]+$/) && matches(value.bucket, /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/));
-  requireValue(matches(value.kmsKeyArn, new RegExp(`^arn:aws:kms:${value.awsRegion}:${account}:key/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)));
+  requireValue(!Object.hasOwn(value, "evidenceEncryption") || ["provider-managed", "aws-kms"].includes(value.evidenceEncryption));
+  requireValue((value.kmsKeyArn === "" && value.evidenceEncryption !== "aws-kms") || matches(value.kmsKeyArn, new RegExp(`^arn:aws:kms:${value.awsRegion}:${account}:key/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)));
   const roles = [value.readerRoleArn, value.writerRoleArn, value.cleanupRoleArn];
   requireValue(new Set(roles).size === 3 && roles.every(v => matches(v, new RegExp(`^arn:aws:iam::${account}:role/[A-Za-z0-9+=,.@_/-]{1,128}$`))));
   const secrets = [value.workerDSNSecretArn, value.cleanupDSNSecretArn];
@@ -60,17 +61,13 @@ function environment(container, expected, exact = false) {
   equal(selected.map(e => e.name).sort(), Object.keys(expected).sort());
   for (const entry of selected) equal(entry, typeof expected[entry.name] === "string" ? { name: entry.name, value: expected[entry.name] } : { name: entry.name, valueFrom: expected[entry.name] });
 }
-function podOf(resource) {
+function podOf(resource, clients) {
   const pod = resource.spec?.template?.spec;
-  requireValue(pod && pod.containers?.length === 1 && !pod.initContainers?.length && !pod.ephemeralContainers?.length);
+  requireValue(pod && pod.containers?.length === 1 && (pod.initContainers?.length ?? 0) === (clients ? credentialInitCount(pod, clients, "api") : 0) && !pod.ephemeralContainers?.length);
   requireValue(["hostNetwork", "hostPID", "hostIPC"].every(k => pod[k] === undefined || pod[k] === false));
   return pod;
 }
-function objects(provider) {
-  requireValue(provider.spec?.provider === "aws" && typeof provider.spec?.parameters?.objects === "string");
-  try { const values = load(provider.spec.parameters.objects); requireValue(Array.isArray(values)); return values; } catch { throw new Error("release rejected"); }
-}
-export function validateComplianceExportResources(resources, config, schemaVersion, attackLabReconciler, evidenceExportWorkflow = false, database) {
+export function validateComplianceExportResources(resources, config, schemaVersion, attackLabReconciler, evidenceExportWorkflow = false, database, clients) {
   requireValue(Array.isArray(resources));
   const marker = /ZASP_COMPLIANCE_|zasp_compliance_|zasp-compliance-/;
   if (!config) {
@@ -101,7 +98,7 @@ export function validateComplianceExportResources(resources, config, schemaVersi
     equal(c.image, one("Deployment", "agentsec-discovery-worker").spec.template.spec.containers[0].image);
     equal(c.command, ["/bin/sh", "-ec"]);
     equal(c.args, ['ZASP_POSTGRES_DSN="$(cat /var/run/secrets/zasp-compliance/postgres-dsn)" && export ZASP_POSTGRES_DSN && exec /app/agentsec-worker']);
-    environment(c, { ...databaseEnv, ...common, ZASP_WORKER_MODE: i === 0 ? "compliance-export" : "compliance-export-cleanup", ZASP_DATABASE_AUTHORITY: i === 0 ? "zasp_compliance_worker" : "zasp_compliance_cleanup", ZASP_WORKER_ID: { fieldRef: { fieldPath: "metadata.name" } }, ZASP_AWS_REGION: config.awsRegion, ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "60s", ZASP_BATCH_SIZE: "1", ZASP_SHUTDOWN_TIMEOUT: "20s", ZASP_PROVIDER_TIMEOUT: "5s", ZASP_COMPLIANCE_EXPORT_ROLE_ARN: role }, true);
+    environment(c, { ...databaseEnv, ...common, ZASP_EVIDENCE_ENCRYPTION: config.evidenceEncryption ?? "provider-managed", ZASP_WORKER_MODE: i === 0 ? "compliance-export" : "compliance-export-cleanup", ZASP_DATABASE_AUTHORITY: i === 0 ? "zasp_compliance_worker" : "zasp_compliance_cleanup", ZASP_WORKER_ID: { fieldRef: { fieldPath: "metadata.name" } }, ZASP_AWS_REGION: config.awsRegion, ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "60s", ZASP_BATCH_SIZE: "1", ZASP_SHUTDOWN_TIMEOUT: "20s", ZASP_PROVIDER_TIMEOUT: "5s", ZASP_COMPLIANCE_EXPORT_ROLE_ARN: role }, true);
     equal(c.volumeMounts, [...databaseWorker.volumeMounts, { name: "database", mountPath: "/var/run/secrets/zasp-compliance", readOnly: true }, { name: "identity", mountPath: tokenPath, readOnly: true }]);
     equal(pod.volumes, [...databaseWorker.volumes, { name: "database", csi: { driver: "secrets-store.csi.k8s.io", readOnly: true, volumeAttributes: { secretProviderClass: `${name}-secrets` } } }, { name: "identity", projected: { sources: [{ serviceAccountToken: { audience: "sts.amazonaws.com", expirationSeconds: 3600, path: "token" } }] } }]);
     equal(c.securityContext, { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 });
@@ -109,12 +106,12 @@ export function validateComplianceExportResources(resources, config, schemaVersi
     equal(c.resources, { requests: { cpu: "100m", memory: "128Mi" }, limits: { cpu: "1", memory: "1Gi" } });
     for (const [key, url, failures, period, timeout] of [["startupProbe", "/healthz", 30, 2, 1], ["readinessProbe", "/readyz", 3, 5, 2], ["livenessProbe", "/healthz", 3, 10, 2]]) equal(c[key], { httpGet: { path: url, port: "internal" }, failureThreshold: failures, periodSeconds: period, timeoutSeconds: timeout });
     requireValue(account.automountServiceAccountToken === false && account.metadata.annotations?.["eks.amazonaws.com/role-arn"] === role);
-    equal(objects(provider), [{ objectName: secret, objectType: "secretsmanager", objectAlias: "postgres-dsn" }]);
-    requireValue(provider.spec.secretObjects === undefined && provider.spec.parameters.region === config.awsRegion);
+    validateStartupDSN(provider, config.awsRegion, secret, clients);
   }
-  const api = one("Deployment", "agentsec-api"), apiPod = podOf(api), apiContainer = apiPod.containers[0];
+  const api = one("Deployment", "agentsec-api"), apiPod = podOf(api, clients), apiContainer = apiPod.containers[0];
   trusted.add(api);
   validateAPIStartup(apiContainer, resources.some(r => r.kind === "Deployment" && r.metadata?.name === "zasp-audit-export-worker"));
+  equal(apiContainer.env.filter(e => e.name === "ZASP_EVIDENCE_ENCRYPTION"), [{ name: "ZASP_EVIDENCE_ENCRYPTION", value: config.evidenceEncryption ?? "provider-managed" }]);
   environment(apiContainer, { ...common, ZASP_COMPLIANCE_EXPORT_READER_ROLE_ARN: config.readerRoleArn });
   equal(apiPod.volumes?.filter(v => v.name === "connector-web-identity"), [{ name: "connector-web-identity", projected: { defaultMode: 256, sources: [{ serviceAccountToken: { audience: "sts.amazonaws.com", expirationSeconds: 900, path: "token" } }] } }]);
   equal(apiContainer.volumeMounts?.filter(v => v.name === "connector-web-identity"), [{ name: "connector-web-identity", mountPath: tokenPath, readOnly: true }]);
@@ -124,12 +121,13 @@ export function validateComplianceExportResources(resources, config, schemaVersi
   equal(migrationContainer.command, ["/bin/sh", "-ec"]);
   const migrationCommand = complianceExportMigrationCommand(schemaVersion, resources.some(r => r.kind === "Deployment" && r.metadata?.name === "zasp-audit-export-worker"));
   equal(migrationContainer.args, [attackLabReconciler ? attackLabReconcilerMigrationCommand(migrationCommand) : migrationCommand]);
+  const bao = clients?.secretsProvider === "openbao";
   const privateValues = [config.writerRoleArn, config.cleanupRoleArn, config.readerRoleArn, config.workerDSNSecretArn, config.cleanupDSNSecretArn, config.workerPrincipal, config.cleanupPrincipal, config.bucket];
   for (const r of resources) if (!trusted.has(r)) {
     const wire = JSON.stringify(r);
     requireValue(!marker.test(wire) && !privateValues.some(v => wire.includes(v)));
   }
   const all = resources.flatMap(strings);
-  for (const r of resources.filter(r => r.kind === "SecretProviderClass")) all.push(...strings(objects(r)));
-  for (const [value, count] of [[config.readerRoleArn, 1], [config.writerRoleArn, 2], [config.cleanupRoleArn, 2], [config.workerDSNSecretArn, 1], [config.cleanupDSNSecretArn, 1], [config.workerPrincipal, 1], [config.cleanupPrincipal, 1], [config.bucket, 3], ...names.map(n => [`${n}-secrets`, 2])]) equal(all.filter(v => v === value).length, count);
+  for (const r of resources.filter(r => r.kind === "SecretProviderClass")) all.push(...strings(startupObjects(r, clients)));
+  for (const [value, count] of [[config.readerRoleArn, 1], [config.writerRoleArn, 2], [config.cleanupRoleArn, 2], [config.workerDSNSecretArn, bao ? 0 : 1], [config.cleanupDSNSecretArn, bao ? 0 : 1], [config.workerPrincipal, 1], [config.cleanupPrincipal, 1], [config.bucket, 3], ...names.map(n => [`${n}-secrets`, bao ? 3 : 2])]) equal(all.filter(v => v === value).length, count);
 }

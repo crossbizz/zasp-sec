@@ -93,6 +93,9 @@ func (layout Layout) Encryption() Encryption {
 	if layout.Validate() != nil {
 		return Encryption{}
 	}
+	if layout.kmsKeyARN == "" {
+		return Encryption{Algorithm: "AES256"}
+	}
 	return Encryption{Algorithm: encryptionAlgorithm, KMSKeyARN: layout.kmsKeyARN, BucketKeyEnabled: true}
 }
 
@@ -151,24 +154,27 @@ func configurationValid(configuration Configuration) bool {
 		len(configuration.Region) > 32 || !regionPattern.MatchString(configuration.Region) {
 		return false
 	}
+	if configuration.KMSKeyARN == "" {
+		return regionPartition(configuration.Region) != ""
+	}
 	matches := kmsKeyARNPattern.FindStringSubmatch(configuration.KMSKeyARN)
 	if len(matches) != 5 || matches[2] != configuration.Region || matches[3] != configuration.AccountID {
 		return false
 	}
-	return regionMatchesPartition(matches[1], configuration.Region)
+	return matches[1] == regionPartition(configuration.Region)
 }
 
-func regionMatchesPartition(partition, region string) bool {
+func regionPartition(region string) string {
 	switch {
 	case strings.HasPrefix(region, "cn-"):
-		return partition == "aws-cn"
+		return "aws-cn"
 	case strings.HasPrefix(region, "us-gov-"):
-		return partition == "aws-us-gov"
+		return "aws-us-gov"
 	case strings.HasPrefix(region, "us-iso-"), strings.HasPrefix(region, "us-isob-"),
 		strings.HasPrefix(region, "eu-isoe-"), strings.HasPrefix(region, "us-isof-"):
-		return false
+		return ""
 	default:
-		return partition == "aws"
+		return "aws"
 	}
 }
 

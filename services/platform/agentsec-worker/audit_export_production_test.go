@@ -703,6 +703,7 @@ func TestAuditExportProductionSDKClientsUseOnlyTrustedPolicyRegions(t *testing.T
 			}
 			if mode == "audit-export" {
 				second := config.AuditExports.Policies[0]
+				config.AuditExports.Policies[0].KMSKeyARN = ""
 				second.PolicyID = "pid_52000049-0000-4000-8000-000000000049"
 				second.KMSKeyARN = "arn:aws:kms:eu-west-1:210987654321:key/52000042-0000-4000-8000-000000000042"
 				second.ExpectedBucketOwner = "210987654321"

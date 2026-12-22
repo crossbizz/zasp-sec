@@ -119,8 +119,9 @@ def aws_identity():
     return call
 
 
-def s3(call, region, owner):
-    bucket = env.get("ZASP_EVIDENCE_BUCKET", "")
+def s3(call, region, owner, prefix="ZASP_EVIDENCE"):
+    bucket = env.get(prefix + "_BUCKET", "")
+    checked(env.get(prefix + "_BUCKET_OWNER", owner) == owner)
     checked(re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket) and ".." not in bucket)
     def get(op):
         return call("s3api", op, "--bucket", bucket, "--expected-bucket-owner", owner)
@@ -132,12 +133,12 @@ def s3(call, region, owner):
     rules = get("get-bucket-encryption")["ServerSideEncryptionConfiguration"]["Rules"]
     checked(len(rules) == 1)
     config = rules[0]["ApplyServerSideEncryptionByDefault"]
-    mode = env.get("ZASP_EVIDENCE_ENCRYPTION", "aws-kms")
+    mode = env.get("ZASP_EVIDENCE_ENCRYPTION", "provider-managed")
+    key = env.get(prefix + "_KMS_KEY_ARN", "")
     if mode == "provider-managed":
-        historical = env.get("ZASP_EVIDENCE_KMS_KEY_ARN", "")
-        checked(config == {"SSEAlgorithm": "AES256"} and (not historical or re.fullmatch(rf"arn:aws:kms:{region}:{owner}:key/{KMS_ID}", historical)))
+        checked(config == {"SSEAlgorithm": "AES256"} and not rules[0].get("BucketKeyEnabled")
+                and (not key or re.fullmatch(rf"arn:aws:kms:{region}:{owner}:key/{KMS_ID}", key)))
     else:
-        key = env.get("ZASP_EVIDENCE_KMS_KEY_ARN", "")
         checked(mode == "aws-kms" and re.fullmatch(rf"arn:aws:kms:{region}:{owner}:key/{KMS_ID}", key)
                 and config.get("SSEAlgorithm") == "aws:kms" and config.get("KMSMasterKeyID") == key)
 
@@ -196,7 +197,9 @@ def host_capacity():
 
 def production_settings():
     checked(env.get("ZASP_PROFILE", "vps") == "vps")
-    allowed = {"ZASP_CONNECTOR_SECRETS_PROVIDER": ("aws-secrets-manager", "openbao"),
+    allowed = {"ZASP_SECRETS_PROVIDER": ("openbao", "aws-secrets-manager"),
+               "ZASP_QUEUE_ENCRYPTION": ("provider-managed", "aws-kms"),
+               "ZASP_CONNECTOR_SECRETS_PROVIDER": ("aws-secrets-manager", "openbao"),
                "ZASP_RECOVERY_SIGNING_PROVIDER": ("aws-kms", "openbao"), "ZASP_EVIDENCE_PROVIDER": ("s3",),
                "ZASP_EVIDENCE_ENCRYPTION": ("aws-kms", "provider-managed"), "ZASP_QUEUE_PROVIDER": ("sqs",),
                "ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION": ("aws-kms", "provider-managed"), "ZASP_BACKUP_PROVIDER": ("s3", "r2", "local")}
@@ -206,7 +209,6 @@ def production_settings():
     checked(not any(v for k, v in env.items() if k.startswith("AWS_ENDPOINT_URL")
                     or k in ("ZASP_LOCAL_CLOUD_ENDPOINT", "ZASP_LOCAL_AWS_ENDPOINT", "ZASP_RUNTIME_DIR",
                              "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")))
-    checked(not env.get("ZASP_QUEUE_ENCRYPTION") or env["ZASP_QUEUE_ENCRYPTION"] == "aws-kms")
 
 
 def destination():
@@ -360,14 +362,25 @@ def main(dry):
         region, owner = env["ZASP_AWS_REGION"], env["ZASP_EVIDENCE_BUCKET_OWNER"]
         if use_s3:
             check("S3 evidence region, owner, ownership controls, versioning and default encryption", lambda: s3(call, region, owner))
-        queues = [] if not use_sqs else [("agentsec-discovery-jobs", "ZASP_DISCOVERY_QUEUE_URL", "aws-kms", 5),
-                  ("agentsec-audit-exports", "ZASP_AUDIT_EXPORT_QUEUE_URL", env.get("ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION", "aws-kms"), 20)]
+            if env.get("ZASP_RUNTIME_RAW_BUCKET"):
+                check("S3 runtime region, owner, ownership controls, versioning and default encryption",
+                      lambda: s3(call, region, owner, "ZASP_RUNTIME_RAW"))
+        queue_mode = env.get("ZASP_QUEUE_ENCRYPTION", "provider-managed")
+        queues = [] if not use_sqs else [("agentsec-discovery-jobs", "ZASP_DISCOVERY_QUEUE_URL", queue_mode, 5),
+                  ("agentsec-audit-exports", "ZASP_AUDIT_EXPORT_QUEUE_URL", env.get("ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION", queue_mode), 20)]
+        for name, key in (("agentsec-runtime-events", "ZASP_RUNTIME_QUEUE_URL"),
+                          ("agentsec-red-team-tests", "ZASP_RED_TEAM_QUEUE_URL"),
+                          ("agentsec-attack-lab-jobs", "ZASP_ATTACK_LAB_QUEUE_URL"),
+                          ("agentsec-background", "ZASP_BACKGROUND_QUEUE_URL"),
+                          ("agentsec-tests", "ZASP_TESTS_QUEUE_URL")):
+            if use_sqs and env.get(key):
+                queues.append((name, key, queue_mode, 5))
         if use_sqs and (env.get("ZASP_RECOVERY_QUEUE_URL") or env.get("ZASP_RECOVERY_OPERATION_KIND")):
             op = env.get("ZASP_RECOVERY_OPERATION_KIND")
             if op not in ("backup", "restore"):
                 check("valid recovery queue operation kind", lambda: checked(False))
             else:
-                queues.append(("agentsec-recovery-" + op + "-jobs", "ZASP_RECOVERY_QUEUE_URL", "aws-kms", 100))
+                queues.append(("agentsec-recovery-" + op + "-jobs", "ZASP_RECOVERY_QUEUE_URL", queue_mode, 100))
         for name, key, mode, count in queues:
             check(key + " source and DLQ: owner, encryption, retention and redrive",
                   lambda: sqs(call, region, owner, name, env.get(key, ""), mode, count))

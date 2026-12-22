@@ -154,3 +154,67 @@ func (stub *rawS3Stub) HeadObject(context.Context, *s3.HeadObjectInput, ...func(
 	stub.headCalls++
 	return stub.head, stub.headErr
 }
+
+func TestRuntimeSSES3WriteInspectAndHistoricalKey(t *testing.T) {
+	request := rawPut(t)
+	check := runtimeevent.RawArtifactInspect{Scope: request.Scope, Key: request.Key, ContentDigest: request.ContentDigest, Size: int64(len(request.Body)), MediaType: request.MediaType}
+	for _, mode := range []string{"", "provider-managed"} {
+		config := Config{Bucket: "zasp-runtime-prod", ExpectedBucketOwner: "123456789012", MaximumBytes: 1 << 20, OperationTimeout: time.Second, Encryption: mode}
+		if mode != "" {
+			config.KMSKeyARN = rawKMSKey
+		}
+		head := exactHead(request, "managed-version")
+		head.ServerSideEncryption = s3types.ServerSideEncryptionAes256
+		head.SSEKMSKeyId = nil
+		api := &rawS3Stub{head: head, put: func(_ context.Context, input *s3.PutObjectInput) (*s3.PutObjectOutput, error) {
+			if input.ChecksumAlgorithm != s3types.ChecksumAlgorithmSha256 || aws.ToString(input.ChecksumSHA256) != checksumText(request.ContentDigest) || input.ServerSideEncryption != s3types.ServerSideEncryptionAes256 || input.SSEKMSKeyId != nil || aws.ToString(input.IfNoneMatch) != "*" {
+				t.Fatal("unexpected SSE-S3 request")
+			}
+			return &s3.PutObjectOutput{VersionId: head.VersionId, ChecksumSHA256: head.ChecksumSHA256, ServerSideEncryption: head.ServerSideEncryption}, nil
+		}}
+		store, err := New(api, config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		artifact, err := store.Put(context.Background(), request)
+		if err != nil || artifact.Encryption != "provider-managed" || artifact.KMSKeyARN != "" || artifact.VersionID != "managed-version" {
+			t.Fatalf("put=%#v err=%v", artifact, err)
+		}
+		found, err := store.Inspect(context.Background(), check)
+		if err != nil || found != artifact {
+			t.Fatalf("inspect=%#v err=%v", found, err)
+		}
+		head.VersionId = aws.String("null")
+		if _, err = store.Put(context.Background(), request); !errors.Is(err, runtimeevent.ErrProductionIngestUnknown) {
+			t.Fatal("accepted an unversioned upload")
+		}
+		if _, err = store.Inspect(context.Background(), check); !errors.Is(err, runtimeevent.ErrProductionIngestArtifactDrift) {
+			t.Fatal("accepted an unversioned object during reconciliation")
+		}
+		head.VersionId = aws.String("managed-version")
+		head.SSEKMSKeyId = aws.String(rawKMSKey)
+		if _, err = store.Inspect(context.Background(), check); !errors.Is(err, runtimeevent.ErrProductionIngestArtifactDrift) {
+			t.Fatal("accepted unexpected KMS header on AES256")
+		}
+		api.head = exactHead(request, "historical-version")
+		found, err = store.Inspect(context.Background(), check)
+		if mode == "provider-managed" {
+			if err != nil || found.KMSKeyARN != rawKMSKey || found.Encryption != "aws-kms" {
+				t.Fatalf("historical version: %v", err)
+			}
+		} else if !errors.Is(err, runtimeevent.ErrProductionIngestArtifactDrift) {
+			t.Fatal("accepted unconfigured historical key")
+		}
+		if _, err = store.Put(context.Background(), request); !errors.Is(err, runtimeevent.ErrProductionIngestUnknown) {
+			t.Fatal("accepted unexpected KMS encryption on a new SSE-S3 write")
+		}
+	}
+}
+
+func TestRuntimeRawRejectsInvalidEncryptionConfiguration(t *testing.T) {
+	for _, test := range []struct{ mode, key string }{{"aws-kms", ""}, {"unknown", rawKMSKey}, {"provider-managed", "invalid"}, {"aws-kms", "arn:aws:kms:us-west-2:999999999999:key/11111111-1111-4111-8111-111111111111"}} {
+		if _, err := New(&rawS3Stub{}, Config{Bucket: "zasp-runtime-prod", ExpectedBucketOwner: "123456789012", MaximumBytes: 1 << 20, OperationTimeout: time.Second, Encryption: test.mode, KMSKeyARN: test.key}); err == nil {
+			t.Fatalf("accepted mode %q key %q", test.mode, test.key)
+		}
+	}
+}

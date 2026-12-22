@@ -375,7 +375,7 @@ func validRuntimeArtifactKey(scope domain.Scope, batchID domain.ProductID, gener
 }
 
 func validRuntimeVersion(value string) bool {
-	return len(value) >= 1 && len(value) <= 1024 && value == strings.TrimSpace(value) && !strings.ContainsAny(value, "\r\n\x00")
+	return value != "null" && len(value) >= 1 && len(value) <= 1024 && value == strings.TrimSpace(value) && !strings.ContainsAny(value, "\r\n\x00")
 }
 
 func exactOutboxPublishResult(result jobqueue.PublishResult, jobs []jobqueue.Job) bool {

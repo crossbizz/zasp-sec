@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore/s3driver"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimeevent"
 )
@@ -23,7 +24,6 @@ import (
 var (
 	bucketPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 	ownerPattern      = regexp.MustCompile(`^[0-9]{12}$`)
-	kmsPattern        = regexp.MustCompile(`^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]{8,128}$`)
 	versionPattern    = regexp.MustCompile(`^[!-~]+$`)
 	generationPattern = regexp.MustCompile(`^[0-9]{20}$`)
 )
@@ -36,6 +36,7 @@ type API interface {
 type Config struct {
 	Bucket              string
 	ExpectedBucketOwner string
+	Encryption          string
 	KMSKeyARN           string
 	MaximumBytes        int64
 	OperationTimeout    time.Duration
@@ -46,8 +47,25 @@ type Store struct {
 	config Config
 }
 
+func (c Config) writeEncryption() (s3types.ServerSideEncryption, *string) {
+	if s3driver.ProviderManaged(c.Encryption, c.KMSKeyARN) {
+		return s3types.ServerSideEncryptionAes256, nil
+	}
+	return s3types.ServerSideEncryptionAwsKms, aws.String(c.KMSKeyARN)
+}
+
+func (c Config) matches(algorithm s3types.ServerSideEncryption, key *string, historical bool) bool {
+	if algorithm == s3types.ServerSideEncryptionAes256 {
+		return key == nil && s3driver.ProviderManaged(c.Encryption, c.KMSKeyARN)
+	}
+	return algorithm == s3types.ServerSideEncryptionAwsKms && c.KMSKeyARN != "" && aws.ToString(key) == c.KMSKeyARN &&
+		(historical || !s3driver.ProviderManaged(c.Encryption, c.KMSKeyARN))
+}
+
 func New(api API, config Config) (*Store, error) {
-	if nilValue(api) || !bucketPattern.MatchString(config.Bucket) || !ownerPattern.MatchString(config.ExpectedBucketOwner) || !kmsPattern.MatchString(config.KMSKeyARN) || config.MaximumBytes <= 0 || config.MaximumBytes > 64<<20 || config.OperationTimeout <= 0 || config.OperationTimeout > 30*time.Second {
+	validKey := s3driver.ValidEncryption(config.Encryption, config.KMSKeyARN) &&
+		(config.KMSKeyARN == "" || strings.Split(config.KMSKeyARN, ":")[4] == config.ExpectedBucketOwner)
+	if nilValue(api) || !bucketPattern.MatchString(config.Bucket) || !ownerPattern.MatchString(config.ExpectedBucketOwner) || !validKey || config.MaximumBytes <= 0 || config.MaximumBytes > 64<<20 || config.OperationTimeout <= 0 || config.OperationTimeout > 30*time.Second {
 		return nil, runtimeevent.ErrProductionIngest
 	}
 	return &Store{api: api, config: config}, nil
@@ -68,12 +86,16 @@ func (store *Store) Put(ctx context.Context, request runtimeevent.RawArtifactPut
 	bounded, cancel := context.WithTimeout(ctx, store.config.OperationTimeout)
 	defer cancel()
 	checksum := checksumText(request.ContentDigest)
+	algorithm, key := store.config.writeEncryption()
 	output, putErr := store.api.PutObject(bounded, &s3.PutObjectInput{
 		Bucket: aws.String(store.config.Bucket), Key: aws.String(request.Key), Body: bytes.NewReader(body), ContentLength: aws.Int64(int64(len(body))), ContentType: aws.String(request.MediaType),
-		ChecksumSHA256: aws.String(checksum), ExpectedBucketOwner: aws.String(store.config.ExpectedBucketOwner), IfNoneMatch: aws.String("*"), ServerSideEncryption: s3types.ServerSideEncryptionAwsKms, SSEKMSKeyId: aws.String(store.config.KMSKeyARN), Metadata: rawMetadata(request),
+		ChecksumAlgorithm: s3types.ChecksumAlgorithmSha256, ChecksumSHA256: aws.String(checksum), ExpectedBucketOwner: aws.String(store.config.ExpectedBucketOwner), IfNoneMatch: aws.String("*"), ServerSideEncryption: algorithm, SSEKMSKeyId: key, Metadata: rawMetadata(request),
 	}, func(options *s3.Options) { options.Retryer = aws.NopRetryer{} })
 	versionID := ""
-	if putErr == nil && validPutOutput(output, store.config.KMSKeyARN, checksum) {
+	if putErr == nil {
+		if !validPutOutput(output, store.config, checksum) {
+			return runtimeevent.RawArtifact{}, runtimeevent.ErrProductionIngestUnknown
+		}
 		versionID = aws.ToString(output.VersionId)
 	}
 	head, headErr := store.api.HeadObject(bounded, &s3.HeadObjectInput{Bucket: aws.String(store.config.Bucket), Key: aws.String(request.Key), VersionId: optionalString(versionID), ExpectedBucketOwner: aws.String(store.config.ExpectedBucketOwner), ChecksumMode: s3types.ChecksumModeEnabled}, func(options *s3.Options) { options.Retryer = aws.NopRetryer{} })
@@ -81,7 +103,7 @@ func (store *Store) Put(ctx context.Context, request runtimeevent.RawArtifactPut
 		return runtimeevent.RawArtifact{}, runtimeevent.ErrProductionIngestUnknown
 	}
 	versionID = aws.ToString(head.VersionId)
-	return runtimeevent.RawArtifact{Scope: request.Scope, Key: request.Key, Reference: "s3://" + store.config.Bucket + "/" + request.Key, VersionID: versionID, ContentDigest: request.ContentDigest, Size: int64(len(request.Body)), MediaType: request.MediaType, KMSKeyARN: store.config.KMSKeyARN}, nil
+	return runtimeevent.RawArtifact{Scope: request.Scope, Key: request.Key, Reference: "s3://" + store.config.Bucket + "/" + request.Key, VersionID: versionID, ContentDigest: request.ContentDigest, Size: int64(len(request.Body)), MediaType: request.MediaType, Encryption: encryptionMode(head), KMSKeyARN: aws.ToString(head.SSEKMSKeyId)}, nil
 }
 
 func (store *Store) Inspect(ctx context.Context, request runtimeevent.RawArtifactInspect) (artifact runtimeevent.RawArtifact, resultErr error) {
@@ -106,7 +128,7 @@ func (store *Store) Inspect(ctx context.Context, request runtimeevent.RawArtifac
 	if !validHeadInspect(head, request, store.config) {
 		return runtimeevent.RawArtifact{}, runtimeevent.ErrProductionIngestArtifactDrift
 	}
-	return runtimeevent.RawArtifact{Scope: request.Scope, Key: request.Key, Reference: "s3://" + store.config.Bucket + "/" + request.Key, VersionID: aws.ToString(head.VersionId), ContentDigest: request.ContentDigest, Size: request.Size, MediaType: request.MediaType, KMSKeyARN: store.config.KMSKeyARN}, nil
+	return runtimeevent.RawArtifact{Scope: request.Scope, Key: request.Key, Reference: "s3://" + store.config.Bucket + "/" + request.Key, VersionID: aws.ToString(head.VersionId), ContentDigest: request.ContentDigest, Size: request.Size, MediaType: request.MediaType, Encryption: encryptionMode(head), KMSKeyARN: aws.ToString(head.SSEKMSKeyId)}, nil
 }
 
 func missingObject(err error) bool {
@@ -140,21 +162,28 @@ func validRuntimeKey(scope domain.Scope, key string) bool {
 	return sensorErr == nil && batchErr == nil && !sensorID.IsZero() && !batchID.IsZero()
 }
 
-func validPutOutput(output *s3.PutObjectOutput, kmsKey, checksum string) bool {
-	return output != nil && validVersion(aws.ToString(output.VersionId)) && aws.ToString(output.ChecksumSHA256) == checksum && output.ServerSideEncryption == s3types.ServerSideEncryptionAwsKms && aws.ToString(output.SSEKMSKeyId) == kmsKey
+func encryptionMode(head *s3.HeadObjectOutput) string {
+	if head.ServerSideEncryption == s3types.ServerSideEncryptionAes256 {
+		return "provider-managed"
+	}
+	return "aws-kms"
+}
+
+func validPutOutput(output *s3.PutObjectOutput, config Config, checksum string) bool {
+	return output != nil && validVersion(aws.ToString(output.VersionId)) && aws.ToString(output.ChecksumSHA256) == checksum && config.matches(output.ServerSideEncryption, output.SSEKMSKeyId, false)
 }
 
 func validHead(output *s3.HeadObjectOutput, request runtimeevent.RawArtifactPut, config Config) bool {
-	return output != nil && validVersion(aws.ToString(output.VersionId)) && aws.ToInt64(output.ContentLength) == int64(len(request.Body)) && aws.ToString(output.ContentType) == request.MediaType && aws.ToString(output.ChecksumSHA256) == checksumText(request.ContentDigest) && output.ServerSideEncryption == s3types.ServerSideEncryptionAwsKms && aws.ToString(output.SSEKMSKeyId) == config.KMSKeyARN && exactMap(output.Metadata, rawMetadata(request))
+	return output != nil && validVersion(aws.ToString(output.VersionId)) && aws.ToInt64(output.ContentLength) == int64(len(request.Body)) && aws.ToString(output.ContentType) == request.MediaType && aws.ToString(output.ChecksumSHA256) == checksumText(request.ContentDigest) && config.matches(output.ServerSideEncryption, output.SSEKMSKeyId, false) && exactMap(output.Metadata, rawMetadata(request))
 }
 
 func validHeadInspect(output *s3.HeadObjectOutput, request runtimeevent.RawArtifactInspect, config Config) bool {
 	metadata := rawMetadata(runtimeevent.RawArtifactPut{Scope: request.Scope, Key: request.Key, MediaType: request.MediaType, ContentDigest: request.ContentDigest})
-	return output != nil && validVersion(aws.ToString(output.VersionId)) && aws.ToInt64(output.ContentLength) == request.Size && aws.ToString(output.ContentType) == request.MediaType && aws.ToString(output.ChecksumSHA256) == checksumText(request.ContentDigest) && output.ServerSideEncryption == s3types.ServerSideEncryptionAwsKms && aws.ToString(output.SSEKMSKeyId) == config.KMSKeyARN && exactMap(output.Metadata, metadata)
+	return output != nil && validVersion(aws.ToString(output.VersionId)) && aws.ToInt64(output.ContentLength) == request.Size && aws.ToString(output.ContentType) == request.MediaType && aws.ToString(output.ChecksumSHA256) == checksumText(request.ContentDigest) && config.matches(output.ServerSideEncryption, output.SSEKMSKeyId, true) && exactMap(output.Metadata, metadata)
 }
 
 func validVersion(value string) bool {
-	return len(value) >= 1 && len(value) <= 1024 && versionPattern.MatchString(value)
+	return value != "null" && len(value) >= 1 && len(value) <= 1024 && versionPattern.MatchString(value)
 }
 
 func rawMetadata(request runtimeevent.RawArtifactPut) map[string]string {

@@ -31,11 +31,18 @@ export function validateProductionResources(manifest, hooks = []) {
     const metadata = doc.metadata;
     requireThat(allowed.has(doc.apiVersion + '/' + doc.kind) && metadata?.name && (!metadata.namespace || metadata.namespace === 'zasp'),
       'Product release contains a cluster-wide or foreign-namespace resource');
+    const forbiddenSetting = /^(?:AWS_ENDPOINT_URL(?:_.*)?|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|ZASP_LOCAL_(?:CLOUD|AWS)_ENDPOINT)$/;
+    if (doc.kind === 'ConfigMap') {
+      requireThat(!Object.keys(doc.data ?? {}).some(name => forbiddenSetting.test(name)), 'Production requires real AWS endpoints and workload identities');
+    }
     const pod = doc.spec?.template?.spec ?? doc.spec?.jobTemplate?.spec?.template?.spec;
     if (pod) {
       const containers = [...(pod.containers ?? []), ...(pod.initContainers ?? []), ...(pod.ephemeralContainers ?? [])];
       requireThat(!shared.test(metadata.name) && containers.every(c => !shared.test(c.name) && !shared.test(c.image)),
         'Product release contains a shared dependency workload');
+      requireThat(containers.every(c => !/localstack/i.test(c.name) && !/localstack/i.test(c.image) &&
+        !(c.env ?? []).some(e => forbiddenSetting.test(e.name) || /localhost[.]localstack[.]cloud/i.test(e.value))),
+        'Production requires real AWS endpoints and workload identities');
     }
   }
 }

@@ -102,6 +102,10 @@ locals {
     "token-reveal-key",
     "discovery-session-key",
   ])
+  s3_encryption_algorithm = var.evidence_encryption == "aws-kms" ? "aws:kms" : "AES256"
+  queue_encryption = {
+    for name in keys(local.queue_contract) : name => name == "audit-exports" ? coalesce(var.audit_export_queue_encryption, var.queue_encryption) : var.queue_encryption
+  }
   queue_contract = {
     background              = { visibility = 300, max_receive = 5, schema = "agentsec.background.v1" }
     "discovery-jobs"        = { visibility = 30, max_receive = 5, schema = "agentsec.discovery-jobs.v1" }
@@ -210,11 +214,11 @@ locals {
     }
   }
   connector_reference_secret_names = merge(local.required_connector_reference_secret_names, local.optional_connector_reference_secret_names)
-  bucket_name             = "zasp-product-data-${md5(var.account_id)}"
-  runtime_raw_bucket_name = "zasp-runtime-raw-${md5(var.account_id)}"
-  red_team_bucket_name    = "zasp-red-team-evidence-${md5(var.account_id)}"
-  attack_lab_bucket_name  = "zasp-attack-lab-evidence-${md5(var.account_id)}"
-  partition               = startswith(var.region, "cn-") ? "aws-cn" : startswith(var.region, "us-gov-") ? "aws-us-gov" : "aws"
+  bucket_name                      = "zasp-product-data-${md5(var.account_id)}"
+  runtime_raw_bucket_name          = "zasp-runtime-raw-${md5(var.account_id)}"
+  red_team_bucket_name             = "zasp-red-team-evidence-${md5(var.account_id)}"
+  attack_lab_bucket_name           = "zasp-attack-lab-evidence-${md5(var.account_id)}"
+  partition                        = startswith(var.region, "cn-") ? "aws-cn" : startswith(var.region, "us-gov-") ? "aws-us-gov" : "aws"
 }
 
 resource "aws_vpc" "staging" {
@@ -504,7 +508,7 @@ resource "aws_iam_role_policy" "evidence_historical_reads" {
     {
       Effect = "Allow", Action = "kms:Decrypt", Resource = aws_kms_key.staging.arn
       Condition = { StringEquals = {
-        "kms:ViaService"                    = "s3.${var.region}.amazonaws.com"
+        "kms:ViaService"                   = "s3.${var.region}.amazonaws.com"
         "kms:EncryptionContext:aws:s3:arn" = aws_s3_bucket.evidence.arn
       } }
     },
@@ -551,10 +555,10 @@ resource "aws_s3_bucket_versioning" "red_team_evidence" {
 resource "aws_s3_bucket_server_side_encryption_configuration" "red_team_evidence" {
   bucket = aws_s3_bucket.red_team_evidence.id
   rule {
-    bucket_key_enabled = true
+    bucket_key_enabled = var.evidence_encryption == "aws-kms"
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.red_team.arn
-      sse_algorithm     = "aws:kms"
+      kms_master_key_id = var.evidence_encryption == "aws-kms" ? aws_kms_key.red_team.arn : null
+      sse_algorithm     = local.s3_encryption_algorithm
     }
   }
 }
@@ -572,11 +576,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "red_team_evidence" {
 
 resource "aws_s3_bucket_policy" "red_team_evidence" {
   bucket = aws_s3_bucket.red_team_evidence.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat([
     { Sid = "DenyInsecureTransport", Effect = "Deny", Principal = "*", Action = "s3:*", Resource = [aws_s3_bucket.red_team_evidence.arn, "${aws_s3_bucket.red_team_evidence.arn}/*"], Condition = { Bool = { "aws:SecureTransport" = "false" } } },
-    { Sid = "DenyUnencryptedWrites", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "${aws_s3_bucket.red_team_evidence.arn}/organizations/*", Condition = { StringNotEquals = { "s3:x-amz-server-side-encryption" = "aws:kms" } } },
-    { Sid = "DenyWrongKey", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "${aws_s3_bucket.red_team_evidence.arn}/organizations/*", Condition = { ArnNotEquals = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.red_team.arn } } },
-  ] })
+    { Sid = "DenyUnencryptedWrites", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "${aws_s3_bucket.red_team_evidence.arn}/organizations/*", Condition = { StringNotEquals = { "s3:x-amz-server-side-encryption" = local.s3_encryption_algorithm } } },
+    ], var.evidence_encryption == "aws-kms" ? [{ Sid = "DenyWrongKey", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "${aws_s3_bucket.red_team_evidence.arn}/organizations/*", Condition = { ArnNotEquals = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.red_team.arn } } },
+  ] : []) })
 }
 
 resource "aws_s3_bucket" "attack_lab_evidence" {
@@ -604,10 +608,10 @@ resource "aws_s3_bucket_versioning" "attack_lab_evidence" {
 resource "aws_s3_bucket_server_side_encryption_configuration" "attack_lab_evidence" {
   bucket = aws_s3_bucket.attack_lab_evidence.id
   rule {
-    bucket_key_enabled = true
+    bucket_key_enabled = var.evidence_encryption == "aws-kms"
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.attack_lab.arn
-      sse_algorithm     = "aws:kms"
+      kms_master_key_id = var.evidence_encryption == "aws-kms" ? aws_kms_key.attack_lab.arn : null
+      sse_algorithm     = local.s3_encryption_algorithm
     }
   }
 }
@@ -625,11 +629,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "attack_lab_evidence" {
 
 resource "aws_s3_bucket_policy" "attack_lab_evidence" {
   bucket = aws_s3_bucket.attack_lab_evidence.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat([
     { Sid = "DenyInsecureTransport", Effect = "Deny", Principal = "*", Action = "s3:*", Resource = [aws_s3_bucket.attack_lab_evidence.arn, "${aws_s3_bucket.attack_lab_evidence.arn}/*"], Condition = { Bool = { "aws:SecureTransport" = "false" } } },
-    { Sid = "DenyUnencryptedWrites", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "${aws_s3_bucket.attack_lab_evidence.arn}/organizations/*", Condition = { StringNotEquals = { "s3:x-amz-server-side-encryption" = "aws:kms" } } },
-    { Sid = "DenyWrongKey", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "${aws_s3_bucket.attack_lab_evidence.arn}/organizations/*", Condition = { ArnNotEquals = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.attack_lab.arn } } },
-  ] })
+    { Sid = "DenyUnencryptedWrites", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "${aws_s3_bucket.attack_lab_evidence.arn}/organizations/*", Condition = { StringNotEquals = { "s3:x-amz-server-side-encryption" = local.s3_encryption_algorithm } } },
+    ], var.evidence_encryption == "aws-kms" ? [{ Sid = "DenyWrongKey", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "${aws_s3_bucket.attack_lab_evidence.arn}/organizations/*", Condition = { ArnNotEquals = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.attack_lab.arn } } },
+  ] : []) })
 }
 
 resource "aws_s3_bucket_ownership_controls" "runtime_raw" {
@@ -653,10 +657,10 @@ resource "aws_s3_bucket_versioning" "runtime_raw" {
 resource "aws_s3_bucket_server_side_encryption_configuration" "runtime_raw" {
   bucket = aws_s3_bucket.runtime_raw.id
   rule {
-    bucket_key_enabled = true
+    bucket_key_enabled = var.evidence_encryption == "aws-kms"
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.runtime_raw.arn
-      sse_algorithm     = "aws:kms"
+      kms_master_key_id = var.evidence_encryption == "aws-kms" ? aws_kms_key.runtime_raw.arn : null
+      sse_algorithm     = local.s3_encryption_algorithm
     }
   }
 }
@@ -676,7 +680,7 @@ resource "aws_s3_bucket_policy" "runtime_raw" {
   bucket = aws_s3_bucket.runtime_raw.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid       = "DenyInsecureTransport"
         Effect    = "Deny"
@@ -691,9 +695,9 @@ resource "aws_s3_bucket_policy" "runtime_raw" {
         Principal = "*"
         Action    = "s3:PutObject"
         Resource  = "${aws_s3_bucket.runtime_raw.arn}/runtime/v15/*"
-        Condition = { StringNotEquals = { "s3:x-amz-server-side-encryption" = "aws:kms" } }
+        Condition = { StringNotEquals = { "s3:x-amz-server-side-encryption" = local.s3_encryption_algorithm } }
       },
-      {
+      ], var.evidence_encryption == "aws-kms" ? [{
         Sid       = "DenyWrongRuntimeKey"
         Effect    = "Deny"
         Principal = "*"
@@ -701,7 +705,7 @@ resource "aws_s3_bucket_policy" "runtime_raw" {
         Resource  = "${aws_s3_bucket.runtime_raw.arn}/runtime/v15/*"
         Condition = { ArnNotEquals = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.runtime_raw.arn } }
       },
-    ]
+    ] : [])
   })
 }
 
@@ -818,8 +822,8 @@ resource "aws_sqs_queue" "dead_letter" {
   receive_wait_time_seconds  = contains(["background", "runtime-events", "tests"], each.key) ? 20 : null
   max_message_size           = contains(["background", "runtime-events", "tests"], each.key) ? 262144 : null
   delay_seconds              = contains(["background", "runtime-events", "tests"], each.key) ? 0 : null
-  sqs_managed_sse_enabled    = each.key == "audit-exports" && var.audit_export_queue_encryption == "provider-managed" ? true : null
-  kms_master_key_id          = each.key == "red-team-tests" ? aws_kms_key.red_team.arn : each.key == "attack-lab-jobs" ? aws_kms_key.attack_lab.arn : each.key == "audit-exports" && var.audit_export_queue_encryption == "provider-managed" ? null : aws_kms_key.staging.arn
+  sqs_managed_sse_enabled    = local.queue_encryption[each.key] == "provider-managed" ? true : null
+  kms_master_key_id          = local.queue_encryption[each.key] == "provider-managed" ? null : each.key == "red-team-tests" ? aws_kms_key.red_team.arn : each.key == "attack-lab-jobs" ? aws_kms_key.attack_lab.arn : aws_kms_key.staging.arn
   tags                       = { Schema = each.value.schema }
 }
 
@@ -832,8 +836,8 @@ resource "aws_sqs_queue" "work" {
   receive_wait_time_seconds  = 20
   max_message_size           = 262144
   delay_seconds              = contains(["background", "runtime-events", "tests"], each.key) ? 0 : null
-  sqs_managed_sse_enabled    = each.key == "audit-exports" && var.audit_export_queue_encryption == "provider-managed" ? true : null
-  kms_master_key_id          = each.key == "red-team-tests" ? aws_kms_key.red_team.arn : each.key == "attack-lab-jobs" ? aws_kms_key.attack_lab.arn : each.key == "audit-exports" && var.audit_export_queue_encryption == "provider-managed" ? null : aws_kms_key.staging.arn
+  sqs_managed_sse_enabled    = local.queue_encryption[each.key] == "provider-managed" ? true : null
+  kms_master_key_id          = local.queue_encryption[each.key] == "provider-managed" ? null : each.key == "red-team-tests" ? aws_kms_key.red_team.arn : each.key == "attack-lab-jobs" ? aws_kms_key.attack_lab.arn : aws_kms_key.staging.arn
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.dead_letter[each.key].arn
     maxReceiveCount     = each.value.max_receive
@@ -948,6 +952,11 @@ resource "aws_iam_role_policy" "runtime" {
         }
       }),
       each.key == "gateway_control" ? null : jsonencode({ Effect = "Allow", Action = ["sts:GetCallerIdentity"], Resource = "*" }),
+      contains(["outbox", "coordinator"], each.key) ? jsonencode({
+        Effect   = "Allow"
+        Action   = ["sqs:GetQueueAttributes"]
+        Resource = aws_sqs_queue.dead_letter["runtime-events"].arn
+      }) : null,
       each.key == "outbox" ? jsonencode({
         Effect   = "Allow"
         Action   = ["sqs:SendMessage", "sqs:GetQueueAttributes"]
@@ -955,7 +964,7 @@ resource "aws_iam_role_policy" "runtime" {
       }) : null,
       each.key == "outbox" ? jsonencode({
         Effect   = "Allow"
-        Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
+        Action   = concat(["kms:Decrypt"], var.queue_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : [])
         Resource = aws_kms_key.staging.arn
         Condition = { StringEquals = {
           "kms:ViaService"                    = "sqs.${var.region}.amazonaws.com"
@@ -988,17 +997,23 @@ resource "aws_iam_role_policy" "runtime" {
       }) : null,
       contains(["ingest", "archive", "index", "correlation", "projection", "complete"], each.key) ? jsonencode({
         Effect   = "Allow"
-        Action   = compact(["kms:Decrypt", each.key == "archive" ? null : "kms:GenerateDataKey"])
+        Action   = compact(["kms:Decrypt", each.key == "archive" || var.evidence_encryption != "aws-kms" ? null : "kms:GenerateDataKey"])
         Resource = aws_kms_key.runtime_raw.arn
         Condition = {
           StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" }
-          StringLike   = { "kms:EncryptionContext:aws:s3:arn" = "${aws_s3_bucket.runtime_raw.arn}/*" }
+          StringLike   = { "kms:EncryptionContext:aws:s3:arn" = [aws_s3_bucket.runtime_raw.arn, "${aws_s3_bucket.runtime_raw.arn}/*"] }
         }
       }) : null,
       contains(["ingest", "archive", "index", "correlation", "projection", "complete"], each.key) ? jsonencode({
         Effect   = "Allow"
         Action   = ["kms:DescribeKey"]
         Resource = aws_kms_key.runtime_raw.arn
+      }) : null,
+      var.runtime_cache_kms_key_arn != "" && contains(["archive", "index", "correlation", "projection"], each.key) ? jsonencode({
+        Effect    = "Allow"
+        Action    = ["kms:Encrypt", "kms:Decrypt"]
+        Resource  = var.runtime_cache_kms_key_arn
+        Condition = { StringEquals = { "kms:EncryptionContext:purpose" = "zasp-runtime-cache-v1" } }
       }) : null,
       each.key == "index" ? jsonencode({
         Effect   = "Allow"
@@ -1244,6 +1259,7 @@ resource "aws_iam_role_policy" "worker" {
     },
     { Effect = "Allow", Action = ["sts:AssumeRole"], Resource = var.aws_reference_role_arns },
     { Effect = "Allow", Action = ["sts:GetCallerIdentity"], Resource = "*" },
+    { Effect = "Allow", Action = ["sqs:GetQueueAttributes"], Resource = aws_sqs_queue.dead_letter["discovery-jobs"].arn },
     { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.work["discovery-jobs"].arn },
     {
       Effect   = "Allow"
@@ -1253,11 +1269,11 @@ resource "aws_iam_role_policy" "worker" {
     { Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject", "s3:GetObjectVersion"], Resource = "${aws_s3_bucket.evidence.arn}/organizations/*" },
     {
       Effect   = "Allow"
-      Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
+      Action   = concat(["kms:Decrypt"], var.evidence_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : [])
       Resource = aws_kms_key.staging.arn
       Condition = {
         StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" }
-        StringLike   = { "kms:EncryptionContext:aws:s3:arn" = "${aws_s3_bucket.evidence.arn}/organizations/*" }
+        StringLike   = { "kms:EncryptionContext:aws:s3:arn" = [aws_s3_bucket.evidence.arn, "${aws_s3_bucket.evidence.arn}/organizations/*"] }
       }
     },
     {
@@ -1423,9 +1439,10 @@ resource "aws_iam_role_policy" "outbox" {
         "kms:EncryptionContext:SecretARN" = aws_secretsmanager_secret.product["postgres-outbox-worker-dsn"].arn
       } }
     },
+    { Effect = "Allow", Action = ["sqs:GetQueueAttributes"], Resource = aws_sqs_queue.dead_letter["discovery-jobs"].arn },
     { Effect = "Allow", Action = ["sqs:SendMessage", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.work["discovery-jobs"].arn },
     {
-      Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = aws_kms_key.staging.arn
+      Effect = "Allow", Action = concat(["kms:Decrypt"], var.queue_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : []), Resource = aws_kms_key.staging.arn
       Condition = { StringEquals = {
         "kms:ViaService"                    = "sqs.${var.region}.amazonaws.com"
         "kms:EncryptionContext:aws:sqs:arn" = aws_sqs_queue.work["discovery-jobs"].arn
@@ -1464,15 +1481,17 @@ resource "aws_iam_role_policy" "recovery" {
     },
     { Effect = "Allow", Action = ["sts:GetCallerIdentity"], Resource = "*" },
     ], jsondecode(each.value.operation == "outbox" ? jsonencode([
+      { Effect = "Allow", Action = ["sqs:GetQueueAttributes"], Resource = aws_sqs_queue.dead_letter[each.value.queue].arn },
       { Effect = "Allow", Action = ["sqs:SendMessage", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.work[each.value.queue].arn },
       {
-        Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = aws_kms_key.staging.arn
+        Effect = "Allow", Action = concat(["kms:Decrypt"], var.queue_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : []), Resource = aws_kms_key.staging.arn
         Condition = { StringEquals = {
           "kms:ViaService"                    = "sqs.${var.region}.amazonaws.com"
           "kms:EncryptionContext:aws:sqs:arn" = aws_sqs_queue.work[each.value.queue].arn
         } }
       },
       ]) : jsonencode([
+      { Effect = "Allow", Action = ["sqs:GetQueueAttributes"], Resource = aws_sqs_queue.dead_letter[each.value.queue].arn },
       { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.work[each.value.queue].arn },
       {
         Effect = "Allow", Action = ["kms:Decrypt"], Resource = aws_kms_key.staging.arn
@@ -1484,10 +1503,10 @@ resource "aws_iam_role_policy" "recovery" {
       { Effect = "Allow", Action = ["s3:ListBucket", "s3:GetBucketVersioning", "s3:GetEncryptionConfiguration"], Resource = aws_s3_bucket.evidence.arn },
       { Effect = "Allow", Action = concat(["s3:GetObject"], each.value.operation == "backup" ? ["s3:PutObject"] : []), Resource = "${aws_s3_bucket.evidence.arn}/organizations/*" },
       {
-        Effect = "Allow", Action = concat(["kms:Decrypt"], each.value.operation == "backup" ? ["kms:GenerateDataKey"] : []), Resource = aws_kms_key.staging.arn
+        Effect = "Allow", Action = concat(["kms:Decrypt"], each.value.operation == "backup" && var.evidence_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : []), Resource = aws_kms_key.staging.arn
         Condition = {
           StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" }
-          StringLike   = { "kms:EncryptionContext:aws:s3:arn" = "${aws_s3_bucket.evidence.arn}/*" }
+          StringLike   = { "kms:EncryptionContext:aws:s3:arn" = [aws_s3_bucket.evidence.arn, "${aws_s3_bucket.evidence.arn}/*"] }
         }
       },
       { Effect = "Allow", Action = ["kms:DescribeKey", each.value.operation == "backup" ? "kms:Sign" : "kms:Verify"], Resource = aws_kms_key.recovery_signing.arn },
@@ -1536,20 +1555,24 @@ resource "aws_iam_role_policy" "red_team" {
       Effect = "Allow", Action = ["sts:GetCallerIdentity"], Resource = "*"
     }],
     [for statement in [{
+      Effect = "Allow", Action = ["sqs:GetQueueAttributes"], Resource = aws_sqs_queue.dead_letter["red-team-tests"].arn
+      }, {
       Effect = "Allow", Action = ["sqs:SendMessage", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.work["red-team-tests"].arn
       }, {
-      Effect    = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = aws_kms_key.red_team.arn
+      Effect    = "Allow", Action = concat(["kms:Decrypt"], var.queue_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : []), Resource = aws_kms_key.red_team.arn
       Condition = { StringEquals = { "kms:ViaService" = "sqs.${var.region}.amazonaws.com", "kms:EncryptionContext:aws:sqs:arn" = aws_sqs_queue.work["red-team-tests"].arn } }
     }] : statement if each.key == "outbox"],
     [for statement in [{
+      Effect = "Allow", Action = ["sqs:GetQueueAttributes"], Resource = aws_sqs_queue.dead_letter["red-team-tests"].arn
+      }, {
       Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.work["red-team-tests"].arn
       }, {
       Effect = "Allow", Action = ["s3:ListBucket", "s3:GetBucketVersioning", "s3:GetEncryptionConfiguration"], Resource = aws_s3_bucket.red_team_evidence.arn
       }, {
       Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject", "s3:GetObjectVersion"], Resource = "${aws_s3_bucket.red_team_evidence.arn}/organizations/*"
       }, {
-      Effect    = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = aws_kms_key.red_team.arn
-      Condition = { StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = "${aws_s3_bucket.red_team_evidence.arn}/organizations/*" } }
+      Effect    = "Allow", Action = concat(["kms:Decrypt"], var.evidence_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : []), Resource = aws_kms_key.red_team.arn
+      Condition = { StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = [aws_s3_bucket.red_team_evidence.arn, "${aws_s3_bucket.red_team_evidence.arn}/organizations/*"] } }
       }, {
       Effect    = "Allow", Action = ["kms:Decrypt"], Resource = aws_kms_key.red_team.arn
       Condition = { StringEquals = { "kms:ViaService" = "sqs.${var.region}.amazonaws.com", "kms:EncryptionContext:aws:sqs:arn" = aws_sqs_queue.work["red-team-tests"].arn } }
@@ -1598,20 +1621,24 @@ resource "aws_iam_role_policy" "attack_lab" {
       Effect = "Allow", Action = ["sts:GetCallerIdentity"], Resource = "*"
     }],
     [for statement in [{
+      Effect = "Allow", Action = ["sqs:GetQueueAttributes"], Resource = aws_sqs_queue.dead_letter["attack-lab-jobs"].arn
+      }, {
       Effect = "Allow", Action = ["sqs:SendMessage", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.work["attack-lab-jobs"].arn
       }, {
-      Effect    = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = aws_kms_key.attack_lab.arn
+      Effect    = "Allow", Action = concat(["kms:Decrypt"], var.queue_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : []), Resource = aws_kms_key.attack_lab.arn
       Condition = { StringEquals = { "kms:ViaService" = "sqs.${var.region}.amazonaws.com", "kms:EncryptionContext:aws:sqs:arn" = aws_sqs_queue.work["attack-lab-jobs"].arn } }
     }] : statement if each.key == "outbox"],
     [for statement in [{
+      Effect = "Allow", Action = ["sqs:GetQueueAttributes"], Resource = aws_sqs_queue.dead_letter["attack-lab-jobs"].arn
+      }, {
       Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.work["attack-lab-jobs"].arn
       }, {
       Effect = "Allow", Action = ["s3:ListBucket", "s3:GetBucketVersioning", "s3:GetEncryptionConfiguration"], Resource = aws_s3_bucket.attack_lab_evidence.arn
       }, {
       Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject", "s3:GetObjectVersion"], Resource = "${aws_s3_bucket.attack_lab_evidence.arn}/organizations/*"
       }, {
-      Effect    = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = aws_kms_key.attack_lab.arn
-      Condition = { StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = "${aws_s3_bucket.attack_lab_evidence.arn}/organizations/*" } }
+      Effect    = "Allow", Action = concat(["kms:Decrypt"], var.evidence_encryption == "aws-kms" ? ["kms:GenerateDataKey"] : []), Resource = aws_kms_key.attack_lab.arn
+      Condition = { StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = [aws_s3_bucket.attack_lab_evidence.arn, "${aws_s3_bucket.attack_lab_evidence.arn}/organizations/*"] } }
       }, {
       Effect    = "Allow", Action = ["kms:Decrypt"], Resource = aws_kms_key.attack_lab.arn
       Condition = { StringEquals = { "kms:ViaService" = "sqs.${var.region}.amazonaws.com", "kms:EncryptionContext:aws:sqs:arn" = aws_sqs_queue.work["attack-lab-jobs"].arn } }

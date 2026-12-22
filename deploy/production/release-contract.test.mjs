@@ -1353,7 +1353,7 @@ test("release ships the complete v15 runtime data plane behind exact workload au
     ZASP_AWS_REGION: release.runtime.awsRegion, ZASP_EVENT_INGEST_ROLE_ARN: release.runtime.eventIngestRoleArn,
     ZASP_EVENT_INGEST_WEB_IDENTITY_TOKEN_FILE: release.runtime.webIdentityTokenFile,
     ZASP_RUNTIME_RAW_BUCKET: release.runtime.rawBucket, ZASP_RUNTIME_RAW_BUCKET_OWNER: release.runtime.rawBucketOwner,
-    ZASP_RUNTIME_RAW_KMS_KEY_ARN: release.runtime.rawKMSKeyArn, ZASP_EVENT_INGEST_MAX_BYTES: "67108864",
+    ZASP_EVIDENCE_ENCRYPTION: "aws-kms", ZASP_RUNTIME_RAW_KMS_KEY_ARN: release.runtime.rawKMSKeyArn, ZASP_EVENT_INGEST_MAX_BYTES: "67108864",
     ZASP_EVENT_INGEST_OPERATION_TIMEOUT: "10s", ZASP_EVENT_INGEST_SHUTDOWN_TIMEOUT: "15s",
     ZASP_EVENT_INGEST_RECONCILER_ID: "fieldRef:metadata.name", ZASP_EVENT_INGEST_RECONCILIATION_INTERVAL: "1s",
   });
@@ -1474,7 +1474,7 @@ test("release isolates the discovery outbox publisher behind exact DB, queue, an
   assert.deepEqual(Object.fromEntries(Object.entries(env).filter(([name]) => name !== "ZASP_WORKER_ID")), {
     DATABASE_PROVIDER: "neon",
     ZASP_WORKER_MODE: "outbox", ZASP_DATABASE_AUTHORITY: "zasp_outbox_worker", ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "30s", ZASP_BATCH_SIZE: "10", ZASP_SHUTDOWN_TIMEOUT: "15s",
-    ZASP_DISCOVERY_QUEUE_URL: release.outbox.queueURL, ZASP_AWS_REGION: release.outbox.awsRegion, ZASP_OUTBOX_ROLE_ARN: release.outbox.roleArn, ZASP_OUTBOX_WEB_IDENTITY_TOKEN_FILE: release.outbox.webIdentityTokenFile,
+    ZASP_QUEUE_ENCRYPTION: "provider-managed", ZASP_DISCOVERY_QUEUE_URL: release.outbox.queueURL, ZASP_AWS_REGION: release.outbox.awsRegion, ZASP_OUTBOX_ROLE_ARN: release.outbox.roleArn, ZASP_OUTBOX_WEB_IDENTITY_TOKEN_FILE: release.outbox.webIdentityTokenFile,
   });
   assert.equal(pod.serviceAccountName, "zasp-outbox-publisher");
   assert.equal(one(resources, "ServiceAccount", "zasp-outbox-publisher").metadata.annotations["eks.amazonaws.com/role-arn"], release.outbox.roleArn);
@@ -1499,7 +1499,7 @@ test("release mounts one readiness-gated discovery worker with exact provider an
   assert.deepEqual(Object.fromEntries(Object.entries(env).filter(([name]) => name !== "ZASP_WORKER_ID")), {
     DATABASE_PROVIDER: "neon",
     ZASP_WORKER_MODE: "discovery", ZASP_DATABASE_AUTHORITY: "zasp_discovery_worker", ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "30s", ZASP_BATCH_SIZE: "8", ZASP_SHUTDOWN_TIMEOUT: "15s",
-    ZASP_DISCOVERY_QUEUE_URL: release.discovery.queueURL, ZASP_AWS_REGION: release.discovery.awsRegion,
+    ZASP_EVIDENCE_ENCRYPTION: "aws-kms", ZASP_QUEUE_ENCRYPTION: "provider-managed", ZASP_DISCOVERY_QUEUE_URL: release.discovery.queueURL, ZASP_AWS_REGION: release.discovery.awsRegion,
     ZASP_EVIDENCE_BUCKET: release.discovery.evidenceBucket, ZASP_EVIDENCE_BUCKET_OWNER: release.discovery.evidenceBucketOwner, ZASP_EVIDENCE_KMS_KEY_ARN: release.discovery.evidenceKMSKeyArn,
     ZASP_DISCOVERY_ROLE_ARN: release.discovery.roleArn, ZASP_DISCOVERY_WEB_IDENTITY_TOKEN_FILE: release.discovery.webIdentityTokenFile, ZASP_DISCOVERY_SECRET_PREFIX: release.discovery.secretPrefix,
     ZASP_DISCOVERY_AWS_COLLECTOR_VERSION: release.discovery.awsCollectorVersion, ZASP_DISCOVERY_KUBERNETES_COLLECTOR_VERSION: release.discovery.kubernetesCollectorVersion,
@@ -2111,17 +2111,18 @@ test("terraform isolates red team queue evidence and target credentials behind t
     'resource "aws_iam_role_policy" "red_team"',
   ]) assert.match(terraform, new RegExp(resource.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(terraform, /"red-team-tests"\s*=\s*\{ visibility = 900, max_receive = 5, schema = "agentsec\.red-team-tests\.v1" \}/);
-  const managedAuditQueue = 'each.key == "audit-exports" && var.audit_export_queue_encryption == "provider-managed"';
+  const managedQueue = 'local.queue_encryption[each.key] == "provider-managed"';
   const expectedKey = [
+    `${managedQueue} ? null`,
     'each.key == "red-team-tests" ? aws_kms_key.red_team.arn',
     'each.key == "attack-lab-jobs" ? aws_kms_key.attack_lab.arn',
-    `${managedAuditQueue} ? null : aws_kms_key.staging.arn`,
+    "aws_kms_key.staging.arn",
   ].join(" : ");
   for (const name of ["work", "dead_letter"]) {
     const block = terraform.match(new RegExp(`^resource "aws_sqs_queue" "${name}" \\{[\\s\\S]*?^\\}`, "m"))?.[0];
     assert.ok(block, `missing queue resource: ${name}`);
     assert.equal(block.match(/^ +kms_master_key_id\s*= (.+)$/m)?.[1], expectedKey, `${name} KMS key selection`);
-    assert.equal(block.match(/^ +sqs_managed_sse_enabled\s*= (.+)$/m)?.[1], `${managedAuditQueue} ? true : null`, `${name} SSE-SQS selection`);
+    assert.equal(block.match(/^ +sqs_managed_sse_enabled\s*= (.+)$/m)?.[1], `${managedQueue} ? true : null`, `${name} SSE-SQS selection`);
   }
   for (const [key, account, secret] of [
     ["outbox", "zasp-red-team-outbox", "postgres-red-team-outbox-dsn"],
@@ -2231,7 +2232,7 @@ test("terraform provisions the exact encrypted v15 runtime plane and isolated id
   assert.match(terraform, /runtime-events\s*=\s*\{ visibility = 120, max_receive = 5, schema = "agentsec\.runtime-events\.v1" \}/);
   assert.match(terraform, /runtime_raw_bucket_name\s*=\s*"zasp-runtime-raw-\$\{md5\(var\.account_id\)\}"/);
   assert.match(terraform, /versioning_configuration \{ status = "Enabled" \}/);
-  assert.match(terraform, /kms_master_key_id = aws_kms_key\.runtime_raw\.arn/);
+  assert.match(terraform, /kms_master_key_id = var\.evidence_encryption == "aws-kms" \? aws_kms_key\.runtime_raw\.arn : null/);
   for (const [key, account, secret] of [
     ["ingest", "zasp-runtime-ingest", "postgres-runtime-ingest-dsn"],
     ["gateway_control", "zasp-gateway-control", "postgres-gateway-control-dsn"],
@@ -2520,4 +2521,83 @@ test("release projects OpenBao restore verifier after a signing rollback", async
   const backup = envOf(one(resources, "Deployment", "agentsec-recovery-backup"));
   assert.equal(backup.ZASP_OPENBAO_TOKEN_FILE, undefined);
   assert.equal(backup.ZASP_RECOVERY_SIGNING_KMS_KEY_ARN, release.recovery.signingKMSKeyArn);
+});
+
+const runtimeReaders = ["archive", "index", "session-index-v2", "correlation", "projection"];
+const openbaoClients = {
+  namespace: "openbao-system", secretsProvider: "openbao", appKvMount: "zasp-app",
+  connectorSecretsProvider: "openbao", kvMount: "zasp-kv",
+  recoverySigningProvider: "openbao", transitKey: "00000000-0000-4000-8000-000000000001",
+  transitMount: "transit", encryptionKey: "zasp-runtime-cache",
+};
+
+function managedRelease() {
+  const current = structuredClone(release);
+  for (const group of [current.discovery, current.recovery, current.redTeam, current.attackLab]) {
+    group.evidenceEncryption = "provider-managed";
+    group.evidenceKMSKeyArn = "";
+  }
+  current.runtime.rawEncryption = "provider-managed";
+  current.runtime.rawKMSKeyArn = "";
+  current.recovery.signingKMSKeyArn = "";
+  current.connectors.kmsKeyArn = "";
+  return current;
+}
+
+test("release projects OpenBao startup secrets per workload and grants Transit only to sensor readers", async () => {
+  const settings = { ...openbaoClients };
+  const pending = renderRelease(managedRelease(), { ...canonicalRuntimeFixture(), openbaoClients: settings });
+  settings.appKvMount = "outside";
+  const resources = await pending;
+  const providers = resources.filter(r => r.kind === "SecretProviderClass");
+  assert.ok(providers.length > 20);
+  for (const { metadata, spec } of providers) {
+    assert.equal(spec.provider, "openbao");
+    assert.equal(spec.parameters.roleName, metadata.name);
+    for (const { objectName, secretPath } of load(spec.parameters.objects)) {
+      assert.equal(secretPath, `zasp-app/data/startup/${metadata.name}/${objectName}`);
+    }
+  }
+  const consumers = [], publishers = [];
+  for (const resource of resources.filter(r => r.kind === "Deployment" && r.spec.template.spec.containers[0].env)) {
+    const env = envOf(resource), name = resource.metadata.name;
+    const reader = runtimeReaders.some(stage => name === "agentsec-runtime-" + stage);
+    assert.equal(env.ZASP_OPENBAO_ENCRYPTION_KEY, reader ? "zasp-runtime-cache" : undefined, name);
+    assert.equal(env.ZASP_OPENBAO_TRANSIT_MOUNT, reader ? "transit" : undefined, name);
+    if (reader) assert.equal(env.ZASP_OPENBAO_ADDR, "https://openbao.openbao-system.svc:8200");
+    if (env.ZASP_OPENBAO_KV_MOUNT) assert.ok(["agentsec-api", "agentsec-discovery-worker"].includes(name));
+    if (env.ZASP_EVIDENCE_ENCRYPTION === "provider-managed") consumers.push(name);
+    if (env.ZASP_QUEUE_ENCRYPTION === "provider-managed") publishers.push(name);
+    assert.ok(Object.entries(env).every(([key, value]) => !key.endsWith("_KMS_KEY_ARN") || !value), name);
+  }
+  assert.deepEqual(consumers.sort(), [
+    "attack-lab-controller", "red-team-worker", "discovery-worker", "event-ingest", "security-agent",
+    "recovery-backup", "recovery-restore", "runtime-complete", ...runtimeReaders.map(stage => "runtime-" + stage),
+  ].map(name => "agentsec-" + name).sort());
+  assert.deepEqual(publishers.sort(), [
+    "attack-lab-outbox", "attack-lab-controller", "red-team-outbox", "red-team-worker",
+    "runtime-outbox", "runtime-coordinator", "discovery-worker", "outbox-publisher",
+    "recovery-backup-outbox", "recovery-restore-outbox", "recovery-backup", "recovery-restore",
+  ].map(name => "agentsec-" + name).sort());
+  const api = envOf(one(resources, "Deployment", "agentsec-api"));
+  assert.equal(api.ZASP_SECRETS_PROVIDER, "openbao");
+  assert.equal(api.ZASP_OPENBAO_APP_KV_MOUNT, "zasp-app");
+  assert.equal(api.ZASP_OPENBAO_KV_MOUNT, "zasp-kv");
+  assert.equal(envOf(one(resources, "Deployment", "agentsec-recovery-backup")).ZASP_RECOVERY_SIGNING_PROVIDER, "openbao");
+});
+
+test("explicit queue encryption allows customer KMS for queues, storage and sensor cache independently", async () => {
+  const current = structuredClone(release);
+  const cacheKey = current.runtime.cacheKMSKeyArn = "arn:aws:kms:us-west-2:123456789012:key/aabbccdd-1111-4111-8111-111111111111";
+  const resources = await renderRelease(current, { ...canonicalRuntimeFixture(), queueEncryption: "aws-kms" });
+  for (const stage of [...runtimeReaders, "complete", "outbox", "coordinator"]) {
+    const env = envOf(one(resources, "Deployment", "agentsec-runtime-" + stage));
+    assert.equal(env.ZASP_RUNTIME_CACHE_KMS_KEY_ARN, runtimeReaders.includes(stage) ? cacheKey : undefined);
+    if (["outbox", "coordinator"].includes(stage)) assert.equal(env.ZASP_QUEUE_ENCRYPTION, "aws-kms");
+    else assert.equal(env.ZASP_EVIDENCE_ENCRYPTION, "aws-kms");
+  }
+  await assert.rejects(renderRelease(current, { ...canonicalRuntimeFixture(), openbaoClients }), /runtime cache requires|release rejected/);
+  current.runtime.cacheKMSKeyArn = cacheKey.replace("123456789012", "987654321098");
+  assert.throws(() => hostedReleaseInputs(current, canonicalRuntimeFixture()), /release rejected/);
+  assert.throws(() => hostedReleaseInputs(release, { ...canonicalRuntimeFixture(), queueEncryption: "none" }), /release rejected/);
 });

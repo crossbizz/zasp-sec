@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore/s3driver"
 	"github.com/zasp-ai/zasp-sec/services/platform/migrations"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimeevent"
 	"github.com/zasp-ai/zasp-sec/services/platform/sensor"
@@ -35,6 +36,7 @@ type productionIngestConfig struct {
 	TokenFile              string
 	Bucket                 string
 	ExpectedBucketOwner    string
+	Encryption             string
 	KMSKeyARN              string
 	MaximumBytes           int64
 	OperationTimeout       time.Duration
@@ -102,6 +104,7 @@ func loadProductionIngestConfig(getenv func(string) string) (productionIngestCon
 		TokenFile:              getenv("ZASP_EVENT_INGEST_WEB_IDENTITY_TOKEN_FILE"),
 		Bucket:                 getenv("ZASP_RUNTIME_RAW_BUCKET"),
 		ExpectedBucketOwner:    getenv("ZASP_RUNTIME_RAW_BUCKET_OWNER"),
+		Encryption:             getenv("ZASP_EVIDENCE_ENCRYPTION"),
 		KMSKeyARN:              getenv("ZASP_RUNTIME_RAW_KMS_KEY_ARN"),
 		MaximumBytes:           maximumBytes,
 		OperationTimeout:       operationTimeout,
@@ -115,12 +118,18 @@ func loadProductionIngestConfig(getenv func(string) string) (productionIngestCon
 	return config, nil
 }
 
+func (config productionIngestConfig) providerManaged() bool {
+	return s3driver.ProviderManaged(config.Encryption, config.KMSKeyARN)
+}
+
 func validProductionIngestConfig(config productionIngestConfig) bool {
 	database, databaseErr := url.Parse(config.DatabaseURL)
 	role := productionRolePattern.FindStringSubmatch(config.RoleARN)
 	kms := productionKMSPattern.FindStringSubmatch(config.KMSKeyARN)
+	validMode := config.Encryption == "" || config.Encryption == "provider-managed" || config.Encryption == "aws-kms"
+	validKey := config.KMSKeyARN == "" && config.providerManaged() || len(kms) == 3 && kms[1] == config.Region && kms[2] == config.ExpectedBucketOwner
 	return (config.DatabaseProfile == "" || config.DatabaseProfile == migrations.AuthorizationRuntimeProfileName) && (config.RuntimeSchema == "" || config.RuntimeSchema == "runtime-event-v1" || config.RuntimeSchema == "runtime-event-v2") && databaseErr == nil && database.String() == config.DatabaseURL && (database.Scheme == "postgres" || database.Scheme == "postgresql") && database.User != nil && database.Hostname() != "" && database.Path != "" && database.Fragment == "" && database.RawQuery == "sslmode=verify-full" &&
-		productionRegionPattern.MatchString(config.Region) && len(role) == 2 && len(kms) == 3 && role[1] == config.ExpectedBucketOwner && kms[1] == config.Region && kms[2] == config.ExpectedBucketOwner &&
+		productionRegionPattern.MatchString(config.Region) && len(role) == 2 && validMode && validKey && role[1] == config.ExpectedBucketOwner &&
 		config.TokenFile == projectedServiceAccountTokenPath && productionBucketPattern.MatchString(config.Bucket) && productionAccountPattern.MatchString(config.ExpectedBucketOwner) &&
 		config.MaximumBytes >= 1<<20 && config.MaximumBytes <= 64<<20 && config.OperationTimeout >= time.Second && config.OperationTimeout <= 30*time.Second && config.ShutdownTimeout >= config.OperationTimeout && config.ShutdownTimeout <= time.Minute &&
 		productionWorkerIDPattern.MatchString(config.ReconcilerID) && config.ReconciliationInterval >= 100*time.Millisecond && config.ReconciliationInterval <= 30*time.Second

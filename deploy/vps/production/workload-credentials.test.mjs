@@ -97,3 +97,64 @@ for (const phase of ['compatibility', 'precision-intake']) {
     }
   });
 }
+
+test('production workers can run without customer keys, emulators or AWS startup secrets', async () => {
+  const resources = await renderVpsFixture('precision-intake', [
+    '--set-string', 'discovery.evidenceKMSKeyArn=,runtime.rawKMSKeyArn=,connectors.kmsKeyArn=,redTeam.evidenceKMSKeyArn=',
+  ]);
+  assert.doesNotMatch(JSON.stringify(resources), /localstack|ZASP_LOCAL_CLOUD_ENDPOINT|AWS_ENDPOINT_URL|AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID/i);
+  const classes = resources.filter(r => r.kind === 'SecretProviderClass');
+  assert.ok(classes.length > 10);
+  for (const c of classes) {
+    assert.equal(c.spec.provider, 'openbao', c.metadata.name);
+    assert.equal(c.spec.parameters.openbaoAddress, 'https://openbao.openbao-system.svc:8200');
+    assert.equal(c.spec.parameters.roleName, c.metadata.name);
+    assert.match(c.spec.parameters.objects, /zasp-app\/data\/startup\//);
+  }
+  const readers = [];
+  const queues = new Set();
+  for (const r of resources) {
+    const pod = podOf(r);
+    if (!pod) continue;
+    for (const c of pod.containers) {
+      const env = Object.fromEntries((c.env ?? []).map(v => [v.name, v.value]));
+      for (const [name, value] of Object.entries(env)) {
+        if (name.endsWith('_KMS_KEY_ARN')) assert.ok(!value, r.metadata.name + ' requires ' + name);
+        if (name.endsWith('_QUEUE_URL')) {
+          assert.match(value, /^https:\/\/sqs\.[a-z0-9-]+\.amazonaws\.com\/[0-9]{12}\/agentsec-/);
+          assert.equal(env.ZASP_QUEUE_ENCRYPTION, 'provider-managed');
+          queues.add(name);
+        }
+      }
+      if (env.ZASP_EVIDENCE_BUCKET || env.ZASP_RUNTIME_RAW_BUCKET) assert.equal(env.ZASP_EVIDENCE_ENCRYPTION, 'provider-managed');
+      if (env.ZASP_OPENBAO_ENCRYPTION_KEY) {
+        assert.equal(env.ZASP_OPENBAO_ENCRYPTION_KEY, 'zasp-runtime-cache');
+        assert.equal(env.ZASP_OPENBAO_TRANSIT_MOUNT, 'transit');
+        assert.equal(env.ZASP_OPENBAO_TOKEN_FILE, '/run/zasp-openbao/token');
+        assert.ok(pod.initContainers.some(c => c.name === 'prepare-openbao-credentials'));
+        assert.equal(c.volumeMounts.find(v => v.name === 'openbao-private').readOnly, true);
+        readers.push(r.metadata.name);
+      }
+    }
+  }
+  assert.deepEqual([...queues].sort(), ['ZASP_DISCOVERY_QUEUE_URL', 'ZASP_RED_TEAM_QUEUE_URL', 'ZASP_RUNTIME_QUEUE_URL']);
+  assert.deepEqual(readers.sort(), ['agentsec-runtime-archive', 'agentsec-runtime-correlation', 'agentsec-runtime-index', 'agentsec-runtime-projection', 'agentsec-runtime-session-index-v2']);
+});
+
+test('the VPS overlay preserves explicit customer-managed keys and queue mode', async () => {
+  const resources = await renderVpsFixture('precision-intake', [], true);
+  let readers = 0;
+  for (const r of resources) {
+    for (const c of podOf(r)?.containers ?? []) {
+      const env = Object.fromEntries((c.env ?? []).map(v => [v.name, v.value]));
+      assert.equal(env.ZASP_OPENBAO_ENCRYPTION_KEY, undefined);
+      if (env.ZASP_QUEUE_ENCRYPTION) assert.equal(env.ZASP_QUEUE_ENCRYPTION, 'aws-kms');
+      if (env.ZASP_EVIDENCE_BUCKET || env.ZASP_RUNTIME_RAW_BUCKET) assert.equal(env.ZASP_EVIDENCE_ENCRYPTION, 'aws-kms');
+      if (env.ZASP_RUNTIME_CACHE_KMS_KEY_ARN) {
+        assert.match(env.ZASP_RUNTIME_CACHE_KMS_KEY_ARN, /^arn:aws:kms:/);
+        readers++;
+      }
+    }
+  }
+  assert.equal(readers, 5);
+});

@@ -1,6 +1,6 @@
 # k3s workload identity for AWS-backed workers
 
-The existing discovery and recovery binaries call regional STS with a rotating Kubernetes service-account token. The k3s preflight tests the same role, session name, audience and token path before an operator starts a worker. It can check each identity separately. It does not start jobs or access customer accounts.
+The production workers and event ingestion service call regional STS with a rotating Kubernetes service-account token. The k3s preflight tests the same role, session name, audience and token path before an operator starts a worker. It can check each identity separately. It does not start jobs or access customer accounts.
 
 | Worker | Production Kubernetes service account | AWS role | Application inputs |
 | --- | --- | --- | --- |
@@ -9,6 +9,25 @@ The existing discovery and recovery binaries call regional STS with a rotating K
 | Recovery restore | `zasp-recovery-restore` | `<cluster>-recovery-restore` | `ZASP_RECOVERY_ROLE_ARN`, `ZASP_RECOVERY_WEB_IDENTITY_TOKEN_FILE` |
 
 The production product release uses the `zasp` namespace. Use its exact namespace in the IAM subject, Job and VPS doctor configuration. A legacy installation with a different namespace can set `ZASP_VPS_APP_NAMESPACE` explicitly for its preflights. Identically named service accounts in different namespaces have distinct identities.
+
+## Storage and queue roles
+
+Supply the account, region, versioned bucket names, queue URLs and IAM role ARNs in the private `production-values.yaml` used to build the signed product release. Match the service account names in `serviceAccounts` to the subjects below. The cluster supplies rotating workload tokens. Keep AWS access keys out of the values file, repository, application environment and chat.
+
+The renderer accepts each of these workload names. The default service account is `zasp-<workload>` and the default role is `<cluster>-<workload>`. Repeat the check for each enabled workload. If a site customizes either name, use the actual subject and role when preparing and verifying its trust policy.
+
+| Workload names | AWS access |
+| --- | --- |
+| `runtime-ingest` | Write and verify raw S3 versions |
+| `runtime-archive`, `runtime-index`, `runtime-correlation`, `runtime-projection` | Read pinned versions and use the corresponding receipt prefix. Session search shares the index role. |
+| `runtime-complete` | Read projection receipts |
+| `runtime-outbox`, `runtime-coordinator` | Publish and consume runtime jobs respectively |
+| `outbox-publisher` | Publish discovery jobs with role `<cluster>-outbox` |
+| `recovery-backup-outbox`, `recovery-restore-outbox` | Publish each recovery operation to its own queue |
+| `red-team-outbox`, `red-team-worker`, `attack-lab-outbox`, `attack-lab-controller` | Use their own job queues and operation-specific permissions |
+| `audit-export-outbox`, `audit-export-worker` | Use roles `<cluster>-audit-export-publisher` and `<cluster>-audit-export-writer` respectively when audit export is enabled |
+
+Give queue clients `sqs:GetQueueAttributes` on their queue and its DLQ. Grant send and consume operations only on the work queue to the respective role. Preserve historical KMS access as described in [evidence encryption](evidence-encryption.md) and [runtime archive reuse](runtime-archive-cache.md).
 
 ## Establish the issuer
 

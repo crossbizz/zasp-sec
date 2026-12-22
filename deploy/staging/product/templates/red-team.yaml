@@ -22,8 +22,22 @@ apiVersion: secrets-store.csi.x-k8s.io/v1
 kind: SecretProviderClass
 metadata: { name: {{ $provider.name }}, labels: { app.kubernetes.io/part-of: zasp } }
 spec:
-  provider: aws
+  {{- $startupBao := eq ($.Values.openbaoClients | default dict).secretsProvider "openbao" }}
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   parameters:
+    {{- if $startupBao }}
+    {{- $aliases := list "postgres-dsn" }}
+    {{- if $provider.token }}
+    {{- $aliases = append $aliases "adapter-token" }}
+    {{- end }}
+    {{- if $provider.certificate }}
+    {{- $aliases = append $aliases $provider.certificate }}
+    {{- end }}
+    {{- if $provider.tls }}
+    {{- $aliases = append $aliases "tls.key" }}
+    {{- end }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" $provider.name "aliases" $aliases) | nindent 4 }}
+    {{- else }}
     region: {{ $root.Values.secrets.region | quote }}
     objects: |
       - objectName: {{ required (printf "%s database object is required" $provider.name) $provider.dsn | quote }}
@@ -48,6 +62,7 @@ spec:
         objectAlias: tls.key
         filePermission: "0444"
       {{- end }}
+    {{- end }}
 {{- end }}
 {{- $workers := list
   (dict "name" "agentsec-red-team-outbox" "replicas" .Values.replicas.redTeamOutbox "account" .Values.serviceAccounts.redTeamOutbox "image" .Values.global.productImages.agentsecWorker "mode" "red-team-outbox" "authority" "zasp_red_team_outbox_worker" "secrets" .Values.secrets.redTeamOutboxProviderClassName "mount" "/var/run/secrets/zasp-red-team-outbox" "roleEnv" "ZASP_OUTBOX_ROLE_ARN" "role" .Values.redTeam.outboxRoleArn "uid" 65532)
@@ -119,6 +134,7 @@ spec:
             - { name: ZASP_LEASE_DURATION, value: "15m" }
             - { name: ZASP_BATCH_SIZE, value: "4" }
             - { name: ZASP_SHUTDOWN_TIMEOUT, value: "15s" }
+            {{- include "zasp.queueEncryption" $ | nindent 12 }}
             - { name: ZASP_RED_TEAM_QUEUE_URL, value: {{ required "redTeam.queueURL is required" $root.Values.redTeam.queueURL | quote }} }
             - { name: ZASP_AWS_REGION, value: {{ required "redTeam.awsRegion is required" $root.Values.redTeam.awsRegion | quote }} }
             - { name: {{ $worker.roleEnv }}, value: {{ required "red team role is required" $worker.role | quote }} }
@@ -128,7 +144,7 @@ spec:
             - { name: ZASP_RED_TEAM_WEB_IDENTITY_TOKEN_FILE, value: {{ $root.Values.redTeam.webIdentityTokenFile | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET, value: {{ required "redTeam.evidenceBucket is required" $root.Values.redTeam.evidenceBucket | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET_OWNER, value: {{ required "redTeam.evidenceBucketOwner is required" $root.Values.redTeam.evidenceBucketOwner | quote }} }
-            - { name: ZASP_EVIDENCE_KMS_KEY_ARN, value: {{ required "redTeam.evidenceKMSKeyArn is required" $root.Values.redTeam.evidenceKMSKeyArn | quote }} }
+            {{- include "zasp.storageEncryption" (dict "mode" $.Values.redTeam.evidenceEncryption "key" $.Values.redTeam.evidenceKMSKeyArn) | nindent 12 }}
             - { name: ZASP_RED_TEAM_TARGET_ENDPOINT, value: {{ required "redTeam.targetEndpoint is required" $root.Values.redTeam.targetEndpoint | quote }} }
             - { name: ZASP_RED_TEAM_TARGET_TOKEN_FILE, value: "/var/run/secrets/zasp-red-team/adapter-token" }
             - { name: ZASP_RED_TEAM_TARGET_CA_FILE, value: "/var/run/secrets/zasp-red-team/adapter-ca.crt" }
@@ -168,7 +184,7 @@ spec:
   selector: { matchLabels: { app.kubernetes.io/name: agentsec-red-team-adapter } }
   template:
     metadata:
-      labels: { app.kubernetes.io/name: agentsec-red-team-adapter, app.kubernetes.io/part-of: zasp }
+      labels: { app.kubernetes.io/name: agentsec-red-team-adapter, app.kubernetes.io/part-of: zasp{{ if eq $.Values.openbaoClients.secretsProvider "openbao" }}, zasp.io/openbao-client: "true"{{ end }} }
       annotations: { zasp.io/schema-version: {{ .Values.schema.expectedVersion | quote }} }
     spec:
       serviceAccountName: {{ .Values.serviceAccounts.redTeamAdapter.name }}
@@ -180,6 +196,9 @@ spec:
         - { maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: DoNotSchedule, labelSelector: { matchLabels: { app.kubernetes.io/name: agentsec-red-team-adapter } } }
         - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app.kubernetes.io/name: agentsec-red-team-adapter } } }
       initContainers:
+        {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+        {{- include "zasp.openbao.init" (dict "image" $.Values.global.productImages.redTeamWorker "uid" 1000) | nindent 8 }}
+        {{- end }}
         {{- if .Values.authorizationTemporal.profile }}
         {{- include "zasp.workerKeys.init" (dict "image" .Values.global.productImages.redTeamWorker "uid" 1000) | nindent 8 }}
         {{- end }}
@@ -211,6 +230,9 @@ spec:
           resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: "1", memory: 512Mi, ephemeral-storage: 256Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000 }
           env:
+            {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+            {{- include "zasp.openbao.env" (dict "root" $ "role" "red-team-adapter") | nindent 12 }}
+            {{- end }}
             - { name: ZASP_DATABASE_AUTHORITY, value: "zasp_red_team_adapter" }
             {{- include "zasp.postgres.transportEnv" $ | nindent 12 }}
             {{- if .Values.authorizationTemporal.profile }}
@@ -233,6 +255,9 @@ spec:
             - { name: ZASP_RED_TEAM_ADAPTER_REQUEST_TIMEOUT, value: {{ .Values.redTeam.adapterRequestTimeout | quote }} }
             - { name: ZASP_RED_TEAM_ADAPTER_SHUTDOWN_TIMEOUT, value: {{ .Values.redTeam.adapterShutdownTimeout | quote }} }
           volumeMounts:
+            {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+            {{- include "zasp.openbao.mount" . | nindent 12 }}
+            {{- end }}
             {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: secrets, mountPath: /var/run/secrets/zasp-red-team-adapter-db, readOnly: true }
             {{- if .Values.authorizationTemporal.profile }}
@@ -244,6 +269,9 @@ spec:
             - { name: secrets, mountPath: /var/run/secrets/zasp/red-team-adapter-tls/tls.key, subPath: tls.key, readOnly: true }
             - { name: web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+        {{- include "zasp.openbao.volumes" (dict "role" "red-team-adapter") | nindent 8 }}
+        {{- end }}
         {{- include "zasp.database.caVolume" $ | nindent 8 }}
         {{- if .Values.authorizationTemporal.profile }}
         {{- include "zasp.runtimeServices.volume" . | nindent 8 }}

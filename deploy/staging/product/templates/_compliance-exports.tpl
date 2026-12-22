@@ -4,7 +4,7 @@
 {{- if not (kindIs "bool" $c.enabled) -}}{{ fail "complianceExports.enabled must be boolean" }}{{- end -}}
 {{- if $c.enabled -}}
 {{- $fields := list "enabled" "awsRegion" "bucket" "bucketOwner" "kmsKeyArn" "readerRoleArn" "writerRoleArn" "cleanupRoleArn" "workerDSNSecretArn" "cleanupDSNSecretArn" "workerPrincipal" "cleanupPrincipal" "databaseCIDRs" "stsCIDRs" "s3CIDRs" -}}
-{{- if ne (toJson (keys $c | sortAlpha)) (toJson ($fields | sortAlpha)) -}}{{ fail "compliance export fields are closed" }}{{- end -}}
+{{- if ne (toJson (keys (omit $c "evidenceEncryption") | sortAlpha)) (toJson ($fields | sortAlpha)) -}}{{ fail "compliance export fields are closed" }}{{- end -}}
 {{- if or (ne .Values.profile "control_plane") (not (has (toString .Values.schema.expectedVersion) (list "56" "57" "58"))) (not (has .Values.runtime.sessionSearchPhase (list "precision-consumers" "precision-intake"))) -}}{{ fail "compliance exports require precision schema56" }}{{- end -}}
 {{- if or (not .Values.monitoring.enabled) (ne .Values.monitoring.namespace "monitoring") (le (int .Values.global.terminationGracePeriodSeconds) 20) (gt (int .Values.global.terminationGracePeriodSeconds) 300) -}}{{ fail "compliance exports require monitoring and bounded grace" }}{{- end -}}
 {{- range $field := $fields -}}
@@ -16,7 +16,7 @@
 {{- $region := $c.awsRegion -}}{{- $account := $c.bucketOwner -}}
 {{- if or (not (regexMatch "^[a-z]{2}(-[a-z0-9]+)+-[0-9]+$" $region)) (not (regexMatch "^[0-9]{12}$" $account)) (eq $account "000000000000") (not (hasPrefix (printf "arn:aws:iam::%s:role/" $account) .Values.serviceAccounts.api.roleArn)) -}}{{ fail "compliance account/region mismatch" }}{{- end -}}
 {{- if not (regexMatch "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$" $c.bucket) -}}{{ fail "compliance bucket invalid" }}{{- end -}}
-{{- if not (regexMatch (printf "^arn:aws:kms:%s:%s:key/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" $region $account) $c.kmsKeyArn) -}}{{ fail "compliance KMS authority mismatch" }}{{- end -}}
+{{- if and (ne $c.kmsKeyArn "") (not (regexMatch (printf "^arn:aws:kms:%s:%s:key/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" $region $account) $c.kmsKeyArn)) -}}{{ fail "compliance KMS authority mismatch" }}{{- end -}}
 {{- $roles := list $c.readerRoleArn $c.writerRoleArn $c.cleanupRoleArn -}}
 {{- if ne (len (uniq $roles)) 3 -}}{{ fail "compliance roles must be distinct" }}{{- end -}}
 {{- range $role := $roles -}}{{- if not (regexMatch (printf "^arn:aws:iam::%s:role/[A-Za-z0-9+=,.@_/-]{1,128}$" $account) $role) -}}{{ fail "compliance role mismatch" }}{{- end -}}{{- end -}}
@@ -39,7 +39,7 @@
 {{- $c := .Values.complianceExports -}}
 - { name: ZASP_COMPLIANCE_EXPORT_BUCKET, value: {{ $c.bucket | quote }} }
 - { name: ZASP_COMPLIANCE_EXPORT_BUCKET_OWNER, value: {{ $c.bucketOwner | quote }} }
-- { name: ZASP_COMPLIANCE_EXPORT_KMS_KEY_ARN, value: {{ $c.kmsKeyArn | quote }} }
+{{ include "zasp.storageEncryption" (dict "mode" (ternary $c.evidenceEncryption "provider-managed" (hasKey $c "evidenceEncryption")) "key" $c.kmsKeyArn "name" "ZASP_COMPLIANCE_EXPORT_KMS_KEY_ARN") }}
 - { name: ZASP_COMPLIANCE_EXPORT_READER_ROLE_ARN, value: {{ $c.readerRoleArn | quote }} }
 - { name: ZASP_COMPLIANCE_EXPORT_WEB_IDENTITY_TOKEN_FILE, value: "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" }
 {{- end -}}

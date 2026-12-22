@@ -32,7 +32,7 @@ func NewSecurityAgentExportProductionHandler(ctx context.Context, db JSONDatabas
 	if nilInterface(c.Client) {
 		return nil, ErrRepositoryConfiguration
 	}
-	driver, err := s3driver.NewExport(complianceReadOnlyAPI{c.Client}, s3driver.Config{Bucket: c.Bucket, ExpectedBucketOwner: c.ExpectedBucketOwner, KMSKeyARN: c.KMSKeyARN, MaximumBytes: compliancePackageMaximum})
+	driver, err := s3driver.NewExport(complianceReadOnlyAPI{c.Client}, s3driver.Config{Bucket: c.Bucket, ExpectedBucketOwner: c.ExpectedBucketOwner, KMSKeyARN: c.KMSKeyARN, Encryption: c.Encryption, MaximumBytes: compliancePackageMaximum})
 	if err != nil {
 		return nil, ErrRepositoryConfiguration
 	}

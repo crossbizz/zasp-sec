@@ -59,3 +59,55 @@ func TestDiscoveryOpenBaoReadsOnlyTheConfiguredWorkloadPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenBaoApplicationRestoreUsesDedicatedRecordAndFailsClosed(t *testing.T) {
+	const reference = "ref:neon/project-api-key"
+	const root = "zasp-recovery"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/zasp-app/data/zasp-recovery/neon/project-api-key" || r.Header.Get("X-Vault-Token") != "restore-token" {
+			t.Error("unexpected application secret lookup")
+			w.WriteHeader(403)
+			return
+		}
+		fmt.Fprint(w, `{"data":{"data":{"value":"c2VjcmV0"},"metadata":{"version":4,"created_time":"2026-01-01T00:00:00Z"}}}`)
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	token, ca := filepath.Join(dir, "token"), filepath.Join(dir, "ca")
+	if err := os.WriteFile(token, []byte("restore-token"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZASP_SECRETS_PROVIDER", "openbao")
+	t.Setenv("ZASP_OPENBAO_APP_KV_MOUNT", "zasp-app")
+	t.Setenv("ZASP_OPENBAO_KV_MOUNT", "zasp-kv")
+	t.Setenv("ZASP_OPENBAO_ADDR", server.URL)
+	t.Setenv("ZASP_OPENBAO_TOKEN_FILE", token)
+	t.Setenv("ZASP_OPENBAO_CA_FILE", ca)
+	aws := &discoverySecretsManagerStub{}
+	reader, err := newApplicationSecretReader(aws, root, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reader.ResolveDiscoverySecret(t.Context(), reference); err != nil || string(got) != "secret" {
+		t.Fatal("scoped restore lookup failed", err)
+	}
+	if _, err := reader.ResolveDiscoverySecret(t.Context(), "ref:github/app-private-key-0001"); err == nil || validWorkloadSecretReference("tenant-a", reference) {
+		t.Fatal("restore and connector roots accepted each other's references")
+	}
+	t.Setenv("ZASP_OPENBAO_TOKEN_FILE", filepath.Join(dir, "missing"))
+	if _, err := reader.ResolveDiscoverySecret(t.Context(), reference); err == nil || aws.input != nil {
+		t.Fatal("missing OpenBao token allowed a fallback")
+	}
+	t.Setenv("ZASP_SECRETS_PROVIDER", "aws-secrets-manager")
+	reader, err = newApplicationSecretReader(aws, root, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = reader.ResolveDiscoverySecret(t.Context(), reference)
+	if aws.input == nil || *aws.input.SecretId != "zasp-recovery/neon/project-api-key" {
+		t.Fatal("AWS restore lookup used the wrong path")
+	}
+}

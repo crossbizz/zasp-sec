@@ -3,9 +3,9 @@
 # shellcheck shell=bash
 
 vps_validate_providers() {
-  case "${ZASP_SECRETS_PROVIDER:-aws-secrets-manager}" in
-    aws-secrets-manager) ;;
-    *) die "general platform secrets require aws-secrets-manager; use ZASP_CONNECTOR_SECRETS_PROVIDER=openbao for connector credentials" ;;
+  case "${ZASP_SECRETS_PROVIDER:-openbao}" in
+    aws-secrets-manager|openbao) ;;
+    *) die "invalid ZASP_SECRETS_PROVIDER" ;;
   esac
   case "${ZASP_CONNECTOR_SECRETS_PROVIDER:-openbao}" in openbao|aws-secrets-manager) ;; *) die "invalid ZASP_CONNECTOR_SECRETS_PROVIDER" ;; esac
   case "${ZASP_RECOVERY_SIGNING_PROVIDER:-openbao}" in openbao|aws-kms) ;; *) die "invalid ZASP_RECOVERY_SIGNING_PROVIDER" ;; esac
@@ -13,7 +13,7 @@ vps_validate_providers() {
   case "${ZASP_EVIDENCE_ENCRYPTION:-provider-managed}" in aws-kms|provider-managed) ;; *) die "invalid ZASP_EVIDENCE_ENCRYPTION" ;; esac
   case "${ZASP_QUEUE_PROVIDER:-sqs}" in sqs) ;; *) die "job delivery requires SQS broker receipts and renewable visibility leases" ;; esac
   case "${ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION:-provider-managed}" in aws-kms|provider-managed) ;; *) die "invalid ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION" ;; esac
-  [ -z "${ZASP_QUEUE_ENCRYPTION:-}" ] || die "global queue encryption is unavailable; use ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION for the audit export pair"
+  case "${ZASP_QUEUE_ENCRYPTION:-provider-managed}" in aws-kms|provider-managed) ;; *) die "invalid ZASP_QUEUE_ENCRYPTION" ;; esac
   ZASP_BACKUP_PROVIDER="${ZASP_BACKUP_PROVIDER-r2}"
   case "$ZASP_BACKUP_PROVIDER" in local|s3|r2) ;; *) die "invalid VPS backup provider" ;; esac
   export ZASP_BACKUP_PROVIDER

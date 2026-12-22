@@ -39,7 +39,7 @@ func newExistingTestProductionDependencies(c workerRuntimeConfig) (existingTestR
 	if err != nil {
 		return existingTestRuntimeDependencies{}, errRuntimeUnavailable
 	}
-	artifacts := productionDiscoveryArtifactConfig{Bucket: c.EvidenceBucket, ExpectedBucketOwner: c.EvidenceOwner, KMSKeyARN: c.EvidenceKMSKeyARN, OperationTimeout: 5 * time.Second, MaximumBytes: 1 << 20}
+	artifacts := productionDiscoveryArtifactConfig{Bucket: c.EvidenceBucket, ExpectedBucketOwner: c.EvidenceOwner, KMSKeyARN: c.EvidenceKMSKeyARN, Encryption: c.EvidenceEncryption, OperationTimeout: 5 * time.Second, MaximumBytes: 1 << 20}
 	reader, err := newExistingTestArtifactReader(cloud.s3, artifacts)
 	if err != nil {
 		_ = cloud.Close()

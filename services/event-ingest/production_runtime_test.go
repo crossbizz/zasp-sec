@@ -246,3 +246,36 @@ func stringsAfterLast(value, separator string) string {
 	}
 	return value
 }
+
+func TestIngestSSES3DefaultRequiresVersioningAndNoKMS(t *testing.T) {
+	env := validProductionIngestEnvironment()
+	delete(env, "ZASP_RUNTIME_RAW_KMS_KEY_ARN")
+	for _, mode := range []string{"", "provider-managed", "aws-kms", "unsupported"} {
+		env["ZASP_EVIDENCE_ENCRYPTION"] = mode
+		config, err := loadProductionIngestConfig(func(key string) string { return env[key] })
+		if mode == "aws-kms" || mode == "unsupported" {
+			if err == nil {
+				t.Fatalf("accepted %q without a key", mode)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		stub := validProductionCloudReadinessStub(config)
+		cloud := &productionIngestCloud{credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) { return aws.Credentials{}, nil }), role: stub, bucket: stub}
+		if err := readyProductionIngestCloud(context.Background(), cloud, config); err == nil {
+			t.Fatal("accepted KMS bucket for provider-managed mode")
+		}
+		rule := &stub.encryption.ServerSideEncryptionConfiguration.Rules[0]
+		rule.ApplyServerSideEncryptionByDefault = &s3types.ServerSideEncryptionByDefault{SSEAlgorithm: s3types.ServerSideEncryptionAes256}
+		rule.BucketKeyEnabled = nil
+		if err := readyProductionIngestCloud(context.Background(), cloud, config); err != nil {
+			t.Fatal(err)
+		}
+		stub.versioning.Status = s3types.BucketVersioningStatusSuspended
+		if err := readyProductionIngestCloud(context.Background(), cloud, config); err == nil {
+			t.Fatal("accepted unversioned storage")
+		}
+	}
+}

@@ -4,16 +4,18 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"strings"
 	"sync"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore"
+	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore/s3driver"
 	"github.com/zasp-ai/zasp-sec/services/platform/connectors/collection"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
 
 type discoveryArtifactCacheKey struct {
-	bucket, owner, kms string
-	locator            artifactstore.Locator
+	bucket, owner, encryption, kms string
+	locator                        artifactstore.Locator
 }
 
 // Only verified immutable bytes are cached. The mutex joins synchronous
@@ -30,14 +32,21 @@ type discoveryArtifactCache struct {
 }
 
 func newDiscoveryArtifactCache(store artifactstore.ObjectReferencingArtifactStore, config productionDiscoveryArtifactConfig, entries int, bytes int64) (*discoveryArtifactCache, error) {
-	if nilWorkerDependency(store) || config.Bucket == "" || config.ExpectedBucketOwner == "" || config.KMSKeyARN == "" || entries < 1 || entries > 10000 || bytes < 1 || bytes > 64<<20 {
+	if nilWorkerDependency(store) || !workerBucketPattern.MatchString(config.Bucket) || !workerAccountPattern.MatchString(config.ExpectedBucketOwner) || !validCacheEncryption(config) || entries < 1 || entries > 10000 || bytes < 1 || bytes > 64<<20 {
 		return nil, errRuntimeUnavailable
 	}
 	return &discoveryArtifactCache{store: store, config: config, entries: make(map[discoveryArtifactCacheKey]artifactstore.Artifact), maxEntries: entries, maxBytes: bytes}, nil
 }
 
+// The upstream authority validates the regional pin before opening S3.
+// Check the mode and owner here as well, including a historical KMS pin.
+func validCacheEncryption(config productionDiscoveryArtifactConfig) bool {
+	return s3driver.ValidEncryption(config.Encryption, config.KMSKeyARN) &&
+		(config.KMSKeyARN == "" || strings.Split(config.KMSKeyARN, ":")[4] == config.ExpectedBucketOwner)
+}
+
 func (c *discoveryArtifactCache) key(l artifactstore.Locator) discoveryArtifactCacheKey {
-	return discoveryArtifactCacheKey{c.config.Bucket, c.config.ExpectedBucketOwner, c.config.KMSKeyARN, l}
+	return discoveryArtifactCacheKey{c.config.Bucket, c.config.ExpectedBucketOwner, c.config.Encryption, c.config.KMSKeyARN, l}
 }
 
 func cloneDiscoveryArtifact(a artifactstore.Artifact) artifactstore.Artifact {
