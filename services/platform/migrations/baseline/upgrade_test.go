@@ -91,6 +91,10 @@ func TestV9UpgradeRollsBack(t *testing.T) {
 	testInstalledUpgradeRollback(t, os.Getenv("ZASP_V9_UPGRADE_TEST_DSN"), precedingV8PatchArtifact)
 }
 
+func TestV10EncryptionUpgradeRollsBack(t *testing.T) {
+	testInstalledUpgradeRollback(t, os.Getenv("ZASP_V10_ENCRYPTION_UPGRADE_TEST_DSN"), precedingV10Artifact)
+}
+
 func testInstalledUpgradeRollback(t *testing.T, dsn, predecessor string) {
 	t.Helper()
 	if dsn == "" {
