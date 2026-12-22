@@ -27,12 +27,16 @@ jobs:
         run: |
           go test -race -count=1 -coverprofile="$RUNNER_TEMP/providers.cover" ./openbaoclient ./openbaokv ./runtimesecret ./recovery/... ./artifactstore/s3driver
           go tool cover -func="$RUNNER_TEMP/providers.cover" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check runtime storage and event ingestion
+        run: |
+          go test -C services/platform -count=1 ./runtimeevent/... ./redteamadapter ./bucketlayout
+          go test -C services/event-ingest -count=1 ./...
       - name: Exercise provider wiring in the API and worker
         id: wiring
         working-directory: services/platform
         run: |
           set +e
-          go test -json -p 2 -count=1 -coverprofile="$RUNNER_TEMP/wiring.cover" -run 'Test(InfrastructureProvider|RuntimeConnector|ConnectorAWSRollback|CheckConfigReadsExplicitStartupProjection|RuntimeNango|WorkerRuntimeConfigServesSaaSOnlyWithNango|Discovery.*OpenBao|OpenBao|AuditQueueEncryption|AuditExportQueueEncryption|EvidenceEncryption|SSES3|Recovery|ProductionDiscovery)' ./agentsec-api ./agentsec-worker 2>&1 | tee "$RUNNER_TEMP/wiring.jsonl"
+          go test -json -p 2 -count=1 -coverprofile="$RUNNER_TEMP/wiring.cover" -run 'Test(RuntimeArchive|RuntimeCache|RuntimeQueue|InfrastructureProvider|RuntimeConnector|ConnectorAWSRollback|CheckConfigReadsExplicitStartupProjection|RuntimeNango|WorkerRuntimeConfigServesSaaSOnlyWithNango|Discovery.*OpenBao|OpenBao|AuditQueueEncryption|AuditExportQueueEncryption|EvidenceEncryption|SSES3|Recovery|ProductionDiscovery)' ./agentsec-api ./agentsec-worker 2>&1 | tee "$RUNNER_TEMP/wiring.jsonl"
           status=${PIPESTATUS[0]}
           set -e
           if (( status != 0 )); then

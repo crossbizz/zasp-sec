@@ -176,6 +176,7 @@ jobs:
         env:
           GOTOOLCHAIN: local
           ZASP_P7_MODEL_TEST: "1"
+          ZASP_RUNTIME_CACHE_POSTGRES_TEST: "1"
           ZASP_P6_NATIVE_OPENFGA_URL: http://127.0.0.1:18188
         run: |
           fixture_dir=$(mktemp -d "$RUNNER_TEMP/v10-fga.XXXXXX")
@@ -190,7 +191,7 @@ jobs:
           go test -C services/platform -race -count=1 -v ./orgplan ./migrations/baseline ./cmd/zasp-plan
           go test -C services/platform -race -count=1 -v ./authorization
           go test -C services/platform -race -count=1 -v ./apiserver ./agentsec-api ./agentsec-worker \
-            -run 'Signup|DiscoveryIdentity|DiscoverySession|OrganizationPlan|PlanCapacity|PlanSync|PlanHistory|PlanCapability|PlanDowngrade|PlanExpiry|Authorization(Agent|Finding)Page|AuthorizerChecksLargeCollections|FindingDispositionOnInstalledBaseline|ManagedEnrollmentInstalledPostgres'
+            -run 'Signup|DiscoveryIdentity|DiscoverySession|OrganizationPlan|PlanCapacity|PlanSync|PlanHistory|PlanCapability|PlanDowngrade|PlanExpiry|Authorization(Agent|Finding)Page|AuthorizerChecksLargeCollections|FindingDispositionOnInstalledBaseline|ManagedEnrollmentInstalledPostgres|RuntimeArchiveCacheOnPostgres'
       - name: Rehearse the sealed predecessor upgrade
         run: bash scripts/test-feature-v2-upgrade.sh --upgrade-only
       - name: Verify OpenAPI, application types, and sign-in screens
