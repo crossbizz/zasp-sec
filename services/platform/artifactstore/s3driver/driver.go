@@ -43,38 +43,55 @@ type Config struct {
 	Bucket              string
 	ExpectedBucketOwner string
 	KMSKeyARN           string
+	Encryption          string
 	MaximumBytes        int64
 }
 
 type Driver struct {
-	client          API
-	config          Config
-	export          bool
-	providerManaged bool
-	privateBinding  *privateLocator
+	client         API
+	config         Config
+	export         bool
+	privateBinding *privateLocator
 }
 
 var _ artifactstore.Driver = (*Driver)(nil)
 var _ artifactstore.DriverObjectReferencer = (*Driver)(nil)
 var _ artifactstore.DriverPlannedObjectReferencer = (*Driver)(nil)
 
+// ProviderManaged preserves existing KMS deployments when only a key was
+// configured. An explicit provider-managed profile keeps that key read-only.
+func ProviderManaged(mode, key string) bool {
+	return mode == "provider-managed" || mode == "" && key == ""
+}
+
+// ValidEncryption rejects missing required keys and malformed historical pins.
+func ValidEncryption(mode, key string) bool {
+	if mode != "" && mode != "provider-managed" && mode != "aws-kms" {
+		return false
+	}
+	return kmsKeyPattern.MatchString(key) || key == "" && ProviderManaged(mode, key)
+}
+
+func (config Config) valid() bool {
+	return bucketPattern.MatchString(config.Bucket) && ownerPattern.MatchString(config.ExpectedBucketOwner) &&
+		ValidEncryption(config.Encryption, config.KMSKeyARN) && config.MaximumBytes > 0 && config.MaximumBytes <= maximumArtifactBytes
+}
+
 func New(client API, config Config) (*Driver, error) {
-	return newDriver(client, config, false)
+	if nilInterface(client) || !config.valid() {
+		return nil, ErrConfiguration
+	}
+	return &Driver{client: client, config: config}, nil
 }
 
 // NewSSES3 writes evidence with SSE-S3. An optional KMSKeyARN pins the only
 // legacy key accepted when reading a previously recorded immutable version.
 func NewSSES3(client API, config Config) (*Driver, error) {
-	return newDriver(client, config, true)
-}
-
-func newDriver(client API, config Config, providerManaged bool) (*Driver, error) {
-	validKey := kmsKeyPattern.MatchString(config.KMSKeyARN) || providerManaged && config.KMSKeyARN == ""
-	if nilInterface(client) || !bucketPattern.MatchString(config.Bucket) || !ownerPattern.MatchString(config.ExpectedBucketOwner) ||
-		!validKey || config.MaximumBytes <= 0 || config.MaximumBytes > maximumArtifactBytes {
+	if config.Encryption != "" && config.Encryption != "provider-managed" {
 		return nil, ErrConfiguration
 	}
-	return &Driver{client: client, config: config, providerManaged: providerManaged}, nil
+	config.Encryption = "provider-managed"
+	return New(client, config)
 }
 
 // NewExport permits only the fixed scoped export profile. New continues to
@@ -171,7 +188,7 @@ func (driver *Driver) fetch(ctx context.Context, locator artifactstore.DriverLoc
 		return artifactstore.DriverObject{}, safeReadError(ctx, err)
 	}
 	encryption := driver.writeEncryption()
-	if historicalRead && driver.providerManaged && driver.config.KMSKeyARN != "" && head != nil && head.ServerSideEncryption == s3types.ServerSideEncryptionAwsKms {
+	if historicalRead && ProviderManaged(driver.config.Encryption, driver.config.KMSKeyARN) && driver.config.KMSKeyARN != "" && head != nil && head.ServerSideEncryption == s3types.ServerSideEncryptionAwsKms {
 		encryption = evidenceEncryption{s3types.ServerSideEncryptionAwsKms, driver.config.KMSKeyARN}
 	}
 	if !validHead(head, driver.config, encryption) || aws.ToString(head.VersionId) != locator.VersionID {
@@ -289,7 +306,7 @@ type evidenceEncryption struct {
 }
 
 func (driver *Driver) writeEncryption() evidenceEncryption {
-	if driver.providerManaged {
+	if ProviderManaged(driver.config.Encryption, driver.config.KMSKeyARN) {
 		return evidenceEncryption{algorithm: s3types.ServerSideEncryptionAes256}
 	}
 	return evidenceEncryption{s3types.ServerSideEncryptionAwsKms, driver.config.KMSKeyARN}

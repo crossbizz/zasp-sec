@@ -28,8 +28,8 @@ type S3ReadAPI interface {
 	GetObject(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error)
 }
 type ArtifactConfig struct {
-	Binding                                ReleaseBinding
-	Bucket, ExpectedBucketOwner, KMSKeyARN string
+	Binding                                            ReleaseBinding
+	Bucket, ExpectedBucketOwner, KMSKeyARN, Encryption string
 }
 
 // S3ArtifactReader accepts an already resolved, trusted SDK client. It does not
@@ -53,7 +53,7 @@ func NewS3ArtifactReader(api S3ReadAPI, config ArtifactConfig) (*S3ArtifactReade
 	if nilValue(api) || !validRelease(config.Binding) {
 		return nil, errRejected
 	}
-	driver, err := s3driver.New(readOnlyArtifactS3{api}, s3driver.Config{Bucket: config.Bucket, ExpectedBucketOwner: config.ExpectedBucketOwner, KMSKeyARN: config.KMSKeyARN, MaximumBytes: 1 << 20})
+	driver, err := s3driver.New(readOnlyArtifactS3{api}, s3driver.Config{Bucket: config.Bucket, ExpectedBucketOwner: config.ExpectedBucketOwner, KMSKeyARN: config.KMSKeyARN, Encryption: config.Encryption, MaximumBytes: 1 << 20})
 	if err != nil {
 		return nil, errRejected
 	}
@@ -177,12 +177,14 @@ func (reader *S3ArtifactReader) readArchive(ctx context.Context, scope domain.Sc
 		return nil, errRejected
 	}
 	metadata := map[string]string{"organization_id": scope.OrganizationID().String(), "workspace_id": scope.WorkspaceID().String(), "environment_id": scope.EnvironmentID().String(), "media_type": "application/json", "sha256": hex.EncodeToString(expected[:])}
-	valid := func(size int64, media, returnedVersion string, encryption types.ServerSideEncryption, kms, checksum string, returnedMetadata map[string]string) bool {
-		return size > 0 && size <= 64<<20 && media == "application/json" && returnedVersion == version && encryption == types.ServerSideEncryptionAwsKms && kms == reader.config.KMSKeyARN && checksum == base64.StdEncoding.EncodeToString(expected[:]) && reflect.DeepEqual(metadata, returnedMetadata)
+	valid := func(size int64, media, returnedVersion string, encryption types.ServerSideEncryption, kms *string, checksum string, returnedMetadata map[string]string) bool {
+		encrypted := reader.config.KMSKeyARN != "" && encryption == types.ServerSideEncryptionAwsKms && aws.ToString(kms) == reader.config.KMSKeyARN ||
+			s3driver.ProviderManaged(reader.config.Encryption, reader.config.KMSKeyARN) && encryption == types.ServerSideEncryptionAes256 && kms == nil
+		return size > 0 && size <= 64<<20 && media == "application/json" && returnedVersion == version && encrypted && checksum == base64.StdEncoding.EncodeToString(expected[:]) && reflect.DeepEqual(metadata, returnedMetadata)
 	}
 	oneAttempt := func(options *s3.Options) { options.Retryer = aws.NopRetryer{} }
 	head, err := reader.api.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(reader.config.Bucket), Key: aws.String(key), VersionId: aws.String(version), ExpectedBucketOwner: aws.String(reader.config.ExpectedBucketOwner), ChecksumMode: types.ChecksumModeEnabled}, oneAttempt)
-	if err != nil || ctx.Err() != nil || head == nil || !valid(aws.ToInt64(head.ContentLength), aws.ToString(head.ContentType), aws.ToString(head.VersionId), head.ServerSideEncryption, aws.ToString(head.SSEKMSKeyId), aws.ToString(head.ChecksumSHA256), head.Metadata) {
+	if err != nil || ctx.Err() != nil || head == nil || !valid(aws.ToInt64(head.ContentLength), aws.ToString(head.ContentType), aws.ToString(head.VersionId), head.ServerSideEncryption, head.SSEKMSKeyId, aws.ToString(head.ChecksumSHA256), head.Metadata) {
 		return nil, errRejected
 	}
 	object, err := reader.api.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(reader.config.Bucket), Key: aws.String(key), VersionId: aws.String(version), ExpectedBucketOwner: aws.String(reader.config.ExpectedBucketOwner), ChecksumMode: types.ChecksumModeEnabled}, oneAttempt)
@@ -200,7 +202,7 @@ func (reader *S3ArtifactReader) readArchive(ctx context.Context, scope domain.Sc
 	body, readErr := io.ReadAll(io.LimitReader(object.Body, (64<<20)+1))
 	closeErr := object.Body.Close()
 	closed = true
-	if readErr != nil || closeErr != nil || ctx.Err() != nil || int64(len(body)) != aws.ToInt64(head.ContentLength) || int64(len(body)) != aws.ToInt64(object.ContentLength) || !valid(int64(len(body)), aws.ToString(object.ContentType), aws.ToString(object.VersionId), object.ServerSideEncryption, aws.ToString(object.SSEKMSKeyId), aws.ToString(object.ChecksumSHA256), object.Metadata) || sha256.Sum256(body) != expected {
+	if readErr != nil || closeErr != nil || ctx.Err() != nil || head.ServerSideEncryption != object.ServerSideEncryption || int64(len(body)) != aws.ToInt64(head.ContentLength) || int64(len(body)) != aws.ToInt64(object.ContentLength) || !valid(int64(len(body)), aws.ToString(object.ContentType), aws.ToString(object.VersionId), object.ServerSideEncryption, object.SSEKMSKeyId, aws.ToString(object.ChecksumSHA256), object.Metadata) || sha256.Sum256(body) != expected {
 		clear(body)
 		return nil, errRejected
 	}

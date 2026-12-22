@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/zasp-ai/zasp-sec/services/platform/openbaoclient"
 )
@@ -65,6 +68,22 @@ func TestRecoverySigningSettingsRejectAuthorityMixups(t *testing.T) {
 	if !validRecoverySigningSettings(base) {
 		t.Fatal("Transit backup rejected")
 	}
+	base.RecoverySigning.Connection.TokenFile = filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(base.RecoverySigning.Connection.TokenFile, []byte("test-token"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	auth, err := newRecoveryAuthorities(base, nil, time.Second)
+	if err != nil || auth.signer == nil {
+		t.Fatal("Transit-only backup requires a KMS client")
+	}
+	auth.close()
+	base.RecoveryOperationKind = "restore"
+	base.RecoverySigningKMSKeyARN = arn
+	if _, err := newRecoveryAuthorities(base, nil, time.Second); err == nil {
+		t.Fatal("missing historical KMS verifier accepted")
+	}
+	base.RecoverySigningKMSKeyARN = ""
+	base.RecoveryOperationKind = "backup"
 	for name, mutate := range map[string]func(*workerRuntimeConfig){
 		"wrong transport": func(c *workerRuntimeConfig) { c.RecoverySigning.Connection.Address = "http://bao.example" },
 		"unscoped key":    func(c *workerRuntimeConfig) { c.RecoverySigning.Key = "../other" },

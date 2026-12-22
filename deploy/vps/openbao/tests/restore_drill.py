@@ -178,6 +178,12 @@ def exercise_go_clients(client, root, tls_dir, key):
                                ("transit/verify", "/sha2-256", "update")])
         test_workload(client, root, tls_dir, "drill-transit", policy, "./recovery/transit",
                       "TestLiveTransitRecovery", {"ZASP_OPENBAO_TRANSIT_KEY": key})
+        client.request("transit/keys/runtime-cache", {"type": "aes256-gcm96"}, root)
+        policy = ('path "transit/encrypt/runtime-cache" { capabilities = ["update"] }\n'
+                  'path "transit/decrypt/runtime-cache" { capabilities = ["update"] }')
+        test_workload(client, root, tls_dir, "drill-cache", policy, "./openbaoclient",
+                      "TestLiveTransitEncryption", {"ZASP_OPENBAO_ENCRYPTION_KEY": "runtime-cache",
+                                                    "ZASP_TEST_OPENBAO_ENCRYPTION": "1"})
     if os.environ.get("ZASP_TEST_OPENBAO_KV") == "1":
         policy = ('path "zasp-kv/config" { capabilities = ["read"] }\n'
                   'path "zasp-kv/data/zasp/pilot/oauth/*" { capabilities = ["read", "create", "update"] }')

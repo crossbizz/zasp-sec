@@ -57,12 +57,13 @@ resource "aws_iam_role_policy" "attack_lab_reconciler" {
 output "attack_lab_reconciler_deployment_metadata" {
   description = "Non-secret opt-in57 references. Endpoint CIDRs require independently verified snapshots."
   value = var.attack_lab_reconciler_enabled ? {
-    awsRegion         = var.region
-    roleArn           = aws_iam_role.attack_lab_reconciler[0].arn
-    databaseSecretArn = aws_secretsmanager_secret.attack_lab_reconciler_dsn[0].arn
-    workerPrincipal   = var.attack_lab_reconciler_database_principal
-    evidenceBucket    = aws_s3_bucket.attack_lab_evidence.bucket
-    evidenceOwner     = var.account_id
-    evidenceKMSKeyArn = aws_kms_key.attack_lab.arn
+    awsRegion          = var.region
+    roleArn            = aws_iam_role.attack_lab_reconciler[0].arn
+    databaseSecretArn  = aws_secretsmanager_secret.attack_lab_reconciler_dsn[0].arn
+    workerPrincipal    = var.attack_lab_reconciler_database_principal
+    evidenceBucket     = aws_s3_bucket.attack_lab_evidence.bucket
+    evidenceOwner      = var.account_id
+    evidenceEncryption = var.evidence_encryption
+    evidenceKMSKeyArn  = aws_kms_key.attack_lab.arn
   } : null
 }

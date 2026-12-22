@@ -32,6 +32,7 @@ type ComplianceHandlerConfiguration struct {
 	Bucket              string
 	ExpectedBucketOwner string
 	KMSKeyARN           string
+	Encryption          string
 	Client              s3driver.ExportReadAPI
 	ProviderTimeout     time.Duration
 }
@@ -62,7 +63,7 @@ func NewComplianceProductionHandler(ctx context.Context, db JSONDatabase, c Comp
 	if currentAuthorizationRequired(db) && !validAuditExportCursorKey(c.CursorSigningKey) {
 		return nil, ErrRepositoryConfiguration
 	}
-	driver, err := s3driver.NewExport(complianceReadOnlyAPI{c.Client}, s3driver.Config{Bucket: c.Bucket, ExpectedBucketOwner: c.ExpectedBucketOwner, KMSKeyARN: c.KMSKeyARN, MaximumBytes: compliancePackageMaximum})
+	driver, err := s3driver.NewExport(complianceReadOnlyAPI{c.Client}, s3driver.Config{Bucket: c.Bucket, ExpectedBucketOwner: c.ExpectedBucketOwner, KMSKeyARN: c.KMSKeyARN, Encryption: c.Encryption, MaximumBytes: compliancePackageMaximum})
 	if err != nil {
 		return nil, ErrRepositoryConfiguration
 	}

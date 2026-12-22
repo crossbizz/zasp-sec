@@ -71,7 +71,7 @@ type recoveryAuthorities struct {
 }
 
 func newRecoveryAuthorities(config workerRuntimeConfig, client *kms.Client, timeout time.Duration) (recoveryAuthorities, error) {
-	if !validRecoverySigningSettings(config) || client == nil {
+	if !validRecoverySigningSettings(config) || (config.RecoverySigningKMSKeyARN != "" && client == nil) {
 		return recoveryAuthorities{}, errWorkerConfiguration
 	}
 	auth := recoveryAuthorities{close: func() {}}

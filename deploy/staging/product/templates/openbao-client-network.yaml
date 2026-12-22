@@ -1,6 +1,6 @@
 {{- include "zasp.openbao.validateClients" . -}}
 {{- $c := .Values.openbaoClients -}}
-{{- if or (eq $c.connectorSecretsProvider "openbao") $c.transitKey }}
+{{- if or (eq $c.connectorSecretsProvider "openbao") (eq $c.secretsProvider "openbao") $c.transitKey (include "zasp.openbao.cacheKey" .) }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: zasp-openbao-client-egress }

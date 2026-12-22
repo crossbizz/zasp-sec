@@ -64,7 +64,7 @@ test("a fresh config explicitly selects the supported VPS provider defaults and 
   const settings = Object.fromEntries(readFileSync(f.config, "utf8").split("\n")
     .filter(line => line && !line.startsWith("#")).map(line => line.split("=")));
   for (const [key, value] of Object.entries({
-    ZASP_PROFILE: "vps", ZASP_CONNECTOR_SECRETS_PROVIDER: "openbao", ZASP_RECOVERY_SIGNING_PROVIDER: "openbao",
+    ZASP_PROFILE: "vps", ZASP_SECRETS_PROVIDER: "openbao", ZASP_QUEUE_ENCRYPTION: "provider-managed", ZASP_CONNECTOR_SECRETS_PROVIDER: "openbao", ZASP_RECOVERY_SIGNING_PROVIDER: "openbao",
     ZASP_EVIDENCE_PROVIDER: "s3", ZASP_EVIDENCE_ENCRYPTION: "provider-managed", ZASP_QUEUE_PROVIDER: "sqs",
     ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION: "provider-managed", ZASP_BACKUP_PROVIDER: "r2",
   })) assert.equal(settings[key], value, key);
@@ -114,11 +114,11 @@ test("unsupported providers fail closed before dispatching component operations"
   const f = fixture(t);
   f.writeConfig("ZASP_PROFILE=vps\n");
   for (const [key, value, diagnostic] of [
-    ["ZASP_SECRETS_PROVIDER", "openbao", /general platform secrets/],
+    ["ZASP_SECRETS_PROVIDER", "invalid", /ZASP_SECRETS_PROVIDER/],
     ["ZASP_RECOVERY_SIGNING_PROVIDER", "unknown", /RECOVERY_SIGNING_PROVIDER/],
     ["ZASP_EVIDENCE_PROVIDER", "r2", /version-addressed S3/],
     ["ZASP_QUEUE_PROVIDER", "cloudflare", /renewable visibility/],
-    ["ZASP_QUEUE_ENCRYPTION", "provider-managed", /AUDIT_EXPORT_QUEUE_ENCRYPTION/],
+    ["ZASP_QUEUE_ENCRYPTION", "none", /ZASP_QUEUE_ENCRYPTION/],
     ["ZASP_BACKUP_PROVIDER", "", /backup provider/],
   ]) expect(f.run(["install", "nango"], { [key]: value }), 1, diagnostic);
   f.noExternalCalls();

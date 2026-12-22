@@ -1,10 +1,11 @@
+import { credentialInitCount } from "./openbao-resources.mjs";
 import { normalizeAuthorizationTemporalProfile } from './authorization-temporal-profile.mjs';
 
 const consumers = ['agentsec-api', 'agentsec-discovery-scheduler', 'agentsec-discovery-worker', 'agentsec-red-team-adapter', 'agentsec-red-team-worker', 'agentsec-security-agent', 'zasp-authorization-projector'];
 const fail = () => { throw new Error('authorization temporal resources rejected'); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-export function validateAuthorizationTemporalResources(resources, profile, accountID) {
+export function validateAuthorizationTemporalResources(resources, profile, accountID, clients) {
   if (!profile) return;
   const one = (kind, name) => { const rows = resources.filter(r => r.kind === kind && r.metadata?.name === name); if (rows.length !== 1) fail(); return rows[0]; };
   const pod = r => r.kind === 'CronJob' ? r.spec?.jobTemplate?.spec?.template?.spec : r.spec?.template?.spec;
@@ -58,7 +59,7 @@ export function validateAuthorizationTemporalResources(resources, profile, accou
   if (container(adapter).env.some(e=>e.name==='ZASP_TEMPORAL_EXECUTOR_POSTGRES_DSN') || !same(container(adapter).args,['exec /app/red-team-adapter'])) fail();
   for (const [r,uid] of [[worker,65532],[adapter,1000],[migration,65532]]) {
     const p=pod(r), c=container(r), init=p.initContainers?.filter(c=>c.name==='materialize-worker-keys');
-    if (p.initContainers?.length !== (r === worker ? 3 : 2)) fail();
+    if (p.initContainers?.length !== (r === worker ? 3 : 2) + (r === adapter ? credentialInitCount(p, clients, "red-team-adapter") : 0)) fail();
     expect(r,'ZASP_AUTHORIZATION_WORKER_KEY_FILE','/var/run/zasp-authority/forward.seed');
     expect(r,'ZASP_AUTHORIZATION_COMPENSATION_KEY_FILE','/var/run/zasp-authority/compensation.seed');
     const script='umask 077; cp /forward/seed /keys/forward.seed; cp /compensation/seed /keys/compensation.seed; chmod 0400 /keys/forward.seed /keys/compensation.seed';
@@ -77,7 +78,7 @@ export function validateAuthorizationTemporalResources(resources, profile, accou
   const approvalScript='umask 077; cp /approval-maintenance-source/seed /approval-maintenance/delivery.key; chmod 0400 /approval-maintenance/delivery.key';
   for (const r of [api,migration]) {
     const p=pod(r), c=container(r), init=p.initContainers?.filter(c=>c.name==='materialize-approval-maintenance-key');
-    if (r === api && p.initContainers?.length !== 1) fail();
+    if (r === api && p.initContainers?.length !== 1 + credentialInitCount(p, clients, "api")) fail();
     expect(r,'ZASP_APPROVAL_MAINTENANCE_KEY_FILE','/var/run/zasp-approval-maintenance/delivery.key');
     if (init?.length !== 1 || init[0].image !== c.image || !same(init[0].command,['/bin/sh','-ec']) || !same(init[0].args,[approvalScript]) || init[0].securityContext?.runAsUser !== 65532 || init[0].securityContext?.runAsGroup !== 65532 || init[0].securityContext?.runAsNonRoot !== true || init[0].securityContext?.allowPrivilegeEscalation !== false || init[0].securityContext?.readOnlyRootFilesystem !== true || !same(init[0].securityContext?.capabilities,{drop:['ALL']})) fail();
     if (!same(init[0].volumeMounts,[{name:'approval-maintenance-key-source',mountPath:'/approval-maintenance-source',readOnly:true},{name:'approval-maintenance-key',mountPath:'/approval-maintenance'}])) fail();

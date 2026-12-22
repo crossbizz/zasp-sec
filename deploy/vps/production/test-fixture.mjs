@@ -20,7 +20,7 @@ export async function renderChart(release, chart, namespace, args = []) {
 
 // Render the complete shipped chart using the same hosted fixture as its AWS tests.
 // The operator overlay follows private site inputs, including their old endpoints.
-export async function renderVpsFixture(sessionSearchPhase = 'precision-intake', extraArgs = []) {
+export async function renderVpsFixture(sessionSearchPhase = 'precision-intake', extraArgs = [], customerManaged = false) {
   const options = sessionSearchPhase === 'precision-intake' ? canonicalRuntimeFixture() :
     {schemaVersion: 49, sessionSearchPhase};
   const {set, authorizationTemporal, runtimeServices} = hostedReleaseInputs(productionReleaseFixture, options);
@@ -33,6 +33,17 @@ export async function renderVpsFixture(sessionSearchPhase = 'precision-intake', 
       if (index === keys.length - 1) object[key] = value;
       else object = object[key] ??= /^\d+$/.test(keys[index+1]) ? [] : {};
     }
+  }
+  site.recovery.canaryEnabled = false;
+  if (customerManaged) {
+    site.global.queueEncryption = 'aws-kms';
+    site.runtime.cacheKMSKeyArn = site.runtime.rawKMSKeyArn;
+  } else {
+    // Absent private selectors inherit the hosted chart's managed defaults.
+    delete site.global.queueEncryption;
+    delete site.runtime.rawEncryption;
+    delete site.discovery.evidenceEncryption;
+    delete site.redTeam.evidenceEncryption;
   }
   // The private site releases ingress ownership only after verifying the production service.
   site.ingress = {...site.ingress, enabled: false};

@@ -115,3 +115,43 @@ func TestSSES3ReadsOnlyPinnedLegacyKMSVersions(t *testing.T) {
 		t.Fatalf("default KMS reader accepted SSE-S3: %v", err)
 	}
 }
+
+func TestExportSSES3WriteReconcileAndCleanup(t *testing.T) {
+	ctx := context.Background()
+	cfg := validConfig()
+	cfg.KMSKeyARN = ""
+	fake := &privateS3Fixture{}
+	writer, err := NewExport(fake, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object := fixtureObject(t)
+	object.Key = exportFixtureKey
+	got, err := writer.Put(ctx, object)
+	if err != nil || fake.stored.algorithm != s3types.ServerSideEncryptionAes256 || fake.put.kmsKey != "" {
+		t.Fatalf("keyless export: %v", err)
+	}
+	verify, err := NewExportVerifier(fake, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actual, err := verify.Verify(ctx, object); err != nil || actual.VersionID != got.VersionID {
+		t.Fatalf("reconciliation failed: %v", err)
+	}
+	cleanup, err := NewExportCleanup(fake, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cleanup.DeleteExact(ctx, got.DriverLocator); err != nil || fake.deletedVersion != got.VersionID {
+		t.Fatalf("cleanup failed: %v", err)
+	}
+	for _, mode := range []string{"aws-kms", "none"} {
+		cfg.Encryption = mode
+		if _, err := NewExport(fake, cfg); err == nil {
+			t.Fatal("keyless mode accepted", mode)
+		}
+		if _, err := NewExportCleanup(fake, cfg); err == nil {
+			t.Fatal("keyless cleanup accepted", mode)
+		}
+	}
+}

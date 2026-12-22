@@ -34,9 +34,9 @@ function assertStorage(text) {
   assert.match(resource(text, "aws_s3_bucket_ownership_controls"), /object_ownership\s*=\s*"BucketOwnerEnforced"/);
   for (const setting of ["block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets"]) assert.match(resource(text, "aws_s3_bucket_public_access_block"), new RegExp(`${setting}\\s*=\\s*true`));
   const encryption = resource(text, "aws_s3_bucket_server_side_encryption_configuration");
-  assert.match(encryption, /bucket_key_enabled\s*=\s*true/);
-  assert.match(encryption, /kms_master_key_id\s*=\s*aws_kms_key\.compliance_exports\[0\]\.arn/);
-  assert.match(encryption, /sse_algorithm\s*=\s*"aws:kms"/);
+  assert.match(encryption, /bucket_key_enabled\s*=\s*var\.evidence_encryption == "aws-kms"/);
+  assert.match(encryption, /kms_master_key_id\s*=\s*var\.evidence_encryption == "aws-kms" \? aws_kms_key\.compliance_exports\[0\]\.arn : null/);
+  assert.match(encryption, /sse_algorithm\s*=\s*local\.s3_encryption_algorithm/);
   assert.match(resource(text, "aws_kms_key"), /enable_key_rotation\s*=\s*true/);
   const lifecycle = resource(text, "aws_s3_bucket_lifecycle_configuration");
   assert.match(lifecycle, /expiration\s*\{\s*days\s*=\s*1\s*\}/);
@@ -68,10 +68,11 @@ function assertAuthority(text) {
   const policy = resource(text, "aws_iam_role_policy");
   assert.match(policy, /Action\s*=\s*local\.compliance_export_read_actions\[each.key\]/);
   assert.match(policy, /each.key == "writer" \? jsonencode\(\{[\s\S]*?Action\s*=\s*\["s3:PutObject"\]/);
-  assert.match(policy, /"s3:x-amz-server-side-encryption"\s*=\s*"aws:kms"/);
+  assert.match(policy, /StringEquals\s*=\s*var\.evidence_encryption == "aws-kms" \? \{\s*"s3:x-amz-server-side-encryption"\s*=\s*"aws:kms"/);
+  assert.match(policy, /\} : \{ "s3:x-amz-server-side-encryption" = "AES256" \}/);
   assert.match(policy, /"s3:x-amz-server-side-encryption-aws-kms-key-id"\s*=\s*aws_kms_key\.compliance_exports\[0\]\.arn/);
   assert.equal([...policy.matchAll(/Resource\s*=\s*"\$\{aws_s3_bucket\.compliance_exports\[0\]\.arn\}\/organizations\/\*\/workspaces\/\*\/environments\/\*\/exports\/\*"/g)].length, 2);
-  assert.match(policy, /Action\s*=\s*concat\(\["kms:Decrypt"\], each.key == "writer" \? \["kms:GenerateDataKey"\] : \[\]\)/);
+  assert.match(policy, /Action\s*=\s*concat\(\["kms:Decrypt"\], each.key == "writer" && var\.evidence_encryption == "aws-kms" \? \["kms:GenerateDataKey"\] : \[\]\)/);
   assert.match(policy, /Resource\s*=\s*aws_kms_key\.compliance_exports\[0\]\.arn/);
   assert.match(policy, /"kms:ViaService"\s*=\s*"s3.\$\{var.region\}.amazonaws.com"/);
   assert.match(policy, /"kms:EncryptionContext:aws:s3:arn"\s*=\s*\[aws_s3_bucket\.compliance_exports\[0\]\.arn, "\$\{aws_s3_bucket\.compliance_exports\[0\]\.arn\}\/organizations\/\*\/workspaces\/\*\/environments\/\*\/exports\/\*"\]/);
@@ -103,7 +104,7 @@ function assertMetadata(text) {
   const output = block(text, 'output "compliance_exports_deployment_metadata"');
   assert.match(output, /value\s*=\s*var.compliance_exports_enabled\s*\?\s*\{/);
   assert.match(output, /\}\s*:\s*null/);
-  assert.deepEqual([...output.matchAll(/^ {4}(\w+)\s*=/gm)].map(([, key]) => key).sort(), ["enabled", "awsRegion", "bucket", "bucketOwner", "kmsKeyArn", "readerRoleArn", "writerRoleArn", "cleanupRoleArn", "workerDSNSecretArn", "cleanupDSNSecretArn", "workerPrincipal", "cleanupPrincipal"].sort());
+  assert.deepEqual([...output.matchAll(/^ {4}(\w+)\s*=/gm)].map(([, key]) => key).sort(), ["enabled", "awsRegion", "bucket", "bucketOwner", "evidenceEncryption", "kmsKeyArn", "readerRoleArn", "writerRoleArn", "cleanupRoleArn", "workerDSNSecretArn", "cleanupDSNSecretArn", "workerPrincipal", "cleanupPrincipal"].sort());
   assert.match(output, /enabled\s*=\s*true/);
   assert.match(output, /bucketOwner\s*=\s*var.account_id/);
 }

@@ -551,6 +551,8 @@ source worker services/platform/migrations/security_agent_run_context_candidate.
 source worker services/platform/migrations/temporal_source_checksums.go
 source worker services/platform/observability/observability.go
 source worker services/platform/openbaoclient/client.go
+source worker services/platform/openbaoclient/encryption.go
+source worker services/platform/openbaokv/application.go
 source worker services/platform/openbaokv/store.go
 source worker services/platform/opensearchaccess/access.go
 source worker services/platform/orchestration/contracts.go

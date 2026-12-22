@@ -36,13 +36,18 @@ apiVersion: secrets-store.csi.x-k8s.io/v1
 kind: SecretProviderClass
 metadata: { name: {{ index $root.Values.secrets $secret.providerKey }}, labels: { app.kubernetes.io/part-of: zasp } }
 spec:
-  provider: aws
+  {{- $startupBao := eq ($.Values.openbaoClients | default dict).secretsProvider "openbao" }}
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   parameters:
+    {{- if $startupBao }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" (index $root.Values.secrets $secret.providerKey) "aliases" (list "postgres-dsn")) | nindent 4 }}
+    {{- else }}
     region: {{ $root.Values.secrets.region | quote }}
     objects: |
       - objectName: {{ required (printf "secrets.%s is required" $secret.objectKey) (index $root.Values.secrets $secret.objectKey) | quote }}
         objectType: secretsmanager
         objectAlias: postgres-dsn
+    {{- end }}
 {{- end }}
 ---
 apiVersion: apps/v1
@@ -93,7 +98,7 @@ spec:
             - { name: ZASP_EVENT_INGEST_WEB_IDENTITY_TOKEN_FILE, value: {{ required "runtime.webIdentityTokenFile is required" .Values.runtime.webIdentityTokenFile | quote }} }
             - { name: ZASP_RUNTIME_RAW_BUCKET, value: {{ required "runtime.rawBucket is required" .Values.runtime.rawBucket | quote }} }
             - { name: ZASP_RUNTIME_RAW_BUCKET_OWNER, value: {{ required "runtime.rawBucketOwner is required" .Values.runtime.rawBucketOwner | quote }} }
-            - { name: ZASP_RUNTIME_RAW_KMS_KEY_ARN, value: {{ required "runtime.rawKMSKeyArn is required" .Values.runtime.rawKMSKeyArn | quote }} }
+            {{- include "zasp.storageEncryption" (dict "mode" $.Values.runtime.rawEncryption "key" $.Values.runtime.rawKMSKeyArn "name" "ZASP_RUNTIME_RAW_KMS_KEY_ARN") | nindent 12 }}
             - { name: ZASP_EVENT_INGEST_MAX_BYTES, value: "67108864" }
             - { name: ZASP_EVENT_INGEST_OPERATION_TIMEOUT, value: "10s" }
             - { name: ZASP_EVENT_INGEST_SHUTDOWN_TIMEOUT, value: "15s" }
@@ -177,6 +182,9 @@ spec:
 {{- $workers = append $workers $v2 }}
 {{- end }}
 {{- range $worker := $workers }}
+{{- $readsRaw := has $worker.mode (list "runtime-archive" "runtime-index" "runtime-correlation" "runtime-projection") }}
+{{- $graphKV := and (eq $.Values.openbaoClients.secretsProvider "openbao") (has $worker.mode (list "runtime-correlation" "runtime-projection")) }}
+{{- $runtimeBao := or $graphKV (and $readsRaw (include "zasp.openbao.cacheKey" $)) }}
 {{- if has $root.Values.runtime.sessionSearchPhase (list "precision-consumers" "precision-intake") }}
 {{- $version := index (dict "runtime-archive" "runtime-archive-v2" "runtime-correlation" "runtime-correlation-v4" "runtime-projection" "runtime-projection-v3" "runtime-complete" "runtime-complete-v3") $worker.mode }}
 {{- if $version }}{{- $_ := set $worker "version" $version }}{{- end }}
@@ -193,7 +201,7 @@ spec:
   selector: { matchLabels: { app.kubernetes.io/name: {{ $worker.name }} } }
   template:
     metadata:
-      labels: { app.kubernetes.io/name: {{ $worker.name }}, app.kubernetes.io/part-of: zasp }
+      labels: { app.kubernetes.io/name: {{ $worker.name }}, app.kubernetes.io/part-of: zasp{{ if $runtimeBao }}, zasp.io/openbao-client: "true"{{ end }} }
       annotations: { zasp.io/schema-version: {{ $root.Values.schema.expectedVersion | quote }} }
     spec:
       serviceAccountName: {{ (index $root.Values.serviceAccounts $worker.sa).name }}
@@ -204,6 +212,10 @@ spec:
       topologySpreadConstraints:
         - { maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: DoNotSchedule, labelSelector: { matchLabels: { app.kubernetes.io/name: {{ $worker.name }} } } }
         - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app.kubernetes.io/name: {{ $worker.name }} } } }
+      {{- if $runtimeBao }}
+      initContainers:
+        {{- include "zasp.openbao.init" (dict "image" $.Values.global.productImages.agentsecWorker) | nindent 8 }}
+      {{- end }}
       containers:
         - name: {{ $worker.container }}
           image: {{ required "global.productImages.agentsecWorker must be an immutable digest" $root.Values.global.productImages.agentsecWorker | quote }}
@@ -218,6 +230,9 @@ spec:
           resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: "1", memory: 512Mi, ephemeral-storage: 256Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 }
           env:
+            {{- if $runtimeBao }}
+            {{- include "zasp.openbao.env" (dict "root" $ "role" $worker.mode) | nindent 12 }}
+            {{- end }}
             - { name: ZASP_WORKER_MODE, value: {{ $worker.mode | quote }} }
             {{- include "zasp.postgres.transportEnv" $ | nindent 12 }}
             {{- if $root.Values.authorizationTemporal.profile }}
@@ -235,17 +250,22 @@ spec:
             - { name: ZASP_SHUTDOWN_TIMEOUT, value: "15s" }
             - { name: ZASP_AWS_REGION, value: {{ required "runtime.awsRegion is required" $root.Values.runtime.awsRegion | quote }} }
             {{- if eq $worker.kind "outbox" }}
+            {{- include "zasp.queueEncryption" $ | nindent 12 }}
             - { name: ZASP_RUNTIME_QUEUE_URL, value: {{ required "runtime.queueURL is required" $root.Values.runtime.queueURL | quote }} }
             - { name: ZASP_OUTBOX_ROLE_ARN, value: {{ required "runtime.outboxRoleArn is required" $root.Values.runtime.outboxRoleArn | quote }} }
             - { name: ZASP_OUTBOX_WEB_IDENTITY_TOKEN_FILE, value: {{ required "runtime.webIdentityTokenFile is required" $root.Values.runtime.webIdentityTokenFile | quote }} }
             {{- else if eq $worker.kind "coordinator" }}
+            {{- include "zasp.queueEncryption" $ | nindent 12 }}
             - { name: ZASP_RUNTIME_QUEUE_URL, value: {{ required "runtime.queueURL is required" $root.Values.runtime.queueURL | quote }} }
             - { name: ZASP_RUNTIME_ROLE_ARN, value: {{ required "runtime.coordinatorRoleArn is required" $root.Values.runtime.coordinatorRoleArn | quote }} }
             - { name: ZASP_RUNTIME_WEB_IDENTITY_TOKEN_FILE, value: {{ required "runtime.webIdentityTokenFile is required" $root.Values.runtime.webIdentityTokenFile | quote }} }
             {{- else }}
             - { name: ZASP_EVIDENCE_BUCKET, value: {{ required "runtime.rawBucket is required" $root.Values.runtime.rawBucket | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET_OWNER, value: {{ required "runtime.rawBucketOwner is required" $root.Values.runtime.rawBucketOwner | quote }} }
-            - { name: ZASP_EVIDENCE_KMS_KEY_ARN, value: {{ required "runtime.rawKMSKeyArn is required" $root.Values.runtime.rawKMSKeyArn | quote }} }
+            {{- include "zasp.storageEncryption" (dict "mode" $.Values.runtime.rawEncryption "key" $.Values.runtime.rawKMSKeyArn "name" "ZASP_EVIDENCE_KMS_KEY_ARN") | nindent 12 }}
+            {{- if and $readsRaw $.Values.runtime.cacheKMSKeyArn }}
+            - { name: ZASP_RUNTIME_CACHE_KMS_KEY_ARN, value: {{ $.Values.runtime.cacheKMSKeyArn | quote }} }
+            {{- end }}
             - { name: ZASP_RUNTIME_STAGE_ROLE_ARN, value: {{ required (printf "runtime.%s is required" $worker.role) (index $root.Values.runtime $worker.role) | quote }} }
             - { name: ZASP_RUNTIME_STAGE_WEB_IDENTITY_TOKEN_FILE, value: {{ required "runtime.webIdentityTokenFile is required" $root.Values.runtime.webIdentityTokenFile | quote }} }
             - { name: ZASP_RUNTIME_STAGE_VERSION, value: {{ $worker.version | quote }} }
@@ -263,6 +283,9 @@ spec:
             {{- end }}
             {{- end }}
           volumeMounts:
+            {{- if $runtimeBao }}
+            {{- include "zasp.openbao.mount" . | nindent 12 }}
+            {{- end }}
             {{- include "zasp.database.caMount" $ | nindent 12 }}
             {{- if and $root.Values.searchTLS.enabled (eq $worker.kind "index") }}
             {{- include "zasp.searchTLS.mount" . | nindent 12 }}
@@ -270,6 +293,9 @@ spec:
             - { name: database, mountPath: /var/run/secrets/{{ $worker.mount }}, readOnly: true }
             - { name: web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- if $runtimeBao }}
+        {{- include "zasp.openbao.volumes" (dict "role" $worker.mode) | nindent 8 }}
+        {{- end }}
         {{- include "zasp.database.caVolume" $ | nindent 8 }}
         {{- if and $root.Values.searchTLS.enabled (eq $worker.kind "index") }}
         {{- include "zasp.searchTLS.volume" "runtime" | nindent 8 }}

@@ -7,12 +7,13 @@ variable "test_reconciler_enabled" {
 output "test_reconciler_deployment_metadata" {
   description = "Non-secret references for the opt-in schema55 reconciler chart."
   value = var.test_reconciler_enabled ? {
-    awsRegion         = var.region
-    roleArn           = aws_iam_role.test_reconciler[0].arn
-    databaseSecretArn = aws_secretsmanager_secret.product["postgres-security-agent-worker-dsn"].arn
-    evidenceBucket    = aws_s3_bucket.red_team_evidence.bucket
-    evidenceOwner     = var.account_id
-    evidenceKMSKeyArn = aws_kms_key.red_team.arn
+    awsRegion          = var.region
+    roleArn            = aws_iam_role.test_reconciler[0].arn
+    databaseSecretArn  = aws_secretsmanager_secret.product["postgres-security-agent-worker-dsn"].arn
+    evidenceBucket     = aws_s3_bucket.red_team_evidence.bucket
+    evidenceOwner      = var.account_id
+    evidenceEncryption = var.evidence_encryption
+    evidenceKMSKeyArn  = aws_kms_key.red_team.arn
   } : null
 }
 

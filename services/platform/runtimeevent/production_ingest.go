@@ -92,6 +92,7 @@ type RawArtifact struct {
 	ContentDigest [sha256.Size]byte
 	Size          int64
 	MediaType     string
+	Encryption    string
 	KMSKeyARN     string
 }
 
@@ -428,8 +429,20 @@ func validAcceptedIngestState(state string, replayed bool) bool {
 	return state == "queued" || replayed && (state == "processing" || state == "succeeded" || state == "failed" || state == "quarantined")
 }
 
+// The v15 authority field carries the verified algorithm for SSE-S3 and
+// the exact key ARN for SSE-KMS. Never persist an empty encryption identity.
+func (a RawArtifact) encryptionIdentity() string {
+	if a.Encryption == "provider-managed" && a.KMSKeyARN == "" {
+		return "AES256"
+	}
+	if (a.Encryption == "" || a.Encryption == "aws-kms") && productionKMSKeyPattern.MatchString(a.KMSKeyARN) {
+		return a.KMSKeyARN
+	}
+	return ""
+}
+
 func validRawArtifact(value RawArtifact, scope domain.Scope, key string, digest [sha256.Size]byte, size int64) bool {
-	return value.Scope == scope && value.Key == key && value.ContentDigest == digest && value.Size == size && value.MediaType == "application/json" && len(value.Reference) >= len(key)+6 && strings.HasPrefix(value.Reference, "s3://") && strings.HasSuffix(value.Reference, "/"+key) && len(value.VersionID) >= 1 && len(value.VersionID) <= 1024 && value.KMSKeyARN != ""
+	return value.Scope == scope && value.Key == key && value.ContentDigest == digest && value.Size == size && value.MediaType == "application/json" && len(value.Reference) >= len(key)+6 && strings.HasPrefix(value.Reference, "s3://") && strings.HasSuffix(value.Reference, "/"+key) && len(value.VersionID) >= 1 && len(value.VersionID) <= 1024 && value.encryptionIdentity() != ""
 }
 
 func safeProductionReady(ctx context.Context, repository ProductionIngestRepository) (err error) {

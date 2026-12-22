@@ -14,8 +14,12 @@
 - { name: ZASP_EVENT_INGEST_RECONCILIATION_INTERVAL, value: 1s }
 - name: ZASP_EVENT_INGEST_RECONCILER_ID
   valueFrom: { fieldRef: { fieldPath: metadata.name } }
-{{- range $key := list "ZASP_DATABASE_URL" "ZASP_AWS_REGION" "ZASP_EVENT_INGEST_ROLE_ARN" "ZASP_RUNTIME_RAW_BUCKET" "ZASP_RUNTIME_RAW_BUCKET_OWNER" "ZASP_RUNTIME_RAW_KMS_KEY_ARN" }}
+{{- range $key := list "ZASP_DATABASE_URL" "ZASP_AWS_REGION" "ZASP_EVENT_INGEST_ROLE_ARN" "ZASP_RUNTIME_RAW_BUCKET" "ZASP_RUNTIME_RAW_BUCKET_OWNER" }}
 - name: {{ $key }}
   valueFrom: { secretKeyRef: { name: zasp-core-event-ingest-runtime, key: {{ $key }} } }
+{{- end }}
+{{- range $key := list "ZASP_EVIDENCE_ENCRYPTION" "ZASP_RUNTIME_RAW_KMS_KEY_ARN" }}
+- name: {{ $key }}
+  valueFrom: { secretKeyRef: { name: zasp-core-event-ingest-runtime, key: {{ $key }}, optional: true } }
 {{- end }}
 {{- end -}}

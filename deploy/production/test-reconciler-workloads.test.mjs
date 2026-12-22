@@ -29,6 +29,7 @@ async function render(values) {
     await writeFile(path.join(directory, 'Chart.yaml'), 'apiVersion: v2\nname: reconciler-test\nversion: 0.1.0\n');
     await writeFile(path.join(directory, 'templates/reconciler.yaml'), await readFile(new URL('../staging/product/templates/test-reconciler.yaml', import.meta.url)));
     await writeFile(path.join(directory, 'templates/_baseline-schema.tpl'), await readFile(new URL('../staging/product/templates/_baseline-schema.tpl', import.meta.url)));
+    await writeFile(path.join(directory, 'templates/_storage-encryption.tpl'), await readFile(new URL('../staging/product/templates/_storage-encryption.tpl', import.meta.url)));
     await writeFile(path.join(directory, 'values.json'), JSON.stringify(values));
     const { stdout } = await exec('helm', ['template', 'owned', directory, '-n', 'agentsec', '-f', path.join(directory, 'values.json')], { timeout: 20000 });
     return loadAll(stdout).filter(Boolean);
@@ -129,7 +130,7 @@ test('reconciler renders isolated credentials, fixed runtime and bounded shutdow
     DATABASE_PROVIDER: 'supabase',
     ZASP_WORKER_MODE: 'security-agent-test-reconciler', ZASP_DATABASE_AUTHORITY: 'zasp_security_agent_worker',
     ZASP_WORKER_ID: { fieldRef: { fieldPath: 'metadata.name' } }, ZASP_POLL_INTERVAL: '1s', ZASP_LEASE_DURATION: '60s', ZASP_BATCH_SIZE: '1', ZASP_SHUTDOWN_TIMEOUT: '20s',
-    ZASP_AWS_REGION: 'us-west-2', ZASP_EVIDENCE_BUCKET: v.testReconciler.evidenceBucket, ZASP_EVIDENCE_BUCKET_OWNER: '123456789012', ZASP_EVIDENCE_KMS_KEY_ARN: v.testReconciler.evidenceKMSKeyArn,
+    ZASP_AWS_REGION: 'us-west-2', ZASP_EVIDENCE_BUCKET: v.testReconciler.evidenceBucket, ZASP_EVIDENCE_BUCKET_OWNER: '123456789012', ZASP_EVIDENCE_ENCRYPTION: 'provider-managed', ZASP_EVIDENCE_KMS_KEY_ARN: v.testReconciler.evidenceKMSKeyArn,
     ZASP_TEST_RECONCILER_ROLE_ARN: v.testReconciler.roleArn, ZASP_TEST_RECONCILER_WEB_IDENTITY_TOKEN_FILE: '/var/run/secrets/eks.amazonaws.com/serviceaccount/token',
   });
   assert.equal(pod.volumes.length, 2);

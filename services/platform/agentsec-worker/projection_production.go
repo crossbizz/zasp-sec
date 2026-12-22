@@ -25,6 +25,7 @@ import (
 	"github.com/zasp-ai/zasp-sec/services/platform/inventorysearch"
 	"github.com/zasp-ai/zasp-sec/services/platform/inventorysearch/opensearchdriver"
 	"github.com/zasp-ai/zasp-sec/services/platform/localcloud"
+	"github.com/zasp-ai/zasp-sec/services/platform/openbaokv"
 )
 
 var (
@@ -125,16 +126,27 @@ func (resolver *projectionNeo4jAuthenticationResolver) ResolveNeo4jAuthenticatio
 }
 
 func (resolver *projectionNeo4jAuthenticationResolver) readBasicToken(ctx context.Context, identifier string) (neo4j.AuthToken, error) {
-	stage := "AWSCURRENT"
-	output, err := resolver.client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{SecretId: aws.String(resolver.prefix + "/neo4j/auth/" + identifier), VersionStage: &stage})
-	if err != nil || output == nil || output.SecretString != nil == (len(output.SecretBinary) > 0) {
-		return neo4j.AuthToken{}, errRuntimeUnavailable
-	}
+	name := resolver.prefix + "/neo4j/auth/" + identifier
 	var raw []byte
-	if output.SecretString != nil {
-		raw = []byte(*output.SecretString)
-	} else {
-		raw = append([]byte(nil), output.SecretBinary...)
+	switch os.Getenv("ZASP_SECRETS_PROVIDER") {
+	case openbaokv.Provider:
+		value, _, err := openbaokv.ReadApplication(ctx, os.Getenv, resolver.prefix, name, 10*time.Second)
+		if err != nil {
+			return neo4j.AuthToken{}, errRuntimeUnavailable
+		}
+		raw = value
+	case "", "aws-secrets-manager":
+		output, err := resolver.client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name), VersionStage: aws.String("AWSCURRENT")})
+		if err != nil || output == nil || output.SecretString != nil == (len(output.SecretBinary) > 0) {
+			return neo4j.AuthToken{}, errRuntimeUnavailable
+		}
+		if output.SecretString != nil {
+			raw = []byte(*output.SecretString)
+		} else {
+			raw = append([]byte(nil), output.SecretBinary...)
+		}
+	default:
+		return neo4j.AuthToken{}, errRuntimeUnavailable
 	}
 	defer clear(raw)
 	if len(raw) < 1 || len(raw) > 16384 {

@@ -80,6 +80,20 @@ test('production workload admission rejects foreign and cluster resources, inclu
   assert.throws(() => validateProductionResources(JSON.stringify(embedded)), /shared dependency/);
 });
 
+test('production admission refuses emulators, static AWS keys and endpoint overrides in hooks and workers', () => {
+  for (const change of [
+    {image:'public.ecr.aws/localstack/localstack:4.7.0'},
+    {env:[{name:'AWS_ENDPOINT_URL_SQS', value:'http://127.0.0.1:4566'}]},
+    {env:[{name:'ZASP_LOCAL_CLOUD_ENDPOINT', valueFrom:{secretKeyRef:{name:'test', key:'test'}}}]},
+    {env:[{name:'AWS_ACCESS_KEY_ID', value:'test'}]},
+  ]) {
+    const doc = workload('worker');
+    doc.spec.template.spec.initContainers = [{name:'helper', image:'registry.test/helper', ...change}];
+    assert.throws(() => validateProductionResources(app, [{manifest:JSON.stringify(doc)}]), /real AWS endpoints/);
+  }
+  assert.throws(() => validateProductionResources('apiVersion: v1\nkind: ConfigMap\nmetadata: {name: config}\ndata: {AWS_ENDPOINT_URL: http://localhost:4566}'), /real AWS endpoints/);
+});
+
 test('preserves actual evaluation resources and refuses intersecting Service, disruption and network selectors', () => {
   const stateful = workload('zasp');
   stateful.kind = 'StatefulSet';

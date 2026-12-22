@@ -1,4 +1,5 @@
 {{- if and (not (has .Values.profile (list "customer_edge" "sensor_only"))) .Values.attackLab.enabled }}
+{{- $startupBao := eq ($.Values.openbaoClients | default dict).secretsProvider "openbao" }}
 ---
 apiVersion: v1
 kind: Namespace
@@ -103,12 +104,15 @@ apiVersion: secrets-store.csi.x-k8s.io/v1
 kind: SecretProviderClass
 metadata: { name: {{ .Values.secrets.attackLabControllerProviderClassName }}, labels: { app.kubernetes.io/part-of: zasp } }
 spec:
-  provider: aws
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   secretObjects:
     - secretName: zasp-attack-lab-controller-secrets
       type: Opaque
       data: [{ objectName: postgres-dsn, key: ZASP_POSTGRES_DSN }]
   parameters:
+    {{- if $startupBao }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" .Values.secrets.attackLabControllerProviderClassName "aliases" (list "postgres-dsn" "egress-signing-key")) | nindent 4 }}
+    {{- else }}
     region: {{ .Values.attackLab.awsRegion | quote }}
     objects: |
       - objectName: {{ required "secrets.attackLabControllerPostgresDSNObjectName is required" .Values.secrets.attackLabControllerPostgresDSNObjectName | quote }}
@@ -119,34 +123,42 @@ spec:
         objectType: secretsmanager
         objectAlias: egress-signing-key
         filePermission: "0400"
+    {{- end }}
 ---
 apiVersion: secrets-store.csi.x-k8s.io/v1
 kind: SecretProviderClass
 metadata: { name: {{ .Values.secrets.attackLabOutboxProviderClassName }}, labels: { app.kubernetes.io/part-of: zasp } }
 spec:
-  provider: aws
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   secretObjects:
     - secretName: zasp-attack-lab-outbox-secrets
       type: Opaque
       data: [{ objectName: postgres-dsn, key: ZASP_POSTGRES_DSN }]
   parameters:
+    {{- if $startupBao }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" .Values.secrets.attackLabOutboxProviderClassName "aliases" (list "postgres-dsn")) | nindent 4 }}
+    {{- else }}
     region: {{ .Values.attackLab.awsRegion | quote }}
     objects: |
       - objectName: {{ required "secrets.attackLabOutboxPostgresDSNObjectName is required" .Values.secrets.attackLabOutboxPostgresDSNObjectName | quote }}
         objectType: secretsmanager
         objectAlias: postgres-dsn
         filePermission: "0400"
+    {{- end }}
 ---
 apiVersion: secrets-store.csi.x-k8s.io/v1
 kind: SecretProviderClass
 metadata: { name: {{ .Values.secrets.attackLabProxyProviderClassName }}, labels: { app.kubernetes.io/part-of: zasp } }
 spec:
-  provider: aws
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   secretObjects:
     - secretName: zasp-attack-lab-proxy-secrets
       type: Opaque
       data: [{ objectName: postgres-dsn, key: ZASP_DATABASE_URL }]
   parameters:
+    {{- if $startupBao }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" .Values.secrets.attackLabProxyProviderClassName "aliases" (list "postgres-dsn" "egress-signing-key" "tls.crt" "tls.key")) | nindent 4 }}
+    {{- else }}
     region: {{ .Values.attackLab.awsRegion | quote }}
     objects: |
       - objectName: {{ required "secrets.attackLabProxyPostgresDSNObjectName is required" .Values.secrets.attackLabProxyPostgresDSNObjectName | quote }}
@@ -165,6 +177,7 @@ spec:
         objectType: secretsmanager
         objectAlias: tls.key
         filePermission: "0400"
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -211,6 +224,7 @@ spec:
             - { name: ZASP_BATCH_SIZE, value: "8" }
             - { name: ZASP_SHUTDOWN_TIMEOUT, value: 15s }
             - { name: ZASP_AWS_REGION, value: {{ .Values.attackLab.awsRegion | quote }} }
+            {{- include "zasp.queueEncryption" $ | nindent 12 }}
             - { name: ZASP_ATTACK_LAB_QUEUE_URL, value: {{ .Values.attackLab.queueURL | quote }} }
             - { name: ZASP_OUTBOX_ROLE_ARN, value: {{ .Values.attackLab.outboxRoleArn | quote }} }
             - { name: ZASP_OUTBOX_WEB_IDENTITY_TOKEN_FILE, value: {{ .Values.attackLab.webIdentityTokenFile | quote }} }
@@ -272,10 +286,11 @@ spec:
             - { name: ZASP_BATCH_SIZE, value: "4" }
             - { name: ZASP_SHUTDOWN_TIMEOUT, value: 15s }
             - { name: ZASP_AWS_REGION, value: {{ .Values.attackLab.awsRegion | quote }} }
+            {{- include "zasp.queueEncryption" $ | nindent 12 }}
             - { name: ZASP_ATTACK_LAB_QUEUE_URL, value: {{ .Values.attackLab.queueURL | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET, value: {{ .Values.attackLab.evidenceBucket | quote }} }
             - { name: ZASP_EVIDENCE_BUCKET_OWNER, value: {{ .Values.attackLab.evidenceBucketOwner | quote }} }
-            - { name: ZASP_EVIDENCE_KMS_KEY_ARN, value: {{ .Values.attackLab.evidenceKMSKeyArn | quote }} }
+            {{- include "zasp.storageEncryption" (dict "mode" $.Values.attackLab.evidenceEncryption "key" $.Values.attackLab.evidenceKMSKeyArn) | nindent 12 }}
             - { name: ZASP_ATTACK_LAB_ROLE_ARN, value: {{ .Values.attackLab.controllerRoleArn | quote }} }
             - { name: ZASP_ATTACK_LAB_WEB_IDENTITY_TOKEN_FILE, value: {{ .Values.attackLab.webIdentityTokenFile | quote }} }
             - { name: ZASP_ATTACK_LAB_NAMESPACE, value: zasp-attack-lab }
@@ -327,7 +342,7 @@ spec:
   selector: { matchLabels: { app.kubernetes.io/name: agentsec-attack-lab-proxy } }
   template:
     metadata:
-      labels: { app.kubernetes.io/name: agentsec-attack-lab-proxy, app.kubernetes.io/part-of: zasp }
+      labels: { app.kubernetes.io/name: agentsec-attack-lab-proxy, app.kubernetes.io/part-of: zasp{{ if eq $.Values.openbaoClients.secretsProvider "openbao" }}, zasp.io/openbao-client: "true"{{ end }} }
       annotations: { zasp.io/schema-version: {{ .Values.schema.expectedVersion | quote }} }
     spec:
       serviceAccountName: {{ .Values.serviceAccounts.attackLabProxy.name }}
@@ -338,6 +353,10 @@ spec:
       topologySpreadConstraints:
         - { maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: DoNotSchedule, labelSelector: { matchLabels: { app.kubernetes.io/name: agentsec-attack-lab-proxy } } }
         - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app.kubernetes.io/name: agentsec-attack-lab-proxy } } }
+      {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+      initContainers:
+        {{- include "zasp.openbao.init" (dict "image" $.Values.global.productImages.agentsecWorker) | nindent 8 }}
+      {{- end }}
       containers:
         - name: proxy
           image: {{ required "global.productImages.agentsecWorker is required" .Values.global.productImages.agentsecWorker | quote }}
@@ -351,6 +370,9 @@ spec:
           resources: { requests: { cpu: 200m, memory: 128Mi, ephemeral-storage: 32Mi }, limits: { cpu: "1", memory: 384Mi, ephemeral-storage: 128Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 }
           env:
+            {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+            {{- include "zasp.openbao.env" (dict "root" $ "role" "attack-lab-proxy") | nindent 12 }}
+            {{- end }}
             - { name: ZASP_DATABASE_URL, valueFrom: { secretKeyRef: { name: zasp-attack-lab-proxy-secrets, key: ZASP_DATABASE_URL } } }
             - { name: ZASP_DATABASE_AUTHORITY, value: zasp_attack_lab_proxy }
             {{- include "zasp.postgres.transportEnv" $ | nindent 12 }}
@@ -365,6 +387,9 @@ spec:
             - { name: ZASP_ATTACK_LAB_PROXY_WEB_IDENTITY_TOKEN_FILE, value: {{ .Values.attackLab.webIdentityTokenFile | quote }} }
             - { name: ZASP_ATTACK_LAB_READINESS_CREDENTIAL_REFERENCE, value: {{ .Values.attackLab.readinessCredentialReference | quote }} }
           volumeMounts:
+            {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+            {{- include "zasp.openbao.mount" . | nindent 12 }}
+            {{- end }}
             {{- include "zasp.database.caMount" $ | nindent 12 }}
             - { name: attack-lab-proxy-secrets, mountPath: /var/run/secrets/zasp-attack-lab-proxy, readOnly: true }
             - { name: attack-lab-signing, mountPath: /var/run/secrets/zasp-attack-lab, readOnly: true }
@@ -374,6 +399,9 @@ spec:
             - { name: attack-lab-proxy-secrets, mountPath: /var/run/secrets/zasp-attack-lab-proxy-tls/tls.key, subPath: tls.key, readOnly: true }
             - { name: aws-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- if eq $.Values.openbaoClients.secretsProvider "openbao" }}
+        {{- include "zasp.openbao.volumes" (dict "role" "attack-lab-proxy") | nindent 8 }}
+        {{- end }}
         {{- include "zasp.database.caVolume" $ | nindent 8 }}
         - name: attack-lab-proxy-secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.secrets.attackLabProxyProviderClassName | quote }} } }

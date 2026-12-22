@@ -1,22 +1,45 @@
-# Discovery and recovery evidence encryption
+# S3 evidence and export encryption
 
-The discovery collector and recovery worker can write evidence to a versioned Amazon S3 bucket using SSE-S3. This setting applies to the platform's own evidence account. Customer discovery still runs under its existing customer credentials. Compliance exports, audit exports, private archives and runtime raw storage each retain their own encryption policy.
+Use versioned Amazon S3 for discovery evidence, recovery artifacts, runtime telemetry and receipts, security tests, compliance exports and private archives. Choose the same encryption setting for every writer and reader of a bucket. The setting controls Zasp storage. It leaves customer discovery credentials and [recovery signing](infrastructure-providers.md) independent.
 
-| Worker configuration | New objects | Pinned reads |
+| `ZASP_EVIDENCE_ENCRYPTION` | Key ARN | New objects | Pinned reads |
+| --- | --- | --- | --- |
+| `provider-managed` | Empty | SSE-S3 (`AES256`) | SSE-S3 |
+| `provider-managed` | Previous key | SSE-S3 | SSE-S3 and historical SSE-KMS versions under that exact key |
+| `aws-kms` | Required | SSE-KMS | The configured key |
+| Omitted | Empty | SSE-S3 | SSE-S3 |
+| Omitted | Present | SSE-KMS for existing deployments | The configured key |
+
+Unknown modes, malformed keys and a missing key under `aws-kms` fail validation. The S3 clients pin bucket ownership, use create-only writes and verify immutable versions, encryption metadata and SHA-256. A timed-out or conflicting write reconciles only against matching content under the requested encryption mode. An older KMS object cannot satisfy a new SSE-S3 write. The discovery cache holds only verified immutable bytes and rechecks current authorization for each scoped batch.
+
+## Settings by workload
+
+| Workload | Helm encryption setting | Key ARN environment variable |
 | --- | --- | --- |
-| Omit `ZASP_EVIDENCE_ENCRYPTION`, or set `aws-kms` | SSE-KMS with the exact `ZASP_EVIDENCE_KMS_KEY_ARN` | The same key |
-| `ZASP_EVIDENCE_ENCRYPTION=provider-managed` | SSE-S3 (`AES256`) | SSE-S3, plus historical SSE-KMS versions under the configured key ARN if supplied |
+| Discovery, recovery | `discovery.evidenceEncryption`, `recovery.evidenceEncryption` | `ZASP_EVIDENCE_KMS_KEY_ARN` |
+| Red team and security agent tests, attack lab | `redTeam.evidenceEncryption`, `attackLab.evidenceEncryption` | `ZASP_EVIDENCE_KMS_KEY_ARN` |
+| Reconcilers | `testReconciler.evidenceEncryption`, `attackLabReconciler.evidenceEncryption` | `ZASP_EVIDENCE_KMS_KEY_ARN` |
+| Runtime ingestion | `runtime.rawEncryption` | `ZASP_RUNTIME_RAW_KMS_KEY_ARN` |
+| Runtime processing stages | `runtime.rawEncryption` | `ZASP_EVIDENCE_KMS_KEY_ARN` |
+| Compliance export reader, writer and cleanup | `complianceExports.evidenceEncryption` | `ZASP_COMPLIANCE_EXPORT_KMS_KEY_ARN` |
+| [Private retention S3 backend](private-addon-worker.md) | Set the environment directly | `ZASP_PRIVATE_ADDON_RETENTION_KMS_KEY_ARN` |
 
-Both modes require the expected AWS account and region, enabled S3 versioning, create-only writes, immutable version IDs and SHA-256 verification against the streamed bytes. Unknown modes fail configuration validation. Each GET checks both the HEAD and GET encryption metadata. A timed-out or conflicting write reconciles only against the requested encryption mode and matching content. A retry that encounters an older KMS object after switching modes fails closed.
+Runtime ingestion and processing use the same bucket and key history. In the core chart, set the optional `ZASP_EVIDENCE_ENCRYPTION` and `ZASP_RUNTIME_RAW_KMS_KEY_ARN` keys on the `zasp-core-event-ingest-runtime` Secret. Restart the deployment after changing those keys. For SSE-S3 exports without a key, the API uses `ZASP_CONNECTOR_AWS_REGION` and the worker uses `ZASP_AWS_REGION`. Keep both in the bucket region.
+
+### Audit export policies
+
+Audit storage uses immutable policy revisions. The storage driver and current baseline schema accept `"kms_key_arn": ""` for SSE-S3. A nonempty ARN selects SSE-KMS for that revision. Keep historical revisions and their keys available for outstanding jobs and downloads. Missing fields, JSON null and invalid ARNs fail validation.
+
+**The legacy audit export deployment on schema versions 52–58 still requires a KMS ARN.** Its signed-off release fingerprints cover the SQL constraint and configuration function. The current baseline schema change does not activate the legacy export service or register its worker roles. Its [queue settings](audit-export-queue-encryption.md) are independent, so the queue and DLQ can use SSE-SQS.
 
 ## Deployment and cutover
 
-1. Inventory unacknowledged writes. Drain discovery and recovery jobs before changing the bucket's default. Record a known scoped object reference, version and digest for a recovery rehearsal. Confirm that any additional application using this bucket explicitly selects its required encryption.
-2. In the existing production Terraform root, set `evidence_encryption = "provider-managed"`. Review the plan for the discovery/recovery bucket before applying in your own deployment process. The plan sets the bucket default to AES256 and adds a deny for incorrectly encrypted writes by those two writer roles. Check for any independently managed bucket policy before adopting Terraform ownership. Retain the existing KMS key for historical reads. The Terraform profile also uses this key for other AWS services.
-3. Use the matching Helm settings `discovery.evidenceEncryption` and `recovery.evidenceEncryption` for the two workloads. Terraform supplies both settings. Retain each workload's previous `evidenceKMSKeyArn` to allow exact historical reads. An installation with no KMS evidence history can omit this pin when configuring the runtime directly.
-4. Confirm readiness before resuming jobs. Read the pinned historical object and validate its digest. Write a new test artifact, record its immutable version, and verify that a pinned HEAD and GET return AES256 and the expected SHA-256. Run a recovery rehearsal using artifacts from both generations. Evidence signing is configured separately.
+1. Drain pending writes and export reconciliation. Record scoped object references, immutable versions and digests from each affected bucket. Keep the original KMS keys and access policies for all retained versions.
+2. Run `agentsec-migrate ensure-baseline` on baseline installations before writing SSE-S3 runtime data. Review the Terraform plan for `evidence_encryption = "provider-managed"`. Verify versioning, AES256 defaults, bucket policies and permissions on every affected bucket. Review other AWS services using the same keys before retiring any key.
+3. Configure matching Helm settings on all readers and writers. Retain a previous key ARN as a historical read pin when needed. Readiness checks for a pinned historical key still need `kms:DescribeKey`, and version reads require `kms:Decrypt`. Installations with no KMS history can omit those pins.
+4. Confirm readiness, retrieve each saved version and compare its digest. Write a new test artifact. Check that HEAD and GET for the returned version report AES256 with no KMS key and the expected SHA-256. Rehearse recovery across both generations before resuming jobs.
 
-Before the first SSE-S3 write, restore the original bucket default and Helm settings to roll back. After SSE-S3 writes exist, preserve the mixed-history reader and keep its historical KMS key accessible. A KMS-only binary rejects SSE-S3 versions. Returning to that binary requires a separately validated evidence migration and signed reference update. Re-encrypting an object creates a new S3 version and cannot preserve a previously signed version ID.
+Before the first SSE-S3 write, restore the original bucket default and Helm settings to roll back. Once SSE-S3 objects exist, preserve a reader that accepts both generations. A KMS-only binary rejects SSE-S3 versions. Re-encrypting objects creates new S3 versions, so a migration must also update and verify all signed references.
 
 SSE-S3 avoids application KMS encryption requests for new evidence. Select SSE-KMS where customer-managed key policy, revocation or audit requirements demand it. Keep version storage, retrieval, lifecycle and cross-region transfer charges in the cost estimate. [Amazon S3 encryption](https://docs.aws.amazon.com/AmazonS3/latest/userguide/specifying-s3-encryption.html) · [S3 Bucket Keys and historical encryption contexts](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-key.html)
 

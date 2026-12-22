@@ -60,12 +60,23 @@ func (f *privateS3Fixture) GetObject(ctx context.Context, in *s3.GetObjectInput,
 	return f.fakeS3.GetObject(ctx, in, o...)
 }
 func TestS3PrivateArchivesPinStorageEncryptionAndDeletion(t *testing.T) {
+	kms := validConfig()
+	managed := kms
+	managed.KMSKeyARN = ""
+	t.Run("SSE-KMS", func(t *testing.T) {
+		testPrivateArchiveLifecycle(t, kms, types.ServerSideEncryptionAwsKms)
+	})
+	t.Run("SSE-S3", func(t *testing.T) {
+		testPrivateArchiveLifecycle(t, managed, types.ServerSideEncryptionAes256)
+	})
+}
+
+func testPrivateArchiveLifecycle(t *testing.T, cfg Config, algorithm types.ServerSideEncryption) {
 	ctx := context.Background()
 	obj := fixtureObject(t)
 	scope := strings.Join([]string{obj.OrganizationID().String(), obj.WorkspaceID().String(), obj.EnvironmentID().String()}, "/")
 	sum := sha256.Sum256(obj.Body)
 	b := privatearchive.Binding{Scope: scope, Grant: obj.Reference.ArtifactID().String(), Digest: "sha256:" + hex.EncodeToString(sum[:]), Size: int64(len(obj.Body)), Deadline: time.Now().Add(time.Hour).Unix()}
-	cfg := validConfig()
 	cfg.MaximumBytes = privatearchive.MaxBytes
 	f := &privateS3Fixture{versioning: types.BucketVersioningStatusSuspended}
 	if _, e := NewPrivateArchives(ctx, f, cfg, scope); e == nil {
@@ -85,7 +96,7 @@ func TestS3PrivateArchivesPinStorageEncryptionAndDeletion(t *testing.T) {
 		t.Fatal("uncertified bytes written")
 	}
 	v, e := s.Put(ctx, b, obj.Body)
-	if e != nil || v == "" || f.put.key != b.Key() || f.put.kmsKey != cfg.KMSKeyARN || f.put.owner != cfg.ExpectedBucketOwner || f.put.ifNoneMatch != "*" {
+	if e != nil || v == "" || f.stored == nil || f.stored.algorithm != algorithm || f.put.key != b.Key() || f.put.kmsKey != cfg.KMSKeyARN || f.put.owner != cfg.ExpectedBucketOwner || f.put.ifNoneMatch != "*" {
 		t.Fatal("unverified scoped encrypted object", e)
 	}
 	if got, present, e := s.Lookup(ctx, b); e != nil || !present || got != v || f.listedKey != b.Key() {

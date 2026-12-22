@@ -99,6 +99,14 @@ func TestComplianceRuntimeConfiguration(t *testing.T) {
 		if _, err := loadWorkerRuntimeConfig(mapLookup(env)); err != nil {
 			t.Fatalf("dedicated mode rejected: %v", err)
 		}
+		for _, mode := range []string{"", "provider-managed", "aws-kms", "none"} {
+			candidate := cloneStringMap(env)
+			delete(candidate, "ZASP_COMPLIANCE_EXPORT_KMS_KEY_ARN")
+			candidate["ZASP_EVIDENCE_ENCRYPTION"] = mode
+			if _, err := loadWorkerRuntimeConfig(mapLookup(candidate)); (err == nil) != (mode == "" || mode == "provider-managed") {
+				t.Fatalf("mode=%q cleanup=%v keyless export: %v", mode, cleanup, err)
+			}
+		}
 		for _, login := range []string{"zasp_svc_compliance_worker", "zasp_svc_compliance_cleanup", "zasp_svc_api", "zasp_operator", "zasp_compliance_worker", "zasp_compliance_cleanup", "zasp_svc_compliance_worker_extra"} {
 			candidate := cloneStringMap(env)
 			want := !cleanup && login == "zasp_svc_compliance_worker" || cleanup && login == "zasp_svc_compliance_cleanup"

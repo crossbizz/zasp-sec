@@ -4,7 +4,6 @@ import (
 	"context"
 	"github.com/zasp-ai/zasp-sec/services/platform/runtimepath"
 	"reflect"
-	"strings"
 	"sync"
 	"time"
 
@@ -142,7 +141,7 @@ func (r *existingTestProductionRuntime) Close() error {
 
 func validExistingTestRuntimeAuthority(c workerRuntimeConfig) bool {
 	role := discoveryAWSRolePattern.FindStringSubmatch(c.TestReconcilerRoleARN)
-	if len(role) != 2 || role[1] != c.EvidenceOwner || !workerRegionPattern.MatchString(c.AWSRegion) || !workerAccountPattern.MatchString(c.EvidenceOwner) || !workerBucketPattern.MatchString(c.EvidenceBucket) || !workerKMSPattern.MatchString(c.EvidenceKMSKeyARN) || !strings.HasPrefix(c.EvidenceKMSKeyARN, "arn:aws:kms:"+c.AWSRegion+":"+c.EvidenceOwner+":key/") || c.TestReconcilerTokenFile != runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") || c.LeaseDuration != time.Minute || c.BatchSize != 1 {
+	if len(role) != 2 || role[1] != c.EvidenceOwner || !workerRegionPattern.MatchString(c.AWSRegion) || !workerAccountPattern.MatchString(c.EvidenceOwner) || !workerBucketPattern.MatchString(c.EvidenceBucket) || !validEvidenceEncryptionAuthority(c.EvidenceEncryption, c.EvidenceKMSKeyARN, c.AWSRegion, c.EvidenceOwner) || c.TestReconcilerTokenFile != runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") || c.LeaseDuration != time.Minute || c.BatchSize != 1 {
 		return false
 	}
 	// This mode has a closed configuration surface. New shared config fields
@@ -150,7 +149,7 @@ func validExistingTestRuntimeAuthority(c workerRuntimeConfig) bool {
 	allowed := workerRuntimeConfig{
 		Mode: c.Mode, PostgresDSN: c.PostgresDSN, DatabaseAuthority: c.DatabaseAuthority, WorkerID: c.WorkerID,
 		PollInterval: c.PollInterval, LeaseDuration: c.LeaseDuration, BatchSize: c.BatchSize, ShutdownTimeout: c.ShutdownTimeout,
-		AWSRegion: c.AWSRegion, EvidenceBucket: c.EvidenceBucket, EvidenceOwner: c.EvidenceOwner, EvidenceKMSKeyARN: c.EvidenceKMSKeyARN,
+		AWSRegion: c.AWSRegion, EvidenceBucket: c.EvidenceBucket, EvidenceOwner: c.EvidenceOwner, EvidenceKMSKeyARN: c.EvidenceKMSKeyARN, EvidenceEncryption: c.EvidenceEncryption,
 		TestReconcilerRoleARN: c.TestReconcilerRoleARN, TestReconcilerTokenFile: c.TestReconcilerTokenFile,
 	}
 	return reflect.DeepEqual(c, allowed)

@@ -98,6 +98,11 @@ override_resource {
 
 run "audit_export_secret_metadata_and_access" {
   command = plan
+  variables {
+    evidence_encryption           = "aws-kms"
+    queue_encryption              = "aws-kms"
+    audit_export_queue_encryption = "aws-kms"
+  }
   assert {
     condition     = toset(keys(output.audit_export_deployment_metadata)) == toset(["role_arns", "secret_arns", "database_principals", "queue_url", "queue_encryption", "bucket", "expected_bucket_owner", "kms_key_arn", "web_identity_token_file"])
     error_message = "Deployment output must contain only the exact non-secret identifiers needed to configure export workloads."
@@ -183,6 +188,11 @@ run "audit_export_rejects_existing_distinct_principal" {
 
 run "audit_export_roles_have_exact_authority" {
   command = plan
+  variables {
+    evidence_encryption           = "aws-kms"
+    queue_encryption              = "aws-kms"
+    audit_export_queue_encryption = "aws-kms"
+  }
   assert {
     condition     = alltrue([for rule in aws_s3_bucket_server_side_encryption_configuration.evidence.rule : rule.bucket_key_enabled])
     error_message = "Export bucket-ARN KMS context requires the existing S3 Bucket Keys configuration."
@@ -211,10 +221,10 @@ run "audit_export_roles_have_exact_authority" {
             "s3:x-amz-server-side-encryption"                = "aws:kms"
             "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.staging.arn
           } })
-          ExportBucketKey = jsonencode({ StringEquals = {
-            "kms:ViaService"                   = "s3.${var.region}.amazonaws.com"
-            "kms:EncryptionContext:aws:s3:arn" = aws_s3_bucket.evidence.arn
-          } })
+          ExportBucketKey = jsonencode({
+            StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" }
+            StringLike   = { "kms:EncryptionContext:aws:s3:arn" = [aws_s3_bucket.evidence.arn, "${aws_s3_bucket.evidence.arn}/organizations/*/workspaces/*/environments/*/exports/*"] }
+          })
           ExportQueueKey = jsonencode({ StringEquals = {
             "kms:ViaService"                    = "sqs.${var.region}.amazonaws.com"
             "kms:EncryptionContext:aws:sqs:arn" = aws_sqs_queue.work["audit-exports"].arn
@@ -260,6 +270,11 @@ run "audit_export_roles_have_exact_authority" {
 
 run "audit_export_queue_is_dedicated_and_bounded" {
   command = plan
+  variables {
+    evidence_encryption           = "aws-kms"
+    queue_encryption              = "aws-kms"
+    audit_export_queue_encryption = "aws-kms"
+  }
   assert {
     condition = { for name, contract in local.queue_contract : name => contract if name != "audit-exports" } == {
       tests                 = { visibility = 900, max_receive = 5, schema = "agentsec.tests.v1" }
@@ -294,6 +309,9 @@ run "audit_export_queue_is_dedicated_and_bounded" {
 }
 
 run "all_work_and_dead_letter_queues_keep_customer_keys" {
+  variables {
+    queue_encryption = "aws-kms"
+  }
   command = plan
   assert {
     condition = alltrue([
@@ -310,7 +328,7 @@ run "all_work_and_dead_letter_queues_keep_customer_keys" {
         audit-exports         = "arn:aws:kms:us-west-2:000000000000:key/11111111-1111-4111-8111-111111111111"
       }
     ])
-    error_message = "All 16 work/DLQ instances must retain their explicit customer KMS keys, including separate red-team and attack-lab authority."
+    error_message = "All 18 work/DLQ instances must retain their explicit customer KMS keys, including separate red-team and attack-lab authority."
   }
 }
 
@@ -401,7 +419,7 @@ run "session_search_exact_method_path_authority" {
 run "discovery_recovery_evidence_encryption" {
   command = plan
   variables {
-    evidence_encryption = "provider-managed"
+    compliance_exports_enabled = true
   }
 
   override_resource {
@@ -424,7 +442,47 @@ run "discovery_recovery_evidence_encryption" {
     error_message = "Only the discovery and recovery evidence writers should be bound to SSE-S3."
   }
   assert {
-    condition     = toset(keys(aws_iam_role_policy.evidence_historical_reads)) == toset(["discovery", "backup", "restore"]) && one(one(aws_s3_bucket_server_side_encryption_configuration.runtime_raw.rule).apply_server_side_encryption_by_default).sse_algorithm == "aws:kms"
-    error_message = "Historical permissions must remain scoped and runtime raw evidence must retain KMS."
+    condition     = toset(keys(aws_iam_role_policy.evidence_historical_reads)) == toset(["discovery", "backup", "restore"])
+    error_message = "Historical reads must remain scoped."
+  }
+  assert {
+    condition = alltrue([for bucket in [
+      aws_s3_bucket_server_side_encryption_configuration.evidence,
+      aws_s3_bucket_server_side_encryption_configuration.red_team_evidence,
+      aws_s3_bucket_server_side_encryption_configuration.attack_lab_evidence,
+      aws_s3_bucket_server_side_encryption_configuration.runtime_raw,
+      aws_s3_bucket_server_side_encryption_configuration.compliance_exports[0]
+      ] : one(one(bucket.rule).apply_server_side_encryption_by_default).sse_algorithm == "AES256" && !one(bucket.rule).bucket_key_enabled
+    ])
+    error_message = "Every worker bucket must default to SSE-S3."
+  }
+  assert {
+    condition = alltrue([for queue in concat(values(aws_sqs_queue.work), values(aws_sqs_queue.dead_letter)) :
+      queue.sqs_managed_sse_enabled && queue.kms_master_key_id == null
+    ])
+    error_message = "Every job queue and DLQ must default to SSE-SQS without a second encryption provider."
+  }
+  assert {
+    condition = alltrue([for policy in [aws_iam_role_policy.audit_exports["writer"].policy, aws_iam_role_policy.compliance_exports["writer"].policy] :
+      one([for s in jsondecode(policy).Statement : s.Condition.StringEquals if s.Sid == "WriteEncryptedExports"]) == { "s3:x-amz-server-side-encryption" = "AES256" }
+    ])
+    error_message = "Export writers must only be authorized for AES256."
+  }
+}
+
+run "optional_runtime_cache_key_is_limited_to_sensor_readers" {
+  command = plan
+  variables {
+    runtime_cache_kms_key_arn = "arn:aws:kms:us-west-2:000000000000:key/44444444-4444-4444-8444-444444444444"
+  }
+  assert {
+    condition = alltrue([for name, policy in aws_iam_role_policy.runtime :
+      jsonencode([for statement in jsondecode(policy.policy).Statement : statement if statement.Resource == var.runtime_cache_kms_key_arn]) ==
+      jsonencode(contains(["archive", "index", "correlation", "projection"], name) ? [{
+        Effect    = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = var.runtime_cache_kms_key_arn
+        Condition = { StringEquals = { "kms:EncryptionContext:purpose" = "zasp-runtime-cache-v1" } }
+      }] : [])
+    ])
+    error_message = "Only the four runtime roles serving the five raw readers may wrap cache keys, with the required purpose."
   }
 }

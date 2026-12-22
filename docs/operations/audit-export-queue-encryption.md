@@ -1,20 +1,20 @@
-# Audit export queue encryption
+# Job queue encryption
 
-The audit export publisher and consumer share one SQS work queue and its dead-letter queue (DLQ). Terraform in `deploy/staging` defaults both queues to the existing customer-managed KMS key. For SQS-owned encryption, set `audit_export_queue_encryption = "provider-managed"` in the Terraform inputs and set `auditExports.queueEncryption: provider-managed` in Helm. The chart passes `ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION` to both audit export workers. These settings affect only this queue pair.
+Terraform in `deploy/staging` and the production Helm chart default to SSE-SQS. Set `queue_encryption` and Helm `global.queueEncryption` together. The worker setting is `ZASP_QUEUE_ENCRYPTION`. Use `audit_export_queue_encryption`, Helm `auditExports.queueEncryption` and `ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION` for an independent audit pair. Workers inherit the global selector when the audit variable is absent. Old binaries or deployments without either selector may only check the queue ARN and redrive policy.
 
-| Terraform | Optional Helm selection | Effect |
-| --- | --- | --- |
-| `aws-kms` (default) | omitted | Existing releases keep their existing queue, redrive and identity checks. |
-| `aws-kms` | `aws-kms` | Also check that both queues report a KMS key ARN in the queue's account and region. Terraform pins the specific key. |
-| `provider-managed` | `provider-managed` | Check that both queues report SQS-owned encryption and no KMS key ID. |
+| Work queue | Maximum receives before redrive |
+| --- | --- |
+| `agentsec-discovery-jobs`, `agentsec-runtime-events`, `agentsec-red-team-tests`, `agentsec-attack-lab-jobs` | 5 |
+| `agentsec-audit-exports` | 20 |
+| `agentsec-recovery-backup-jobs`, `agentsec-recovery-restore-jobs` | 100 |
 
-Install the updated IAM policies before enabling an explicit Helm selection. Each role needs read-only queue attributes on its own DLQ. A mismatch or unavailable probe makes the worker unready before publishing or processing. The S3 evidence bucket, export files, and signing keys retain their own encryption settings. SQS-owned keys avoid customer KMS requests for new queue messages.
+Each queue has a corresponding `-dlq` in the same account and region. The `provider-managed` selection requires `SqsManagedSseEnabled=true` and no KMS key ID on both queues. With `aws-kms`, both queues must identify customer key ARNs in that account and region. Terraform pins the key. Grant `sqs:GetQueueAttributes` on both before updating workers. Preserve existing least-privilege send, receive, visibility and delete permissions.
 
 ## Changing an existing queue
 
 1. Record the work queue and DLQ URLs, KMS key ARN, current settings, outstanding outbox records, and message counts. Pause publishing and processing before changing encryption, and allow in-flight work to settle. Use the normal outbox and redrive procedures for unresolved work.
 2. Review the Terraform plan. Apply the change only if it updates the existing queues in place and preserves the original key and decryption grant. SQS does not re-encrypt old messages when the queue encryption setting changes. Keep the old key enabled and available through the longest DLQ/redrive window and any operator-held recovery backlog.
-3. Set the matching Helm selection, restart both workloads, and verify readiness. Check both queue attributes independently. Confirm a new audit export completes and an outstanding export can still complete. Resume publishing and monitor backlog and DLQ depth.
+3. Set the matching Helm selection, restart both workloads, and verify readiness. Check both queue attributes independently. Confirm a new job completes and an outstanding job can still complete. Resume publishing and monitor backlog and DLQ depth.
 4. For rollback, restore the Terraform KMS setting and its publisher data-key permission, then the matching Helm selection. Preserve messages and the original keys. Mismatched selections can briefly hold processing during rollout.
 
 ## Cloudflare Queues

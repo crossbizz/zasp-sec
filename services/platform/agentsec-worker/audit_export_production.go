@@ -303,12 +303,7 @@ func newAuditExportProductionClients(config workerRuntimeConfig) (*auditExportPr
 	base.Credentials = credentials
 	result := &auditExportProductionClients{credentials: credentials, queue: sqs.NewFromConfig(base), identity: sts.NewFromConfig(base), artifacts: make(map[string]s3driver.API, len(config.AuditExports.Policies)), transport: transport}
 	for _, policy := range config.AuditExports.Policies {
-		parts := strings.Split(policy.KMSKeyARN, ":")
-		if len(parts) != 6 {
-			transport.CloseIdleConnections()
-			return nil, errRuntimeUnavailable
-		}
-		storageRegion, err := platformconfig.ParseAWSRegion(parts[3])
+		storageRegion, err := s3driver.ExportRegion(policy.KMSKeyARN, config.AWSRegion)
 		if err != nil {
 			transport.CloseIdleConnections()
 			return nil, errRuntimeUnavailable
@@ -347,18 +342,8 @@ func readyAuditExportProductionQueue(ctx context.Context, config workerRuntimeCo
 	if json.Unmarshal(raw, &redrive) != nil || redrive.Target != arn+"-dlq" || string(redrive.Count) != "20" && string(redrive.Count) != `"20"` {
 		return errRuntimeUnavailable
 	}
-	// Existing releases omitted the selector. Only an explicit encryption profile
-	// adds DLQ readiness and the corresponding read-only permission.
-	if mode := config.AuditExports.QueueEncryption; mode != "" {
-		for _, suffix := range []string{"", "-dlq"} {
-			probe, err := queue.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
-				QueueUrl:       aws.String(config.AuditExports.QueueURL + suffix),
-				AttributeNames: []sqstypes.QueueAttributeName{sqstypes.QueueAttributeNameQueueArn, sqstypes.QueueAttributeNameSqsManagedSseEnabled, sqstypes.QueueAttributeNameKmsMasterKeyId},
-			}, func(options *sqs.Options) { options.Retryer = aws.NopRetryer{} })
-			if err != nil || probe == nil || ctx.Err() != nil || !auditQueueEncryptionMatches(mode, arn+suffix, probe.Attributes) {
-				return errRuntimeUnavailable
-			}
-		}
+	if err := verifyQueueEncryption(ctx, queue, config.AuditExports.QueueURL, arn, config.AuditExports.QueueEncryption); err != nil {
+		return err
 	}
 	caller, err := identity.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{}, func(options *sts.Options) { options.Retryer = aws.NopRetryer{} })
 	roleName := role[strings.LastIndex(role, "/")+1:]
@@ -399,7 +384,10 @@ func loadAuditExportWorkerConfiguration(getenv func(string) string, mode workerM
 		}
 		return nil, nil
 	}
-	if !validAuditQueueEncryption(config.QueueEncryption) {
+	if config.QueueEncryption == "" {
+		config.QueueEncryption = getenv("ZASP_QUEUE_ENCRYPTION")
+	}
+	if !validQueueEncryption(config.QueueEncryption) {
 		return nil, errors.New("ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION must be aws-kms or provider-managed")
 	}
 	if reader != "" || cursor != "" {
@@ -422,7 +410,7 @@ func validAuditExportWorkerConfiguration(config workerRuntimeConfig) bool {
 		return config.AuditExports == nil
 	}
 	exports := config.AuditExports
-	if exports == nil || !validAuditQueueEncryption(exports.QueueEncryption) || config.LeaseDuration < 60*time.Second || config.LeaseDuration > 300*time.Second || config.BatchSize < 1 || config.BatchSize > 10 || config.ProviderTimeout < time.Second || config.ProviderTimeout > 30*time.Second || exports.TokenFile != runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") || !workerRegionPattern.MatchString(config.AWSRegion) {
+	if exports == nil || !validQueueEncryption(exports.QueueEncryption) || config.LeaseDuration < 60*time.Second || config.LeaseDuration > 300*time.Second || config.BatchSize < 1 || config.BatchSize > 10 || config.ProviderTimeout < time.Second || config.ProviderTimeout > 30*time.Second || exports.TokenFile != runtimepath.Fixed("/var/run/secrets/eks.amazonaws.com/serviceaccount/token") || !workerRegionPattern.MatchString(config.AWSRegion) {
 		return false
 	}
 	// Registered LOGIN identity is deliberately distinct from the fixed NOLOGIN

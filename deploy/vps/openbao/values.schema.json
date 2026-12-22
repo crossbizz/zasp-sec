@@ -9,6 +9,18 @@
     "storageClass": {"type":"string"},
     "storageSize": {"type":"string","minLength":1},
     "clientNamespace": {"type":"string","minLength":1},
+    "csi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["namespace", "podLabels", "reviewerServiceAccount", "apiServerCIDR", "apiServerPort"],
+      "properties": {
+        "namespace": {"type":"string","pattern":"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$","maxLength":63},
+        "podLabels": {"type":"object","minProperties":1,"additionalProperties":{"type":"string","minLength":1}},
+        "reviewerServiceAccount": {"type":"string","pattern":"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$","maxLength":63},
+        "apiServerCIDR": {"type":"string","pattern":"^([0-9]{1,3}[.]){3}[0-9]{1,3}/32$"},
+        "apiServerPort": {"type":"integer","minimum":1,"maximum":65535}
+      }
+    },
     "clientPodLabels": {"type":"object","minProperties":1,"additionalProperties":{"type":"string","minLength":1}}
   }
 }

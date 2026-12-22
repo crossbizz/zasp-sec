@@ -69,7 +69,8 @@ func (processor *runtimeSessionSearchProcessor) process(ctx context.Context, lea
 	defer stopHeartbeat()
 	done := make(chan error, 1)
 	go processor.keepLease(heartbeatCtx, cancel, lease, token, done)
-	ids, executeErr := callRuntimeSessionSearchWork(processor.config.Executor, workCtx, lease)
+	readCtx := context.WithValue(workCtx, runtimeArchiveLeaseKey{}, runtimeArchiveCredentials{worker: processor.config.WorkerID, token: token, session: true})
+	ids, executeErr := callRuntimeSessionSearchWork(processor.config.Executor, readCtx, lease)
 	stopHeartbeat()
 	var heartbeatErr error
 	select {

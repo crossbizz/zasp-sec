@@ -1,7 +1,7 @@
 import { attackLabReconcilerMigrationCommand } from "./attack-lab-reconciler-rollout.mjs";
 import { complianceExportMigrationCommand } from "./compliance-export-rollout.mjs";
 import { isDeepStrictEqual } from "node:util";
-import { load } from "js-yaml";
+import { credentialInitCount, startupObjects, validateStartupDSN } from "./openbao-resources.mjs";
 import { validAuditExportCIDRs, validateAuditExportNetwork } from "./audit-export-network.mjs";
 import { validateAuditExportOperations } from "./audit-export-operations.mjs";
 import { validateAPIStartup } from "./api-startup.mjs";
@@ -71,9 +71,9 @@ function one(resources, kind, name) {
   requireValue(rows.length === 1);
   return rows[0];
 }
-function workload(resource) {
+function workload(resource, clients) {
   const pod = resource.spec?.template?.spec;
-  requireValue(pod && Array.isArray(pod.containers) && pod.containers.length === 1 && !pod.initContainers?.length && !pod.ephemeralContainers?.length);
+  requireValue(pod && Array.isArray(pod.containers) && pod.containers.length === 1 && (pod.initContainers?.length ?? 0) === (clients ? credentialInitCount(pod, clients, "api") : 0) && !pod.ephemeralContainers?.length);
   return [pod, pod.containers[0]];
 }
 function envMap(container) {
@@ -100,11 +100,9 @@ function expectEnvironment(container, expected, exact = false) {
   }
   return map;
 }
-function objects(provider) {
-  requireValue(provider.spec?.provider === "aws" && typeof provider.spec?.parameters?.objects === "string");
-  let entries;
-  try { entries = load(provider.spec.parameters.objects); } catch { requireValue(false); }
-  requireValue(Array.isArray(entries));
+function objects(provider, clients) {
+  const entries = startupObjects(provider, clients);
+  if (clients?.secretsProvider === "openbao") return entries;
   const names = new Set();
   for (const entry of entries) {
     requireValue(typeof entry?.objectAlias === "string" && !names.has(entry.objectAlias));
@@ -123,7 +121,7 @@ function strings(value) {
   return Object.values(value).flatMap(strings);
 }
 
-export function validateAuditExportResources(resources, expected, schemaVersion = 52, complianceExports, attackLabReconciler, database) {
+export function validateAuditExportResources(resources, expected, schemaVersion = 52, complianceExports, attackLabReconciler, database, clients) {
   requireValue(Array.isArray(resources));
   const marker = /ZASP_AUDIT_EXPORT_|zasp_audit_export|audit-export/;
   if (expected === undefined) {
@@ -159,7 +157,7 @@ export function validateAuditExportResources(resources, expected, schemaVersion 
       ZASP_WORKER_ID: { fieldRef: { fieldPath: "metadata.name" } }, ZASP_AWS_REGION: expected.awsRegion,
       ZASP_POLL_INTERVAL: "1s", ZASP_LEASE_DURATION: "300s", ZASP_BATCH_SIZE: "1", ZASP_SHUTDOWN_TIMEOUT: "20s", ZASP_PROVIDER_TIMEOUT: "5s",
       ZASP_AUDIT_EXPORT_QUEUE_URL: expected.queueURL, ZASP_AUDIT_EXPORT_WEB_IDENTITY_TOKEN_FILE: `${tokenPath}/token`,
-      ...(expected.queueEncryption ? { ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION: expected.queueEncryption } : {}),
+      ZASP_AUDIT_EXPORT_QUEUE_ENCRYPTION: expected.queueEncryption ?? "provider-managed",
       ...(index === 0 ? { ZASP_AUDIT_EXPORT_WRITER_ROLE_ARN: role, ZASP_AUDIT_EXPORT_POLICIES_JSON: expected.policies } : { ZASP_AUDIT_EXPORT_PUBLISHER_ROLE_ARN: role }),
     }, true);
     equal(c.volumeMounts, [...databaseWorker.volumeMounts, mount("database", "/var/run/secrets/zasp-export"), mount("identity", tokenPath)]);
@@ -168,11 +166,10 @@ export function validateAuditExportResources(resources, expected, schemaVersion 
     equal(c.ports, [{ name: "internal", containerPort: 8081 }]);
     for (const [probe, path] of [["startupProbe", "/healthz"], ["readinessProbe", "/readyz"], ["livenessProbe", "/healthz"]]) requireValue(c[probe]?.httpGet?.path === path && c[probe]?.httpGet?.port === "internal" && c[probe].timeoutSeconds > 0 && c[probe].timeoutSeconds <= 5);
     requireValue(serviceAccount.automountServiceAccountToken === false && serviceAccount.metadata.annotations?.["eks.amazonaws.com/role-arn"] === role);
-    equal(objects(provider), [{ objectName: secret, objectType: "secretsmanager", objectAlias: "postgres-dsn" }]);
-    requireValue(provider.spec.parameters.region === expected.awsRegion && provider.spec.secretObjects === undefined);
+    validateStartupDSN(provider, expected.awsRegion, secret, clients);
   }
   const api = one(resources, "Deployment", "agentsec-api");
-  const [apiPod, apiContainer] = workload(api);
+  const [apiPod, apiContainer] = workload(api, clients);
   trusted.add(api);
   expectEnvironment(apiContainer, { ZASP_AUDIT_EXPORT_POLICIES_JSON: expected.policies, ZASP_AUDIT_EXPORT_READER_ROLE_ARN: expected.readerRoleArn, ZASP_AUDIT_EXPORT_WEB_IDENTITY_TOKEN_FILE: `${tokenPath}/token` });
   const apiEnv = envMap(apiContainer);
@@ -187,8 +184,13 @@ export function validateAuditExportResources(resources, expected, schemaVersion 
   for (const expectedMount of [mount("runtime-secrets", "/var/run/secrets/zasp"), mount("connector-web-identity", tokenPath)]) equal(apiContainer.volumeMounts?.filter(m => m.name === expectedMount.name), [expectedMount]);
   const apiProvider = one(resources, "SecretProviderClass", providerName);
   trusted.add(apiProvider);
-  equal(objects(apiProvider).filter(o => o.objectAlias === cursorAlias || o.objectName === expected.cursorSecretArn), [{ objectName: expected.cursorSecretArn, objectType: "secretsmanager", objectAlias: cursorAlias }]);
-  requireValue(apiProvider.spec.parameters.region === expected.awsRegion);
+  const entries = objects(apiProvider, clients);
+  if (clients?.secretsProvider === "openbao") {
+    requireValue(entries.filter(e => e.objectName === cursorAlias).length === 1);
+  } else {
+    equal(entries.filter(o => o.objectAlias === cursorAlias || o.objectName === expected.cursorSecretArn), [{ objectName: expected.cursorSecretArn, objectType: "secretsmanager", objectAlias: cursorAlias }]);
+    requireValue(apiProvider.spec.parameters.region === expected.awsRegion);
+  }
 
   const migration = one(resources, "Job", `agentsec-schema-v${schemaVersion}`);
   trusted.add(migration);
@@ -208,10 +210,11 @@ export function validateAuditExportResources(resources, expected, schemaVersion 
 
   // Export secrets stay CSI-only. Unrelated resources cannot acquire export settings,
   // roles, secret references or mounted copies through sidecars or nested pod specs.
+  const bao = clients?.secretsProvider === "openbao";
   const privateValues = [expected.workerDSNSecretArn, expected.outboxDSNSecretArn, expected.cursorSecretArn, expected.writerRoleArn, expected.publisherRoleArn, expected.readerRoleArn, providerName];
   for (const r of resources) {
     if (r.kind === "SecretProviderClass") {
-      const entries = objects(r);
+      const entries = objects(r, clients);
       requireValue(!marker.test(JSON.stringify(r.spec.secretObjects ?? [])));
       if (r === apiProvider) {
         requireValue(!entries.some(e => [expected.workerDSNSecretArn, expected.outboxDSNSecretArn].includes(e.objectName)));
@@ -226,10 +229,10 @@ export function validateAuditExportResources(resources, expected, schemaVersion 
   // Count exact typed references as well as the environment names. This prevents
   // an otherwise trusted API pod from gaining a writer identity under an alias.
   const values = resources.flatMap(strings);
-  for (const r of resources.filter(r => r.kind === "SecretProviderClass")) values.push(...strings(objects(r)));
+  for (const r of resources.filter(r => r.kind === "SecretProviderClass")) values.push(...strings(objects(r, clients)));
   for (const [value, count] of [
     [expected.writerRoleArn, 2], [expected.publisherRoleArn, 2], [expected.readerRoleArn, 1],
-    [expected.workerDSNSecretArn, 1], [expected.outboxDSNSecretArn, 1], [expected.cursorSecretArn, 1],
-    ...workerNames.map(name => [`${name}-secrets`, 2]),
+    [expected.workerDSNSecretArn, bao ? 0 : 1], [expected.outboxDSNSecretArn, bao ? 0 : 1], [expected.cursorSecretArn, bao ? 0 : 1],
+    ...workerNames.map(name => [`${name}-secrets`, bao ? 3 : 2]),
   ]) equal(values.filter(actual => actual === value).length, count);
 }

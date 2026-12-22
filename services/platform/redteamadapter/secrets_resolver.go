@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
+	"github.com/zasp-ai/zasp-sec/services/platform/openbaokv"
 )
 
 type SecretsAPI interface {
@@ -38,8 +40,21 @@ func (resolver *SecretsCredentialResolver) ResolveTargetCredential(ctx context.C
 	}
 	bounded, cancel := context.WithTimeout(ctx, resolver.timeout)
 	defer cancel()
-	stage := "AWSCURRENT"
-	output, err := resolver.client.GetSecretValue(bounded, &secretsmanager.GetSecretValueInput{SecretId: aws.String(resolver.prefix + "/" + identifier), VersionStage: &stage}, func(options *secretsmanager.Options) { options.Retryer = aws.NopRetryer{} })
+	name := resolver.prefix + "/" + identifier
+	var output *secretsmanager.GetSecretValueOutput
+	var err error
+	switch os.Getenv("ZASP_SECRETS_PROVIDER") {
+	case openbaokv.Provider:
+		value, version, readErr := openbaokv.ReadApplication(bounded, os.Getenv, resolver.prefix, name, resolver.timeout)
+		if readErr != nil {
+			return nil, ErrAdapter
+		}
+		output = &secretsmanager.GetSecretValueOutput{SecretBinary: value, VersionId: &version}
+	case "", "aws-secrets-manager":
+		output, err = resolver.client.GetSecretValue(bounded, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name), VersionStage: aws.String("AWSCURRENT")}, func(options *secretsmanager.Options) { options.Retryer = aws.NopRetryer{} })
+	default:
+		return nil, ErrAdapter
+	}
 	if err != nil || bounded.Err() != nil || output == nil || output.SecretString != nil || len(output.SecretBinary) < 32 || len(output.SecretBinary) > 4096 || output.VersionId == nil || !validSecretVersion(*output.VersionId) {
 		if output != nil {
 			clear(output.SecretBinary)
@@ -47,7 +62,7 @@ func (resolver *SecretsCredentialResolver) ResolveTargetCredential(ctx context.C
 		}
 		return nil, ErrAdapter
 	}
-	// VersionId and secret bytes come from the same GetSecretValue response.
+	// VersionId and secret bytes come from the same provider response.
 	// Include the reference so equal version labels on distinct secrets differ.
 	versionDigest := sha256.Sum256([]byte("zasp-red-team-credential-version-v1\x00" + reference + "\x00" + *output.VersionId))
 	secret := append([]byte(nil), output.SecretBinary...)

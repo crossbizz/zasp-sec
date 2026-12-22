@@ -19,13 +19,18 @@ kind: SecretProviderClass
 metadata:
   name: {{ $name }}-secrets
 spec:
-  provider: aws
+  {{- $startupBao := eq ($.Values.openbaoClients | default dict).secretsProvider "openbao" }}
+  provider: {{ ternary "openbao" "aws" $startupBao }}
   parameters:
+    {{- if $startupBao }}
+    {{- include "zasp.openbao.startup" (dict "root" $ "role" (printf "%s-secrets" $name) "aliases" (list "postgres-dsn")) | nindent 4 }}
+    {{- else }}
     region: {{ $region | quote }}
     objects: |
       - objectName: {{ $worker.secret | quote }}
         objectType: secretsmanager
         objectAlias: postgres-dsn
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -72,7 +77,7 @@ spec:
             - { name: ZASP_PROVIDER_TIMEOUT, value: "5s" }
             - { name: ZASP_COMPLIANCE_EXPORT_BUCKET, value: {{ $exports.bucket | quote }} }
             - { name: ZASP_COMPLIANCE_EXPORT_BUCKET_OWNER, value: {{ $exports.bucketOwner | quote }} }
-            - { name: ZASP_COMPLIANCE_EXPORT_KMS_KEY_ARN, value: {{ $exports.kmsKeyArn | quote }} }
+            {{- include "zasp.storageEncryption" (dict "mode" (get $exports "evidenceEncryption" | default "provider-managed") "key" $exports.kmsKeyArn "name" "ZASP_COMPLIANCE_EXPORT_KMS_KEY_ARN") | nindent 12 }}
             - { name: ZASP_COMPLIANCE_EXPORT_ROLE_ARN, value: {{ $worker.role | quote }} }
             - { name: ZASP_COMPLIANCE_EXPORT_WEB_IDENTITY_TOKEN_FILE, value: "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" }
           volumeMounts:

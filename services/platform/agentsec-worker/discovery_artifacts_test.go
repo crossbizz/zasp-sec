@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/zasp-ai/zasp-sec/services/platform/artifactstore"
 	"github.com/zasp-ai/zasp-sec/services/platform/domain"
 )
@@ -29,27 +30,31 @@ func (stub *discoveryS3APIStub) PutObject(_ context.Context, input *s3.PutObject
 	for _, option := range options {
 		option(&s3.Options{})
 	}
-	return &s3.PutObjectOutput{VersionId: aws.String("version-0001"), ChecksumSHA256: input.ChecksumSHA256, ServerSideEncryption: "aws:kms", SSEKMSKeyId: input.SSEKMSKeyId}, nil
+	return &s3.PutObjectOutput{VersionId: aws.String("version-0001"), ChecksumSHA256: input.ChecksumSHA256, ServerSideEncryption: input.ServerSideEncryption, SSEKMSKeyId: input.SSEKMSKeyId}, nil
 }
 
 func (stub *discoveryS3APIStub) HeadObject(_ context.Context, input *s3.HeadObjectInput, _ ...func(*s3.Options)) (*s3.HeadObjectOutput, error) {
 	stub.head = input
 	digest := sha256.Sum256(stub.body)
 	key := aws.String("arn:aws:kms:us-east-1:123456789012:key/11111111-1111-4111-8111-111111111111")
+	encryption := s3types.ServerSideEncryptionAwsKms
 	if stub.put != nil {
 		key = stub.put.SSEKMSKeyId
+		encryption = stub.put.ServerSideEncryption
 	}
-	return &s3.HeadObjectOutput{VersionId: aws.String("version-0001"), ContentLength: aws.Int64(int64(len(stub.body))), ContentType: aws.String("application/json"), ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(digest[:])), ServerSideEncryption: "aws:kms", SSEKMSKeyId: key, Metadata: stub.metadata}, nil
+	return &s3.HeadObjectOutput{VersionId: aws.String("version-0001"), ContentLength: aws.Int64(int64(len(stub.body))), ContentType: aws.String("application/json"), ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(digest[:])), ServerSideEncryption: encryption, SSEKMSKeyId: key, Metadata: stub.metadata}, nil
 }
 
 func (stub *discoveryS3APIStub) GetObject(_ context.Context, input *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 	stub.get = input
 	digest := sha256.Sum256(stub.body)
 	key := aws.String("arn:aws:kms:us-east-1:123456789012:key/11111111-1111-4111-8111-111111111111")
+	encryption := s3types.ServerSideEncryptionAwsKms
 	if stub.put != nil {
 		key = stub.put.SSEKMSKeyId
+		encryption = stub.put.ServerSideEncryption
 	}
-	return &s3.GetObjectOutput{VersionId: aws.String("version-0001"), Body: io.NopCloser(bytes.NewReader(stub.body)), ContentLength: aws.Int64(int64(len(stub.body))), ContentType: aws.String("application/json"), ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(digest[:])), ServerSideEncryption: "aws:kms", SSEKMSKeyId: key, Metadata: stub.metadata}, nil
+	return &s3.GetObjectOutput{VersionId: aws.String("version-0001"), Body: io.NopCloser(bytes.NewReader(stub.body)), ContentLength: aws.Int64(int64(len(stub.body))), ContentType: aws.String("application/json"), ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(digest[:])), ServerSideEncryption: encryption, SSEKMSKeyId: key, Metadata: stub.metadata}, nil
 }
 
 func TestProductionDiscoveryArtifactAuthorityUsesExactS3Boundary(t *testing.T) {

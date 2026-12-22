@@ -594,6 +594,9 @@ func decodeDeliveryClaim(payload json.RawMessage, request DeliveryClaimRequest, 
 		artifactDigest, digestOK := decodeProductionDigest(*wire.ArtifactChecksum)
 		requestDigest, requestOK := decodeProductionDigest(*wire.RequestDigest)
 		artifact := RawArtifact{Scope: request.Scope, Reference: *wire.ArtifactReference, Key: *wire.ArtifactKey, VersionID: *wire.ArtifactVersionID, ContentDigest: artifactDigest, Size: *wire.ArtifactSize, MediaType: "application/json", KMSKeyARN: *wire.ArtifactKMSKey}
+		if *wire.ArtifactKMSKey == "AES256" {
+			artifact.Encryption, artifact.KMSKeyARN = "provider-managed", ""
+		}
 		if !digestOK || !requestOK || !validPipelineArtifact(artifact) {
 			return DeliveryClaim{}, ErrProductionPipeline
 		}
@@ -610,7 +613,7 @@ func decodeDeliveryClaim(payload json.RawMessage, request DeliveryClaimRequest, 
 }
 
 func validPipelineArtifact(artifact RawArtifact) bool {
-	return artifact.Scope.Validate() == nil && validProductionText(artifact.Reference, 2048) && strings.HasPrefix(artifact.Reference, "s3://") && validProductionText(artifact.Key, 1024) && strings.HasSuffix(artifact.Reference, "/"+artifact.Key) && validProductionText(artifact.VersionID, 1024) && artifact.ContentDigest != [sha256.Size]byte{} && artifact.Size >= 1 && artifact.Size <= 64<<20 && productionKMSKeyPattern.MatchString(artifact.KMSKeyARN)
+	return artifact.Scope.Validate() == nil && validProductionText(artifact.Reference, 2048) && strings.HasPrefix(artifact.Reference, "s3://") && validProductionText(artifact.Key, 1024) && strings.HasSuffix(artifact.Reference, "/"+artifact.Key) && validProductionText(artifact.VersionID, 1024) && artifact.ContentDigest != [sha256.Size]byte{} && artifact.Size >= 1 && artifact.Size <= 64<<20 && artifact.encryptionIdentity() != ""
 }
 
 type deliveryLeaseWire struct {

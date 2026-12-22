@@ -46,8 +46,8 @@ test("only the action worker receives the remediation identity, and only inside 
   assert.match(action, /\{\{- if \.Values\.securityAgentRemediation\.enabled \}\}\n\s+- \{ name: remediation-web-identity, mountPath: \/var\/run\/secrets\/eks\.amazonaws\.com\/serviceaccount, readOnly: true \}\n\s+\{\{- end \}\}/);
   assert.match(action, /\{\{- if \.Values\.securityAgentRemediation\.enabled \}\}\n\s+- name: remediation-web-identity\n\s+projected:\n\s+defaultMode: 256\n\s+sources:\n\s+- serviceAccountToken: \{ audience: sts\.amazonaws\.com, expirationSeconds: 900, path: token \}\n\s+\{\{- end \}\}/);
   assert.equal(count(workloads, "remediation-web-identity"), 2);
-  // Without the gate the worker keeps the one mount and the one volume it had.
-  assert.match(action, /volumeMounts:\n\s+- \{ name: security-agent-action-secrets, mountPath: \/var\/run\/secrets\/zasp-security-agent-action, readOnly: true \}\n/);
+  // Its database mount remains present whether or not remediation is enabled.
+  assert.match(action, /volumeMounts:\n[\s\S]*?\n\s+- \{ name: security-agent-action-secrets, mountPath: \/var\/run\/secrets\/zasp-security-agent-action, readOnly: true \}\n/);
   // The discovery identity is not given to the action worker.
   assert.doesNotMatch(action, /ZASP_DISCOVERY_ROLE_ARN|discovery\.roleArn|discovery-web-identity/);
 });
@@ -104,5 +104,5 @@ test("the worker reads exactly the settings the chart renders", async () => {
   const config = await readFile(new URL("../../services/platform/agentsec-worker/runtime_config.go", import.meta.url), "utf8");
   for (const variable of variables) assert.equal(count(config, `getenv("${variable}")`), 1, variable);
   const factory = await readFile(new URL("../../services/platform/agentsec-worker/security_agent_remediation_production.go", import.meta.url), "utf8");
-  assert.match(factory, /config\.RemediationTokenFile == "\/var\/run\/secrets\/eks\.amazonaws\.com\/serviceaccount\/token"/);
+  assert.match(factory, /config\.RemediationTokenFile == runtimepath\.Fixed\("\/var\/run\/secrets\/eks\.amazonaws\.com\/serviceaccount\/token"\)/);
 });

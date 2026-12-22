@@ -24,6 +24,7 @@ type discoveryQueueAPI interface {
 }
 
 type productionDiscoveryQueueConfig struct {
+	QueueEncryption     string
 	Region              string
 	QueueURL            string
 	OperationTimeout    time.Duration
@@ -128,14 +129,17 @@ func readyProductionDiscoveryQueue(ctx context.Context, api discoveryQueueAPI, c
 		return errRuntimeUnavailable
 	}
 	var redrive struct {
-		DeadLetterTargetARN string `json:"deadLetterTargetArn"`
-		MaximumReceiveCount string `json:"maxReceiveCount"`
+		DeadLetterTargetARN string          `json:"deadLetterTargetArn"`
+		MaximumReceiveCount json.RawMessage `json:"maxReceiveCount"`
 	}
 	raw := []byte(output.Attributes[string(types.QueueAttributeNameRedrivePolicy)])
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&redrive) != nil || decoder.Decode(&struct{}{}) != io.EOF || redrive.DeadLetterTargetARN != queueARN+"-dlq" || redrive.MaximumReceiveCount != strconv.Itoa(config.MaximumReceiveCount) {
+	if decoder.Decode(&redrive) != nil || decoder.Decode(&struct{}{}) != io.EOF || redrive.DeadLetterTargetARN != queueARN+"-dlq" || !matchesReceiveCount(redrive.MaximumReceiveCount, strconv.Itoa(config.MaximumReceiveCount)) {
 		return errRuntimeUnavailable
+	}
+	if err := verifyQueueEncryption(ctx, api, config.QueueURL, queueARN, config.QueueEncryption); err != nil {
+		return err
 	}
 	return nil
 }

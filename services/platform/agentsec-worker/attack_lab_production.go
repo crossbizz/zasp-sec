@@ -27,12 +27,12 @@ func newProductionAttackLabDependencies(config workerRuntimeConfig) (*production
 		Region: config.AWSRegion, RoleARN: config.AttackLabRoleARN, TokenFile: config.AttackLabTokenFile,
 		SecretRoot: "zasp/attack-lab", Timeout: requestTimeout, Clock: func() time.Time { return time.Now().UTC() }, Session: "zasp-attack-lab-controller",
 	}
-	artifactConfig := productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, KMSKeyARN: config.EvidenceKMSKeyARN, OperationTimeout: requestTimeout, MaximumBytes: 1 << 20}
+	artifactConfig := productionDiscoveryArtifactConfig{Bucket: config.EvidenceBucket, ExpectedBucketOwner: config.EvidenceOwner, KMSKeyARN: config.EvidenceKMSKeyARN, Encryption: config.EvidenceEncryption, OperationTimeout: requestTimeout, MaximumBytes: 1 << 20}
 	cloud, err := newProductionDiscoveryCloudAuthority(cloudConfig)
 	if err != nil {
 		return nil, errRuntimeUnavailable
 	}
-	queue, err := newProductionDiscoveryQueue(cloud.sqs, productionDiscoveryQueueConfig{
+	queue, err := newProductionDiscoveryQueue(cloud.sqs, productionDiscoveryQueueConfig{QueueEncryption: config.QueueEncryption,
 		Region: config.AWSRegion, QueueURL: config.AttackLabQueueURL, ExpectedQueueName: "agentsec-attack-lab-jobs",
 		OperationTimeout: requestTimeout, Visibility: config.LeaseDuration, ShutdownTimeout: config.ShutdownTimeout,
 	})

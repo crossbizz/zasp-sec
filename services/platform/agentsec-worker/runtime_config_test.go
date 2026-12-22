@@ -900,7 +900,7 @@ func TestEvidenceEncryptionSelectionAtDiscoveryStartup(t *testing.T) {
 		ok   bool
 	}{
 		{"", true, true},
-		{"", false, false},
+		{"", false, true},
 		{"aws-kms", false, false},
 		{"provider-managed", true, true},
 		{"provider-managed", false, true},
@@ -920,5 +920,39 @@ func TestEvidenceEncryptionSelectionAtDiscoveryStartup(t *testing.T) {
 	unrelated.EvidenceEncryption = "provider-managed"
 	if validWorkerRuntimeConfig(unrelated) {
 		t.Fatal("unrelated worker accepted evidence mode override")
+	}
+}
+
+func TestEvidenceEncryptionAcrossWorkers(t *testing.T) {
+	configs := []workerRuntimeConfig{
+		validDiscoveryRuntimeConfig(), validRecoveryRuntimeConfig(), validRedTeamRuntimeConfig(),
+		validRuntimeArchiveConfig(), validRuntimeIndexConfig(), validRuntimeCorrelationConfig(),
+		validRuntimeProjectionConfig(), validRuntimeCompleteConfig(),
+	}
+	for _, env := range []map[string]string{validAttackLabControllerRuntimeEnvironment(), existingTestRuntimeEnvironment(), attackLabReconcilerEnvironment()} {
+		c, err := loadWorkerRuntimeConfig(mapLookup(env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		configs = append(configs, c)
+	}
+	for _, c := range configs {
+		t.Run(string(c.Mode), func(t *testing.T) {
+			key := c.EvidenceKMSKeyARN
+			for _, tc := range []struct {
+				mode, key string
+				ok        bool
+			}{
+				{"", "", true}, {"provider-managed", "", true}, {"provider-managed", key, true},
+				{"aws-kms", key, true}, {"aws-kms", "", false}, {"none", key, false},
+				{"provider-managed", strings.Replace(key, c.EvidenceOwner, "210987654321", 1), false},
+				{"provider-managed", strings.Replace(key, c.AWSRegion, "eu-west-1", 1), false},
+			} {
+				c.EvidenceEncryption, c.EvidenceKMSKeyARN = tc.mode, tc.key
+				if validWorkerRuntimeConfig(c) != tc.ok {
+					t.Fatalf("unexpected encryption validation, mode=%q pin=%v want=%v", tc.mode, tc.key != "", tc.ok)
+				}
+			}
+		})
 	}
 }

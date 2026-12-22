@@ -4,6 +4,7 @@ profile: control_plane
 global:
   environment: production
   deploymentMode: saas
+# The chart defaults to SSE-S3 and SSE-SQS. Preserve private KMS selectors.
 # The hosted chart defaults to Supabase. Site values can override database.provider.
 network:
   scopeDefaultDenyToProduct: true
@@ -16,6 +17,7 @@ discovery:
 projectionSearch:
   endpoint: https://opensearch.opensearch.svc.cluster.local:9200
 runtime:
+  defaultCacheTransitKey: zasp-runtime-cache
   openSearchEndpoint: https://opensearch.opensearch.svc.cluster.local:9200
 searchTLS:
   enabled: true
@@ -23,8 +25,13 @@ attackLab:
   enabled: false
 attackLabReconciler:
   enabled: false
-recovery:
-  canaryEnabled: false
+openbaoClients:
+  namespace: openbao-system
+  secretsProvider: openbao
+  appKvMount: zasp-app
+  connectorSecretsProvider: openbao
+  kvMount: zasp-kv
+  transitMount: transit
 
 deploymentAdmin:
   enabled: true

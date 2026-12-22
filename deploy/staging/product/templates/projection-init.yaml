@@ -57,6 +57,12 @@ spec:
       ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
     - to: [{ ipBlock: { cidr: {{ required "network.neo4jCIDR is required" .Values.network.neo4jCIDR | quote }} } }]
       ports: [{ protocol: TCP, port: 7687 }]
+    {{- if eq .Values.openbaoClients.secretsProvider "openbao" }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.openbaoClients.namespace | quote }} } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: openbao } }
+      ports: [{ protocol: TCP, port: 8200 }]
+    {{- end }}
     - to:
       {{- range $cidr := required "network.connectorEgressCIDRs.aws is required" .Values.network.connectorEgressCIDRs.aws }}
         - ipBlock: { cidr: {{ $cidr | quote }} }
@@ -89,19 +95,26 @@ spec:
   activeDeadlineSeconds: 60
   ttlSecondsAfterFinished: 3600
   template:
-    metadata: { labels: { app.kubernetes.io/name: {{ .name }}, app.kubernetes.io/part-of: zasp } }
+    metadata: { labels: { app.kubernetes.io/name: {{ .name }}, app.kubernetes.io/part-of: zasp{{ if and (eq .mode "projection-graph-init") (eq $.Values.openbaoClients.secretsProvider "openbao") }}, zasp.io/openbao-client: "true"{{ end }} } }
     spec:
       restartPolicy: Never
       serviceAccountName: {{ .serviceAccount.name }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext: { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      {{- if and (eq .mode "projection-graph-init") (eq $.Values.openbaoClients.secretsProvider "openbao") }}
+      initContainers:
+        {{- include "zasp.openbao.init" (dict "image" $.Values.global.productImages.agentsecWorker) | nindent 8 }}
+      {{- end }}
       containers:
         - name: projection-init
           image: {{ required "global.productImages.agentsecWorker must be an immutable digest" $root.Values.global.productImages.agentsecWorker | quote }}
           imagePullPolicy: IfNotPresent
           command: ["/app/agentsec-worker"]
           env:
+            {{- if and (eq .mode "projection-graph-init") (eq $.Values.openbaoClients.secretsProvider "openbao") }}
+            {{- include "zasp.openbao.env" (dict "root" $ "role" "projection-graph-init") | nindent 12 }}
+            {{- end }}
             - { name: ZASP_WORKER_MODE, value: {{ .mode | quote }} }
             - { name: ZASP_AWS_REGION, value: {{ required "projection init AWS region is required" .awsRegion | quote }} }
             - { name: ZASP_PROJECTION_INIT_ROLE_ARN, value: {{ required "projection init role is required" .roleArn | quote }} }
@@ -120,11 +133,17 @@ spec:
           resources: { requests: { cpu: 50m, memory: 64Mi, ephemeral-storage: 32Mi }, limits: { cpu: 500m, memory: 256Mi, ephemeral-storage: 128Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, privileged: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532 }
           volumeMounts:
+            {{- if and (eq .mode "projection-graph-init") (eq $.Values.openbaoClients.secretsProvider "openbao") }}
+            {{- include "zasp.openbao.mount" . | nindent 12 }}
+            {{- end }}
             {{- if and $root.Values.searchTLS.enabled (eq .mode "projection-search-init") }}
             {{- include "zasp.searchTLS.mount" . | nindent 12 }}
             {{- end }}
             - { name: projection-init-web-identity, mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount, readOnly: true }
       volumes:
+        {{- if and (eq .mode "projection-graph-init") (eq $.Values.openbaoClients.secretsProvider "openbao") }}
+        {{- include "zasp.openbao.volumes" (dict "role" "projection-graph-init") | nindent 8 }}
+        {{- end }}
         {{- if and $root.Values.searchTLS.enabled (eq .mode "projection-search-init") }}
         {{- include "zasp.searchTLS.volume" "schema" | nindent 8 }}
         {{- end }}

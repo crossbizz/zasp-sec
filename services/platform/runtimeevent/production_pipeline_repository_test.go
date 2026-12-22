@@ -147,3 +147,19 @@ func TestProductionPipelineLeaseValidationRejectsExpiredAndCrossStageValues(t *t
 		t.Fatal("cross-stage lease accepted")
 	}
 }
+
+func TestRuntimeDeliveryRequiresExplicitEncryptionIdentity(t *testing.T) {
+	request := DeliveryClaimRequest{Scope: fixtureScope(t, 120), BatchID: fixtureID(t, 123), Generation: 2}
+	now := time.Date(2030, 8, 20, 12, 0, 0, 0, time.UTC)
+	for _, identity := range []string{"AES256", "", "provider-managed", "aes256", "aws:kms"} {
+		raw := json.RawMessage(`{"batch_id":"` + request.BatchID.String() + `","generation":2,"disposition":"claimed","replayed":false,"lease_expires_at":"2030-08-20T12:00:30Z","visibility_deadline":"2030-08-20T12:01:00Z","artifact_reference":"s3://zasp-runtime/runtime/v15/raw.json","artifact_key":"runtime/v15/raw.json","artifact_version_id":"version-2","artifact_checksum":"` + strings.Repeat("a", 64) + `","artifact_size_bytes":123,"artifact_kms_key":"` + identity + `","request_digest":"` + strings.Repeat("b", 64) + `"}`)
+		claim, err := decodeDeliveryClaim(raw, request, now)
+		if identity == "AES256" {
+			if err != nil || claim.Artifact.Encryption != "provider-managed" || claim.Artifact.KMSKeyARN != "" || claim.Artifact.encryptionIdentity() != identity {
+				t.Fatalf("identity=%q err=%v", identity, err)
+			}
+		} else if err == nil {
+			t.Fatalf("accepted identity %q", identity)
+		}
+	}
+}

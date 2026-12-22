@@ -53,7 +53,7 @@ func composeComplianceExportWorkerRuntime(ctx context.Context, config workerRunt
 	}
 	pins := *config.ComplianceExports
 	p := &complianceExportProcessor{calibrationEnabled: true, authority: newPostgresComplianceExportAuthority(database), worker: config.WorkerID, batch: config.BatchSize, timeout: config.ProviderTimeout, heartbeat: 20 * time.Second, cleanupMode: config.Mode == workerModeComplianceCleanup}
-	storage := s3driver.Config{Bucket: pins.Bucket, ExpectedBucketOwner: pins.Owner, KMSKeyARN: pins.KMSKey, MaximumBytes: 8 << 20}
+	storage := s3driver.Config{Bucket: pins.Bucket, ExpectedBucketOwner: pins.Owner, KMSKeyARN: pins.KMSKey, Encryption: config.EvidenceEncryption, MaximumBytes: 8 << 20}
 	var err error
 	lane := "execute"
 	if p.cleanupMode {

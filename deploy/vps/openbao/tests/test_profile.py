@@ -50,6 +50,27 @@ class OpenBaoRender(unittest.TestCase):
                        ["--set-string", "image=" + IMAGE, "--set-json", "clientPodLabels=null"]):
             self.assertNotEqual(self.render(*values).returncode, 0)
 
+    def test_csi_allows_only_selected_provider_and_token_review_destination(self):
+        settings = {"namespace": "secrets-store", "podLabels": {"app": "openbao-csi"},
+                    "reviewerServiceAccount": "bao-reviewer", "apiServerCIDR": "192.0.2.4/32", "apiServerPort": 6443}
+        def render():
+            return self.render("--set-string", "image=" + IMAGE, "--set-json", "csi=" + json.dumps(settings))
+        result = render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        objects = {obj["kind"]: obj for obj in yaml.safe_load_all(result.stdout)}
+        pod = objects["StatefulSet"]["spec"]["template"]["spec"]
+        self.assertEqual(pod["serviceAccountName"], "bao-reviewer")
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertEqual(pod["volumes"][0]["projected"]["sources"][0]["serviceAccountToken"]["expirationSeconds"], 3600)
+        policy = objects["NetworkPolicy"]["spec"]
+        self.assertEqual(policy["ingress"][0]["from"][1], {
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "secrets-store"}},
+            "podSelector": {"matchLabels": settings["podLabels"]}})
+        self.assertEqual(policy["egress"], [{"to": [{"ipBlock": {"cidr": "192.0.2.4/32"}}],
+                                             "ports": [{"protocol": "TCP", "port": 6443}]}])
+        settings["apiServerCIDR"] = "0.0.0.0/0"
+        self.assertNotEqual(render().returncode, 0)
+
     def test_isolated_persistent_single_node(self):
         result = self.render("--set-string", "image=" + IMAGE, "--set-string", "storageClass=encrypted")
         self.assertEqual(result.returncode, 0, result.stderr)

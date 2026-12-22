@@ -72,8 +72,8 @@ func (registry *auditExportStorageRegistry) Resolve(policy auditExportStoragePol
 	return entry.reader, nil
 }
 func decodeAuditExportStoragePolicy(body []byte) (auditExportStoragePolicy, error) {
-	if _, err := auditExportClosedObject(body, 2048, "schema", "policy_id", "policy_digest", "bucket", "expected_bucket_owner", "kms_key_arn", "maximum_export_bytes", "maximum_retained_bytes", "maximum_inflight", "capture_timeout_seconds"); err != nil {
-		return auditExportStoragePolicy{}, err
+	if fields, err := auditExportClosedObject(body, 2048, "schema", "policy_id", "policy_digest", "bucket", "expected_bucket_owner", "kms_key_arn", "maximum_export_bytes", "maximum_retained_bytes", "maximum_inflight", "capture_timeout_seconds"); err != nil || string(fields["kms_key_arn"]) == "null" {
+		return auditExportStoragePolicy{}, ErrRepositoryUnavailable
 	}
 	var policy auditExportStoragePolicy
 	if json.Unmarshal(body, &policy) != nil || policy.Schema != "audit-export-policy-v1" {

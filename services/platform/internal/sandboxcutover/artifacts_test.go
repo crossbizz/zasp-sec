@@ -97,8 +97,12 @@ func cutoverArtifactFixture(t *testing.T, fault string) (*fixture, *S3ArtifactRe
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Length", fmt.Sprint(len(data)))
 		w.Header().Set("X-Amz-Version-Id", version)
-		w.Header().Set("X-Amz-Server-Side-Encryption", "aws:kms")
-		w.Header().Set("X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id", artifactFixtureKMS)
+		if fault == "sse-s3" {
+			w.Header().Set("X-Amz-Server-Side-Encryption", "AES256")
+		} else {
+			w.Header().Set("X-Amz-Server-Side-Encryption", "aws:kms")
+			w.Header().Set("X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id", artifactFixtureKMS)
+		}
 		w.Header().Set("X-Amz-Checksum-Sha256", base64.StdEncoding.EncodeToString(digest[:]))
 		for key, value := range metadata {
 			w.Header().Set("X-Amz-Meta-"+key, value)
@@ -128,7 +132,11 @@ func cutoverArtifactFixture(t *testing.T, fault string) (*fixture, *S3ArtifactRe
 	client := s3.New(s3.Options{Region: "us-east-1", BaseEndpoint: aws.String(server.URL), UsePathStyle: true, Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
 		return aws.Credentials{AccessKeyID: "fixture-key", SecretAccessKey: "fixture-secret"}, nil
 	}), HTTPClient: server.Client()})
-	reader, err := NewS3ArtifactReader(client, ArtifactConfig{Binding: f.release, Bucket: "zasp-evidence", ExpectedBucketOwner: "123456789012", KMSKeyARN: artifactFixtureKMS})
+	key := artifactFixtureKMS
+	if fault == "sse-s3" {
+		key = ""
+	}
+	reader, err := NewS3ArtifactReader(client, ArtifactConfig{Binding: f.release, Bucket: "zasp-evidence", ExpectedBucketOwner: "123456789012", KMSKeyARN: key})
 	if err != nil {
 		t.Fatal("read-only constructor", err)
 	}
@@ -136,15 +144,19 @@ func cutoverArtifactFixture(t *testing.T, fault string) (*fixture, *S3ArtifactRe
 }
 
 func TestCutoverArtifactsReadExactVersionedObjects(t *testing.T) {
-	f, reader, calls, mu := cutoverArtifactFixture(t, "none")
-	body, archive, err := reader.Read(context.Background(), f.release, f.initialRecords[0])
-	if err != nil || !bytes.Equal(body, f.receiptBody) || !bytes.Equal(archive, f.archiveBody) {
-		t.Fatal("exact immutable read failed", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(*calls) != 4 || !strings.HasPrefix((*calls)[0], "HEAD ") || !strings.HasPrefix((*calls)[1], "GET ") || !strings.HasPrefix((*calls)[2], "HEAD ") || !strings.HasPrefix((*calls)[3], "GET ") {
-		t.Fatal("expected only receipt/archive HEAD+GET", *calls)
+	for _, mode := range []string{"none", "sse-s3"} {
+		t.Run(mode, func(t *testing.T) {
+			f, reader, calls, mu := cutoverArtifactFixture(t, mode)
+			body, archive, err := reader.Read(context.Background(), f.release, f.initialRecords[0])
+			if err != nil || !bytes.Equal(body, f.receiptBody) || !bytes.Equal(archive, f.archiveBody) {
+				t.Fatal("exact immutable read failed", err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(*calls) != 4 || !strings.HasPrefix((*calls)[0], "HEAD ") || !strings.HasPrefix((*calls)[1], "GET ") || !strings.HasPrefix((*calls)[2], "HEAD ") || !strings.HasPrefix((*calls)[3], "GET ") {
+				t.Fatal("expected only receipt/archive HEAD+GET", *calls)
+			}
+		})
 	}
 }
 

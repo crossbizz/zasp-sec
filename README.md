@@ -81,7 +81,7 @@ Trying the local or Kubernetes evaluation? Fill an environment of its own with s
 
 `./zasp demo status` shows it and `./zasp demo remove --yes` deletes it. The sample company is fictional, and the command writes only to its own environment. See [Demo data](docs/getting-started/administrator.md#demo-data).
 
-Two things to know up front. The product needs AWS APIs (STS, Secrets Manager, KMS, S3, SQS); the two evaluation profiles emulate them and are not for real data. And sign-in goes through Stytch, a hosted identity provider, in every profile.
+Two things to know up front. Production uses AWS workload identity, versioned S3 and SQS. The [VPS production overlay](deploy/vps/production/values.yaml) uses self-hosted OpenBao, SSE-S3 and SSE-SQS. Customer KMS keys remain configurable. Both evaluation profiles emulate AWS and accept synthetic data only. And sign-in goes through Stytch, a hosted identity provider, in every profile.
 
 ## Documentation
 
@@ -90,6 +90,7 @@ Two things to know up front. The product needs AWS APIs (STS, Secrets Manager, K
 | [Administrator guide](docs/getting-started/administrator.md) | Install, configure, operate, back up or upgrade Zasp. Every key and secret is listed there. |
 | [User guide](docs/getting-started/user.md) | Use Zasp once it runs: connect an account, read findings, run a test. |
 | [API contract](openapi/openapi.yaml) | Call the API. It is an OpenAPI 3 document; `npm run openapi:lint` checks it. |
+| [Sensor archive reuse](docs/operations/runtime-archive-cache.md) | Configure encrypted reuse across workers and verify S3 download counts. |
 | [Infrastructure providers](docs/operations/infrastructure-providers.md) | Choose providers, check the support matrix, and migrate or roll back a deployment. |
 | [Operations reference](docs/operations/) | Need the detail behind the administrator guide: [production deployment](docs/operations/production-deployment.md), [AWS runbook](docs/operations/production-aws-runbook.md), [schema installation](docs/operations/baseline-schema-install.md), [first organization](docs/operations/first-organization-bootstrap.md), [backup and rollback](docs/operations/backup-restore-rollback.md). |
 | [Connectors](docs/operations/saas-connectors.md), [Google Cloud](docs/operations/google-cloud-connector.md), [hosted gateway](docs/operations/hosted-gateway.md), [guardrail decision API](docs/operations/guardrail-decision-api.md) | Turn on an optional capability. |

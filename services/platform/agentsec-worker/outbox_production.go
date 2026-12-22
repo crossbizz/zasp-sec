@@ -253,14 +253,17 @@ func outboxQueueReady(ctx context.Context, api outboxQueueReadinessAPI, config w
 		return errRuntimeUnavailable
 	}
 	var redrive struct {
-		DeadLetterTargetARN string `json:"deadLetterTargetArn"`
-		MaximumReceiveCount string `json:"maxReceiveCount"`
+		DeadLetterTargetARN string          `json:"deadLetterTargetArn"`
+		MaximumReceiveCount json.RawMessage `json:"maxReceiveCount"`
 	}
 	raw := []byte(output.Attributes[string(sqstypes.QueueAttributeNameRedrivePolicy)])
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&redrive) != nil || decoder.Decode(&struct{}{}) != io.EOF || redrive.DeadLetterTargetARN != queueARN+"-dlq" || redrive.MaximumReceiveCount != strconv.Itoa(outboxMaximumReceiveCount(config)) {
+	if decoder.Decode(&redrive) != nil || decoder.Decode(&struct{}{}) != io.EOF || redrive.DeadLetterTargetARN != queueARN+"-dlq" || !matchesReceiveCount(redrive.MaximumReceiveCount, strconv.Itoa(outboxMaximumReceiveCount(config))) {
 		return errRuntimeUnavailable
+	}
+	if err := verifyQueueEncryption(ctx, api, queueURL, queueARN, config.QueueEncryption); err != nil {
+		return err
 	}
 	return nil
 }

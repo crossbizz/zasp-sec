@@ -100,6 +100,8 @@ output "discovery_runtime_config" {
     ZASP_AWS_REGION                             = var.region
     ZASP_EVIDENCE_BUCKET                        = aws_s3_bucket.evidence.bucket
     ZASP_EVIDENCE_BUCKET_OWNER                  = var.account_id
+    ZASP_EVIDENCE_ENCRYPTION                    = var.evidence_encryption
+    ZASP_QUEUE_ENCRYPTION                       = var.queue_encryption
     ZASP_EVIDENCE_KMS_KEY_ARN                   = aws_kms_key.staging.arn
     ZASP_DISCOVERY_ROLE_ARN                     = aws_iam_role.worker.arn
     ZASP_DISCOVERY_WEB_IDENTITY_TOKEN_FILE      = "/var/run/secrets/eks.amazonaws.com/serviceaccount/token"

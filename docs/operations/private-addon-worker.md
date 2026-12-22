@@ -56,7 +56,7 @@ The storage process checks the original signed grant again. Give it the same `ZA
 | --- | --- |
 | `ZASP_PRIVATE_ADDON_RETENTION_JOURNAL_DIR` | Absolute path to a durable, owner-only directory with mode 0700. The receipt records the grant, digest, byte length, object version, deadline and cleanup state. |
 | `ZASP_PRIVATE_ADDON_RETENTION_SOCKET_DIR` | Absolute path to a local socket directory. Give the scanner's group traversal access and avoid group or other write permission. `uploads.sock` is group-accessible. `admin.sock` is owner-only. |
-| `ZASP_PRIVATE_ADDON_RETENTION_BACKEND` | `s3` for versioned, SSE-KMS protected S3 storage. `local_encrypted` is available in local/test deployments. |
+| `ZASP_PRIVATE_ADDON_RETENTION_BACKEND` | `s3` for versioned S3 storage with SSE-S3 or SSE-KMS. `local_encrypted` is available in local/test deployments. |
 
 Run one storage process per journal. Restore its journal and backing store together. Startup checks the Environment and backend fingerprint before trusting earlier receipts.
 
@@ -71,10 +71,12 @@ For S3, configure the following variables under the `ZASP_PRIVATE_ADDON_` prefix
 | Suffix | Value |
 | --- | --- |
 | `RETENTION_S3_BUCKET`, `RETENTION_S3_OWNER` | Versioned bucket and its 12-digit AWS owner account. |
-| `RETENTION_AWS_REGION`, `RETENTION_KMS_KEY_ARN` | Bucket Region and a customer-managed KMS key ARN in that account and Region. |
+| `RETENTION_AWS_REGION`, `RETENTION_KMS_KEY_ARN` | Bucket region and an optional KMS key ARN in that account and region. |
 | `RETENTION_AWS_ROLE_ARN`, `RETENTION_IDENTITY_TOKEN_FILE` | Narrow workload role and absolute path to its projected web-identity token. |
 
-Scope the role's object permissions to `organizations/<org>/workspaces/<workspace>/environments/<environment>/private-addons/*`. Each key includes the grant ID, archive SHA-256 and size. Permit conditional `PutObject`, object and version reads, and `DeleteObjectVersion` on that prefix. Permit `GetBucketVersioning` and prefix-constrained `ListBucketVersions` on the bucket, and `kms:GenerateDataKey` and `kms:Decrypt` on the configured key. Require SSE-KMS with that exact key and TLS in the bucket policy. Configure the prefix's current and noncurrent version lifecycle as a backstop for loss of the journal or a prolonged worker outage. Include any replication or backup destination in the organization's retention policy.
+The global [evidence encryption setting](evidence-encryption.md) is `ZASP_EVIDENCE_ENCRYPTION`. For new installations, omit the KMS key to select SSE-S3. To switch a KMS-backed journal to SSE-S3, keep the original ARN in the journal configuration and set `ZASP_EVIDENCE_ENCRYPTION=provider-managed`. This preserves the storage identity and access to earlier versions.
+
+Scope the role's object permissions to `organizations/<org>/workspaces/<workspace>/environments/<environment>/private-addons/*`. Each key includes the grant ID, archive SHA-256 and size. Permit conditional `PutObject`, object and version reads, and `DeleteObjectVersion` on that prefix. Permit `GetBucketVersioning` and prefix-constrained `ListBucketVersions` on the bucket. Require TLS and the selected encryption on writes. For SSE-KMS writes, require the exact key and grant `kms:GenerateDataKey` and `kms:Decrypt`. Keep `kms:Decrypt` on the historical key while its versions remain. Configure the prefix's current and noncurrent version lifecycle as a backstop for loss of the journal or a prolonged worker outage. Include any replication or backup destination in the organization's retention policy.
 
 ### Confirm storage and deletion
 
@@ -88,7 +90,7 @@ As the storage-process owner, use the same `ZASP_PRIVATE_ADDON_RETENTION_SOCKET_
 
 `status` shows the durable journal. `verify` reads and checks the immutable stored bytes against the original binding while the retention grant is active. Both return metadata. `delete` requests immediate cleanup of the pinned version and returns its receipt. The service also sweeps once per minute and on startup. `cleanup_pending` covers failed, held or unconfirmed cleanup. An outage can delay deletion beyond the deadline. Restore access and keep the service running to retry. `deleted` includes the trigger, request time and confirmed deletion time. An S3 delete marker, an access denial or an ambiguous response leaves cleanup pending.
 
-Run `python3 scripts/smoke-private-addon-retention.py --help` for the local TLS rehearsal with both binaries. Before enabling a live AWS staging scope, exercise a harmless grant through the intended workload identity, verify the actual bucket owner and pinned KMS/version readback, and confirm deletion of the exact version plus an empty exact-key version listing. Temporarily denying delete permission on a staging test object should leave a pending receipt that clears after access is restored. Local ciphertext tests and AWS SDK contract tests exercise the application path; AWS authorization, KMS, bucket lifecycle, retention holds and provider behavior require that deployment-specific rehearsal.
+Run `python3 scripts/smoke-private-addon-retention.py --help` for the local TLS rehearsal with both binaries. Before enabling a live AWS staging scope, exercise a harmless grant through the intended workload identity, verify the actual bucket owner and encryption and pinned version readback, and confirm deletion of the exact version plus an empty exact-key version listing. Temporarily denying delete permission on a staging test object should leave a pending receipt that clears after access is restored. Local ciphertext tests and AWS SDK contract tests exercise the application path; AWS authorization, KMS, bucket lifecycle, retention holds and provider behavior require that deployment-specific rehearsal.
 
 ### Compare declarations in a synthetic skill workspace
 

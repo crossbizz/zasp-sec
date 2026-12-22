@@ -35,9 +35,10 @@ var (
 
 // AuditExportPolicyDigest pins an owner-approved configuration revision. The
 // canonical wire excludes the digest itself and mutable policy selection state.
+// The empty key pins SSE-S3 without changing any historical KMS digest.
 func AuditExportPolicyDigest(configuration AuditExportConfiguration) (string, error) {
 	if !auditExportPolicyIDPattern.MatchString(configuration.PolicyID) || configuration.ExpectedCurrentPolicyID != "" && (!auditExportPolicyIDPattern.MatchString(configuration.ExpectedCurrentPolicyID) || configuration.ExpectedCurrentPolicyID == configuration.PolicyID) ||
-		!auditExportBucketPattern.MatchString(configuration.Bucket) || !auditExportOwnerPattern.MatchString(configuration.ExpectedBucketOwner) || !auditExportKMSPattern.MatchString(configuration.KMSKeyARN) ||
+		!auditExportBucketPattern.MatchString(configuration.Bucket) || !auditExportOwnerPattern.MatchString(configuration.ExpectedBucketOwner) || configuration.KMSKeyARN != "" && !auditExportKMSPattern.MatchString(configuration.KMSKeyARN) ||
 		configuration.MaximumExportBytes < 1 || configuration.MaximumExportBytes > 1<<53-1 || configuration.MaximumRetainedBytes < 1 || configuration.MaximumRetainedBytes > 1<<53-1 || configuration.MaximumInflight < 1 || int64(configuration.MaximumInflight) > 1<<31-1 || configuration.CaptureTimeoutSeconds < 1 || configuration.CaptureTimeoutSeconds > 120 {
 		return "", ErrInvalidState
 	}
