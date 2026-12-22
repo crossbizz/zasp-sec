@@ -170,7 +170,42 @@ def test_workload(client, root, tls_dir, name, policy, package, test_name, confi
             raise RuntimeError("live workload test failed or skipped: " + test_name)
 
 
+def exercise_sensor_reuse(client, root, tls_dir):
+    # Optional local integration. Each run gets a fresh in-memory S3/SQS
+    # service, a TLS-only Transit key and a disposable PostgreSQL cluster.
+    from moto.server import ThreadedMotoServer
+    import boto3
+    from botocore.config import Config
+
+    server = ThreadedMotoServer(ip_address="127.0.0.1", port=0, verbose=False)
+    server.start()
+    try:
+        _, port = server.get_host_and_port()
+        endpoint = f"http://127.0.0.1:{port}"
+        fixture = boto3.Session(aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
+        config = Config(proxies={}, s3={"addressing_style": "path"})
+        sqs = fixture.client("sqs", endpoint_url=endpoint, config=config)
+        s3 = fixture.client("s3", endpoint_url=endpoint, config=config)
+        s3.create_bucket(Bucket="runtime-evidence")
+        s3.put_bucket_versioning(Bucket="runtime-evidence", VersioningConfiguration={"Status": "Enabled"})
+        s3.put_bucket_encryption(Bucket="runtime-evidence", ServerSideEncryptionConfiguration={
+            "Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]})
+        for suffix in ("-dlq", ""):
+            sqs.create_queue(QueueName="agentsec-runtime-events" + suffix, Attributes={"SqsManagedSseEnabled": "true"})
+        client.request("transit/keys/runtime-cache", {"type": "aes256-gcm96"}, root)
+        policy = ('path "transit/encrypt/runtime-cache" { capabilities = ["update"] }\n'
+                  'path "transit/decrypt/runtime-cache" { capabilities = ["update"] }')
+        test_workload(client, root, tls_dir, "drill-runtime", policy, "./agentsec-worker",
+                      "TestRuntimeArchiveCacheOnPostgres", {"ZASP_RUNTIME_CACHE_POSTGRES_TEST": "1",
+                                                            "ZASP_RUNTIME_CACHE_MOTO_PORT": str(port)})
+        print("PostgreSQL, OpenBao Transit and simulated S3/SQS passed with one GET across five readers")
+    finally:
+        server.stop()
+
+
 def exercise_go_clients(client, root, tls_dir, key):
+    if os.environ.get("ZASP_TEST_RUNTIME_STORAGE") == "1":
+        exercise_sensor_reuse(client, root, tls_dir)
     if os.environ.get("ZASP_TEST_OPENBAO_TRANSIT") == "1":
         policy = "\n".join(f'path "{path}/{key}{suffix}" {{ capabilities = ["{capability}"] }}'
                            for path, suffix, capability in [

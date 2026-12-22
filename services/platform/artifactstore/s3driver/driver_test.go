@@ -669,6 +669,7 @@ func (value *storedObject) keyID() *string {
 }
 
 type observedPut struct {
+	checksumAlgorithm                                              s3types.ChecksumAlgorithm
 	bucket, key, owner, kmsKey, ifNoneMatch, contentType, checksum string
 	contentLength                                                  int64
 	metadata                                                       map[string]string
@@ -706,7 +707,7 @@ func (client *fakeS3) PutObject(ctx context.Context, input *s3.PutObjectInput, o
 	if err != nil {
 		return nil, err
 	}
-	client.put = observedPut{bucket: aws.ToString(input.Bucket), key: aws.ToString(input.Key), owner: aws.ToString(input.ExpectedBucketOwner), kmsKey: aws.ToString(input.SSEKMSKeyId), ifNoneMatch: aws.ToString(input.IfNoneMatch), contentType: aws.ToString(input.ContentType), checksum: aws.ToString(input.ChecksumSHA256), contentLength: aws.ToInt64(input.ContentLength), metadata: cloneMap(input.Metadata)}
+	client.put = observedPut{checksumAlgorithm: input.ChecksumAlgorithm, bucket: aws.ToString(input.Bucket), key: aws.ToString(input.Key), owner: aws.ToString(input.ExpectedBucketOwner), kmsKey: aws.ToString(input.SSEKMSKeyId), ifNoneMatch: aws.ToString(input.IfNoneMatch), contentType: aws.ToString(input.ContentType), checksum: aws.ToString(input.ChecksumSHA256), contentLength: aws.ToInt64(input.ContentLength), metadata: cloneMap(input.Metadata)}
 	if client.stored != nil {
 		return nil, errors.New("precondition failed")
 	}
@@ -828,7 +829,7 @@ func (client *fakeS3) assertExactCreateOnlyRequest(t *testing.T, object artifact
 	client.mu.Lock()
 	defer client.mu.Unlock()
 	wantChecksum := base64.StdEncoding.EncodeToString(object.SHA256[:])
-	if client.put.bucket != validConfig().Bucket || client.put.owner != validConfig().ExpectedBucketOwner || client.put.kmsKey != validConfig().KMSKeyARN || client.put.key != object.Key || client.put.ifNoneMatch != "*" || client.put.contentType != object.MediaType || client.put.contentLength != object.Size || client.put.checksum != wantChecksum || !equalTestMap(client.put.metadata, metadata(object)) {
+	if client.put.checksumAlgorithm != s3types.ChecksumAlgorithmSha256 || client.put.bucket != validConfig().Bucket || client.put.owner != validConfig().ExpectedBucketOwner || client.put.kmsKey != validConfig().KMSKeyARN || client.put.key != object.Key || client.put.ifNoneMatch != "*" || client.put.contentType != object.MediaType || client.put.contentLength != object.Size || client.put.checksum != wantChecksum || !equalTestMap(client.put.metadata, metadata(object)) {
 		t.Fatalf("Put request = %#v", client.put)
 	}
 }

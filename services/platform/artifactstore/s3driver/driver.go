@@ -117,7 +117,7 @@ func (driver *Driver) Put(ctx context.Context, object artifactstore.DriverObject
 	encryption := driver.writeEncryption()
 	input := &s3.PutObjectInput{
 		Bucket: aws.String(driver.config.Bucket), Key: aws.String(object.Key), Body: bytes.NewReader(bytes.Clone(object.Body)),
-		ContentLength: aws.Int64(object.Size), ContentType: aws.String(object.MediaType), ChecksumSHA256: aws.String(checksum),
+		ContentLength: aws.Int64(object.Size), ContentType: aws.String(object.MediaType), ChecksumAlgorithm: s3types.ChecksumAlgorithmSha256, ChecksumSHA256: aws.String(checksum),
 		ExpectedBucketOwner: aws.String(driver.config.ExpectedBucketOwner), IfNoneMatch: aws.String("*"),
 		ServerSideEncryption: encryption.algorithm, Metadata: metadata(object),
 	}

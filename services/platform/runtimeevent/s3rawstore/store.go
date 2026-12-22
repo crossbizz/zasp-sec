@@ -89,7 +89,7 @@ func (store *Store) Put(ctx context.Context, request runtimeevent.RawArtifactPut
 	algorithm, key := store.config.writeEncryption()
 	output, putErr := store.api.PutObject(bounded, &s3.PutObjectInput{
 		Bucket: aws.String(store.config.Bucket), Key: aws.String(request.Key), Body: bytes.NewReader(body), ContentLength: aws.Int64(int64(len(body))), ContentType: aws.String(request.MediaType),
-		ChecksumSHA256: aws.String(checksum), ExpectedBucketOwner: aws.String(store.config.ExpectedBucketOwner), IfNoneMatch: aws.String("*"), ServerSideEncryption: algorithm, SSEKMSKeyId: key, Metadata: rawMetadata(request),
+		ChecksumAlgorithm: s3types.ChecksumAlgorithmSha256, ChecksumSHA256: aws.String(checksum), ExpectedBucketOwner: aws.String(store.config.ExpectedBucketOwner), IfNoneMatch: aws.String("*"), ServerSideEncryption: algorithm, SSEKMSKeyId: key, Metadata: rawMetadata(request),
 	}, func(options *s3.Options) { options.Retryer = aws.NopRetryer{} })
 	versionID := ""
 	if putErr == nil {

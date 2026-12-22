@@ -53,6 +53,13 @@ func TestRuntimeArchiveCacheOnPostgres(t *testing.T) {
 	if !ok {
 		t.Fatal("invalid raw object")
 	}
+	var api runtimeArchiveAPI = managedRuntimeS3{&runtimeArchiveAPIStub{body: body, lease: lease}}
+	var wrapper runtimeCacheKeyWrapper = &archiveCacheFixture{}
+	acknowledge := func() {}
+	if port := os.Getenv("ZASP_RUNTIME_CACHE_MOTO_PORT"); port != "" {
+		api, wrapper, acknowledge = runtimeStorageDrill(t, ctx, port, &lease, key, body)
+	}
+	s3 := &runtimeReadCounter{runtimeArchiveAPI: api}
 	args := pgx.NamedArgs{"o": lease.Scope.OrganizationID().String(), "w": lease.Scope.WorkspaceID().String(), "e": lease.Scope.EnvironmentID().String(), "b": lease.BatchID.String(), "g": lease.Generation, "s": strings.Split(key, "/")[5], "key": key, "ref": lease.InputReference, "version": lease.InputVersionID, "sum": lease.InputDigest[:], "size": len(body)}
 	exec(`
  INSERT INTO zasp_sensors(organization_id,workspace_id,environment_id,id,name,kind,state)
@@ -70,8 +77,6 @@ func TestRuntimeArchiveCacheOnPostgres(t *testing.T) {
  VALUES(@o,@w,@e,@b,@g,'sensor-delivery',digest('message','sha256'),1,'held','coordinator','coordinator-lease-fixture',
   clock_timestamp()+interval '15 minutes',clock_timestamp()+interval '15 minutes');
  `, pgx.QueryExecModeSimpleProtocol, args)
-	s3 := managedRuntimeS3{&runtimeArchiveAPIStub{body: body, lease: lease}}
-	wrapper := &archiveCacheFixture{}
 	for _, stage := range []struct {
 		principal, worker string
 		mode              workerMode
@@ -146,4 +151,5 @@ func TestRuntimeArchiveCacheOnPostgres(t *testing.T) {
 	if err := db.QueryRow(ctx, "SELECT count(*) FROM zasp_runtime_archive_cache").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("session cache cleanup rows=%d err=%v", count, err)
 	}
+	acknowledge()
 }

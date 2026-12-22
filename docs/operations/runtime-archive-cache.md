@@ -23,3 +23,11 @@ go test ./runtimeevent/... ./agentsec-worker -run 'TestRuntime(Archive|SSES3|Del
 ZASP_RUNTIME_CACHE_POSTGRES_TEST=1 go test ./agentsec-worker -run '^TestRuntimeArchiveCacheOnPostgres$' -count=1 -v
 go test -C ../event-ingest ./...
 ```
+
+For a combined run, use the repository root and install `moto[server]==5.2.5` in an isolated Python environment. The drill also requires Docker, OpenSSL, Go and the PostgreSQL tools described above.
+
+```sh
+ZASP_TEST_RUNTIME_STORAGE=1 python3 deploy/vps/openbao/tests/restore_drill.py
+```
+
+The drill uses real OpenBao over TLS and a fresh PostgreSQL database. It sends AWS SDK requests to temporary loopback Moto services using test-only credentials. It checks a versioned SSE-S3 upload, work queue and DLQ attributes, a send and receive carrying the test version, five authorized reads with a single GET, cache cleanup and message acknowledgment. The separate executor test exercises stage receipts. Production IAM, encryption and redrive behavior still require checks in the intended AWS account.

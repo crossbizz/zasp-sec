@@ -167,7 +167,7 @@ func TestRuntimeSSES3WriteInspectAndHistoricalKey(t *testing.T) {
 		head.ServerSideEncryption = s3types.ServerSideEncryptionAes256
 		head.SSEKMSKeyId = nil
 		api := &rawS3Stub{head: head, put: func(_ context.Context, input *s3.PutObjectInput) (*s3.PutObjectOutput, error) {
-			if input.ServerSideEncryption != s3types.ServerSideEncryptionAes256 || input.SSEKMSKeyId != nil || aws.ToString(input.IfNoneMatch) != "*" {
+			if input.ChecksumAlgorithm != s3types.ChecksumAlgorithmSha256 || aws.ToString(input.ChecksumSHA256) != checksumText(request.ContentDigest) || input.ServerSideEncryption != s3types.ServerSideEncryptionAes256 || input.SSEKMSKeyId != nil || aws.ToString(input.IfNoneMatch) != "*" {
 				t.Fatal("unexpected SSE-S3 request")
 			}
 			return &s3.PutObjectOutput{VersionId: head.VersionId, ChecksumSHA256: head.ChecksumSHA256, ServerSideEncryption: head.ServerSideEncryption}, nil
