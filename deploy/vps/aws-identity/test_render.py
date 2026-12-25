@@ -24,7 +24,9 @@ class IdentityContract(unittest.TestCase):
                 sa, job = build(workload=workload)["items"]
                 pod = job["spec"]["template"]["spec"]
                 container, = pod["containers"]
-                name = "zasp-" + workload
+                name = {"api-connectors": "agentsec-api",
+                        "projection-graph-init": "agentsec-projection-graph-init",
+                        "projection-search-init": "agentsec-projection-search-init"}.get(workload, "zasp-" + workload)
                 sub = "system:serviceaccount:zasp:" + name
                 self.assertEqual(sa["metadata"], {"namespace": "zasp", "name": name})
                 self.assertEqual(pod["serviceAccountName"], name)
@@ -37,7 +39,8 @@ class IdentityContract(unittest.TestCase):
                 self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
                 env = {item["name"]: item["value"] for item in container["env"]}
                 self.assertEqual(env["PROJECTED_TOKEN"], MOUNT + "/token")
-                role = {"outbox-publisher": "outbox", "audit-export-worker": "audit-export-writer",
+                role = {"outbox-publisher": "outbox", "security-agent": "temporal-worker",
+                        "audit-export-worker": "audit-export-writer",
                         "audit-export-outbox": "audit-export-publisher"}.get(workload, workload)
                 self.assertEqual(env["ROLE_ARN"], f"arn:aws:iam::{ACCOUNT}:role/zasp-pilot-{role}")
                 self.assertEqual(env["EXPECTED_ARN"], f"arn:aws:sts::{ACCOUNT}:assumed-role/zasp-pilot-{role}/{env['SESSION_NAME']}")
@@ -51,8 +54,20 @@ class IdentityContract(unittest.TestCase):
                     "Condition": {"StringEquals": {authority + ":sub": sub, authority + ":aud": AUDIENCE}},
                 })
 
-    def test_runtime_sessions(self):
-        for workload, expected in {"runtime-ingest": "zasp-event-ingest", "runtime-outbox": "zasp-runtime-outbox-worker",
+    def test_probe_never_takes_ownership_of_an_existing_service_account(self):
+        for workload in WORKLOADS:
+            with self.subTest(workload=workload):
+                _, job = build(workload=workload)["items"]
+                self.assertEqual(build(workload=workload, existing_service_account=True)["items"], [job])
+        with self.assertRaises(ValueError):
+            build(kind="trust", existing_service_account=True)
+
+    def test_workload_sessions(self):
+        for workload, expected in {"vps-doctor": "zasp-vps-doctor", "api-connectors": "zasp-api-connectors",
+                                   "projection-graph": "zasp-projection-worker", "projection-search": "zasp-projection-worker",
+                                   "projection-graph-init": "zasp-projection-worker", "projection-search-init": "zasp-projection-worker",
+                                   "security-agent": "zasp-red-team-worker", "red-team-adapter": "zasp-red-team-adapter",
+                                   "runtime-ingest": "zasp-event-ingest", "runtime-outbox": "zasp-runtime-outbox-worker",
                                    "runtime-coordinator": "zasp-runtime-coordinator", "runtime-index": "zasp-runtime-index-worker",
                                    "runtime-projection": "zasp-runtime-projection-worker"}.items():
             pod = build(workload=workload)["items"][1]["spec"]["template"]["spec"]

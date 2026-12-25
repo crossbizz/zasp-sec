@@ -74,6 +74,13 @@ jobs:
           /usr/bin/python3 -m unittest discover -s deploy/vps/nango/tests -v
           /usr/bin/python3 -m unittest discover -s deploy/vps/openfga-postgres -v
           /usr/bin/python3 -m unittest discover -s deploy/vps/aws-identity -v
+      - name: Verify K3s issuer rotation, STS audience isolation and public discovery
+        env:
+          ZASP_TEST_K3S_ISSUER: "1"
+          ZASP_TEST_OIDC_NGINX: "1"
+        run: |
+          /usr/bin/python3 -m unittest discover -s deploy/vps/k3s-issuer -v
+          /usr/bin/python3 -m unittest discover -s deploy/vps/oidc/tests -v
       - name: Restore a real TLS-protected OpenBao Raft snapshot
         id: recovery
         env:

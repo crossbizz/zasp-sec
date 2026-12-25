@@ -6,96 +6,20 @@ metadata:
   name: {{ .Values.serviceAccounts.web }}
   labels: { app.kubernetes.io/part-of: zasp }
 automountServiceAccountToken: false
+{{- range $key := list "worker" "scheduler" "securityAgent" "securityAgentAction" "policyDeployment" "projectionSearch" "projectionRisk" "projectionGraph" "outbox" "api" }}
+{{- $account := index $.Values.serviceAccounts $key }}
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: {{ .Values.serviceAccounts.worker.name }}
+  name: {{ $account.name }}
   labels: { app.kubernetes.io/part-of: zasp }
+  {{- if ne $.Values.global.awsIdentity "k3s-oidc" }}
   annotations:
-    eks.amazonaws.com/role-arn: {{ required "serviceAccounts.worker.roleArn is required" .Values.serviceAccounts.worker.roleArn | quote }}
+    eks.amazonaws.com/role-arn: {{ required (printf "serviceAccounts.%s.roleArn is required" $key) $account.roleArn | quote }}
+  {{- end }}
 automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ .Values.serviceAccounts.scheduler.name }}
-  labels: { app.kubernetes.io/part-of: zasp }
-  annotations:
-    eks.amazonaws.com/role-arn: {{ required "serviceAccounts.scheduler.roleArn is required" .Values.serviceAccounts.scheduler.roleArn | quote }}
-automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ .Values.serviceAccounts.securityAgent.name }}
-  labels: { app.kubernetes.io/part-of: zasp }
-  annotations:
-    eks.amazonaws.com/role-arn: {{ required "serviceAccounts.securityAgent.roleArn is required" .Values.serviceAccounts.securityAgent.roleArn | quote }}
-automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ .Values.serviceAccounts.securityAgentAction.name }}
-  labels: { app.kubernetes.io/part-of: zasp }
-  annotations:
-    eks.amazonaws.com/role-arn: {{ required "serviceAccounts.securityAgentAction.roleArn is required" .Values.serviceAccounts.securityAgentAction.roleArn | quote }}
-automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ .Values.serviceAccounts.policyDeployment.name }}
-  labels: { app.kubernetes.io/part-of: zasp }
-  annotations:
-    eks.amazonaws.com/role-arn: {{ required "serviceAccounts.policyDeployment.roleArn is required" .Values.serviceAccounts.policyDeployment.roleArn | quote }}
-automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ .Values.serviceAccounts.projectionSearch.name }}
-  labels: { app.kubernetes.io/part-of: zasp }
-  annotations:
-    eks.amazonaws.com/role-arn: {{ required "serviceAccounts.projectionSearch.roleArn is required" .Values.serviceAccounts.projectionSearch.roleArn | quote }}
-automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ .Values.serviceAccounts.projectionRisk.name }}
-  labels: { app.kubernetes.io/part-of: zasp }
-  annotations:
-    eks.amazonaws.com/role-arn: {{ required "serviceAccounts.projectionRisk.roleArn is required" .Values.serviceAccounts.projectionRisk.roleArn | quote }}
-automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ .Values.serviceAccounts.projectionGraph.name }}
-  labels: { app.kubernetes.io/part-of: zasp }
-  annotations:
-    eks.amazonaws.com/role-arn: {{ required "serviceAccounts.projectionGraph.roleArn is required" .Values.serviceAccounts.projectionGraph.roleArn | quote }}
-automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ .Values.serviceAccounts.outbox.name }}
-  labels: { app.kubernetes.io/part-of: zasp }
-  annotations:
-    eks.amazonaws.com/role-arn: {{ required "serviceAccounts.outbox.roleArn is required" .Values.serviceAccounts.outbox.roleArn | quote }}
-automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ .Values.serviceAccounts.api.name }}
-  labels: { app.kubernetes.io/part-of: zasp }
-  annotations:
-    eks.amazonaws.com/role-arn: {{ required "serviceAccounts.api.roleArn is required" .Values.serviceAccounts.api.roleArn | quote }}
-automountServiceAccountToken: false
+{{- end }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -159,8 +83,10 @@ kind: ServiceAccount
 metadata:
   name: {{ index $.Values.serviceAccounts .key "name" }}
   labels: { app.kubernetes.io/part-of: zasp }
+  {{- if ne $.Values.global.awsIdentity "k3s-oidc" }}
   annotations:
     eks.amazonaws.com/role-arn: {{ required (printf "serviceAccounts.%s.roleArn is required" .key) .role | quote }}
+  {{- end }}
 automountServiceAccountToken: false
 {{- end }}
 {{- range $name := list "agentsec-recovery-backup-outbox" "agentsec-recovery-restore-outbox" "agentsec-recovery-backup" "agentsec-recovery-restore" }}

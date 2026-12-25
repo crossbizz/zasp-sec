@@ -17,7 +17,7 @@ kind: ServiceAccount
 metadata:
   name: {{ $serviceAccount.name }}
   labels: { app.kubernetes.io/part-of: zasp }
-  {{- if $account.role }}
+  {{- if and $account.role (ne $.Values.global.awsIdentity "k3s-oidc") }}
   annotations:
     eks.amazonaws.com/role-arn: {{ required (printf "serviceAccounts.%s.roleArn is required" $account.key) $serviceAccount.roleArn | quote }}
   {{- end }}

@@ -36,6 +36,8 @@ auditExports:
   sqsCIDRs: []
   s3CIDRs: []
 global:
+  # K3s pods use the projected STS token directly. Only EKS needs IRSA annotations.
+  awsIdentity: eks
   queueEncryption: provider-managed
   environment: production
   deploymentMode: saas

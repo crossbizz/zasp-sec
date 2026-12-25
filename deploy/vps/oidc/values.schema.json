@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["host", "tlsSecret", "keys", "image", "ingressClass", "controllerNamespace", "controllerPodLabels"],
+  "properties": {
+    "host": {
+      "type": "string", "pattern": "^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])+[a-z]{2,63}$", "maxLength": 247,
+      "not": {"pattern": "[.](local|internal|localhost)$"}
+    },
+    "tlsSecret": {"$ref": "#/definitions/label"},
+    "image": {"type": "string", "pattern": "^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$"},
+    "ingressClass": {"$ref": "#/definitions/label"},
+    "controllerNamespace": {"$ref": "#/definitions/label"},
+    "controllerPodLabels": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}},
+    "keys": {
+      "type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["kid", "alg", "use", "kty"],
+        "properties": {
+          "kid": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{43}$"},
+          "use": {"const": "sig"},
+          "kty": {"enum": ["RSA", "EC"]},
+          "alg": {"enum": ["RS256", "ES256", "ES384", "ES512"]},
+          "n": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$", "minLength": 342, "maxLength": 1366},
+          "e": {"const": "AQAB"},
+          "crv": {"enum": ["P-256", "P-384", "P-521"]},
+          "x": {"$ref": "#/definitions/coordinate"},
+          "y": {"$ref": "#/definitions/coordinate"}
+        },
+        "oneOf": [
+          {
+            "properties": {"kty": {"const": "RSA"}, "alg": {"const": "RS256"}, "crv": false, "x": false, "y": false},
+            "required": ["n", "e"]
+          },
+          {
+            "properties": {"kty": {"const": "EC"}, "alg": {"enum": ["ES256", "ES384", "ES512"]}, "n": false, "e": false},
+            "required": ["crv", "x", "y"]
+          }
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "label": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"},
+    "coordinate": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{43,88}$"}
+  }
+}

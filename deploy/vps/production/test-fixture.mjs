@@ -20,7 +20,7 @@ export async function renderChart(release, chart, namespace, args = []) {
 
 // Render the complete shipped chart using the same hosted fixture as its AWS tests.
 // The operator overlay follows private site inputs, including their old endpoints.
-export async function renderVpsFixture(sessionSearchPhase = 'precision-intake', extraArgs = [], customerManaged = false) {
+export async function renderVpsFixture(sessionSearchPhase = 'precision-intake', extraArgs = [], customerManaged = false, awsValues) {
   const options = sessionSearchPhase === 'precision-intake' ? canonicalRuntimeFixture() :
     {schemaVersion: 49, sessionSearchPhase};
   const {set, authorizationTemporal, runtimeServices} = hostedReleaseInputs(productionReleaseFixture, options);
@@ -49,8 +49,21 @@ export async function renderVpsFixture(sessionSearchPhase = 'precision-intake', 
   site.ingress = {...site.ingress, enabled: false};
   const directory = await mkdtemp(tmpdir() + '/vps-chart-');
   try {
+    const inputs = ['-f', directory + '/site.json'];
+    if (awsValues) {
+      // A fresh K3s deployment has no IRSA roles from the EKS release.
+      for (const account of Object.values(site.serviceAccounts)) {
+        if (typeof account === 'object') delete account.roleArn;
+      }
+      if (site.authorizationTemporal) {
+        site.authorizationTemporal = {...site.authorizationTemporal};
+        delete site.authorizationTemporal.projectorRoleArn;
+      }
+      await writeFile(directory + '/aws.json', JSON.stringify(awsValues), {mode: 0o600});
+      inputs.push('-f', directory + '/aws.json');
+    }
     await writeFile(directory + '/site.json', JSON.stringify(site), {mode: 0o600});
-    return await renderChart('agentsec', 'deploy/staging/product', 'zasp', ['-f', directory + '/site.json', '-f', 'deploy/vps/production/values.yaml', ...extraArgs]);
+    return await renderChart('agentsec', 'deploy/staging/product', 'zasp', [...inputs, '-f', 'deploy/vps/production/values.yaml', ...extraArgs]);
   } finally {
     await rm(directory, {recursive: true, force: true});
   }

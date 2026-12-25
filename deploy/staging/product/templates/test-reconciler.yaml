@@ -47,7 +47,9 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: zasp-test-reconciler
+  {{- if ne $.Values.global.awsIdentity "k3s-oidc" }}
   annotations: { eks.amazonaws.com/role-arn: {{ $role | quote }} }
+  {{- end }}
 automountServiceAccountToken: false
 ---
 apiVersion: secrets-store.csi.x-k8s.io/v1

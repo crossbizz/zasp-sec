@@ -1,0 +1,79 @@
+{{- /*
+K3s has no EKS webhook. Each application assumes its explicit role using a
+projected service account token. Check those inputs before any install hooks
+run, including overrides retained from a previous hosted installation.
+*/ -}}
+{{- $v := .Values -}}
+{{- if not (has $v.global.awsIdentity (list "eks" "k3s-oidc")) -}}
+{{- fail "global.awsIdentity must be eks or k3s-oidc" -}}
+{{- end -}}
+{{- if and (eq $v.global.awsIdentity "k3s-oidc") (not (has $v.profile (list "customer_edge" "sensor_only"))) -}}
+{{- if ne $v.openbaoClients.secretsProvider "openbao" -}}
+{{- fail "k3s-oidc requires OpenBao startup secrets because EKS CSI identity injection is unavailable" -}}
+{{- end -}}
+{{- $groups := list
+    (dict "name" "connectors" "roles" (dict "api" "roleArn"))
+    (dict "name" "projectionGraph" "roles" (dict "projectionGraph" "roleArn" "projectionGraphInit" "initRoleArn"))
+    (dict "name" "projectionSearch" "roles" (dict "projectionSearch" "roleArn" "projectionSearchInit" "initRoleArn"))
+    (dict "name" "discovery" "owner" $v.discovery.evidenceBucketOwner "queues" (dict "queueURL" "agentsec-discovery-jobs")
+          "roles" (dict "worker" "roleArn"))
+    (dict "name" "outbox" "owner" $v.discovery.evidenceBucketOwner "queues" (dict "queueURL" "agentsec-discovery-jobs")
+          "roles" (dict "outbox" "roleArn"))
+    (dict "name" "redTeam" "owner" $v.redTeam.evidenceBucketOwner "queues" (dict "queueURL" "agentsec-red-team-tests")
+          "roles" (dict "redTeamWorker" "workerRoleArn" "redTeamOutbox" "outboxRoleArn" "redTeamAdapter" "adapterRoleArn"))
+    (dict "name" "runtime" "owner" $v.runtime.rawBucketOwner "queues" (dict "queueURL" "agentsec-runtime-events")
+          "roles" (dict "runtimeIngest" "eventIngestRoleArn" "runtimeOutbox" "outboxRoleArn" "runtimeCoordinator" "coordinatorRoleArn"
+                        "runtimeArchive" "archiveRoleArn" "runtimeIndex" "indexRoleArn" "runtimeCorrelation" "correlationRoleArn"
+                        "runtimeProjection" "projectionRoleArn" "runtimeComplete" "completeRoleArn")) -}}
+{{- if $v.authorizationTemporal.profile -}}
+{{- $groups = append $groups (dict "name" "authorizationTemporal" "owner" $v.redTeam.evidenceBucketOwner "roles" (dict "securityAgent" "workerRoleArn")) -}}
+{{- end -}}
+{{- if $v.recovery.canaryEnabled -}}
+{{- $groups = append $groups (dict "name" "recovery" "owner" $v.recovery.evidenceBucketOwner
+    "queues" (dict "backupQueueURL" "agentsec-recovery-backup-jobs" "restoreQueueURL" "agentsec-recovery-restore-jobs")
+    "roles" (dict "recoveryBackup" "backupRoleArn" "recoveryRestore" "restoreRoleArn"
+                  "recoveryBackupOutbox" "backupOutboxRoleArn" "recoveryRestoreOutbox" "restoreOutboxRoleArn")) -}}
+{{- end -}}
+{{- if ne $v.outbox.queueURL $v.discovery.queueURL -}}
+{{- fail "outbox.queueURL must match discovery.queueURL" -}}
+{{- end -}}
+{{- $subjects := dict -}}
+{{- $roles := dict -}}
+{{- range $group := $groups -}}
+{{- $settings := index $v $group.name -}}
+{{- if ne $group.name "authorizationTemporal" -}}
+{{- if ne $settings.webIdentityTokenFile "/var/run/secrets/eks.amazonaws.com/serviceaccount/token" -}}
+{{- fail (printf "%s.webIdentityTokenFile must match the projected STS token" $group.name) -}}
+{{- end -}}
+{{- if not (regexMatch "^(af|ap|ca|eu|il|me|mx|sa|us)-[a-z]+-[0-9]$" $settings.awsRegion) -}}
+{{- fail (printf "%s.awsRegion must be a commercial AWS region" $group.name) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (hasKey $group "owner") (or (not (regexMatch "^[0-9]{12}$" $group.owner)) (eq $group.owner "000000000000")) -}}
+{{- fail (printf "%s requires a real AWS bucket owner account ID" $group.name) -}}
+{{- end -}}
+{{- range $field, $queue := $group.queues -}}
+{{- if ne (index $settings $field) (printf "https://sqs.%s.amazonaws.com/%s/%s" $settings.awsRegion $group.owner $queue) -}}
+{{- fail (printf "%s.%s must match the AWS region, bucket owner and %s" $group.name $field $queue) -}}
+{{- end -}}
+{{- end -}}
+{{- range $key, $field := $group.roles -}}
+{{- $sa := index $v.serviceAccounts $key -}}
+{{- $role := index $settings $field -}}
+{{- $source := printf "%s.%s" $group.name $field -}}
+{{- if or (not (regexMatch "^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,128}$" $role)) (hasPrefix "arn:aws:iam::000000000000:" $role)
+          (and $group.owner (ne (index (splitList ":" $role) 4) $group.owner)) -}}
+{{- fail (printf "%s must be an IAM role in the workload account" $source) -}}
+{{- end -}}
+{{- /* The API's separate hosted startup role does not read connector data. */ -}}
+{{- if and (ne $key "api") $sa.roleArn (ne $role $sa.roleArn) -}}
+{{- fail (printf "serviceAccounts.%s.roleArn disagrees with %s" $key $source) -}}
+{{- end -}}
+{{- if or (empty $sa.name) (eq $sa.name "default") (hasKey $subjects $sa.name) (hasKey $roles $role) -}}
+{{- fail (printf "%s must have a distinct role and service account" $source) -}}
+{{- end -}}
+{{- $_ := set $subjects $sa.name true -}}
+{{- $_ := set $roles $role true -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
