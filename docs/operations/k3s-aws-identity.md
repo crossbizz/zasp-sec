@@ -1,5 +1,7 @@
 # k3s workload identity for AWS-backed workers
 
+For the single-server VPS, use the [issuer installation and LocalStack cutover](k3s-oidc-cutover.md) and [AWS CloudFormation procedure](k3s-aws-provisioning.md).
+
 The production workers and event ingestion service call regional STS with a rotating Kubernetes service-account token. The k3s preflight tests the same role, session name, audience and token path before an operator starts a worker. It can check each identity separately. It does not start jobs or access customer accounts.
 
 | Worker | Production Kubernetes service account | AWS role | Application inputs |
@@ -14,7 +16,7 @@ The production product release uses the `zasp` namespace. Use its exact namespac
 
 Supply the account, region, versioned bucket names, queue URLs and IAM role ARNs in the private `production-values.yaml` used to build the signed product release. Match the service account names in `serviceAccounts` to the subjects below. The cluster supplies rotating workload tokens. Keep AWS access keys out of the values file, repository, application environment and chat.
 
-The renderer accepts each of these workload names. The default service account is `zasp-<workload>` and the default role is `<cluster>-<workload>`. Repeat the check for each enabled workload. If a site customizes either name, use the actual subject and role when preparing and verifying its trust policy.
+The renderer accepts each of these workload names. Most service accounts follow `zasp-<workload>` and most roles follow `<cluster>-<workload>`. The [renderer](../../deploy/vps/aws-identity/render.py) supplies exceptions such as `agentsec-api` and the two projection initializers. Repeat the check for each enabled workload. If a site customizes either name, use the actual subject and role when preparing and verifying its trust policy.
 
 | Workload names | AWS access |
 | --- | --- |
@@ -41,9 +43,9 @@ The renderer requires only Python 3.9 or newer. Run it from the repository root 
 
 ```bash
 identity=deploy/vps/aws-identity/render.py
-issuer=https://identity.example.org/k3s-pilot
+issuer=https://identity.example.org
 account=123456789012
-cluster=zasp-pilot
+cluster=zasp-prod
 workload=discovery-worker
 region=us-east-1
 namespace=zasp
@@ -59,11 +61,11 @@ python3 "$identity" preflight --namespace "$namespace" --workload "$workload" --
 
 Review the trust statement and add it only to the associated infrastructure role. It binds the exact IAM issuer, audience and service-account subject. Keep any EKS trust still in use. The trust statement grants no data-plane permissions. Keep separate resource policies for discovery, backup and restore. In the cluster, restrict who can deploy Pods or request tokens for these privileged service accounts. A principal who can run arbitrary Pods as one of these service accounts can use its workload role. [AWS STS web identity](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRoleWithWebIdentity.html)
 
-The manifest contains a service account and a short-lived Job in the selected application namespace. Inspect an existing account of the same name before applying the manifest. The Job disables the default Kubernetes API token, requests one STS-only token and mounts it read-only. It exchanges that file for a 15-minute session with a deny-all session policy and checks the returned identity fields. It uses a verified regional STS HTTPS endpoint and filters credentials out of stdout. For an authorized cluster check:
+The manifest contains a service account and a short-lived Job in the selected application namespace. Add `--existing-service-account` to the preflight command for an existing Helm-managed account. This creates only the Job. For a fresh standalone probe, use `kubectl create` to avoid overwriting an existing account and remove only the temporary probe resources before the first Helm install. The Job disables the default Kubernetes API token, requests one STS-only token and mounts it read-only. It exchanges that file for a 15-minute session with a deny-all session policy and checks the returned identity fields. It uses a verified regional STS HTTPS endpoint and filters credentials out of stdout. For an authorized cluster check:
 
 ```bash
-kubectl apply --dry-run=server -f "$workload.preflight.json"
-kubectl apply -f "$workload.preflight.json"
+kubectl create --dry-run=server -f "$workload.preflight.json"
+kubectl create -f "$workload.preflight.json"
 kubectl -n "$namespace" wait --for=condition=complete --timeout=150s "job/zasp-$workload-identity-check"
 kubectl -n "$namespace" logs "job/zasp-$workload-identity-check"
 ```

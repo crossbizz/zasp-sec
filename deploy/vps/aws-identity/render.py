@@ -11,6 +11,13 @@ AUDIENCE = "sts.amazonaws.com"
 MOUNT = "/var/run/secrets/eks.amazonaws.com/serviceaccount"
 # Subjects match the product chart. STS session names match the actual binaries.
 SESSIONS = {
+    "vps-doctor": "zasp-vps-doctor",
+    "api-connectors": "zasp-api-connectors",
+    "projection-graph": "zasp-projection-worker",
+    "projection-search": "zasp-projection-worker",
+    "projection-graph-init": "zasp-projection-worker",
+    "projection-search-init": "zasp-projection-worker",
+    "security-agent": "zasp-red-team-worker",
     "discovery-worker": "zasp-discovery-worker",
     "outbox-publisher": "zasp-outbox-worker",
     "recovery-backup": "zasp-recovery-worker",
@@ -19,6 +26,7 @@ SESSIONS = {
     "recovery-restore-outbox": "zasp-recovery-outbox-worker",
     "red-team-outbox": "zasp-red-team-outbox-worker",
     "red-team-worker": "zasp-red-team-worker",
+    "red-team-adapter": "zasp-red-team-adapter",
     "attack-lab-outbox": "zasp-attack-lab-outbox-worker",
     "attack-lab-controller": "zasp-attack-lab-controller",
     "runtime-ingest": "zasp-event-ingest",
@@ -33,14 +41,21 @@ SESSIONS = {
     "audit-export-worker": "zasp-audit-export-worker",
 }
 WORKLOADS = tuple(SESSIONS)
+SERVICE_ACCOUNTS = {workload: "zasp-" + workload for workload in WORKLOADS} | {
+    "api-connectors": "agentsec-api",
+    "projection-graph-init": "agentsec-projection-graph-init",
+    "projection-search-init": "agentsec-projection-search-init",
+}
 ROLE_SUFFIXES = {
+    "security-agent": "temporal-worker",
     "outbox-publisher": "outbox",
     "audit-export-worker": "audit-export-writer",
     "audit-export-outbox": "audit-export-publisher",
 }
 
 
-def render(kind, workload, cluster, account, issuer, region=None, image=None, namespace=DEFAULT_NAMESPACE):
+def render(kind, workload, cluster, account, issuer, region=None, image=None, namespace=DEFAULT_NAMESPACE,
+           existing_service_account=False):
     if not re.fullmatch(r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?", namespace):
         raise ValueError("namespace must be a Kubernetes DNS label")
     if kind not in ("trust", "preflight") or workload not in WORKLOADS:
@@ -57,9 +72,11 @@ def render(kind, workload, cluster, account, issuer, region=None, image=None, na
         raise ValueError("issuer must be a canonical HTTPS DNS URL with no query, port or fragment")
     authority = issuer.removeprefix("https://")
     provider = f"arn:aws:iam::{account}:oidc-provider/{authority}"
-    name = "zasp-" + workload
+    name = SERVICE_ACCOUNTS[workload]
     subject = f"system:serviceaccount:{namespace}:{name}"
     if kind == "trust":
+        if existing_service_account:
+            raise ValueError("--existing-service-account is only for a preflight")
         return {
             "Effect": "Allow", "Principal": {"Federated": provider},
             "Action": "sts:AssumeRoleWithWebIdentity",
@@ -101,7 +118,7 @@ def render(kind, workload, cluster, account, issuer, region=None, image=None, na
     job = {"apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": name + "-identity-check", "namespace": namespace},
            "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 120, "ttlSecondsAfterFinished": 3600,
                     "template": {"spec": pod}}}
-    return {"apiVersion": "v1", "kind": "List", "items": [service_account, job]}
+    return {"apiVersion": "v1", "kind": "List", "items": [job] if existing_service_account else [service_account, job]}
 
 
 def main():
@@ -114,6 +131,8 @@ def main():
                         help="application namespace for the IAM subject and workload preflight")
     parser.add_argument("--region")
     parser.add_argument("--image")
+    parser.add_argument("--existing-service-account", action="store_true",
+                        help="only render the Job and leave the installed service account under Helm ownership")
     args = parser.parse_args()
     try:
         value = render(**vars(args))

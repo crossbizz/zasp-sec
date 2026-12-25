@@ -1,0 +1,5 @@
+apiVersion: v2
+name: zasp-oidc
+description: Publish the K3s service account issuer metadata and public signing keys
+type: application
+version: 0.1.0

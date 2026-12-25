@@ -1,0 +1,124 @@
+{{- $issuer := printf "https://%s" .Values.host -}}
+{{- $ids := dict -}}
+{{- $algs := dict -}}
+{{- $keys := list -}}
+{{- range .Values.keys -}}
+  {{- if hasKey $ids .kid }}{{ fail "K3s signing key IDs must be unique" }}{{ end -}}
+  {{- $_ := set $ids .kid true -}}
+  {{- $_ := set $algs .alg true -}}
+  {{- /* Whitelist public fields even if the operator bypasses schema validation. */ -}}
+  {{- $public := pick . "kid" "alg" "use" "kty" "n" "e" -}}
+  {{- if eq .kty "EC" -}}
+    {{- $public = pick . "kid" "alg" "use" "kty" "crv" "x" "y" -}}
+    {{- $curve := index (dict "ES256" "P-256" "ES384" "P-384" "ES512" "P-521") .alg -}}
+    {{- $width := index (dict "ES256" 43 "ES384" 64 "ES512" 88) .alg -}}
+    {{- if or (ne $curve .crv) (ne (len .x) $width) (ne (len .y) $width) }}{{ fail "invalid K3s EC public key" }}{{ end -}}
+  {{- end -}}
+  {{- if not (deepEqual . $public) }}{{ fail "unexpected signing key material" }}{{ end -}}
+  {{- $keys = append $keys $public -}}
+{{- end -}}
+{{- $discovery := dict "issuer" $issuer "jwks_uri" (printf "%s/openid/v1/jwks" $issuer) "response_types_supported" (list "id_token") "subject_types_supported" (list "public") "id_token_signing_alg_values_supported" (keys $algs | sortAlpha) -}}
+{{- $data := dict "discovery.json" (mustToJson $discovery) "jwks.json" (mustToJson (dict "keys" $keys)) "nginx.conf" (.Files.Get "files/nginx.conf") -}}
+{{- $name := .Release.Name -}}
+{{- $config := printf "%s-%s" $name (mustToJson $data | sha256sum | trunc 16) -}}
+{{- $selector := dict "app.kubernetes.io/name" "zasp-oidc" "app.kubernetes.io/instance" $name -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $config }}
+immutable: true
+data:
+  {{- $data | toYaml | nindent 2 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {{ $selector | toJson }}
+  template:
+    metadata:
+      labels: {{ $selector | toJson }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: issuer
+          image: {{ .Values.image | quote }}
+          command: ["nginx", "-c", "/run/oidc/nginx.conf", "-g", "daemon off;"]
+          ports: [{name: http, containerPort: 8080}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: public, mountPath: /run/oidc, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+          readinessProbe: {httpGet: {path: /openid/v1/jwks, port: http}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /.well-known/openid-configuration, port: http}, periodSeconds: 15}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 250m, memory: 64Mi}
+      volumes:
+        - name: public
+          configMap: {name: {{ $config }}}
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 8Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: ClusterIP
+  selector: {{ $selector | toJson }}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+spec:
+  podSelector:
+    matchLabels: {{ $selector | toJson }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .Values.controllerNamespace | quote }}}
+          podSelector:
+            matchLabels: {{ .Values.controllerPodLabels | toJson }}
+      ports: [{protocol: TCP, port: 8080}]
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: {{ .Values.ingressClass | quote }}
+  tls:
+    - hosts: [{{ .Values.host | quote }}]
+      secretName: {{ .Values.tlsSecret | quote }}
+  rules:
+    - host: {{ .Values.host | quote }}
+      http:
+        paths:
+          {{- range list "/.well-known/openid-configuration" "/openid/v1/jwks" }}
+          - path: {{ . }}
+            pathType: Exact
+            backend:
+              service: {name: {{ $name }}, port: {number: 80}}
+          {{- end }}

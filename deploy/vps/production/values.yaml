@@ -2,6 +2,7 @@
 # This release owns only application resources under the agentsec release in the shared zasp namespace.
 profile: control_plane
 global:
+  awsIdentity: k3s-oidc
   environment: production
   deploymentMode: saas
 # The chart defaults to SSE-S3 and SSE-SQS. Preserve private KMS selectors.

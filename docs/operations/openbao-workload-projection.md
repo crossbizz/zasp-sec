@@ -55,6 +55,8 @@ Install or upgrade the sealed database baseline before enabling reuse. The archi
 
 ## Site cutover
 
+Follow the [K3s OIDC installation and AWS cutover procedure](k3s-oidc-cutover.md) for a single-server K3s site.
+
 The default public CD workflow hands three image digests to the pinned private installer for release `zasp`. That handoff cannot change the installed chart, provision AWS infrastructure or activate new runtime workers. Use the separate production `agentsec` release in the [VPS runbook](vps-first-deployment.md) for these changes. Provide IAM role ARNs, bucket names and queue URLs through private production Helm values. Project rotating service-account tokens with audience `sts.amazonaws.com`. Keep AWS access keys out of GitHub, Helm and application environment variables.
 
 Before routing traffic, pause the old writers and drain their outboxes, inventory retained object versions and connector credentials, migrate and verify the records, and rehearse recovery. A change of bucket or version ID requires a corresponding verified reference migration. Never delete the old store or signing keys on a successful image rollout alone. Verify the active release has no emulator container or endpoint override. Run a new discovery job and a sensor batch and check exact-version reads, receipt completion and DLQ depth.

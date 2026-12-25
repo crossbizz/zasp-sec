@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
+import {fileURLToPath} from 'node:url';
 import {renderVpsFixture} from './test-fixture.mjs';
 
 const searchDir = '/var/run/secrets/zasp-opensearch';
@@ -37,6 +39,74 @@ function assertToken(pod, container, settings) {
     assert.equal(token.path, 'token');
   }
 }
+
+test('K3s pods use the IAM trust subjects and role ARNs generated for this installation without EKS injection', async () => {
+  const authority = 'identity.example.org';
+  const account = '123456789012';
+  const region = 'us-east-1';
+  const generator = fileURLToPath(new URL('../aws-identity/aws/render_stack.py', import.meta.url));
+  const generate = kind => JSON.parse(execFileSync('python3', [generator, kind, '--cluster', 'production',
+    '--account', account, '--region', region, '--issuer', 'https://' + authority], {encoding: 'utf8'}));
+  const stack = generate('template');
+  const roles = new Map();
+  const queues = new Set();
+  const buckets = new Set();
+  for (const {Type, Properties} of Object.values(stack.Resources)) {
+    if (Type === 'AWS::IAM::Role') {
+      const trust = Properties.AssumeRolePolicyDocument.Statement[0];
+      const conditions = trust.Condition.StringEquals;
+      assert.equal(conditions[authority + ':aud'], 'sts.amazonaws.com');
+      roles.set('arn:aws:iam::' + account + ':role/' + Properties.RoleName, conditions[authority + ':sub']);
+    }
+    if (Type === 'AWS::SQS::Queue') queues.add('https://sqs.' + region + '.amazonaws.com/' + account + '/' + Properties.QueueName);
+    if (Type === 'AWS::S3::Bucket') buckets.add(Properties.BucketName);
+  }
+  const docs = await renderVpsFixture('precision-intake', [
+    '--set', 'database.provider=neon,recovery.canaryEnabled=true,openbaoClients.recoverySigningProvider=openbao',
+    '--set-string', 'openbaoClients.transitKey=11111111-2222-4333-8444-555555555555',
+  ], false, generate('values'));
+  const accounts = new Set();
+  for (const r of docs.filter(d => d.kind === 'ServiceAccount')) {
+    assert.equal(r.metadata.annotations?.['eks.amazonaws.com/role-arn'], undefined);
+    assert.equal(r.automountServiceAccountToken, false);
+    accounts.add(r.metadata.name);
+  }
+  const used = new Set();
+  for (const r of docs) {
+    const pod = podOf(r);
+    for (const c of pod?.containers ?? []) {
+      const env = new Map((c.env ?? []).map(e => [e.name, e.value]));
+      for (const [key, value] of env) {
+        if (key.endsWith('_QUEUE_URL')) assert.ok(queues.has(value), key);
+        if (key.endsWith('_BUCKET')) assert.ok(buckets.has(value), key);
+        if (!key.endsWith('_ROLE_ARN')) continue;
+        assert.ok(accounts.has(pod.serviceAccountName));
+        assert.equal(roles.get(value), 'system:serviceaccount:zasp:' + pod.serviceAccountName, r.metadata.name);
+        assert.ok([...env.keys()].some(name => name.endsWith('_WEB_IDENTITY_TOKEN_FILE')), r.metadata.name);
+        assertToken(pod, c, env);
+        used.add(value);
+      }
+    }
+  }
+  assert.ok(used.size > 20);
+  assert.deepEqual([...roles.keys()].filter(key => !used.has(key)), ['arn:aws:iam::' + account + ':role/production-vps-doctor']);
+});
+
+test('K3s Helm rejects drift between trust, projected token, bucket owner and queue settings', async () => {
+  for (const [values, expected] of [
+    ['global.awsIdentity=unknown', /global\.awsIdentity/],
+    ['openbaoClients.secretsProvider=aws-secrets-manager,openbaoClients.appKvMount=', /OpenBao startup secrets/],
+    ['serviceAccounts.worker.roleArn=arn:aws:iam::123456789012:role/wrong', /disagrees with discovery\.roleArn/],
+    ['serviceAccounts.runtimeIndex.name=zasp-runtime-archive', /distinct role and service account/],
+    ['runtime.webIdentityTokenFile=/tmp/token', /projected STS token/],
+    ['runtime.queueURL=http://localstack:4566/000000000000/agentsec-runtime-events', /runtime\.queueURL/],
+    ['redTeam.evidenceBucketOwner=000000000000', /AWS bucket owner/],
+    ['outbox.queueURL=https://sqs.us-east-1.amazonaws.com/123456789012/agentsec-discovery-jobs', /must match discovery\.queueURL/],
+    ['runtime.projectionRoleArn=arn:aws:iam::987654321098:role/other', /IAM role in the workload account/],
+  ]) {
+    await assert.rejects(renderVpsFixture('precision-intake', ['--set-string', values]), expected, values);
+  }
+});
 
 for (const phase of ['compatibility', 'precision-intake']) {
   test('VPS ' + phase + ' binds workload credentials to the intended containers', async () => {

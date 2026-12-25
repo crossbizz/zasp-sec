@@ -13,8 +13,10 @@ metadata:
   name: agentsec-attack-lab-runner
   namespace: zasp-attack-lab
   labels: { zasp.io/execution: attack-lab }
+  {{- if ne $.Values.global.awsIdentity "k3s-oidc" }}
   annotations:
     eks.amazonaws.com/role-arn: {{ required "attackLab.runnerTestRoleArn is required" .Values.attackLab.runnerTestRoleArn | quote }}
+  {{- end }}
 automountServiceAccountToken: false
 ---
 {{- range $account := list .Values.serviceAccounts.attackLabController .Values.serviceAccounts.attackLabOutbox .Values.serviceAccounts.attackLabProxy }}
@@ -23,8 +25,10 @@ kind: ServiceAccount
 metadata:
   name: {{ $account.name }}
   labels: { app.kubernetes.io/part-of: zasp }
+  {{- if ne $.Values.global.awsIdentity "k3s-oidc" }}
   annotations:
     eks.amazonaws.com/role-arn: {{ required "Attack Lab service account role is required" $account.roleArn | quote }}
+  {{- end }}
 automountServiceAccountToken: false
 ---
 {{- end }}
